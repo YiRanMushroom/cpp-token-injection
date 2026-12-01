@@ -1,8 +1,8 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
-index dc7df67485a..7c242e66c33 100644
+index dc7df67485a..4ea829893ac 100644
 --- a/IMPLEMENTATION_NOTES.md
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -9,6 +9,220 @@ not fixed are in `KNOWN_ISSUES.md`.
+@@ -9,6 +9,236 @@ not fixed are in `KNOWN_ISSUES.md`.
  Flag: `-ftoken-injection`. It implies `-freflection` (so it needs
  `-std=c++26`) and defines `__cpp_impl_token_injection=202410L`.
  
@@ -64,8 +64,9 @@ index dc7df67485a..7c242e66c33 100644
 +  A third map, `token_refl_minit_entries`, has for a constructor one
 +  `TREE_LIST` node per mem-initializer: purpose = the `FIELD_DECL`, the
 +  base class type, the constructor itself as a marker for a delegation, or
-+  null (pack expansion, dependent type); value = the range of the
-+  initializer, or of the whole mem-initializer when the purpose is null.
++  a dependent base type or `TYPE_PACK_EXPANSION` (resolved at the query),
++  or null; value = the range of the initializer, where the whole
++  mem-initializer starts and whether `...` follows.
 +  A fourth, `token_refl_delegation_targets`, maps a delegating constructor
 +  to the constructor it calls.
 +  A `TOKEN_SEQ` is only built when a metafunction asks
@@ -180,11 +181,26 @@ index dc7df67485a..7c242e66c33 100644
 +     definition has been instantiated. Until then, and for a constructor
 +     template queried as a template, `first` is the reflection of the
 +     class (cheapest fallback);
-+   - **the null reflection for a pack expansion (`Bs(args)...`) and for a
-+     dependent base (`TBase<T>(x)` in a template)**: the entity is not
-+     known from the pattern, and nothing is instantiated to find it. In
-+     these two cases `second` is the whole mem-initializer as written
-+     (`Bs()...`, `TBase<T>(T())`), so that a caller can still re-emit it.
++   - **a dependent base and a pack expansion are resolved when the body
++     is that of a constructor of a class template specialization** (user
++     decision). The parser keeps the dependent type (`TBase<T>`, or the
++     `TYPE_PACK_EXPANSION` of `Bases`) in the entry; the query substitutes
++     the template arguments of the constructor (`DECL_TI_ARGS`, or the
++     class's when the constructor is itself still a template) into it with
++     `tsubst` / `tsubst_pack_expansion`. `TBase<T>(T())` in `Wrapper<int>`
++     gives `(^^TBase<int>, ^^{ (T()) })`; `Bases(args)...` in
++     `Mixed<A, B>` gives `(^^A, ^^{ (args) })`, `(^^B, ^^{ (args) })`, one
++     entry per base in order and none for `Mixed<>`. `second` is the
++     pattern's bracketed tokens, unsubstituted and without the `...`.
++     **The constructor's definition is not instantiated for this**; only
++     the class's template arguments are used.
++   - the null reflection, with the whole mem-initializer as written
++     (`Bs()...`, `TBase<T>(T())`) as `second`, only when there are no
++     arguments to substitute, i.e. the constructor's class is itself
++     dependent (the template pattern). No way to obtain a reflection of
++     such a constructor was found (`members_of` needs a complete class
++     type, and inside the template `^^Self` is dependent until
++     instantiation), so this path has no test.
 +   An anonymous-union member named directly gives whatever
 +   `expand_member_init` returned for it (not tested).
 +5. **`default_initializer_of`**: only non-static data members (bit-fields
@@ -224,10 +240,10 @@ index dc7df67485a..7c242e66c33 100644
  
  M2 replaces the M1 type model. Where this section and the M1 section below
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
-index 2ee2c358b62..34c8f512945 100644
+index 2ee2c358b62..a7eb0213b67 100644
 --- a/KNOWN_ISSUES.md
 +++ b/KNOWN_ISSUES.md
-@@ -160,3 +160,133 @@ by construction, see 19.
+@@ -160,3 +160,138 @@ by construction, see 19.
      `--param ggc-min-expand=0 --param ggc-min-heapsize=0` (optimized
      compiler, `-fsyntax-only`, about 21 minutes with 12 jobs) gave no
      internal compiler error and no timeout. It only looked for ICEs.
@@ -339,13 +355,18 @@ index 2ee2c358b62..34c8f512945 100644
 +    of the class); a delegation whose initialization contains no such call
 +    (never seen) gives the class.
 +
-+39. **`member_initializers_of`: null `first` for pack expansions and
-+    dependent bases.** `template <class... Bs> struct M : Bs... { M() :
-+    Bs()... {} };` gives one entry `(info{}, ^^{ Bs()... })` for any
-+    `M<B1, B2>`, not one per base; `TBase<T>(x)` in a class template gives
-+    `(info{}, ^^{ TBase<T>(x) })` also for a specialization where the base
-+    is known. Callers have to test `first == info{}` before using
-+    `second` as an initializer.
++39. **`member_initializers_of`: dependent bases and pack expansions are
++    substituted at the query, with the class's template arguments only.**
++    A mem-initializer-id that depends on a template parameter of a
++    constructor template (not of the class) is substituted with the wrong
++    or incomplete arguments when the constructor template is asked as a
++    template; not tested. For a constructor template of a partial
++    specialization asked as a template the class's arguments (those of the
++    primary template) are used, which is wrong; a non-template constructor
++    of a partial specialization is right (tested). If the substitution
++    fails the entry is the null reflection plus the whole mem-initializer.
++    That null form is otherwise only for constructors of a dependent
++    class, which no test reaches.
 +
 +40. **A function-body reflection is hidden from other metafunctions by
 +    replacing its handle, per argument.** Only direct `info` arguments are
@@ -1701,7 +1722,7 @@ index f62f39f90fd..56cbf783270 100644
 +  return 0;
  }
 diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
-index b9836d79add..8e84c957f17 100644
+index b9836d79add..1598cca67c9 100644
 --- a/gcc/cp/parser.cc
 +++ b/gcc/cp/parser.cc
 @@ -760,6 +760,98 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
@@ -1834,7 +1855,7 @@ index b9836d79add..8e84c957f17 100644
  
    /* The EOF should have reset this. */
    gcc_checking_assert (!implicit_extern_c);
-@@ -10524,6 +10626,193 @@ token_seq_of_value (tree v)
+@@ -10524,6 +10626,238 @@ token_seq_of_value (tree v)
    return NULL_TREE;
  }
  
@@ -1972,14 +1993,59 @@ index b9836d79add..8e84c957f17 100644
 +  tree *e = token_refl_minit_entries->get (where);
 +  if (!e)
 +    return NULL_TREE;
++  /* Template arguments for the dependent bases: FN is a constructor of a
++     class template specialization.  */
++  tree args = NULL_TREE;
++  tree ctx = DECL_CONTEXT (fn);
++  if (CLASS_TYPE_P (ctx) && !uses_template_parms (ctx))
++    {
++      if (DECL_TEMPLATE_INFO (fn) && !uses_template_parms (DECL_TI_ARGS (fn)))
++	args = DECL_TI_ARGS (fn);
++      else if (CLASSTYPE_TEMPLATE_INFO (ctx))
++	args = CLASSTYPE_TI_ARGS (ctx);
++    }
 +  tree ret = NULL_TREE;
 +  for (tree t = *e; t; t = TREE_CHAIN (t))
 +    {
 +      tree r = TREE_VALUE (t);
-+      ret = tree_cons (TREE_PURPOSE (t),
-+		       token_refl_build (loc, tree_to_uhwi (TREE_PURPOSE (r)),
-+					 tree_to_uhwi (TREE_VALUE (r))),
-+		       ret);
++      tree who = TREE_PURPOSE (t);
++      unsigned HOST_WIDE_INT first = tree_to_uhwi (TREE_PURPOSE (r));
++      unsigned HOST_WIDE_INT last = tree_to_uhwi (TREE_VALUE (r));
++      unsigned HOST_WIDE_INT whole = tree_to_uhwi (TREE_PURPOSE (TREE_CHAIN (r)));
++      bool ellipsis = integer_onep (TREE_VALUE (TREE_CHAIN (r)));
++      if (who && TYPE_P (who) && args
++	  && (PACK_EXPANSION_P (who) || uses_template_parms (who)))
++	{
++	  if (PACK_EXPANSION_P (who))
++	    {
++	      /* One entry per base of the expansion.  */
++	      tree v = tsubst_pack_expansion (who, args, tf_none, NULL_TREE);
++	      if (v && TREE_CODE (v) == TREE_VEC)
++		{
++		  for (tree elt : tree_vec_range (v))
++		    ret = tree_cons (elt, token_refl_build (loc, first, last),
++				     ret);
++		  continue;
++		}
++	      who = NULL_TREE;
++	    }
++	  else
++	    {
++	      who = tsubst (who, args, tf_none, NULL_TREE);
++	      if (who == error_mark_node)
++		who = NULL_TREE;
++	    }
++	}
++      else if (!who || (TYPE_P (who) && (PACK_EXPANSION_P (who)
++					 || uses_template_parms (who))))
++	who = NULL_TREE;
++      /* Not resolved: the whole mem-initializer.  */
++      if (!who)
++	{
++	  first = whole;
++	  last += ellipsis;
++	}
++      ret = tree_cons (who, token_refl_build (loc, first, last), ret);
 +    }
 +  return nreverse (ret);
 +}
@@ -2028,7 +2094,7 @@ index b9836d79add..8e84c957f17 100644
  /* Return a call to the function NAME that <meta> declares in std::meta,
     with ARGS.  */
  
-@@ -15084,7 +15373,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
+@@ -15084,7 +15418,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
      /* Originally C++11 required us to peek for 'return expr'; and
         process it specially here to deduce the return type.  N3638
         removed the need for that.  */
@@ -2039,7 +2105,7 @@ index b9836d79add..8e84c957f17 100644
  
      /* We need to parse deferred contract conditions before we try to call
         finish_function (which will try to emit the contracts).  */
-@@ -21131,8 +21423,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
+@@ -21131,8 +21468,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
  
    /* Consume the `:' token.  */
    cp_lexer_consume_token (parser->lexer);
@@ -2052,7 +2118,7 @@ index b9836d79add..8e84c957f17 100644
  }
  
  /* Parse a mem-initializer-list.
-@@ -21146,6 +21442,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21146,6 +21487,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
  {
    tree mem_initializer_list = NULL_TREE;
    tree target_ctor = error_mark_node;
@@ -2060,7 +2126,7 @@ index b9836d79add..8e84c957f17 100644
    cp_token *token = cp_lexer_peek_token (parser->lexer);
  
    /* Let the semantic analysis code know that we are starting the
-@@ -21164,6 +21461,36 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21164,6 +21506,39 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        mem_initializer = cp_parser_mem_initializer (parser);
        /* If the next token is a `...', we're expanding member initializers. */
        bool ellipsis = cp_lexer_next_token_is (parser->lexer, CPP_ELLIPSIS);
@@ -2081,23 +2147,26 @@ index b9836d79add..8e84c957f17 100644
 +	      && same_type_p (who, current_class_type))
 +	    /* A delegation is marked with the delegating constructor.  */
 +	    who = current_function_decl;
-+	  else if (ellipsis
-+		   || !who
-+		   || (TREE_CODE (who) != FIELD_DECL
-+		       && !(TYPE_P (who) && !dependent_type_p (who))))
-+	    {
-+	      who = NULL_TREE;
-+	      first = token;
-+	      last += ellipsis;
-+	    }
-+	  tree range = build_tree_list (size_int (first - token_refl_first),
-+					size_int (last - token_refl_first));
++	  else if (ellipsis && who && TYPE_P (who))
++	    /* Expanded, like a dependent base, when the tokens are asked
++	       for.  */
++	    who = make_pack_expansion (who);
++	  else if (ellipsis || (who && !TYPE_P (who)
++				&& TREE_CODE (who) != FIELD_DECL))
++	    who = NULL_TREE;
++	  /* The initializer, and where the whole mem-initializer starts.  */
++	  tree range
++	    = tree_cons (size_int (first - token_refl_first),
++			 size_int (last - token_refl_first),
++			 build_tree_list (size_int (token - token_refl_first),
++					  ellipsis ? integer_one_node
++					  : integer_zero_node));
 +	  minit_entries = tree_cons (who, range, minit_entries);
 +	}
        if (ellipsis
  	  || (mem_initializer != error_mark_node
  	      && check_for_bare_parameter_packs (TREE_PURPOSE
-@@ -21222,6 +21549,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21222,6 +21597,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        cp_lexer_consume_token (parser->lexer);
      }
  
@@ -2112,7 +2181,7 @@ index b9836d79add..8e84c957f17 100644
    /* Perform semantic analysis.  */
    if (DECL_CONSTRUCTOR_P (current_function_decl))
      finish_mem_initializers (mem_initializer_list);
-@@ -21267,6 +21602,7 @@ cp_parser_mem_initializer (cp_parser* parser)
+@@ -21267,6 +21650,7 @@ cp_parser_mem_initializer (cp_parser* parser)
    member = expand_member_init (mem_initializer_id);
    if (member && !DECL_P (member))
      in_base_initializer = 1;
@@ -2120,7 +2189,7 @@ index b9836d79add..8e84c957f17 100644
  
    if (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
      {
-@@ -29722,6 +30058,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
+@@ -29722,6 +30106,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
  	  break;
  	}
  
@@ -2132,7 +2201,7 @@ index b9836d79add..8e84c957f17 100644
        if (parameter->decl_specifiers.attributes)
  	cplus_decl_attributes (&decl,
  			       parameter->decl_specifiers.attributes,
-@@ -30121,6 +30462,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30121,6 +30510,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
       of the parameter, not to the default argument.  */
    parser->type_definition_forbidden_message = saved_message;
    cp_token *eq_token = nullptr;
@@ -2140,7 +2209,7 @@ index b9836d79add..8e84c957f17 100644
    /* If the next token is `=', then process a default argument.  */
    if (has_defarg_p)
      {
-@@ -30156,6 +30498,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30156,6 +30546,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
  	default_argument
  	  = cp_parser_default_argument (parser, template_parm_p);
  
@@ -2149,7 +2218,7 @@ index b9836d79add..8e84c957f17 100644
        if (!parser->default_arg_ok_p)
  	{
  	  permerror (token->location,
-@@ -30242,11 +30586,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30242,11 +30634,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
    if (declp && *declp != error_mark_node && param_loc != UNKNOWN_LOCATION)
      DECL_SOURCE_LOCATION (*declp) = param_loc;
  
@@ -2178,7 +2247,7 @@ index b9836d79add..8e84c957f17 100644
  }
  
  /* Parse a default argument and return it.
-@@ -32829,6 +33185,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -32829,6 +33233,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				   &decl_specifiers,
  				   width, initializer,
  				   attributes);
@@ -2195,7 +2264,7 @@ index b9836d79add..8e84c957f17 100644
  	    }
  	  else
  	    {
-@@ -33085,6 +33451,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -33085,6 +33499,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				    initializer, /*init_const_expr_p=*/true,
  				    asm_specification, attributes);
  
@@ -2212,7 +2281,7 @@ index b9836d79add..8e84c957f17 100644
  		  if (parser->fully_implicit_function_template_p)
  		    {
  		      if (friend_p)
-@@ -37674,6 +38050,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -37674,6 +38098,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
       `__transaction_relaxed`, then we are looking at either function-try-block
       or function-transaction-block.  Note that all of these include the
       function-body.  */
@@ -2220,7 +2289,7 @@ index b9836d79add..8e84c957f17 100644
    if (cp_lexer_next_token_is_keyword (parser->lexer, RID_TRANSACTION_ATOMIC))
      cp_parser_function_transaction (parser, RID_TRANSACTION_ATOMIC);
    else if (cp_lexer_next_token_is_keyword (parser->lexer,
-@@ -37684,6 +38061,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -37684,6 +38109,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
    else
      cp_parser_ctor_initializer_opt_and_function_body
        (parser, /*in_function_try_block=*/false);
@@ -3146,10 +3215,10 @@ index 00000000000..63a26a6ac05
 +constexpr auto t = member_initializers_of(^^D::f);   // { dg-error "uncaught exception" }
 diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
 new file mode 100755
-index 00000000000..50b013c1855
+index 00000000000..cd571644c22
 --- /dev/null
 +++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,161 @@
 +// project extension X1 — member_initializers_of(body): one (what is initialized, initializer tokens) pair per mem-initializer, in source order
 +// { dg-do compile }
 +// { dg-options "-std=c++26 -ftoken-reflections" }
@@ -3239,23 +3308,47 @@ index 00000000000..50b013c1855
 +static_assert(inits(ctor(^^Plain, ^^int, 1)).empty());
 +static_assert(inits(^^Plain::f).empty());
 +
-+// DECIDED: a pack expansion gives the null reflection and the whole
-+// mem-initializer as written, `...' included.
-+template <class... Bs>
-+struct Many : Bs... {
++// A pack expansion in a constructor of a specialization: one entry per
++// expanded base, each with the pattern's initializer tokens (no `...').
++struct A { constexpr A(int = 0) {} };
++struct B { constexpr B(int = 0) {} };
++template <class... Bases>
++struct Mixed : Bases... {
 +  int m;
-+  constexpr Many() : Bs()..., m(1) {}
++  template <class... Args>
++  constexpr Mixed(Args... args) : Bases(args...)..., m{1} {}
++  constexpr Mixed(char) : m(2), Bases()... {}
 +};
-+struct B1 {}; struct B2 {};
-+static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0)).size() == 2);
-+static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[0].first == std::meta::info{});
-+static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[0].second == ^^{ Bs()... });
-+static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[1].first == ^^Many<B1, B2>::m);
-+static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[1].second == ^^{ (1) });
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1)).size() == 3);
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1))[0].first == ^^Mixed<A, B>::m);
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1))[1].first == ^^A);
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1))[1].second == ^^{ () });
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1))[2].first == ^^B);
++static_assert(inits(ctor(^^Mixed<A, B>, ^^char, 1))[2].second == ^^{ () });
++// An empty pack: no entry.
++static_assert(inits(ctor(^^Mixed<>, ^^char, 1)).size() == 1);
++static_assert(inits(ctor(^^Mixed<>, ^^char, 1))[0].first == ^^Mixed<>::m);
++static_assert(inits(ctor(^^Mixed<>, ^^char, 1))[0].second == ^^{ (2) });
++// The constructor template, asked as a template and as a specialization.
++consteval std::meta::info ctor_template(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor_template(m)) return m;
++  throw "no constructor template";
++}
++static_assert(inits(ctor_template(^^Mixed<A, B>)).size() == 3);
++static_assert(inits(ctor_template(^^Mixed<A, B>))[0].first == ^^A);
++static_assert(inits(ctor_template(^^Mixed<A, B>))[0].second == ^^{ (args...) });
++static_assert(inits(ctor_template(^^Mixed<A, B>))[1].first == ^^B);
++static_assert(inits(ctor_template(^^Mixed<A, B>))[1].second == ^^{ (args...) });
++static_assert(inits(ctor_template(^^Mixed<A, B>))[2].first == ^^Mixed<A, B>::m);
++static_assert(inits(ctor_template(^^Mixed<A, B>))[2].second == ^^{ {1} });
++static_assert(inits(ctor_template(^^Mixed<>)).size() == 1);
++static_assert(inits(substitute(ctor_template(^^Mixed<B, A>), {^^int})).size() == 3);
++static_assert(inits(substitute(ctor_template(^^Mixed<B, A>), {^^int}))[0].first == ^^B);
 +
 +// Templates: members are those of the class the constructor belongs to; a
-+// non-dependent base is its type; a dependent base gives the null
-+// reflection and the whole mem-initializer.
++// dependent base is the base of that class, with the tokens of the pattern.
++// The constructor's definition does not have to be instantiated.
 +template <class T>
 +struct Box : Base, TBase<T> {
 +  T value;
@@ -3264,10 +3357,24 @@ index 00000000000..50b013c1855
 +};
 +static_assert(inits(ctor(^^Box<long>, ^^void, 0)).size() == 3);
 +static_assert(inits(ctor(^^Box<long>, ^^void, 0))[0].first == ^^Base);
-+static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].first == std::meta::info{});
-+static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].second == ^^{ TBase<T>(T()) });
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].first == ^^TBase<long>);
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].second == ^^{ (T()) });
 +static_assert(inits(ctor(^^Box<long>, ^^void, 0))[2].first == ^^Box<long>::value);
 +static_assert(inits(ctor(^^Box<long>, ^^void, 0))[2].second == ^^{ (T(2)) });
++// A base named through a dependent typedef, a partial specialization.
++template <class T> struct Wrapper : TBase<T> {
++  using base_type = TBase<T>;
++  Wrapper() : base_type{T()} { T::never_instantiated(); }
++};
++template <class T> struct Wrapper<T*> : TBase<T>, Base {
++  Wrapper() : TBase<T>(T()), Base(0) { }
++};
++static_assert(inits(ctor(^^Wrapper<int>, ^^void, 0))[0].first == ^^TBase<int>);
++static_assert(inits(ctor(^^Wrapper<int>, ^^void, 0))[0].second == ^^{ {T()} });
++static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0)).size() == 2);
++static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[0].first == ^^TBase<char>);
++static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[0].second == ^^{ (T()) });
++static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[1].first == ^^Base);
 +// DECIDED: a delegation in a class template gives the class until the
 +// constructor's definition has been instantiated, the target after that.
 +static_assert(inits(ctor(^^Box<long>, ^^int, 1))[0].first == ^^Box<long>);
