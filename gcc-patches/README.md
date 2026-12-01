@@ -15,5 +15,6 @@ Base: `gcc-mirror/gcc` commit `871ec62eab32d9d079279b95aa308c837b3a3c95` (snapsh
 | `merged-m1-m4.diff` | the base commit | One combined diff of the mainline at `c082a3d789d` (M1 to M5: literals, library, queued and immediate injection, raw-token macros). The current state of the mainline |
 | `x1-token-reflections.diff` | the M2 tip `f58c3b165be` (patch 12 of `token-injection/`) | X1 at `ead81594451`: function body as a reflection, `body_tokens_of`, `member_initializers_of`; not yet merged into the mainline |
 | `x5-splice-ctor-dtor.diff` | the merged tree at `d4c4835dc4a` (`merged-m1-m2-m3.diff`) | X5: splicing constructors and destructors, `-fsplice-ctor-dtor`; not yet merged into the mainline |
+| `m10-declaration-cloning.diff` | the mainline at `c082a3d789d` (`merged-m1-m4.diff`) | M10 declaration cloning at `12efeeebd79`; not yet merged into the mainline |
 
 Apply a series with `git am <directory>/*.patch`.

@@ -1,0 +1,2993 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index 66be25af053..06068741dc6 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -861,3 +861,237 @@ All three are compiler builtins behind `<meta>` functions.
+   independent of how the macro was found.
+ - `cur_consteval_block` tells any builtin whether it runs inside a
+   `consteval` block that is being parsed, and with which parser.
++
++
++## M10: declaration cloning (P4380R1 §2.7 to §2.9)
++
++Flag: `-ftoken-injection`. The paper gives the API (§4.1) and three
++examples and no wording; everything below that is not in the API listing
++is a decision of this implementation.
++
++### What exists
++
++| Construct | Status |
++|---|---|
++| `clone_naming`, `template_list_options`, `argument_list_options` | aggregates in `<meta>`, the paper's members and defaults |
++| `declaration_of(info, clone_naming = {})` | a declaration description of a function, a function template or any other template |
++| `is_declaration_spec(info)` | true exactly for descriptions |
++| `make_override(info)`, `make_noexcept(info)` | a new description with the transformation added |
++| `\(d)` | the tokens of the declaration head; the user writes `\(d) { body }` or `\(d);` |
++| `template_parameter_list_for(d, {.defaults})` | `class T0, size_t T1, class... T2` |
++| `template_argument_list_for(d)` | `T0, T1, T2...` |
++| `argument_list_for(d, {.forward})` | `static_cast<decltype(p0)&&>(p0), p1...` or `p0, p1...` |
++| `forwarding_call_for(d, receiver, {.forward})` | the call of the source with the clone's parameters |
++
++Exit examples, all compiled and run by `check-g++`:
++`clone-exit-logging-vector.C` (the non-template `LoggingVectorInt` clones
++the 48 named member functions and member function templates of the real
++`std::vector<int>` and forwards each with `forwarding_call_for`; the
++paper's `main` unchanged), `clone-exit-mocking.C` (`MockCalculator`, the
++paper's §2.8 with `make_override`, `make_noexcept`, `argument_list_for`,
++default arguments), `clone-bindings-head.C` (§2.9: partial specializations
++of `std::tuple_size` / `std::tuple_element` injected into `std` from
++`template_parameter_list_for` / `template_argument_list_for` of a class
++template). The first two are not class templates and the third has no
++annotation hooks because M6 and M9 are not in this tree.
++
++One real output, for `std::vector<int>::insert(const_iterator, It, It)`
++(`stringize`; `^^X` is an entity token):
++
++    \(d):  template<class T0,class T1=^^std::_RequireInputIter<T0 > >constexpr
++           ^^std::vector<int>::iterator insert(^^std::vector<int>::const_iterator p0,T0 p1,T0 p2)
++    call:  ( impl).template insert<T0,T1 >(static_cast<decltype(p0)&& >(p0),
++           static_cast<decltype(p1)&& >(p1),static_cast<decltype(p2)&& >(p2))
++
++### Representation
++
++- A description is a `REFLECT_EXPR` of the new kind `REFLECT_DECL_SPEC`
++  (`cp-tree.h`). Its handle is a `TREE_VEC` of five: the `FUNCTION_DECL` or
++  `TEMPLATE_DECL` (`DECL_SPEC_DECL`), the replacement name as a `TOKEN_SEQ`
++  or null (`DECL_SPEC_NAME`), the two prefixes as identifiers
++  (`DECL_SPEC_TPREFIX`, `DECL_SPEC_PPREFIX`) and the transformations as an
++  `INTEGER_CST` (`DECL_SPEC_FLAGS`: 1 override, 2 noexcept).
++- **Nothing is cloned when the description is made.** Every fragment is
++  built from the source's trees when it is asked for, by `struct
++  decl_cloner` in `parser.cc` (it needs `cp_token`). The description is a
++  value: `make_override` copies the vector and sets a bit.
++- The kind was added next to `REFLECT_TOKENS` everywhere that one is
++  special: `compare_reflections` (`decl_specs_equal_p`),
++  `display_string_of` and `%E` (`<declaration description of f(int)>`),
++  mangling (`sorry`), visibility (TU-local), `cp_walk_subtrees` (opaque),
++  the template argument hash, `tsubst_expr` (returned unchanged),
++  `value_dependent_expression_p` (never dependent).
++- No new builtin function: three new operations of `__builtin_token_seq`
++  (7 `declaration_of`, 8 the transformations, 9 the four fragments) and
++  one of `__builtin_token_query` (4 `is_declaration_spec`).
++  `\(d)` needs nothing in `<meta>`: `__interp` already sends every `info`
++  to `__builtin_token_seq(1, r)`, which now returns the head when `r` is a
++  description instead of one entity token.
++- `for_each_template_parm` (`pt.cc`) is no longer `static`.
++
++### What the head is made of
++
++In this order: `template < parameters >`, `requires ( C )` for the
++template-head constraints, `static`, `consteval` or `constexpr`,
++`explicit`, the return type (not for constructors and conversion
++functions), the name, `( parameters )`, cv-qualifiers, ref-qualifier,
++`noexcept` (only after `make_noexcept`), `override` (only after
++`make_override`), `requires ( C )` for a trailing requires-clause of a
++template. No body, no `;`.
++
++- **Types.** A type that does not depend on a template parameter is one
++  entity token (the M3 `CPP_PREPARSED_EXPR` holding the reflection of the
++  type), so it means the same wherever the clone lands, private member
++  types included. A dependent type is written out with the clone's
++  parameter names where its structure is simple: the clone's own template
++  parameters, cv-qualifiers, `*`, `&`, `&&`, pack expansions, `typename
++  T0::a::b`, `auto` / `decltype(auto)`, `TT<args>` for a template template
++  parameter, specializations of namespace-scope class templates and alias
++  template specializations (entity token of the template, then the
++  arguments). Every other dependent type (arrays and functions of
++  dependent types, `decltype(expr)`, members of dependent class template
++  specializations by `TEMPLATE_ID`, templates nested in dependent classes)
++  is one entity token holding the dependent type itself.
++- **Expressions** (default arguments, default template arguments that are
++  not types, constraint-expressions, constant template arguments inside a
++  dependent type) have no token form, the tokens are gone after parsing.
++  A reference to a constant template parameter of the clone is its name;
++  an empty or simple braced-init-list is written with braces; everything
++  else is one `CPP_PREPARSED_EXPR` token holding the expression tree
++  (the parser reads it as a finished primary-expression).
++- **What a dependent tree in a token means.** GCC identifies a template
++  parameter by level and index, not by declaration, so a dependent type or
++  expression of the source means the clone's parameters *when the clone's
++  template parameter list is at the same depth as the source's*: a
++  namespace-scope function template cloned at namespace scope or into a
++  non-template class, a member template of a class template
++  *specialization* (levels are reduced by the partial instantiation)
++  cloned into a non-template class. This is what makes dependent default
++  arguments, `decltype(t + u)` return types (which even name the source's
++  parameters) and constraints work today (`clone-dependent.C`). Cloned
++  into a class template (M6, `sorry` today) the levels would be off by
++  one; that case needs a `tsubst` of those trees with a level shift, or
++  token ranges kept at parse time.
++- **Members of a class template specialization.** Default arguments are
++  instantiated on demand in GCC: the head calls `tsubst_default_argument`
++  for a non-template member, and substitutes the enclosing arguments
++  (`processing_template_decl` raised) for a member template. Constraints
++  of a member template are kept in terms of the most general template:
++  they are substituted the same way (`tsubst_constraint`) and then
++  unshared, because atomic constraints are identified by the address of
++  their expression and sharing the source's expression tripped an
++  assertion in `parameter_mapping_equivalent_p`.
++- **Parameter names**: `p0`, `p1`, ... in declaration order; an explicit
++  object parameter is `this T p0` and counts. **Template parameter
++  names**: `T0`, `T1`, ... for the innermost list, unnamed ones included.
++  A constrained parameter (`std::integral I`) becomes `class T0` plus the
++  constraint in the `requires` after the template head (GCC folds
++  type-constraints into `TEMPLATE_PARMS_CONSTRAINTS`).
++- **Name.** `clone_naming::name` if not empty, spliced as it is; else the
++  source's identifier, `operator` plus the operator's tokens, or
++  `operator` plus the type for a conversion function.
++
++### Decisions (the paper is silent on each)
++
++1. **Decl-specifiers are part of the head**: `static`, `constexpr` /
++   `consteval`, `explicit`. So a clone of a `constexpr` function is
++   `constexpr` (all of `std::vector`), and `constexpr \(d)` on such a
++   source is the error "duplicate 'constexpr'". `virtual`, `inline`,
++   `friend` and attributes are not cloned. Nothing can be written before
++   `\(d)` when the source is a template (the head starts with
++   `template<...>`). The drafts wrote `constexpr \(d)` everywhere; changed
++   there.
++2. **noexcept is stripped**, also `noexcept(expr)`, as §2.8 says;
++   `make_noexcept` gives the unconditional form, also on templates. The
++   paper calls this an open question.
++3. **Errors, not exceptions.** Every misuse (`declaration_of` of
++   something else, `make_override` on a template or a non-member, a
++   fragment function on a non-description, a non-terminal pack in
++   `template_argument_list_for`) is an error at the user's call and makes
++   the evaluation non-constant. The other `<meta>` functions throw
++   `std::meta::exception`; these are builtins of the token family, which
++   never did.
++4. **What `declaration_of` accepts**: any function except a destructor
++   (constructors, operators, conversion functions, static and explicit
++   object member functions, free functions), function templates, and any
++   other template (class, alias, variable template, concept) for the two
++   template lists. `\(d)` of a non-function template is an error; a
++   constructor needs `clone_naming::name` (it is then a constructor of the
++   class it is injected into if the name is that class).
++5. **Equality** is structural: same source, same name tokens, same
++   prefixes, same transformations. `declaration_of(^^f) ==
++   declaration_of(^^f)`. A description is not a function, type or
++   template for any other query.
++6. **`make_override`** needs an implicit object member function that is
++   not a template; whether it overrides anything is checked where the
++   clone is injected ("marked 'override', but does not override").
++   Applying it twice is the same as once. `final` and `virtual` of the
++   source are not carried over.
++7. **`forwarding_call_for` on a member function**:
++   `static_cast<cv C ref>(receiver).name(args)` where `C` is the *source's
++   class* (an entity token) and `cv`/`ref` the member's qualifiers; no
++   cast (`(receiver).name(args)`) when the member has neither. The cast is
++   what makes each clone call the overload it was cloned from (`get()` /
++   `get() const`, `&` / `&&`). Consequence: the receiver has to be a `C`
++   or derived from it; duck typing on another class works only for
++   unqualified members.
++8. **The name in the call is the source's**, looked up as a member by
++   identifier (so overload resolution runs again among the source class's
++   overloads with the clone's parameter types), never
++   `clone_naming::name`. Operators are called as `.operator+=(args)`,
++   conversion functions as `.operator T()`.
++9. **Explicit template arguments in the call** ("which, if any, must be
++   provided explicitly?"): the leading template parameters up to the last
++   one that cannot be deduced from the function parameters (computed with
++   `for_each_template_parm` on the parameter types, non-deduced contexts
++   excluded); a trailing pack and deducible parameters after that point
++   are left to deduction; a parameter with a default argument that is not
++   deducible is passed (the clone may have been called with another
++   argument). `.template name<T0, T1>(...)` is written only when there is
++   at least one. Passing all of them was tried first and is wrong with
++   `{.forward = false}`: `T0` of `f(T0&&)` pinned to `int` cannot bind the
++   lvalue `p0`. A conversion function template gets none.
++10. **Static member functions**: `C::name(args)`, the receiver is not
++    used. **Free functions and function templates**: the entity token of
++    the function or template (`[: f :](args)`, `template [: t :]<T0>(args)`),
++    the receiver is not used. **Explicit object member functions**:
++    `(receiver).name(args)` without a cast and without `p0`; the clone's
++    body has no `this`, so the receiver is written with `p0`
++    (`^^{ p0.impl }`). **Constructors**: an error; use
++    `argument_list_for` in a mem-initializer.
++11. **`argument_list_for`** never lists an explicit object parameter. A
++    C variadic `...` is cloned in the head and absent from the list (it
++    cannot be forwarded).
++12. **Forwarding** is `static_cast<decltype(p)&&>(p)` for every parameter,
++    by-value ones included (they are moved), as §4.1 writes it.
++13. **`template_parameter_list_for` on a non-template** is the empty
++    sequence, `template_argument_list_for` too. With `{.defaults = false}`
++    no default argument is written (needed for partial specializations).
++    Constraints of the template are not in the list (they are in `\(d)`).
++14. **`clone_naming::name` is not checked.** Any tokens; what is not a
++    declarator-id fails where the clone is injected. `operator()` works.
++15. **Where a head may be injected** is not restricted: member function
++    into a namespace (`void f(int)`), free function into a class.
++    Qualifiers that make no sense there are the ordinary errors.
++16. **Locations.** All tokens of a fragment have the location of the
++    user's call that made it (the `\(d)` or the `forwarding_call_for(...)`),
++    so errors in a head point at the interpolation; the tokens of
++    `clone_naming::name` keep theirs.
++17. **Trailing requires-clause of a non-template member** (`void f()
++    requires C<T>` in a class template) is dropped: the clone would be a
++    non-templated function, where a requires-clause is ill-formed.
++
++### Adaptation of the draft tests
++
++13 drafts from `tests-draft/m10`, now `clone-*.C`, plus `clone-more.C`
++and `clone-dependent.C` written here. Changed: the two exit examples are
++non-template classes (M6); `clone-bindings-head.C` calls the hook from a
++`consteval` block and writes the injected member by hand (M9);
++`try`/`catch` of `std::meta::exception` became `dg-error` at the call
++(decision 3); `constexpr \(d)` (decision 1); "two descriptions are
++distinct" became structural equality (decision 5); the explicit object
++parameter is `p0` (so `argument_list_for` gives `p1`); the invented
++`template_parameters_of` was replaced; a template template argument that
++never matched was replaced; `dg-error` lines moved to where the tokens
++were made (decision 16). Negative tests prune the "in token sequence
++injected here" lines.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index e0285345b67..914e39415f5 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -397,3 +397,87 @@ above.
+     lookup**: with `-fproc-macro`, `x !(y)` where `x` is a variable is now
+     the error "'x' is not a macro" (it was never valid C++ in statement
+     or expression start, but the message is new).
++
++## M10: declaration cloning
++
++61. **Dependent expressions and complex dependent types are carried as
++    trees, valid at one template depth only** (IMPLEMENTATION_NOTES M10,
++    "What a dependent tree in a token means"). A clone of a function
++    template injected where its template parameter list is deeper or
++    shallower than the source's (into a class template: M6) would bind
++    dependent default arguments, constraints, `decltype`, array and
++    function types to the wrong parameters or ICE in `tsubst`. Nothing
++    checks the depth. Members of a class template *pattern* cannot be
++    reached at all (no reflection of them outside the template).
++
++62. **`stringize` of a head does not show the clone's names inside tree
++    tokens**: a constraint prints as `requires(__container_compatible_range<_Rg, int>)`,
++    a dependent default as `T()`, with the source's parameter names, and
++    names lose their qualification. A string default argument prints
++    without quotes. The tokens are right; the text is not re-lexable.
++
++63. **noexcept is always stripped**; `make_noexcept` cannot restore a
++    conditional `noexcept(expr)`.
++
++64. **Constraints.** A trailing requires-clause of a non-template member
++    is dropped (decision 17). A type-constraint on a template parameter
++    becomes a requires-clause after the template head, which is
++    equivalent for satisfaction but not the same declaration for
++    redeclaration matching or subsumption ordering against the source. A
++    constrained `auto` return type loses its constraint
++    (`auto`). `template_parameter_list_for` drops constraints.
++
++65. **Default arguments not cloned or cloned weakly.** A default argument
++    of a member function of a class that is still being defined
++    (`DEFERRED_PARSE`) is silently left out. Default arguments are the
++    source's expression tree: no access check and no name lookup happen
++    again (intended), but the tree is shared with the source function,
++    and a braced-init-list with designators loses them. A lambda in a
++    default argument was not tried.
++
++66. **Template parameters.** The parameters of a template template
++    parameter are written without names and without defaults; a type in
++    them that depends on another parameter of the same inner list is a
++    tree. The type of a constant template parameter loses its typedef
++    name (`std::size_t N` is `long unsigned int T1`). Only the innermost
++    template parameter list is cloned.
++
++67. **`forwarding_call_for` limits**: the receiver must be of the source's
++    class when the member is cv- or ref-qualified (decision 7); a
++    template whose non-deducible parameter comes after a pack gets no
++    explicit template arguments (the call then fails to deduce); with
++    `{.forward = false}` an explicitly passed parameter that is also the
++    `T` of a forwarding reference `T&&` cannot bind; C variadic arguments
++    are not forwarded; a constructor is an error; the call does overload
++    resolution by name again instead of naming the source function, so a
++    better match among the source class's overloads would win (not seen:
++    the clone's parameter types are the source's).
++
++68. **Not cloned**: destructors (error), attributes, `virtual`, `inline`,
++    `friend`, `final`, contracts, explicit(bool) conditions (`explicit`
++    is all or nothing), deduction guides, lambdas. A function with a
++    deduced return type that has not been deduced clones as `auto`; once
++    deduced, as the deduced type.
++
++69. **Misuse is a hard error, not `std::meta::exception`** (decision 3),
++    and several messages name the builtin (`'__builtin_token_seq':
++    argument is not a declaration description`). Splicing a description
++    says "cannot use a data member specification in a splice expression".
++
++70. **Descriptions are not mangled or streamed** (`sorry` as a template
++    argument, like token sequences), and are not in `std.cc.in`.
++
++71. **Nothing can precede `\(d)` for a template**, and `constexpr \(d)`
++    is a duplicate-specifier error when the source is already `constexpr`
++    (decision 1); there is no way to ask for the head without its
++    decl-specifiers or without its template head.
++
++72. **Explicit template arguments of member calls always use
++    `.template`**, and the member is found by the source's name in the
++    receiver's class: if the receiver's class is derived and hides the
++    name, the hiding function is called.
++
++73. **Not tested**: clones under GC stress, in modules, of functions with
++    C linkage, of coroutines, of members of unions or local classes, of
++    function templates with a template-head on an outer class (member of
++    a member template).
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index ccbc963a69f..1c396746447 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -1984,12 +1984,29 @@ enum reflect_kind : addr_space_t {
+   REFLECT_ANNOTATION,
+   /* The reflection is a P3294 token sequence; the handle is a
+      TOKEN_SEQ.  */
+-  REFLECT_TOKENS
++  REFLECT_TOKENS,
++  /* M10: the reflection is a P4380R1 declaration description; the handle
++     is a TREE_VEC, see DECL_SPEC_DECL.  */
++  REFLECT_DECL_SPEC
+ };
+ 
+ /* True if NODE is a REFLECT_EXPR holding a token sequence.  */
+ #define REFLECT_TOKENS_P(NODE)   (REFLECT_EXPR_P (NODE) && REFLECT_EXPR_KIND (NODE) == REFLECT_TOKENS)
+ 
++/* True if NODE is a REFLECT_EXPR holding a declaration description.  */
++#define REFLECT_DECL_SPEC_P(NODE)   (REFLECT_EXPR_P (NODE) && REFLECT_EXPR_KIND (NODE) == REFLECT_DECL_SPEC)
++
++/* The handle V of a declaration description: the FUNCTION_DECL or
++   TEMPLATE_DECL it clones, the replacement name (a TOKEN_SEQ or null),
++   the prefixes of the names of template parameters and parameters
++   (IDENTIFIER_NODEs) and the transformations (an INTEGER_CST: 1 override,
++   2 noexcept).  */
++#define DECL_SPEC_DECL(V)	TREE_VEC_ELT (V, 0)
++#define DECL_SPEC_NAME(V)	TREE_VEC_ELT (V, 1)
++#define DECL_SPEC_TPREFIX(V)	TREE_VEC_ELT (V, 2)
++#define DECL_SPEC_PPREFIX(V)	TREE_VEC_ELT (V, 3)
++#define DECL_SPEC_FLAGS(V)	TREE_VEC_ELT (V, 4)
++
+ /* The reflect_kind of a REFLECT_EXPR.  */
+ #define REFLECT_EXPR_KIND(NODE) \
+   (static_cast<reflect_kind> \
+@@ -8272,6 +8289,9 @@ extern bool check_default_tmpl_args             (tree, tree, bool, bool, int);
+ extern tree push_template_decl			(tree, bool is_friend = false);
+ extern tree add_inherited_template_parms	(tree, tree);
+ extern void template_parm_level_and_index	(tree, int*, int*);
++extern tree for_each_template_parm (tree, int (*) (tree, void *), void *,
++				    hash_set<tree> *, bool,
++				    int (*) (tree, void *) = NULL);
+ extern bool redeclare_class_template		(tree, tree, tree);
+ extern tree adjust_type_for_entering_scope	(tree);
+ extern tree lookup_template_class		(tree, tree, tree, tree,
+@@ -9620,6 +9640,7 @@ extern tree cxx_eval_token_seq_expr (const constexpr_ctx *, tree, bool *,
+ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
+ 				    bool *, tree *);
+ extern bool token_seqs_equal_p (tree, tree);
++extern bool decl_specs_equal_p (tree, tree);
+ extern tree token_seq_of_value (tree);
+ extern location_t token_seq_location (tree);
+ /* In reflect.cc.  */
+diff --git a/gcc/cp/decl2.cc b/gcc/cp/decl2.cc
+index c87883f412e..a1789c72008 100644
+--- a/gcc/cp/decl2.cc
++++ b/gcc/cp/decl2.cc
+@@ -3148,6 +3148,7 @@ min_vis_expr_r (tree *tp, int *walk_subtrees, void *data)
+ 	  break;
+ 	case REFLECT_ANNOTATION:
+ 	case REFLECT_TOKENS:
++	case REFLECT_DECL_SPEC:
+ 	  /* Annotations are always local to the TU.  */
+ 	  tpvis = VISIBILITY_ANON;
+ 	  *walk_subtrees = 0;
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index 55952e61eaf..023b962b2c3 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -3357,6 +3357,11 @@ dump_expr (cxx_pretty_printer *pp, tree t, int flags)
+ 	bool any;
+ 	switch (REFLECT_EXPR_KIND (t))
+ 	  {
++	  case REFLECT_DECL_SPEC:
++	    pp_string (pp, "<declaration description of ");
++	    dump_decl (pp, DECL_SPEC_DECL (h), flags);
++	    pp_string (pp, ">");
++	    break;
+ 	  case REFLECT_TOKENS:
+ 	    pp_string (pp, "^^{ ");
+ 	    print_token_seq (pp, h);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 1d47e2ecbd1..2aac6a11e8d 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -12092,6 +12092,670 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+   return 2;
+ }
+ 
++/* M10: declaration cloning (P4380R1 2.7 to 2.9).
++
++   A declaration description is a REFLECT_EXPR of kind REFLECT_DECL_SPEC
++   whose handle is a TREE_VEC (DECL_SPEC_DECL and so on).  Nothing is
++   cloned when the description is made: the tokens of the declaration
++   head, of the lists and of the forwarding call are built from the trees
++   of the source declaration each time they are asked for.  */
++
++/* Return true if the handles A and B of two declaration descriptions
++   describe the same clone.  */
++
++bool
++decl_specs_equal_p (tree a, tree b)
++{
++  if (a == b)
++    return true;
++  tree na = DECL_SPEC_NAME (a), nb = DECL_SPEC_NAME (b);
++  return (DECL_SPEC_DECL (a) == DECL_SPEC_DECL (b)
++	  && (na == nb || (na && nb && token_seqs_equal_p (na, nb)))
++	  && DECL_SPEC_TPREFIX (a) == DECL_SPEC_TPREFIX (b)
++	  && DECL_SPEC_PPREFIX (a) == DECL_SPEC_PPREFIX (b)
++	  && tree_int_cst_equal (DECL_SPEC_FLAGS (a), DECL_SPEC_FLAGS (b)));
++}
++
++/* Builds the tokens of the fragments of a declaration description.  */
++
++struct decl_cloner
++{
++  location_t loc;
++  /* The handle of the description.  */
++  tree spec;
++  /* The tokens made so far.  */
++  vec<cp_token, va_gc> *dst = NULL;
++  /* The template cloned, or null.  */
++  tree tmpl = NULL_TREE;
++  /* The function cloned (the pattern of TMPL), or null for a template
++     that is not a function template.  */
++  tree fn = NULL_TREE;
++  /* The innermost template parameters of TMPL and their level.  */
++  tree tparms = NULL_TREE;
++  int level = 0;
++
++  decl_cloner (location_t l, tree s) : loc (l), spec (s)
++  {
++    tree d = DECL_SPEC_DECL (s);
++    if (TREE_CODE (d) == TEMPLATE_DECL)
++      {
++	tmpl = d;
++	tparms = INNERMOST_TEMPLATE_PARMS (DECL_TEMPLATE_PARMS (d));
++	level = TMPL_PARMS_DEPTH (DECL_TEMPLATE_PARMS (d));
++	d = DECL_TEMPLATE_RESULT (d);
++      }
++    if (TREE_CODE (d) == FUNCTION_DECL)
++      fn = d;
++  }
++
++  HOST_WIDE_INT flags () { return tree_to_shwi (DECL_SPEC_FLAGS (spec)); }
++
++  void punct (cpp_ttype t)
++  {
++    cp_token k = make_blank_token (loc);
++    k.type = t;
++    if (t == CPP_GREATER)
++      k.flags |= PREV_WHITE;
++    vec_safe_push (dst, k);
++  }
++
++  void kw (enum rid r)
++  {
++    cp_token k = make_blank_token (loc);
++    k.type = CPP_KEYWORD;
++    k.keyword = r;
++    k.u.value = ridpointers[r];
++    vec_safe_push (dst, k);
++  }
++
++  void ident (tree id)
++  {
++    cp_token k = make_blank_token (loc);
++    k.type = CPP_NAME;
++    k.u.value = id;
++    vec_safe_push (dst, k);
++  }
++
++  /* The name PREFIX followed by I.  */
++  void numbered (tree prefix, int i)
++  {
++    std::string s = IDENTIFIER_POINTER (prefix);
++    s += std::to_string (i);
++    ident (get_identifier (s.c_str ()));
++  }
++
++  void tparm_name (int i) { numbered (DECL_SPEC_TPREFIX (spec), i); }
++  void parm_name (int i) { numbered (DECL_SPEC_PPREFIX (spec), i); }
++
++  /* One token that stands for the entity T.  */
++  void entity (tree t)
++  {
++    cp_token k = make_blank_token (loc);
++    k.type = CPP_PREPARSED_EXPR;
++    k.u.value = build1_loc (loc, REFLECT_EXPR, meta_info_type_node, t);
++    SET_REFLECT_EXPR_KIND (k.u.value, REFLECT_UNDEF);
++    TREE_CONSTANT (k.u.value) = true;
++    TREE_READONLY (k.u.value) = true;
++    vec_safe_push (dst, k);
++  }
++
++  /* The expression E.  A constant template parameter of the clone is its
++     name; a braced-init-list is written out; anything else is one token
++     holding the tree, which means the same wherever it is parsed if it
++     is not dependent, and otherwise only in a template whose parameter
++     lists have the depth of the source's.  */
++  void expr (tree e)
++  {
++    tree s = e;
++    STRIP_ANY_LOCATION_WRAPPER (s);
++    if (TREE_CODE (s) == TEMPLATE_PARM_INDEX
++	&& TEMPLATE_PARM_LEVEL (s) == level)
++      {
++	tparm_name (TEMPLATE_PARM_IDX (s));
++	return;
++      }
++    if (BRACE_ENCLOSED_INITIALIZER_P (s))
++      {
++	punct (CPP_OPEN_BRACE);
++	unsigned i;
++	tree v;
++	FOR_EACH_CONSTRUCTOR_VALUE (CONSTRUCTOR_ELTS (s), i, v)
++	  {
++	    if (i)
++	      punct (CPP_COMMA);
++	    expr (v);
++	  }
++	punct (CPP_CLOSE_BRACE);
++	return;
++      }
++    cp_token k = make_blank_token (loc);
++    k.type = CPP_PREPARSED_EXPR;
++    k.u.value = e;
++    vec_safe_push (dst, k);
++  }
++
++  void quals (int q)
++  {
++    if (q & TYPE_QUAL_CONST)
++      kw (RID_CONST);
++    if (q & TYPE_QUAL_VOLATILE)
++      kw (RID_VOLATILE);
++  }
++
++  /* The nested-name-specifier (without the ::) that names the type T.  */
++  void scope (tree t)
++  {
++    if (TREE_CODE (t) == TYPENAME_TYPE
++	&& identifier_p (TYPENAME_TYPE_FULLNAME (t)))
++      {
++	scope (TYPE_CONTEXT (t));
++	punct (CPP_SCOPE);
++	ident (TYPENAME_TYPE_FULLNAME (t));
++      }
++    else
++      type (t);
++  }
++
++  /* The type T.  A type that does not depend on a template parameter is
++     one entity token.  A dependent type is spelled with the names of the
++     clone's template parameters where its structure is simple; otherwise
++     it is one entity token, too (see expr for what that means).  */
++  void type (tree t)
++  {
++    if (!uses_template_parms (t))
++      {
++	entity (t);
++	return;
++      }
++    int q = cp_type_quals (t);
++    if (is_auto (t))
++      {
++	if (AUTO_IS_DECLTYPE (t))
++	  {
++	    kw (RID_DECLTYPE);
++	    punct (CPP_OPEN_PAREN);
++	    kw (RID_AUTO);
++	    punct (CPP_CLOSE_PAREN);
++	  }
++	else
++	  kw (RID_AUTO);
++	quals (q);
++	return;
++      }
++    if (tree a = alias_template_specialization_p (t, nt_opaque))
++      {
++	tree ti = TYPE_ALIAS_TEMPLATE_INFO (a);
++	if (TMPL_ARGS_DEPTH (TI_ARGS (ti)) == 1
++	    || !uses_template_parms (outer_template_args (TI_TEMPLATE (ti))))
++	  {
++	    entity (TI_TEMPLATE (ti));
++	    targs (INNERMOST_TEMPLATE_ARGS (TI_ARGS (ti)));
++	    return;
++	  }
++      }
++    switch (TREE_CODE (t))
++      {
++      case TEMPLATE_TYPE_PARM:
++      case TEMPLATE_TEMPLATE_PARM:
++	if (TEMPLATE_TYPE_LEVEL (t) == level)
++	  {
++	    tparm_name (TEMPLATE_TYPE_IDX (t));
++	    quals (q);
++	    return;
++	  }
++	break;
++
++      case BOUND_TEMPLATE_TEMPLATE_PARM:
++	if (TEMPLATE_TYPE_LEVEL (t) == level)
++	  {
++	    tparm_name (TEMPLATE_TYPE_IDX (t));
++	    targs (TYPE_TI_ARGS (t));
++	    quals (q);
++	    return;
++	  }
++	break;
++
++      case POINTER_TYPE:
++      case REFERENCE_TYPE:
++	if (TREE_CODE (TREE_TYPE (t)) == FUNCTION_TYPE
++	    || TREE_CODE (TREE_TYPE (t)) == METHOD_TYPE
++	    || TREE_CODE (TREE_TYPE (t)) == ARRAY_TYPE)
++	  break;
++	type (TREE_TYPE (t));
++	if (TREE_CODE (t) == POINTER_TYPE)
++	  punct (CPP_MULT);
++	else
++	  punct (TYPE_REF_IS_RVALUE (t) ? CPP_AND_AND : CPP_AND);
++	quals (q);
++	return;
++
++      case TYPE_PACK_EXPANSION:
++	type (PACK_EXPANSION_PATTERN (t));
++	punct (CPP_ELLIPSIS);
++	return;
++
++      case TYPENAME_TYPE:
++	if (identifier_p (TYPENAME_TYPE_FULLNAME (t)))
++	  {
++	    kw (RID_TYPENAME);
++	    scope (t);
++	    quals (q);
++	    return;
++	  }
++	break;
++
++      case RECORD_TYPE:
++      case UNION_TYPE:
++	if (CLASSTYPE_TEMPLATE_INFO (t)
++	    && PRIMARY_TEMPLATE_P (CLASSTYPE_TI_TEMPLATE (t))
++	    && TMPL_ARGS_DEPTH (CLASSTYPE_TI_ARGS (t)) == 1)
++	  {
++	    entity (CLASSTYPE_TI_TEMPLATE (t));
++	    targs (CLASSTYPE_TI_ARGS (t));
++	    quals (q);
++	    return;
++	  }
++	break;
++
++      default:
++	break;
++      }
++    entity (t);
++  }
++
++  /* The template argument A; FIRST is false if a comma is needed.  */
++  void targ (tree a, bool &first)
++  {
++    if (ARGUMENT_PACK_P (a))
++      {
++	tree v = ARGUMENT_PACK_ARGS (a);
++	for (int i = 0; i < TREE_VEC_LENGTH (v); ++i)
++	  targ (TREE_VEC_ELT (v, i), first);
++	return;
++      }
++    if (!first)
++      punct (CPP_COMMA);
++    first = false;
++    if (TYPE_P (a))
++      type (a);
++    else if (TREE_CODE (a) == TEMPLATE_DECL)
++      {
++	if (DECL_TEMPLATE_TEMPLATE_PARM_P (a))
++	  type (TREE_TYPE (a));
++	else
++	  entity (a);
++      }
++    else if (TREE_CODE (a) == EXPR_PACK_EXPANSION)
++      {
++	expr (PACK_EXPANSION_PATTERN (a));
++	punct (CPP_ELLIPSIS);
++      }
++    else
++      expr (a);
++  }
++
++  /* < ARGS >  */
++  void targs (tree args)
++  {
++    punct (CPP_LESS);
++    bool first = true;
++    for (int i = 0; i < TREE_VEC_LENGTH (args); ++i)
++      targ (TREE_VEC_ELT (args, i), first);
++    punct (CPP_GREATER);
++  }
++
++  static bool tparm_pack_p (tree parm)
++  {
++    if (TREE_CODE (parm) == PARM_DECL)
++      return TEMPLATE_PARM_PARAMETER_PACK (DECL_INITIAL (parm));
++    return TEMPLATE_TYPE_PARAMETER_PACK (TREE_TYPE (parm));
++  }
++
++  /* The template parameters PARMS, without the angle brackets.  */
++  void tparm_list (tree parms, bool named, bool defaults)
++  {
++    for (int i = 0; i < TREE_VEC_LENGTH (parms); ++i)
++      {
++	if (i)
++	  punct (CPP_COMMA);
++	tree parm = TREE_VALUE (TREE_VEC_ELT (parms, i));
++	tree def = TREE_PURPOSE (TREE_VEC_ELT (parms, i));
++	bool pack = tparm_pack_p (parm);
++	if (TREE_CODE (parm) == PARM_DECL)
++	  {
++	    tree t = TREE_TYPE (parm);
++	    if (TREE_CODE (t) == TYPE_PACK_EXPANSION)
++	      t = PACK_EXPANSION_PATTERN (t);
++	    type (t);
++	  }
++	else
++	  {
++	    if (TREE_CODE (parm) == TEMPLATE_DECL)
++	      {
++		kw (RID_TEMPLATE);
++		punct (CPP_LESS);
++		tparm_list (DECL_INNERMOST_TEMPLATE_PARMS (parm), false,
++			    false);
++		punct (CPP_GREATER);
++	      }
++	    kw (RID_CLASS);
++	  }
++	if (pack)
++	  punct (CPP_ELLIPSIS);
++	if (named)
++	  tparm_name (i);
++	if (defaults && def)
++	  {
++	    punct (CPP_EQ);
++	    bool first = true;
++	    targ (def, first);
++	  }
++      }
++  }
++
++  /* T0, T1, T2... for the first N template parameters.  Returns false if
++     a pack is not the last of them.  */
++  bool targ_list (int n)
++  {
++    for (int i = 0; i < n; ++i)
++      {
++	if (i)
++	  punct (CPP_COMMA);
++	tparm_name (i);
++	if (tparm_pack_p (TREE_VALUE (TREE_VEC_ELT (tparms, i))))
++	  {
++	    if (i + 1 < n)
++	      return false;
++	    punct (CPP_ELLIPSIS);
++	  }
++      }
++    return true;
++  }
++
++  struct deducible_data
++  {
++    int level;
++    auto_vec<bool> seen;
++  };
++
++  /* Called via for_each_template_parm for a template parameter T that
++     deduction from the function parameters reaches.  */
++  static int mark_deducible (tree t, void *data)
++  {
++    deducible_data *d = (deducible_data *) data;
++    int level, idx;
++    template_parm_level_and_index (t, &level, &idx);
++    if (level == d->level && idx < (int) d->seen.length ())
++      d->seen[idx] = true;
++    return 0;
++  }
++
++  /* The number of leading template arguments that a call of the source
++     has to give explicitly: up to the last template parameter that cannot
++     be deduced from the function arguments (one with a default argument
++     too: the clone may have been given another argument).
++     Zero also if those cannot be written (a pack before the last).  */
++  int explicit_targs ()
++  {
++    if (!tmpl || DECL_CONV_FN_P (fn))
++      return 0;
++    int n = TREE_VEC_LENGTH (tparms);
++    deducible_data d;
++    d.level = level;
++    d.seen.safe_grow_cleared (n);
++    for (tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
++	 args && args != void_list_node; args = TREE_CHAIN (args))
++      for_each_template_parm (TREE_VALUE (args), mark_deducible, &d, NULL,
++			      /*include_nondeduced_p=*/false);
++    int k = 0;
++    for (int i = 0; i < n; ++i)
++      if (!d.seen[i]
++	  && !tparm_pack_p (TREE_VALUE (TREE_VEC_ELT (tparms, i))))
++	k = i + 1;
++    for (int i = 0; i < k; ++i)
++      if (tparm_pack_p (TREE_VALUE (TREE_VEC_ELT (tparms, i))))
++	return 0;
++    return k;
++  }
++
++  /* E is written in terms of the most general template of the source;
++     return it in terms of the source: fully substituted for a member of
++     a class template specialization, with the enclosing templates'
++     arguments substituted for a member template of one.  */
++  tree subst (tree e)
++  {
++    if (!tmpl)
++      {
++	if (DECL_TEMPLATE_INFO (fn))
++	  e = tsubst_expr (e, DECL_TI_ARGS (fn), tf_warning_or_error, fn);
++	return e;
++      }
++    if (tree outer = outer_template_args (tmpl))
++      {
++	++processing_template_decl;
++	e = tsubst_expr (e, outer, tf_warning_or_error, tmpl);
++	--processing_template_decl;
++      }
++    return e;
++  }
++
++  /* The same for the constraint-expression C of a template.  The result
++     shares no expression with C: atomic constraints are identified by
++     the address of their expression, and those of the clone are not
++     those of the source.  */
++  tree subst_reqs (tree c)
++  {
++    if (tree outer = outer_template_args (tmpl))
++      {
++	++processing_template_decl;
++	c = tsubst_constraint (c, outer, tf_warning_or_error, NULL_TREE);
++	--processing_template_decl;
++      }
++    return unshare_expr (c);
++  }
++
++  /* requires (C)  */
++  void requires_clause (tree c)
++  {
++    kw (RID_REQUIRES);
++    punct (CPP_OPEN_PAREN);
++    expr (c);
++    punct (CPP_CLOSE_PAREN);
++  }
++
++  /* The name the source function is declared with.  */
++  void source_name ()
++  {
++    if (DECL_CONV_FN_P (fn))
++      {
++	kw (RID_OPERATOR);
++	type (TREE_TYPE (TREE_TYPE (fn)));
++      }
++    else if (DECL_OVERLOADED_OPERATOR_P (fn))
++      lex_text_into_tokens (loc, IDENTIFIER_POINTER (DECL_NAME (fn)), dst);
++    else
++      ident (DECL_NAME (fn));
++  }
++
++  /* The declaration head.  Returns a message if there is none.  */
++  const char *head ()
++  {
++    if (!fn)
++      return "the description of a template that is not a function "
++	     "template has no declaration to interpolate";
++    tree name = DECL_SPEC_NAME (spec);
++    if (name && vec_safe_is_empty (TOKEN_SEQ_TOKENS (name)))
++      name = NULL_TREE;
++    if (DECL_CONSTRUCTOR_P (fn) && !name)
++      return "the clone of a constructor needs a name";
++
++    if (tmpl)
++      {
++	kw (RID_TEMPLATE);
++	punct (CPP_LESS);
++	tparm_list (tparms, true, true);
++	punct (CPP_GREATER);
++	if (tree c = TEMPLATE_PARMS_CONSTRAINTS (DECL_TEMPLATE_PARMS (tmpl)))
++	  requires_clause (subst_reqs (c));
++      }
++    if (DECL_STATIC_FUNCTION_P (fn))
++      kw (RID_STATIC);
++    if (DECL_IMMEDIATE_FUNCTION_P (fn))
++      kw (RID_CONSTEVAL);
++    else if (DECL_DECLARED_CONSTEXPR_P (fn))
++      kw (RID_CONSTEXPR);
++    if (DECL_NONCONVERTING_P (fn))
++      kw (RID_EXPLICIT);
++
++    tree fntype = TREE_TYPE (fn);
++    if (!DECL_CONSTRUCTOR_P (fn) && !DECL_CONV_FN_P (fn))
++      type (TREE_TYPE (fntype));
++    if (name)
++      vec_safe_splice (dst, TOKEN_SEQ_TOKENS (name));
++    else
++      source_name ();
++
++    punct (CPP_OPEN_PAREN);
++    tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
++    int i = 0;
++    for (; args && args != void_list_node; args = TREE_CHAIN (args), ++i)
++      {
++	if (i)
++	  punct (CPP_COMMA);
++	if (i == 0 && DECL_XOBJ_MEMBER_FUNCTION_P (fn))
++	  kw (RID_THIS);
++	tree t = TREE_VALUE (args);
++	if (TREE_CODE (t) == TYPE_PACK_EXPANSION)
++	  {
++	    type (PACK_EXPANSION_PATTERN (t));
++	    punct (CPP_ELLIPSIS);
++	  }
++	else
++	  type (t);
++	parm_name (i);
++	tree d = TREE_PURPOSE (args);
++	if (d && TREE_CODE (d) != DEFERRED_PARSE)
++	  {
++	    if (!tmpl && DECL_TEMPLATE_INFO (fn))
++	      d = tsubst_default_argument (fn, i, t, d, tf_warning_or_error);
++	    else if (tmpl)
++	      d = subst (d);
++	    punct (CPP_EQ);
++	    expr (d);
++	  }
++      }
++    if (!args)
++      {
++	if (i)
++	  punct (CPP_COMMA);
++	punct (CPP_ELLIPSIS);
++      }
++    punct (CPP_CLOSE_PAREN);
++
++    if (TREE_CODE (fntype) == METHOD_TYPE)
++      quals (type_memfn_quals (fntype));
++    cp_ref_qualifier rq = type_memfn_rqual (fntype);
++    if (rq == REF_QUAL_LVALUE)
++      punct (CPP_AND);
++    else if (rq == REF_QUAL_RVALUE)
++      punct (CPP_AND_AND);
++    if (flags () & 2)
++      kw (RID_NOEXCEPT);
++    if (flags () & 1)
++      ident (get_identifier ("override"));
++    if (tmpl)
++      if (tree c = get_trailing_function_requirements (fn))
++	requires_clause (subst_reqs (c));
++    return NULL;
++  }
++
++  /* The clone's parameters as arguments of a call.  */
++  void arg_list (bool forward)
++  {
++    tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
++    bool first = true;
++    for (int i = 0; args && args != void_list_node;
++	 args = TREE_CHAIN (args), ++i)
++      {
++	if (i == 0 && DECL_XOBJ_MEMBER_FUNCTION_P (fn))
++	  continue;
++	if (!first)
++	  punct (CPP_COMMA);
++	first = false;
++	if (forward)
++	  {
++	    /* static_cast<decltype(p)&&>(p)  */
++	    kw (RID_STATCAST);
++	    punct (CPP_LESS);
++	    kw (RID_DECLTYPE);
++	    punct (CPP_OPEN_PAREN);
++	    parm_name (i);
++	    punct (CPP_CLOSE_PAREN);
++	    punct (CPP_AND_AND);
++	    punct (CPP_GREATER);
++	    punct (CPP_OPEN_PAREN);
++	    parm_name (i);
++	    punct (CPP_CLOSE_PAREN);
++	  }
++	else
++	  parm_name (i);
++	if (TREE_CODE (TREE_VALUE (args)) == TYPE_PACK_EXPANSION)
++	  punct (CPP_ELLIPSIS);
++      }
++  }
++
++  /* The call of the source function with the clone's parameters, on the
++     object RECEIVER if it is a member function.  */
++  void forwarding_call (vec<cp_token, va_gc> *receiver, bool forward)
++  {
++    int n_explicit = explicit_targs ();
++    if (DECL_STATIC_FUNCTION_P (fn))
++      {
++	entity (DECL_CONTEXT (fn));
++	punct (CPP_SCOPE);
++	if (n_explicit)
++	  kw (RID_TEMPLATE);
++	source_name ();
++      }
++    else if (!DECL_CLASS_SCOPE_P (fn))
++      entity (tmpl ? tmpl : fn);
++    else
++      {
++	tree fntype = TREE_TYPE (fn);
++	int q = (TREE_CODE (fntype) == METHOD_TYPE
++		 ? type_memfn_quals (fntype) : TYPE_UNQUALIFIED);
++	cp_ref_qualifier rq = type_memfn_rqual (fntype);
++	bool cast = (DECL_IOBJ_MEMBER_FUNCTION_P (fn)
++		     && (q != TYPE_UNQUALIFIED || rq != REF_QUAL_NONE));
++	if (cast)
++	  {
++	    /* static_cast<cv C ref>(receiver)  */
++	    kw (RID_STATCAST);
++	    punct (CPP_LESS);
++	    tree c = cp_build_qualified_type (DECL_CONTEXT (fn), (cv_qualifier) q);
++	    entity (cp_build_reference_type (c, rq == REF_QUAL_RVALUE));
++	    punct (CPP_GREATER);
++	  }
++	punct (CPP_OPEN_PAREN);
++	vec_safe_splice (dst, receiver);
++	punct (CPP_CLOSE_PAREN);
++	punct (CPP_DOT);
++	if (n_explicit)
++	  kw (RID_TEMPLATE);
++	source_name ();
++      }
++    if (n_explicit)
++      {
++	punct (CPP_LESS);
++	targ_list (n_explicit);
++	punct (CPP_GREATER);
++      }
++    punct (CPP_OPEN_PAREN);
++    arg_list (forward);
++    punct (CPP_CLOSE_PAREN);
++  }
++};
++
+ /* Constant-evaluate the call T to one of the token builtins, CODE.  A
+    token sequence argument or result is a reflection of kind
+    REFLECT_TOKENS; a token is a sequence of one.  <meta> wraps them in
+@@ -12115,11 +12779,24 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+        3, pieces...: the pieces concatenated and lexed
+        4, int: the token(s) of that std::meta::operators
+        5, int: the token of that std::meta::punctuator
++       7, info, info, string, string: the declaration description of the
++	  function or template, with the replacement name (a token
++	  sequence) and the prefixes of template parameter and parameter
++	  names
++       8, info, int: the description with a transformation added
++	  (1 override, 2 noexcept)
++       9, info, which, opt, info: a fragment of the description: 1 the
++	  template parameter list (opt: with defaults), 2 the template
++	  argument list, 3 the argument list (opt: forwarded), 4 the
++	  forwarding call on the receiver (the last argument, a token
++	  sequence; opt: forwarded)
++       1 with a declaration description gives the declaration head.
+      long __builtin_token_query (int op, info)
+        0: the number of tokens
+        1: the std::meta::token_kind of the first token
+        2: its std::meta::operators, or 0
+        3: its std::meta::punctuator, or -1
++       4: whether the reflection is a declaration description
+      const char *__builtin_token_stringize (info)
+        The tokens as text.  */
+ 
+@@ -12208,6 +12885,157 @@ cxx_eval_token_builtin (const constexpr_ctx *ctx, tree t, int code,
+       return build_string_literal (strlen (s) + 1, s);
+     }
+ 
++  /* Evaluate argument I, a reflection.  */
++  auto info_arg = [&] (int i) -> tree
++    {
++      tree arg = cxx_eval_constant_expression (ctx, CALL_EXPR_ARG (t, i),
++					       vc_prvalue, non_constant_p,
++					       overflow_p, jump_target);
++      if (*jump_target || *non_constant_p)
++	return NULL_TREE;
++      if (!REFLECT_EXPR_P (arg))
++	{
++	  fail ("argument is not a reflection");
++	  return NULL_TREE;
++	}
++      return arg;
++    };
++
++  /* Evaluate argument I, a declaration description; return its handle.  */
++  auto spec_arg = [&] (int i) -> tree
++    {
++      tree arg = info_arg (i);
++      if (!arg)
++	return NULL_TREE;
++      if (!REFLECT_DECL_SPEC_P (arg))
++	{
++	  fail ("argument is not a declaration description");
++	  return NULL_TREE;
++	}
++      return REFLECT_EXPR_HANDLE (arg);
++    };
++
++  auto build_spec = [&] (tree v) -> tree
++    {
++      tree r = build1_loc (loc, REFLECT_EXPR, meta_info_type_node, v);
++      SET_REFLECT_EXPR_KIND (r, REFLECT_DECL_SPEC);
++      TREE_CONSTANT (r) = true;
++      TREE_READONLY (r) = true;
++      TREE_SIDE_EFFECTS (r) = false;
++      return r;
++    };
++
++  if (code == CP_BUILT_IN_TOKEN_QUERY && op == 4)
++    {
++      tree a = info_arg (1);
++      RETURN_IF_FAILED;
++      return build_int_cst (long_integer_type_node, REFLECT_DECL_SPEC_P (a));
++    }
++
++  if (code == CP_BUILT_IN_TOKEN_SEQ && op == 7)
++    {
++      /* declaration_of  */
++      tree r = info_arg (1);
++      RETURN_IF_FAILED;
++      vec<cp_token, va_gc> *nm = seq_arg (2);
++      RETURN_IF_FAILED;
++      std::string prefix[2];
++      for (int i = 0; i < 2; ++i)
++	{
++	  tree val = NULL_TREE;
++	  int k = eval_token_piece (ctx, loc, CALL_EXPR_ARG (t, 3 + i), &val,
++				    prefix[i], non_constant_p, overflow_p,
++				    jump_target);
++	  RETURN_IF_FAILED;
++	  if (k != 2)
++	    return fail ("a prefix must be a string");
++	}
++      tree d = REFLECT_EXPR_HANDLE (r);
++      if (BASELINK_P (d))
++	d = BASELINK_FUNCTIONS (d);
++      if (TREE_CODE (d) == OVERLOAD && OVL_SINGLE_P (d))
++	d = OVL_FIRST (d);
++      if (REFLECT_EXPR_KIND (r) != REFLECT_UNDEF
++	  || (TREE_CODE (d) != FUNCTION_DECL && TREE_CODE (d) != TEMPLATE_DECL)
++	  || (TREE_CODE (STRIP_TEMPLATE (d)) == FUNCTION_DECL
++	      && DECL_DESTRUCTOR_P (STRIP_TEMPLATE (d))))
++	{
++	  if (!cxx_constexpr_quiet_p (ctx))
++	    error_at (loc, "%<declaration_of%> needs a reflection of a "
++		      "function that is not a destructor, or of a template");
++	  *non_constant_p = true;
++	  return t;
++	}
++      tree v = make_tree_vec (5);
++      DECL_SPEC_DECL (v) = d;
++      if (!nm->is_empty ())
++	{
++	  DECL_SPEC_NAME (v) = make_node (TOKEN_SEQ);
++	  TOKEN_SEQ_TOKENS (DECL_SPEC_NAME (v)) = nm;
++	}
++      DECL_SPEC_TPREFIX (v) = get_identifier (prefix[0].c_str ());
++      DECL_SPEC_PPREFIX (v) = get_identifier (prefix[1].c_str ());
++      DECL_SPEC_FLAGS (v) = integer_zero_node;
++      return build_spec (v);
++    }
++
++  if (code == CP_BUILT_IN_TOKEN_SEQ && op == 8)
++    {
++      /* make_override, make_noexcept  */
++      tree s = spec_arg (1);
++      RETURN_IF_FAILED;
++      HOST_WIDE_INT f;
++      if (!int_arg (2, &f))
++	RETURN_IF_FAILED;
++      tree d = DECL_SPEC_DECL (s);
++      if (TREE_CODE (STRIP_TEMPLATE (d)) != FUNCTION_DECL)
++	return fail ("the description is not of a function");
++      if (f == 1
++	  && (TREE_CODE (d) != FUNCTION_DECL
++	      || !DECL_IOBJ_MEMBER_FUNCTION_P (d)))
++	{
++	  if (!cxx_constexpr_quiet_p (ctx))
++	    error_at (loc, "%<make_override%> needs the description of a "
++		      "non-static member function that is not a template");
++	  *non_constant_p = true;
++	  return t;
++	}
++      tree v = copy_node (s);
++      DECL_SPEC_FLAGS (v)
++	= build_int_cst (integer_type_node,
++			 tree_to_shwi (DECL_SPEC_FLAGS (s)) | f);
++      return build_spec (v);
++    }
++
++  if (code == CP_BUILT_IN_TOKEN_SEQ && op == 9)
++    {
++      tree s = spec_arg (1);
++      RETURN_IF_FAILED;
++      HOST_WIDE_INT which, opt;
++      if (!int_arg (2, &which) || !int_arg (3, &opt))
++	RETURN_IF_FAILED;
++      vec<cp_token, va_gc> *recv = seq_arg (4);
++      RETURN_IF_FAILED;
++      decl_cloner c (loc, s);
++      if (which >= 3 && !c.fn)
++	return fail ("the description is not of a function");
++      if (which == 4 && DECL_CONSTRUCTOR_P (c.fn))
++	return fail ("there is no forwarding call for a constructor");
++      if (which == 1 && c.tparms)
++	c.tparm_list (c.tparms, true, opt);
++      else if (which == 2
++	       && c.tparms
++	       && !c.targ_list (TREE_VEC_LENGTH (c.tparms)))
++	return fail ("a template parameter pack that is not the last "
++		     "template parameter cannot be written in a template "
++		     "argument list");
++      else if (which == 3)
++	c.arg_list (opt);
++      else if (which == 4)
++	c.forwarding_call (recv, opt);
++      return build_token_seq_reflection (loc, c.dst);
++    }
++
+   if (code == CP_BUILT_IN_TOKEN_QUERY)
+     {
+       vec<cp_token, va_gc> *v = seq_arg (1);
+@@ -12368,6 +13196,14 @@ cxx_eval_token_builtin (const constexpr_ctx *ctx, tree t, int code,
+ 	{
+ 	  if (!REFLECT_EXPR_P (val))
+ 	    return fail ("argument is not a reflection");
++	  if (REFLECT_DECL_SPEC_P (val))
++	    {
++	      /* \(d): the declaration head.  */
++	      decl_cloner c (loc, REFLECT_EXPR_HANDLE (val));
++	      if (const char *msg = c.head ())
++		return fail (msg);
++	      return build_token_seq_reflection (loc, c.dst);
++	    }
+ 	  /* One artificial token that stands for what the reflection
+ 	     represents.  */
+ 	  tok.type = CPP_PREPARSED_EXPR;
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 6f2579b2565..74989f3d5d7 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -168,8 +168,6 @@ static tree convert_nontype_argument_function (tree, tree, tsubst_flags_t);
+ static tree convert_nontype_argument (tree, tree, tsubst_flags_t);
+ static tree convert_template_argument (tree, tree, tree,
+ 				       tsubst_flags_t, int, tree);
+-static tree for_each_template_parm (tree, tree_fn_t, void*,
+-				    hash_set<tree> *, bool, tree_fn_t = NULL);
+ static tree build_template_parm_index (int, int, int, tree, tree);
+ static bool inline_needs_template_parms (tree, bool);
+ static void push_inline_template_parms_recursive (tree, int);
+@@ -1967,7 +1965,8 @@ iterative_hash_template_arg (tree arg, hashval_t val)
+ 
+     case REFLECT_EXPR:
+       val = iterative_hash_hashval_t (REFLECT_EXPR_KIND (arg), val);
+-      if (REFLECT_EXPR_KIND (arg) == REFLECT_TOKENS)
++      if (REFLECT_EXPR_KIND (arg) == REFLECT_TOKENS
++	  || REFLECT_EXPR_KIND (arg) == REFLECT_DECL_SPEC)
+ 	return val;
+       if (REFLECT_EXPR_KIND (arg) == REFLECT_BASE)
+ 	{
+@@ -11239,7 +11238,7 @@ for_each_template_parm_r (tree *tp, int *walk_subtrees, void *d)
+    parameters that occur in non-deduced contexts.  When false, only
+    visits those template parameters that can be deduced.  */
+ 
+-static tree
++tree
+ for_each_template_parm (tree t, tree_fn_t fn, void* data,
+ 			hash_set<tree> *visited,
+ 			bool include_nondeduced_p,
+@@ -23712,7 +23711,7 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+       {
+ 	tree h = REFLECT_EXPR_HANDLE (t);
+ 	reflect_kind kind = REFLECT_EXPR_KIND (t);
+-	if (kind == REFLECT_TOKENS)
++	if (kind == REFLECT_TOKENS || kind == REFLECT_DECL_SPEC)
+ 	  /* Tokens are not parsed, so there is nothing to substitute.  */
+ 	  RETURN (t);
+ 	if (TYPE_P (h) || TREE_CODE (h) == NAMESPACE_DECL)
+@@ -30430,6 +30429,7 @@ value_dependent_expression_p (tree expression)
+ 	 namespace-name, or template-name, or if it contains
+ 	 a value-dependent or type-dependent id-expression.  */
+       if (REFLECT_EXPR_KIND (expression) == REFLECT_BASE
++	  || REFLECT_EXPR_KIND (expression) == REFLECT_DECL_SPEC
+ 	  || REFLECT_EXPR_KIND (expression) == REFLECT_TOKENS)
+ 	/* Direct base relationship isn't value-dependent and calling
+ 	   uses_template_parms on TREE_BINFO leads to ICEs.  Tokens are
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 21ae94ec86a..228d4ebd2c8 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -3848,6 +3848,8 @@ eval_display_string_of (location_t loc, const constexpr_ctx *ctx, tree r,
+     pp_printf (&pp, "<null reflection>");
+   else if (kind == REFLECT_TOKENS)
+     pp_printf (&pp, "^^{ %s }", token_seq_to_string (r));
++  else if (kind == REFLECT_DECL_SPEC)
++    pp_printf (&pp, "<declaration description of %D>", DECL_SPEC_DECL (r));
+   else if (TYPE_P (r))
+     pp_printf (&pp, "%T", r);
+   else if (kind == REFLECT_PARM)
+@@ -9218,6 +9220,8 @@ compare_reflections (tree lhs, tree rhs)
+ 
+   if (lkind == REFLECT_TOKENS)
+     return token_seqs_equal_p (lhs, rhs);
++  if (lkind == REFLECT_DECL_SPEC)
++    return decl_specs_equal_p (lhs, rhs);
+ 
+   lhs = resolve_nondeduced_context (lhs, tf_warning_or_error);
+   rhs = resolve_nondeduced_context (rhs, tf_warning_or_error);
+@@ -9640,7 +9644,7 @@ reflection_mangle_prefix (tree refl, char prefix[3])
+ {
+   tree h = REFLECT_EXPR_HANDLE (refl);
+   reflect_kind kind = REFLECT_EXPR_KIND (refl);
+-  if (kind == REFLECT_TOKENS)
++  if (kind == REFLECT_TOKENS || kind == REFLECT_DECL_SPEC)
+     {
+       sorry ("mangling a token sequence");
+       h = unknown_type_node;
+diff --git a/gcc/cp/tree.cc b/gcc/cp/tree.cc
+index 3742f1b7411..63874c0fa75 100644
+--- a/gcc/cp/tree.cc
++++ b/gcc/cp/tree.cc
+@@ -6454,7 +6454,8 @@ cp_walk_subtrees (tree *tp, int *walk_subtrees_p, walk_tree_fn func,
+ 
+     case REFLECT_EXPR:
+       /* There are no trees to see in a token sequence.  */
+-      if (REFLECT_EXPR_KIND (t) == REFLECT_TOKENS)
++      if (REFLECT_EXPR_KIND (t) == REFLECT_TOKENS
++	  || REFLECT_EXPR_KIND (t) == REFLECT_DECL_SPEC)
+ 	*walk_subtrees_p = 0;
+       break;
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-argument-list-for.C b/gcc/testsuite/g++.dg/token-injection/clone-argument-list-for.C
+new file mode 100644
+index 00000000000..b8866767d0c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-argument-list-for.C
+@@ -0,0 +1,94 @@
++// P4380R1 §2.8 — argument_list_for(d): the clone's parameter names as a call argument list, forwarding by default
++// §4.1: -> token_sequence, `static_cast<decltype(p0)&&>(p0), p1...`, or
++// `p0, p1...` with {.forward = false}.
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <meta>
++#include <memory>
++#include <type_traits>
++#include <utility>
++
++int three(int a, long b, char c);
++template <class... Ts> void variadic(int first, Ts&&... rest);
++void none();
++
++// Spelling, compared as token sequences.
++// TODO(api): §4.1 shows the forwarding form for p0 and a bare `p1...` for the
++// pack in the same comment; assumed here that with forward = true every
++// argument is forwarded, the pack as `static_cast<decltype(p1)&&>(p1)...`.
++consteval bool spelling() {
++  using namespace std::meta;
++  auto d = declaration_of(^^three);
++  auto v = declaration_of(^^variadic);
++  return argument_list_for(d, {.forward = false}) == ^^{ p0, p1, p2 }
++      && argument_list_for(d) == ^^{ static_cast<decltype(p0)&&>(p0),
++                                     static_cast<decltype(p1)&&>(p1),
++                                     static_cast<decltype(p2)&&>(p2) }
++      && argument_list_for(v, {.forward = false}) == ^^{ p0, p1... }
++      && argument_list_for(declaration_of(^^none)).empty()
++      && argument_list_for(declaration_of(^^three, {.parameter_prefix = "x"}),
++                           {.forward = false}) == ^^{ x0, x1, x2 };
++}
++static_assert(spelling());
++
++// By use (the §2.8 pattern): forward the clone's parameters to something
++// else.  Move-only arguments need the forwarding form.
++struct Sink {
++  static constexpr int take(std::unique_ptr<int> p, int const& r) { return *p + r; }
++};
++
++struct Api {
++  int consume(std::unique_ptr<int> p, int const& r);
++  template <class... Ts> constexpr int count(Ts&&... ts);
++};
++
++struct Impl {
++  consteval {
++    using namespace std::meta;
++    auto d = declaration_of(^^Api::consume);
++    queue_injection(^^{
++      constexpr \(d) { return Sink::take(\(argument_list_for(d))); }
++    });
++
++    // A function parameter pack expands in the list.
++    auto d3 = declaration_of(^^Api::count);
++    queue_injection(^^{
++      \(d3) { return sum_all(\(argument_list_for(d3))); }
++    });
++  }
++  template <class... Us> static constexpr int sum_all(Us&&... us) { return (0 + ... + int(us)); }
++};
++
++constexpr int use_consume() {
++  int r = 2;
++  return Impl().consume(std::make_unique<int>(40), r);
++}
++static_assert(use_consume() == 42);
++static_assert(Impl().count(1, 2L, '\3') == 6);
++static_assert(Impl().count() == 0);
++
++// forward = false: plain lvalues, so the move-only parameter cannot be passed on.
++struct ImplByCopy {
++  consteval {
++    using namespace std::meta;
++    auto d = declaration_of(^^Api::consume);
++    queue_injection(^^{
++      \(d) { return Sink::take(\(argument_list_for(d, {.forward = false}))); }   // { dg-error "" }
++    });
++  }
++};
++
++// The list never includes the object parameter of a member function: the
++// receiver is forwarding_call_for's business.
++struct M { int twice(int v) const { return 2 * v; } };
++static_assert(std::meta::argument_list_for(std::meta::declaration_of(^^M::twice),
++                                           {.forward = false}) == ^^{ p0 });
++
++// DECIDED: an explicit object parameter in the source declaration is a
++// parameter of the clone (`this T0&& p0`, it needs a name the body can use),
++// so the numbering counts it; argument_list_for does not list it.
++struct E { template <class Self> int get(this Self&& self, int v) { return v; } };
++static_assert(std::meta::argument_list_for(std::meta::declaration_of(^^E::get),
++                                           {.forward = false}) == ^^{ p1 });
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-bindings-head.C b/gcc/testsuite/g++.dg/token-injection/clone-bindings-head.C
+new file mode 100644
+index 00000000000..018d7b94573
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-bindings-head.C
+@@ -0,0 +1,93 @@
++// P4380R1 §2.9 — push-based structured bindings for any template shape: on_template_defined clones the template head with declaration_of
++// The paper's example without the M9 annotation hooks (on_template_defined,
++// inject_members), which this tree does not have: the hook is an ordinary
++// consteval function called from a consteval block after each template, and
++// the injected member is written with a preprocessor macro.
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <cstddef>
++#include <cstdint>
++#include <meta>
++#include <tuple>
++#include <type_traits>
++
++consteval auto inject_bindings(std::meta::info tmpl) -> void {
++    // declaration_of on a class template: a clone of its template head.
++    auto d = declaration_of(tmpl);
++    auto head = template_parameter_list_for(d, {.defaults = false});
++    auto args = template_argument_list_for(d);
++    auto self = ^^{ \(tmpl)<\(args)> };
++
++    queue_injection(^^std, ^^{
++        template <\(head)>
++        struct tuple_size<\(self)>
++            : integral_constant<size_t, size(\(self)::tuple_elements)>
++        { };
++
++        template <size_t I, \(head)>
++        struct tuple_element<I, \(self)> {
++            using type = [: type_of(\(self)::tuple_elements[I]) :];
++        };
++    });
++}
++
++// What inject_members would add to each class.
++#define GET_MEMBER     template <std::size_t I, class Self>     constexpr auto get(this Self&& self) -> decltype(auto) {         return (((Self&&)self).[: tuple_elements[I] :]);     }
++
++// The paper's subject: unary, so head is `class T0` and args is `T0`.
++template <class T>
++class wide_result {
++    T hi;
++    T lo;
++
++public:
++    constexpr wide_result(T hi, T lo) : hi(hi), lo(lo) { }
++
++    static constexpr std::meta::info tuple_elements[] = {^^hi, ^^lo};
++    GET_MEMBER
++};
++consteval { inject_bindings(^^wide_result); }
++
++static_assert(std::tuple_size_v<wide_result<std::uint64_t>> == 2);
++static_assert(std::is_same_v<std::tuple_element_t<1, wide_result<short>>, short>);
++
++// "This now will work for all template shapes": a non-type parameter and a
++// default argument, which the `class... Ts` catch-all of §2.5 cannot match.
++template <class T, std::size_t Tag, class U = T>
++struct tagged_pair {
++    T first;
++    U second;
++
++    static constexpr std::meta::info tuple_elements[] = {^^first, ^^second};
++    GET_MEMBER
++};
++consteval { inject_bindings(^^tagged_pair); }
++
++static_assert(std::tuple_size_v<tagged_pair<int, 7>> == 2);
++static_assert(std::is_same_v<std::tuple_element_t<1, tagged_pair<int, 7, char>>, char>);
++
++// A parameter pack at the end.
++template <class Head, class... Tail>
++struct head_only {
++    Head head;
++    static constexpr std::meta::info tuple_elements[] = {^^head};
++    GET_MEMBER
++};
++consteval { inject_bindings(^^head_only); }
++static_assert(std::tuple_size_v<head_only<int, char, long>> == 1);
++
++int main() {
++    auto [hi, lo] = wide_result<std::uint64_t>(123, 456);
++    if (hi != 123 || lo != 456) __builtin_abort();
++
++    auto [a, b] = tagged_pair<int, 7, char>{1, 'x'};
++    if (a != 1 || b != 'x') __builtin_abort();
++
++    auto [h] = head_only<int, char>{9};
++    if (h != 9) __builtin_abort();
++}
++
++// TODO(api): inside the tokens injected into std, `size(...)` on an array of
++// info and `type_of` rely on unqualified/ADL lookup from namespace std
++// (std::size, std::meta::type_of), as in the paper.
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-declaration-of-basic.C b/gcc/testsuite/g++.dg/token-injection/clone-declaration-of-basic.C
+new file mode 100644
+index 00000000000..cd3e16f3b7a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-declaration-of-basic.C
+@@ -0,0 +1,85 @@
++// P4380R1 §2.7 — declaration_of(fn) returns a reflection of a cloned declaration, interpolated as one token in declarator position: \(d) { body }
++// §4.1: `consteval auto declaration_of(info fn, clone_naming = {}) -> info;`
++// with default names p0, p1, ... for the parameters.
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <concepts>
++#include <meta>
++#include <type_traits>
++
++// --- a free function cloned into another namespace
++int add(int a, int b = 10) { return a + b; }
++
++namespace clones {
++  consteval {
++    auto d = std::meta::declaration_of(^^::add);
++    // The clone keeps the source's name and return type; the parameters are
++    // named p0, p1 whatever the source called them.
++    queue_injection(^^{
++      constexpr \(d) { return (p0 + p1) * 2; }
++    });
++  }
++}
++static_assert(clones::add(1, 2) == 6);
++static_assert(clones::add(1) == 22);                       // the default argument survived (§2.8)
++static_assert(std::is_same_v<decltype(clones::add), int(int, int)>);
++// TODO(api): whether decl-specifiers (`constexpr`) may be written in front of
++// an interpolated declaration is not shown by the paper (it writes only
++// `\(d) { ... }`).  If not, drop the `constexpr` and make this a run test.
++
++// --- member functions: cv- and ref-qualifiers are part of the clone
++struct Source {
++  int value() const { return 1; }
++  int& ref() & { static int i; return i; }
++  static int stat(int x) { return x; }
++  template <class T, class U> auto pair_sum(T const& t, U&& u) const -> decltype(t + u) { return t + u; }
++};
++
++struct Target {
++  consteval {
++    for (auto m : members_of(^^Source, std::meta::access_context::unchecked())) {
++      if (!has_identifier(m) || !(is_function(m) || is_function_template(m))) continue;
++      if (is_static_member(m)) continue;
++      auto d = std::meta::declaration_of(m);
++      auto call = std::meta::forwarding_call_for(d, ^^{ src });
++      queue_injection(^^{ \(d) { return \(call); } });
++    }
++  }
++  Source src;
++};
++
++static_assert(std::is_same_v<decltype(&Target::value), int (Target::*)() const>);
++static_assert(std::is_same_v<decltype(&Target::ref), int& (Target::*)() &>);
++static_assert(requires (Target const& t) { { t.pair_sum(1, 2L) } -> std::same_as<long>; });
++template <class T> concept has_stat = requires { T::stat(1); };
++static_assert(!has_stat<Target>);
++
++// --- the clone is a new reflection, not the function it was cloned from,
++// --- and each call makes a distinct description.
++static_assert(std::meta::declaration_of(^^add) != ^^add);
++static_assert(std::meta::is_declaration_spec(std::meta::declaration_of(^^add)));
++
++// --- a clone can be injected more than once, with different bodies, in
++// --- different scopes.
++namespace again1 { consteval { auto d = std::meta::declaration_of(^^::add); queue_injection(^^{ \(d) { return 1; } }); } }
++namespace again2 { consteval { auto d = std::meta::declaration_of(^^::add); queue_injection(^^{ \(d); }); } }
++static_assert(std::is_same_v<decltype(again2::add), int(int, int)>);   // declaration only
++
++// DECISION NEEDED: default arguments when the clone lands in a scope where the default's names mean something else.
++// The paper says default arguments "could do anything" and that the compiler
++// clones them; it does not say whether names in a cloned default argument
++// keep their original binding.  Assumed: they do (the clone is semantic, not
++// a token copy), so `limit` below is ::limit, not other::limit.
++constexpr int limit = 5;
++constexpr int clamp(int x, int hi = limit) { return x < hi ? x : hi; }
++namespace other {
++  constexpr int limit = 100;
++  consteval {
++    auto d = std::meta::declaration_of(^^::clamp);
++    // clamp is constexpr and so is its clone: writing constexpr again would
++    // be a duplicate decl-specifier.
++    queue_injection(^^{ \(d) { return p0 < p1 ? p0 : p1; } });
++  }
++}
++static_assert(other::clamp(50) == 5);
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-dependent.C b/gcc/testsuite/g++.dg/token-injection/clone-dependent.C
+new file mode 100644
+index 00000000000..21728b6d0ac
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-dependent.C
+@@ -0,0 +1,40 @@
++// P4380R1 2.7 - clones of function templates whose types, default arguments
++// and template parameters depend on the template parameters: dependent
++// types are spelled with the clone's T0, T1, ... where their structure is
++// simple; everything else (dependent default arguments, decltype, arrays
++// and function types of dependent types) is carried as a tree, which works
++// because the clone's template parameter list has the depth of the source's.
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <meta>
++#include <vector>
++#include <utility>
++#include <type_traits>
++using namespace std::meta;
++namespace lib {
++  template <class T> int b(T x = T()) { return int(x) + 1; }               // dependent default argument
++  template <class T, T v> T d(T x) { return x + v; }                       // NTTP of dependent type
++  template <template <class...> class TT> int e(TT<int> const& c) { return int(c.size()); }
++  template <class T> typename T::value_type f(T const& c) { return c[0]; } // typename
++  template <class T> T g(std::vector<T> const& c, std::pair<T, const T*> q = {}) { return c[0]; }
++  int h(auto x, auto&&... rest) { return int(x) + sizeof...(rest); }       // abbreviated
++  template <int... Is> int l(std::integer_sequence<int, Is...>) { return (0 + ... + Is); }
++  template <class T, class U> auto i(T const& t, U&& u) -> decltype(t + u) { return t + u; }
++  template <class T, int N> int m(T (&a)[N], int (*fp)(T) = nullptr) { return N; }
++  template <class T, class U = std::remove_cvref_t<T>, int K = sizeof(T)> int k(T&&) { return K; }
++  template <class T> int nx(T t) noexcept(noexcept(T(t))) { return 1; }
++  int df(int a, int b = sizeof(int) * 2, const char* s = "x") { return a + b; }
++}
++#define CLONE(name) namespace w_##name { consteval { auto d = declaration_of(^^lib::name); \
++\
++  queue_injection(^^{ \(d) { return \(forwarding_call_for(d, ^^{ })); } }); } }
++CLONE(b) CLONE(d) CLONE(e) CLONE(f) CLONE(g) CLONE(h) CLONE(l) CLONE(i) CLONE(m) CLONE(k) CLONE(nx) CLONE(df)
++int main() {
++  std::vector<int> v{4, 5};
++  int arr[3] = {};
++  int r = w_b::b<int>() + w_b::b(2) + w_d::d<int, 3>(1) + w_e::e(v) + w_f::f(v) + w_g::g(v)
++    + w_h::h(1, 2, 3) + w_l::l(std::make_integer_sequence<int, 3>()) + int(w_i::i(1, 2L)) + w_m::m(arr) + w_k::k(1) + w_k::k<int, int, 9>(1)
++    + w_nx::nx(1) + w_df::df(1);
++  if (r != 53) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-exit-logging-vector.C b/gcc/testsuite/g++.dg/token-injection/clone-exit-logging-vector.C
+new file mode 100644
+index 00000000000..dc54683c4df
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-exit-logging-vector.C
+@@ -0,0 +1,110 @@
++// P4380R1 §2.7 — M10 exit: LoggingVector<T> clones every named member function (template) of std::vector<int> with declaration_of and forwards with forwarding_call_for
++// The paper's example over the real std::vector, except that the wrapper is
++// the non-template class LoggingVectorInt over std::vector<int>: a consteval
++// block that queues an injection inside a class template is M6 and `sorry`
++// in this tree.
++// Replaces the P3294R2-era draft (old m5/logging-vector.C), which wrapped a
++// small local container and rebuilt each declaration by hand from
++// parameters_of / return_type_of, with a local list_builder and copy_cvref,
++// adjusting parameters of the wrapped type to the wrapper type.  P4380R1
++// declares that approach unworkable for real declarations and clones them in
++// the compiler instead; nothing adjusts parameter types any more (swap takes
++// std::vector<int>&, as the source declaration says).
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <cassert>
++#include <concepts>
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++#include <vector>
++
++std::vector<std::string_view> calls;
++void log_call(std::string_view name) { calls.push_back(name); }
++
++class LoggingVectorInt {
++  std::vector<int> impl;
++
++public:
++  LoggingVectorInt(std::vector<int> v) : impl(std::move(v)) {}
++
++  consteval {
++    for (std::meta::info m : members_of(^^std::vector<int>, std::meta::access_context::unprivileged())) {
++      if (is_static_member(m)
++          or is_special_member_function(m)
++          or is_constructor(m)
++          or is_constructor_template(m)
++          or is_operator_function(m) or is_operator_function_template(m)
++          or is_conversion_function(m) or is_conversion_function_template(m)
++          or not has_identifier(m)
++          or (not is_function(m) and not is_function_template(m))) {
++        continue;
++      }
++
++      auto d = std::meta::declaration_of(m);
++      auto call = std::meta::forwarding_call_for(d, ^^{ impl });
++      // One injection per member; the tokens start with an access specifier,
++      // then the cloned declaration as one token in declarator position.
++      queue_injection(^^{
++      public:
++        \(d) {
++          ::log_call(\(std::meta::str_lit(identifier_of(m))));
++          return \(call);
++        }
++      });
++    }
++  }
++};
++
++auto main() -> int {
++  LoggingVectorInt lv(std::vector<int>{1, 2, 3});
++
++  // variadic member template; returns vector<int>::reference (int&)
++  int& r = lv.emplace_back(4);
++  assert(r == 4);
++  static_assert(std::same_as<decltype(lv.emplace_back(5)), int&>);
++
++  // mixed concrete + pack parameters: the const_iterator argument converts
++  // in the inner call
++  auto it = lv.emplace(lv.begin(), 0);
++  assert(*it == 0);
++
++  // a whole overload set through one forwarder
++  lv.insert(lv.begin(), 7);
++
++  // the constrained template, with a real range
++  int more[] = {8, 9};
++  lv.append_range(more);
++
++  // the const overloads are their own clones: const begin() is const_iterator
++  const LoggingVectorInt& clv = lv;
++  static_assert(
++      !std::is_same_v<decltype(lv.begin()), decltype(clv.begin())>);
++
++  // plain members are cloned too
++  assert(lv.size() == 8);
++  assert(lv.front() == 7);
++  assert(lv.back() == 9);
++  lv.pop_back();
++
++  assert(calls.size() >= 9);
++  assert(calls[0] == "emplace_back");
++  assert(calls[2] == "emplace");  // calls[1] is the begin() argument
++
++  // A braced-init-list argument deduces against the clone's *real* parameter
++  // type (initializer_list<int>) -- the per-name deducing-this forwarder
++  // could not do this at all.
++  lv.assign({5, 6});
++  assert(calls.back() == "assign");
++  assert(lv.size() == 2 && lv.front() == 5 && lv.back() == 6);
++}
++
++// TODO(api): members_of(^^std::vector<int>, unprivileged()) on libstdc++ also
++// yields members inherited through using-declarations or implementation
++// helpers only if they are public members of vector itself; the set of cloned
++// functions therefore depends on the library, and the `calls` indices above
++// are the paper's (libc++).
++// TODO(api): cloning drops noexcept (§2.8), so the clones of size(), begin()
++// etc. are not noexcept; nothing here depends on that.
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-exit-mocking.C b/gcc/testsuite/g++.dg/token-injection/clone-exit-mocking.C
+new file mode 100644
+index 00000000000..cbc3274ed0c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-exit-mocking.C
+@@ -0,0 +1,141 @@
++// P4380R1 §2.8 — M10 exit: mock<I> overrides every virtual function of I from a cloned declaration (make_override, make_noexcept, argument_list_for)
++// The paper's example, except that the mock is the non-template class
++// MockCalculator: a consteval block that queues an injection inside a class
++// template is M6 and `sorry` in this tree.
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <algorithm>
++#include <cassert>
++#include <functional>
++#include <meta>
++#include <string>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++#include <vector>
++
++struct Calculator {
++    virtual ~Calculator() = default;
++    virtual int add(int a, int b) = 0;
++    virtual int negate(int x) const = 0;           // const virtual
++    virtual std::string describe() const = 0;      // class-type result
++    virtual void reset() = 0;                      // void
++    virtual int increment(int x, int by = 1) = 0;  // default argument
++    virtual int fast(int x) const noexcept = 0;    // noexcept virtual
++};
++
++struct MockCalculator : Calculator {
++    mutable std::vector<std::string_view> calls_;
++
++    int call_count(std::string_view name) const {
++        return std::ranges::count(calls_, name);
++    }
++
++    consteval {
++        for (std::meta::info m : members_of(^^Calculator, std::meta::access_context::current())) {
++            if (not is_function(m)
++                or not is_virtual(m)
++                or is_destructor(m)
++                or is_operator_function(m)
++                or is_conversion_function(m)) {
++                continue;
++            }
++
++            auto name = identifier_of(m);
++            auto d = make_override(declaration_of(m));
++            if (is_noexcept(type_of(m))) {
++                d = make_noexcept(d);
++            }
++            std::meta::info ret = return_type_of(m);
++
++            // The handler member's type: std::function<R(Params...)>.
++            auto ptypes = std::meta::list_builder(^^{ , });
++            for (std::meta::info p : parameters_of(m)) {
++                ptypes += ^^{ \(type_of(p)) };
++            }
++
++            // Forward the clone's parameters (p0, p1, ...) into the handler.
++            auto args = argument_list_for(d);
++
++            // The handler named {name}_
++            auto handler = std::meta::id(name, "_");
++            queue_injection(^^{
++                public:
++                std::function<\(ret)(\(ptypes))> \(handler);
++            });
++
++            // The full override
++            queue_injection(^^{
++                public:
++                \(d) {
++                    calls_.push_back(\(std::meta::str_lit(name)));
++                    if (\(handler)) {
++                        return \(handler)(\(args));
++                    } else {
++                        return \(ret)();
++                    }
++                }
++            });
++        }
++    }
++};
++
++
++auto run_twice(Calculator& c, int start) -> int {
++    c.reset();
++    return c.increment(c.increment(start));  // uses the default 'by'
++}
++
++// The noexcept was put back by make_noexcept (an override of a noexcept
++// virtual must be noexcept, so without it the class would be ill-formed).
++static_assert(noexcept(std::declval<MockCalculator const&>().fast(1)));
++static_assert(!noexcept(std::declval<MockCalculator&>().add(1, 2)));
++static_assert(!std::is_abstract_v<MockCalculator>);
++
++auto main() -> int {
++    MockCalculator m;
++    m.add_ = [](int a, int b) { return a + b; };
++    m.increment_ = [](int x, int by) { return x + by; };
++    Calculator& c = m;
++
++    // Virtual dispatch lands in the mock.
++    assert(c.add(2, 3) == 5);
++
++    // Uninteresting calls (no handler) return a default-constructed result.
++    assert(c.negate(5) == 0);
++    assert(c.describe() == "");
++
++    // Handlers can be (re)set mid-test.
++    m.negate_ = [](int x) { return -x; };
++    assert(c.negate(7) == -7);
++
++    // The cloned default argument works through both static types. (GMock's
++    // MOCK_METHOD cannot mock a defaulted parameter at all.)
++    assert(c.increment(41) == 42);
++    assert(m.increment(10, 5) == 15);
++
++    // Drive it through interface-only code.
++    assert(run_twice(c, 0) == 2);
++
++    // The noexcept member mocks like any other.
++    m.fast_ = [](int x) { return x * 3; };
++    assert(c.fast(5) == 15);
++
++    // Expectations.
++    assert(m.call_count("add") == 1);
++    assert(m.call_count("negate") == 2);
++    assert(m.call_count("describe") == 1);
++    assert(m.call_count("reset") == 1);
++    assert(m.call_count("increment") == 4);
++    assert(m.calls_.front() == "add");
++}
++
++// Notes on the paper's code:
++// - `return \(ret)();` with ret reflecting void is `return void();`: valid.
++// - `m.increment(10, 5)` goes through the mock's own declaration, so the
++//   clone carries the default argument `by = 1` too (`c.increment(41)` uses
++//   Calculator's).  A direct check:
++static_assert(requires (MockCalculator& mk) { mk.increment(1); });
++// - the handler is called from const overrides (negate, fast); std::function's
++//   operator() is const, so this works without `mutable`.
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-forwarding-call-for.C b/gcc/testsuite/g++.dg/token-injection/clone-forwarding-call-for.C
+new file mode 100644
+index 00000000000..371e3e42d6a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-forwarding-call-for.C
+@@ -0,0 +1,127 @@
++// P4380R1 §2.7 — forwarding_call_for(d, receiver): the complete call of the cloned member on a receiver, with cv/ref cast and explicit template arguments
++// §4.1: -> token_sequence, `(receiver).name<T0...>(args...)`, receiver cast to
++// the member's cv/ref-qualifiers; third parameter argument_list_options.
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <initializer_list>
++#include <meta>
++#include <string>
++#include <type_traits>
++#include <utility>
++
++struct Inner {
++  int n = 0;
++
++  int get() const { return n; }
++  int& get() { return n; }                       // overloaded on const
++  int which() & { return 1; }
++  int which() && { return 2; }                   // overloaded on ref-qualifier
++  int which() const& { return 3; }
++
++  // Template parameter that cannot be deduced from the call: the forwarding
++  // call has to pass it explicitly (§2.7: "which (if any) template parameters
++  // must be provided explicitly?").
++  template <class R, class A> R convert(A a) const { return R(a) + R(n); }
++
++  // Deducible only: passing T0 explicitly would also work but for a pack or
++  // a braced-init-list it must not get in the way.
++  template <class... As> int count(As&&... as) { return n = sizeof...(as); }
++  int sum(std::initializer_list<int> il) { int s = 0; for (int i : il) s += i; return s; }
++
++  static int stat(int v) { return v + 1; }
++  int take(std::string s) { return n = int(s.size()); }   // by-value, move-only friendly
++};
++
++struct Outer {
++  Inner impl;
++
++  consteval {
++    using namespace std::meta;
++    for (info m : members_of(^^Inner, access_context::unchecked())) {
++      if (!has_identifier(m) || !(is_function(m) || is_function_template(m))) continue;
++      if (is_static_member(m)) continue;
++      auto d = declaration_of(m);
++      auto call = forwarding_call_for(d, ^^{ impl });
++      queue_injection(^^{ public: \(d) { return \(call); } });
++    }
++  }
++};
++
++// Return types and qualifiers follow the clone.
++static_assert(std::is_same_v<decltype(std::declval<Outer&>().get()), int&>);
++static_assert(std::is_same_v<decltype(std::declval<Outer const&>().get()), int>);
++
++// The receiver may be any token sequence that is an expression where the
++// tokens land; forwarding_call_for parenthesises it.
++struct ViaPointer {
++  Inner* p;
++  consteval {
++    using namespace std::meta;
++    auto d = declaration_of(^^Inner::take);
++    auto call = forwarding_call_for(d, ^^{ *p });
++    queue_injection(^^{ public: \(d) { return \(call); } });
++  }
++};
++
++// argument_list_options as the third parameter: {.forward = false} passes the
++// parameters as lvalues.
++struct Probe {
++  template <class T> int cat(T&&) { return std::is_lvalue_reference_v<T> ? 1 : 2; }
++};
++struct ProbeUser {
++  Probe impl;
++  consteval {
++    using namespace std::meta;
++    auto f = declaration_of(^^Probe::cat, {.name = ^^{ forwarded }});
++    auto l = declaration_of(^^Probe::cat, {.name = ^^{ as_lvalue }});
++    // The call must still name Probe::cat, not the clone's new name.
++    // DECISION NEEDED: which name forwarding_call_for uses when clone_naming::name was set.
++    // §4.1 writes `(receiver).name<T0...>(args...)`.  Assumed: the SOURCE
++    // function's name (the clone's name is for the new declaration; the call
++    // forwards to the original).
++    queue_injection(^^{ public: \(f) { return \(forwarding_call_for(f, ^^{ impl })); } });
++    queue_injection(^^{ public: \(l) {
++      return \(forwarding_call_for(l, ^^{ impl }, {.forward = false}));
++    } });
++  }
++};
++
++int main() {
++  Outer o;
++  o.get() = 5;
++  Outer const& co = o;
++  if (co.get() != 5) __builtin_abort();
++
++  // receiver cast to the member's ref-qualifier: each clone calls the
++  // overload it was cloned from, not whatever `impl.which()` would pick.
++  if (o.which() != 1) __builtin_abort();
++  if (std::move(o).which() != 2) __builtin_abort();
++  if (co.which() != 3) __builtin_abort();
++
++  // explicit template arguments are forwarded
++  if (co.convert<long, int>(2) != 7) __builtin_abort();
++  static_assert(std::is_same_v<decltype(co.convert<long, int>(2)), long>);
++
++  // packs and braced-init-lists
++  if (o.count(1, "two", 3.0) != 3) __builtin_abort();
++  if (o.count() != 0) __builtin_abort();
++  if (o.sum({1, 2, 3}) != 6) __builtin_abort();
++
++  // by-value parameter forwarded (moved) into the inner call
++  std::string s = "abcd";
++  if (o.take(std::move(s)) != 4) __builtin_abort();
++
++  Inner in;
++  ViaPointer vp{&in};
++  if (vp.take("xy") != 2 || in.n != 2) __builtin_abort();
++
++  ProbeUser pu;
++  int lv = 0;
++  if (pu.forwarded(lv) != 1 || pu.forwarded(0) != 2) __builtin_abort();
++  if (pu.as_lvalue(0) != 1) __builtin_abort();
++}
++
++// TODO(api): static member functions were skipped as §2.7 does; whether
++// forwarding_call_for accepts a clone of a static member or of a free
++// function (no receiver to cast) is not stated.
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-is-declaration-spec.C b/gcc/testsuite/g++.dg/token-injection/clone-is-declaration-spec.C
+new file mode 100644
+index 00000000000..84b440e5872
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-is-declaration-spec.C
+@@ -0,0 +1,68 @@
++// P4380R1 §4.1 — is_declaration_spec(r): true exactly for reflections produced by declaration_of and its transformations
++// Listed in §4.1 only; no example uses it.
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <meta>
++
++void f(int);
++struct S { virtual void g(); int data; };
++template <class T> struct Tmpl { };
++template <class T> void ft(T);
++namespace ns { }
++
++using namespace std::meta;
++
++// Results of declaration_of and of the transformations.
++static_assert(is_declaration_spec(declaration_of(^^f)));
++static_assert(is_declaration_spec(declaration_of(^^S::g)));
++static_assert(is_declaration_spec(declaration_of(^^ft)));
++static_assert(is_declaration_spec(declaration_of(^^Tmpl)));            // class template head (§2.9)
++static_assert(is_declaration_spec(make_override(declaration_of(^^S::g))));
++static_assert(is_declaration_spec(make_noexcept(declaration_of(^^f))));
++static_assert(is_declaration_spec(declaration_of(^^f, {.name = ^^{ h }})));
++
++// Everything else.
++static_assert(!is_declaration_spec(^^f));
++static_assert(!is_declaration_spec(^^S::g));
++static_assert(!is_declaration_spec(^^S));
++static_assert(!is_declaration_spec(^^Tmpl));
++static_assert(!is_declaration_spec(^^int));
++static_assert(!is_declaration_spec(^^ns));
++static_assert(!is_declaration_spec(^^S::data));
++static_assert(!is_declaration_spec(std::meta::info()));
++
++// DECIDED: what other <meta> queries answer for a declaration description.
++// The paper introduces a new kind of info value and defines no query on it
++// except is_declaration_spec and the fragment functions.  Assumed: it is not
++// a function, type, template or variable; it has no identifier, no parent.
++// Two descriptions are equal when they describe the same clone: same source,
++// same naming, same transformations (a description is a value; nothing is
++// cloned until it is interpolated).
++constexpr info d1 = declaration_of(^^f);
++constexpr info d2 = declaration_of(^^f);
++static_assert(d1 == d1);
++static_assert(d1 == d2);
++static_assert(d1 != make_noexcept(d2));
++static_assert(d1 != declaration_of(^^f, {.parameter_prefix = "a"}));
++static_assert(d1 != ^^f);
++static_assert(!is_function(d1));
++static_assert(!is_type(d1));
++static_assert(!is_template(declaration_of(^^ft)));
++static_assert(!has_identifier(d1));
++static_assert(!has_parent(d1));
++
++// A description is a value that can be stored, passed around and returned
++// like any reflection before it is interpolated.
++consteval info pick(bool nothrow) {
++  info d = declaration_of(^^f, {.name = ^^{ picked }});
++  return nothrow ? make_noexcept(d) : d;
++}
++consteval { queue_injection(^^{ \(pick(true)) { } }); }
++static_assert(noexcept(picked(0)));
++
++// It cannot be spliced: it denotes no entity.
++// TODO(diag): assumed to be rejected like splicing any non-entity reflection.
++void use() {
++  [:d1:](0);   // { dg-error "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-make-noexcept.C b/gcc/testsuite/g++.dg/token-injection/clone-make-noexcept.C
+new file mode 100644
+index 00000000000..db928b307fb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-make-noexcept.C
+@@ -0,0 +1,86 @@
++// P4380R1 §2.8 — cloning a declaration strips noexcept; make_noexcept(d) declares the clone noexcept
++// "cloning a declaration will strip the noexcept by default so we can add it
++// back (proper noexcept handling is still an open question)".
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <meta>
++
++struct Source {
++  int plain(int x) { return x; }
++  int nothrow(int x) noexcept { return x; }
++  int cond(int x) noexcept(sizeof(int) == 4) { return x; }
++  template <class T> T dependent(T t) noexcept(noexcept(T(t))) { return t; }
++};
++
++struct Clone {
++  consteval {
++    // stripped by default
++    auto d1 = declaration_of(^^Source::nothrow, {.name = ^^{ stripped }});
++    queue_injection(^^{ \(d1) { return p0; } });
++
++    // added back, as §2.8 does: `if (is_noexcept(type_of(m))) d = make_noexcept(d);`
++    auto d2 = make_noexcept(declaration_of(^^Source::nothrow, {.name = ^^{ restored }}));
++    queue_injection(^^{ \(d2) { return p0; } });
++
++    // added to a function that was not noexcept
++    auto d3 = make_noexcept(declaration_of(^^Source::plain, {.name = ^^{ added }}));
++    queue_injection(^^{ \(d3) { return p0; } });
++
++    auto d4 = declaration_of(^^Source::plain);
++    queue_injection(^^{ \(d4) { return p0; } });
++  }
++};
++
++static_assert(noexcept(Source().nothrow(1)));
++static_assert(!noexcept(Clone().stripped(1)));
++static_assert(noexcept(Clone().restored(1)));
++static_assert(noexcept(Clone().added(1)));
++static_assert(!noexcept(Clone().plain(1)));
++static_assert(is_noexcept(^^Clone::restored));
++static_assert(!is_noexcept(^^Clone::stripped));
++
++// make_noexcept returns a new description and composes with make_override.
++struct B { virtual int v(int) const noexcept = 0; virtual ~B() = default; };
++struct D : B {
++  consteval {
++    auto d = declaration_of(^^B::v);
++    auto dn = make_noexcept(d);
++    if (d == dn) throw "make_noexcept must return a new description";
++    queue_injection(^^{ public: \(make_override(dn)) { return p0; } });
++  }
++};
++static_assert(noexcept(D().v(1)));
++
++// Without make_noexcept the override of a noexcept virtual is ill-formed
++// (looser exception specification): the consequence of stripping.
++struct D2 : B {
++  consteval {
++    auto d = make_override(declaration_of(^^B::v));
++    queue_injection(^^{ public: \(d) { return p0; } });   // { dg-error "" }
++  }
++};
++
++// DECISION NEEDED: noexcept on cloned declarations (the paper's own open question).
++// Open: (a) a conditional noexcept(expr) - stripped like the plain form, and
++// make_noexcept then makes it unconditionally noexcept, losing the condition;
++// (b) a dependent noexcept on a template, where the operand names the
++// source's template parameters; (c) whether make_noexcept is allowed on
++// templates (make_override is not).  Assumed for (a) and (b): stripped;
++// for (c): allowed.
++struct Clone2 {
++  consteval {
++    auto c = declaration_of(^^Source::cond);
++    queue_injection(^^{ \(c) { return p0; } });
++    auto t = declaration_of(^^Source::dependent);
++    queue_injection(^^{ \(t) { return p0; } });
++    auto tn = make_noexcept(declaration_of(^^Source::dependent, {.name = ^^{ dependent_nx }}));
++    queue_injection(^^{ \(tn) { return p0; } });
++  }
++};
++static_assert(noexcept(Source().cond(1)));
++static_assert(!noexcept(Clone2().cond(1)));
++static_assert(noexcept(Source().dependent(1)));
++static_assert(!noexcept(Clone2().dependent(1)));
++static_assert(noexcept(Clone2().dependent_nx(1)));
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-make-override.C b/gcc/testsuite/g++.dg/token-injection/clone-make-override.C
+new file mode 100644
+index 00000000000..92ee7309157
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-make-override.C
+@@ -0,0 +1,78 @@
++// P4380R1 §2.8 — make_override(d): a new declaration description that is declared `override`; not available for templates
++// §4.1: "Transformations: description in, new description out (composable)";
++// "clone declared 'override' (not for templates)".
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <meta>
++
++struct Base {
++  virtual ~Base() = default;
++  virtual int f(int x) const { return x; }
++  virtual void g() { }
++  int not_virtual(int x) { return x; }
++  template <class T> T tmpl(T t) { return t; }
++};
++
++struct Derived : Base {
++  consteval {
++    auto d = make_override(declaration_of(^^Base::f));
++    queue_injection(^^{ public: \(d) { return p0 + 100; } });
++  }
++};
++
++static_assert(is_override(^^Derived::f));
++static_assert(is_virtual(^^Derived::f));
++static_assert(is_const(type_of(^^Derived::f)));   // the cv-qualifier was cloned
++
++// The input description is unchanged: make_override returns a new one.
++struct Derived2 : Base {
++  consteval {
++    auto plain = declaration_of(^^Base::g);
++    auto over = make_override(plain);
++    if (plain == over) throw "make_override must return a new description";
++    if (!is_declaration_spec(over)) throw "result must be a declaration description";
++    queue_injection(^^{ public: \(over) { } });
++  }
++};
++static_assert(is_override(^^Derived2::g));
++
++// `override` on a clone of a non-virtual function is an ordinary error at
++// injection: nothing in the base is overridden.
++struct Derived3 : Base {
++  consteval {
++    auto d = make_override(declaration_of(^^Base::not_virtual));
++    queue_injection(^^{ public: \(d) { return p0; } });   // { dg-error "" }
++  }
++};
++
++// Renaming and override together: the renamed function overrides nothing.
++struct Derived4 : Base {
++  consteval {
++    // (reported at the name's token)
++    auto d = make_override(declaration_of(^^Base::f, {.name = ^^{ f_renamed }}));   // { dg-error "" }
++    queue_injection(^^{ public: \(d) { return p0; } });
++  }
++};
++
++// "not for templates": refused when make_override is evaluated.
++// DECIDED: the paper does not say how the refusal is reported; here every
++// misuse of the cloning functions is an error at the call (the evaluation is
++// not a constant expression), not a std::meta::exception.
++constexpr auto bad1 = make_override(declaration_of(^^Base::tmpl));   // { dg-error "" }
++
++// Only declaration descriptions are accepted.
++constexpr auto bad2 = make_override(^^Base::f);   // { dg-error "" }
++
++// DECISION NEEDED: make_override applied twice, or to a clone of a function that is already `override` or `final`.
++// Assumed: idempotent; `final` on the source is not carried over (a clone of
++// a final function with override would otherwise be uninjectable anyway).
++struct Mid : Base { int f(int x) const override { return x * 2; } };
++struct Leaf : Mid {
++  consteval {
++    auto d = make_override(make_override(declaration_of(^^Mid::f)));
++    queue_injection(^^{ public: \(d) { return p0 * 3; } });
++  }
++};
++static_assert(is_override(^^Leaf::f));
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-more.C b/gcc/testsuite/g++.dg/token-injection/clone-more.C
+new file mode 100755
+index 00000000000..5867ea82f50
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-more.C
+@@ -0,0 +1,133 @@
++// P4380R1 2.7 - declaration cloning beyond the paper's examples: free
++// functions and function templates, static members, operators, conversion
++// functions, constructors, explicit object parameters, members of a class
++// template specialization with default arguments, constraints.
++// { dg-do run }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <concepts>
++#include <meta>
++#include <type_traits>
++#include <utility>
++
++using namespace std::meta;
++
++// --- free function and free function template: the forwarding call names
++// the source by entity, the receiver is not used.
++namespace lib {
++  int twice(int x) { return 2 * x; }
++  template <class R, class A> R to(A a) { return R(a); }
++  template <std::integral I> I next(I i) requires (sizeof(I) >= 4) { return i + 1; }
++  template <class T, int N = 3> int arr(T (&)[N]) { return N; }
++}
++namespace wrap {
++  consteval {
++    for (info f : {^^lib::twice, ^^lib::to, ^^lib::next, ^^lib::arr}) {
++      auto d = declaration_of(f);
++      queue_injection(^^{ \(d) { return \(forwarding_call_for(d, ^^{ })) + 1; } });
++    }
++  }
++}
++
++// --- a class with every kind of member function
++struct Src {
++  int n = 0;
++  Src() = default;
++  explicit Src(int a, int b = 5) : n(a + b) { }
++  static int stat(int v) { return v + 1; }
++  template <class T> static T stat_t(T v) { return v; }
++  Src& operator+=(int d) { n += d; return *this; }
++  int operator()(int a, int b) const { return a * b + n; }
++  explicit operator bool() const { return n != 0; }
++  template <class T> operator T*() const { return nullptr; }
++  template <class Self> int self_get(this Self&& self, int add) { return self.n + add; }
++  int va(int first, ...) { return first; }
++  auto deduced(int x) const { return x + 0.5; }
++};
++
++struct Wrap {
++  Src impl;
++  consteval {
++    for (info m : members_of(^^Src, access_context::unchecked())) {
++      if (!(is_function(m) || is_function_template(m)) || is_special_member_function(m))
++        continue;
++      if (is_constructor(m)) {
++        // a constructor clone needs the new class's name
++        auto d = declaration_of(m, {.name = ^^{ Wrap }});
++        queue_injection(^^{ public: \(d) : impl(\(argument_list_for(d))) { } });
++        continue;
++      }
++      if (has_identifier(m) && identifier_of(m) == "va")
++        continue;       // a C variadic cannot be forwarded
++      auto d = declaration_of(m);
++      // In a clone with an explicit object parameter the object is p0.
++      auto recv = has_identifier(m) && identifier_of(m) == "self_get"
++		  ? ^^{ p0.impl } : ^^{ impl };
++      queue_injection(^^{ public: \(d) { return \(forwarding_call_for(d, recv)); } });
++    }
++    // va: cloned with the ellipsis; the named parameters are usable
++    auto v = declaration_of(^^Src::va);
++    queue_injection(^^{ public: \(v) { return impl.va(\(argument_list_for(v))); } });
++  }
++  Wrap() = default;
++};
++
++// --- members of a class template specialization: default arguments and
++// types are those of the specialization
++template <class T>
++struct Box {
++  T v{};
++  T get_or(T dflt = T(7)) const { return v ? v : dflt; }
++  template <class U> U as(U scale = U(2)) const { return U(v) * scale; }
++  template <class U> requires std::convertible_to<U, T> void set(U&& u) { v = u; }
++  void only_int() requires std::same_as<T, int> { }
++};
++struct BoxInt {
++  Box<int> impl;
++  consteval {
++    for (info m : members_of(^^Box<int>, access_context::unchecked())) {
++      if (!(is_function(m) || is_function_template(m)) || is_special_member_function(m))
++        continue;
++      auto d = declaration_of(m);
++      queue_injection(^^{ public: \(d) { return \(forwarding_call_for(d, ^^{ impl })); } });
++    }
++  }
++};
++template <class T> concept can_next = requires (T t) { wrap::next(t); };
++template <class B> concept can_set_ptr = requires (B b) { b.set(nullptr); };
++
++int main() {
++  if (wrap::twice(3) != 7) __builtin_abort();
++  if (wrap::to<long>(3) != 4) __builtin_abort();
++  static_assert(std::is_same_v<decltype(wrap::to<long>(3)), long>);
++  if (wrap::next(4) != 6) __builtin_abort();
++  static_assert(!can_next<double>);     // the template-head constraint
++  static_assert(!can_next<short>);      // the trailing requires-clause
++  int a5[5];
++  if (wrap::arr(a5) != 6) __builtin_abort();
++
++  Wrap w(1);                 // the constructor clone with its default argument
++  if (w.impl.n != 6) __builtin_abort();
++  static_assert(!std::is_convertible_v<int, Wrap>);   // explicit was cloned
++  if (Wrap::stat(1) != 2) __builtin_abort();
++  if (Wrap::stat_t(1.5) != 1.5) __builtin_abort();
++  static_assert(std::is_same_v<decltype(w += 1), Src&>);
++  w += 4;
++  if (w.impl.n != 10) __builtin_abort();
++  if (w(2, 3) != 16) __builtin_abort();
++  if (!w) __builtin_abort();
++  static_assert(!std::is_convertible_v<Wrap, bool>);
++  int* p = w;
++  if (p) __builtin_abort();
++  if (w.self_get(1) != 11) __builtin_abort();
++  if (w.va(3, 4, 5) != 3) __builtin_abort();
++  if (w.deduced(1) != 1.5) __builtin_abort();
++
++  BoxInt b;
++  if (b.get_or() != 7) __builtin_abort();
++  if (b.as<long>() != 0) __builtin_abort();
++  b.set(4L);
++  if (b.get_or() != 4 || b.as<double>() != 8.0) __builtin_abort();
++  static_assert(!can_set_ptr<BoxInt>);
++  b.only_int();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-naming.C b/gcc/testsuite/g++.dg/token-injection/clone-naming.C
+new file mode 100644
+index 00000000000..9e9e1d4bd35
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-naming.C
+@@ -0,0 +1,94 @@
++// P4380R1 §2.7 — clone_naming: replacement name, template parameter prefix and parameter prefix of a cloned declaration
++// §4.1: struct clone_naming { token_sequence name = ^^{ }; string_view
++// template_parameter_prefix = "T"; string_view parameter_prefix = "p"; };
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <meta>
++#include <type_traits>
++
++struct S {
++  constexpr int scale(int value, int factor = 3) const { return value * factor; }
++  template <class A, class B> constexpr auto mix(A a, B b) const { return a + b; }
++};
++
++struct Renamed {
++  consteval {
++    using std::meta::declaration_of;
++
++    // default: source name, parameters p0, p1
++    auto d0 = declaration_of(^^S::scale);
++    queue_injection(^^{ \(d0) { return p0 * p1; } });
++
++    // .name: a token sequence holding the new name
++    auto d1 = declaration_of(^^S::scale, {.name = ^^{ scale_plus_one }});
++    queue_injection(^^{ \(d1) { return p0 * p1 + 1; } });
++
++    // .name built with id()
++    auto d2 = declaration_of(^^S::scale,
++                             {.name = std::meta::token_sequence{std::meta::id("scale_", 2)}});
++    queue_injection(^^{ \(d2) { return p0 * p1 + 2; } });
++
++    // .parameter_prefix
++    auto d3 = declaration_of(^^S::scale, {.name = ^^{ scale3 }, .parameter_prefix = "arg"});
++    queue_injection(^^{ \(d3) { return arg0 * arg1 + 3; } });
++
++    // .template_parameter_prefix: T0, T1 by default, U0, U1 here
++    auto d4 = declaration_of(^^S::mix);
++    queue_injection(^^{ \(d4) { return T0(p0) + T1(p1); } });
++    auto d5 = declaration_of(^^S::mix, {.name = ^^{ mix2 }, .template_parameter_prefix = "U"});
++    queue_injection(^^{ \(d5) { return U0(p0) + U1(p1) + 1; } });
++  }
++};
++
++static_assert(Renamed().scale(2) == 6);
++static_assert(Renamed().scale_plus_one(2) == 7);
++static_assert(Renamed().scale_2(2) == 8);
++static_assert(Renamed().scale3(2, 2) == 7);
++static_assert(Renamed().mix(1, 2L) == 3);
++static_assert(Renamed().mix2(1, 2L) == 4);
++
++// The source's own parameter names are not visible in the clone's body.
++struct NoSourceNames {
++  consteval {
++    auto d = std::meta::declaration_of(^^S::scale, {.name = ^^{ broken }});
++    queue_injection(^^{ \(d) { return value; } });   // { dg-error "" }
++  }
++};
++
++// The prefixes also drive the fragment functions (§4.1).
++consteval bool fragments_follow_prefix() {
++  auto d = std::meta::declaration_of(^^S::mix, {.template_parameter_prefix = "X",
++                                                .parameter_prefix = "q"});
++  // TODO(api): exact spacing of stringize is unspecified; compare as tokens.
++  return std::meta::template_argument_list_for(d) == ^^{ X0, X1 }
++      && std::meta::argument_list_for(d, {.forward = false}) == ^^{ q0, q1 };
++}
++static_assert(fragments_follow_prefix());
++
++// DECIDED: a clone_naming::name that is not exactly one identifier.
++// The field is a token sequence, so nothing stops `operator+`, a qualified
++// name, or several tokens.  The paper only uses the default.  An
++// operator-function-id works.
++struct OpName {
++  int v;
++  consteval {
++    auto d = std::meta::declaration_of(^^S::scale, {.name = ^^{ operator() }});
++    queue_injection(^^{ \(d) { return p0 * p1; } });
++  }
++};
++static_assert(OpName{}(2, 5) == 10);
++
++// DECIDED: the name is not checked when declaration_of is evaluated; its
++// tokens are written where the declarator-id goes, and what is not a
++// declarator-id is a syntax error where the clone is injected.
++struct BadName {
++  consteval {
++    queue_injection(^^{ \(std::meta::declaration_of(^^S::scale, {.name = ^^{ two tokens }})) { return 0; } });   // { dg-error "" }
++  }
++};
++
++// DECISION NEEDED: a prefix that collides with a name the declaration uses.
++// "renamed in a way that doesn't collide" (§2.7) is the stated goal but the
++// user picks the prefix.  Not tested; noted for INDEX.md.
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-neg-declaration-of.C b/gcc/testsuite/g++.dg/token-injection/clone-neg-declaration-of.C
+new file mode 100644
+index 00000000000..23de0e57f9c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-neg-declaration-of.C
+@@ -0,0 +1,107 @@
++// P4380R1 §2.7 — limits of declaration cloning: what declaration_of rejects, and where a declaration description may be interpolated
++// The paper shows declaration_of on member functions, member function
++// templates (§2.7), virtual functions (§2.8) and a class template (§2.9), and
++// states no limits.  Everything here is this project's reading.
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <meta>
++
++using namespace std::meta;
++
++int var;
++namespace ns { }
++struct S {
++  int data;
++  S();
++  ~S();
++  void f(int);
++  S& operator=(int);
++  operator int() const;
++};
++enum E { e0 };
++void fn(int);
++template <class T> T vt;
++template <class T> concept C = true;
++using alias = int;
++
++// DECIDED: which reflections declaration_of accepts.
++// Accepted: functions and function templates of every kind except
++// destructors (constructors, operators and conversion functions included:
++// §2.7 filters those out by hand, which suggests cloning them is not itself
++// refused), and every other template (§2.9 needs class templates; variable
++// and alias templates and concepts have template parameter lists just the
++// same).  Rejected: everything else.  A rejection is an error at the call,
++// not a std::meta::exception.
++constexpr auto ok1 = declaration_of(^^fn);
++constexpr auto ok2 = declaration_of(^^S::f);
++constexpr auto ok3 = declaration_of(^^S::operator int);
++constexpr auto ok4 = declaration_of(^^vt);
++constexpr auto ok5 = declaration_of(^^C);
++constexpr auto no1 = declaration_of(^^var);       // { dg-error "" }
++constexpr auto no2 = declaration_of(^^S::data);   // { dg-error "" }
++constexpr auto no3 = declaration_of(^^ns);        // { dg-error "" }
++constexpr auto no4 = declaration_of(^^S);         // { dg-error "" }
++constexpr auto no5 = declaration_of(^^int);       // { dg-error "" }
++constexpr auto no6 = declaration_of(^^e0);        // { dg-error "" }
++constexpr auto no7 = declaration_of(^^alias);     // { dg-error "" }
++constexpr auto no8 = declaration_of(info());      // { dg-error "" }
++constexpr auto no9 = declaration_of(declaration_of(^^fn));   // { dg-error "" }
++constexpr auto no10 = declaration_of(^^S::~S);    // { dg-error "" }
++
++// The transformations and fragment functions accept only descriptions.
++constexpr auto no11 = argument_list_for(^^fn);    // { dg-error "" }
++// The declaration head of a template that is not a function template does
++// not exist.
++constexpr auto no12 = ^^{ \(declaration_of(^^vt)) };   // { dg-error "" }
++
++// DECIDED: a declaration description interpolated outside declarator position.
++// §2 says an interpolated info becomes a token "whose meaning is what e
++// represents"; for a description the paper only ever writes `\(d) { ... }`
++// at the start of a member-declaration.  Assumed: building the sequence is
++// always fine (nothing is parsed), and injecting it is an error unless the
++// token stands where a function declarator (with its decl-specifiers) or a
++// template head may start.
++// (The errors of the injections are reported on the head's tokens, which
++// have the location of the interpolation that made them.)
++constexpr auto in_expression = ^^{ int x = \(declaration_of(^^fn)); };        // { dg-error "" }
++constexpr auto as_type = ^^{ \(declaration_of(^^fn)) variable; };            // { dg-error "" }
++
++consteval { queue_injection(in_expression); }
++consteval { queue_injection(as_type); }
++
++void block() {
++  consteval {
++    // a function definition at block scope is ill-formed however it is spelled
++    queue_injection(^^{ \(declaration_of(^^fn, {.name = ^^{ local_fn }})) { } });   // { dg-error "" }
++  }
++}
++
++// A member function clone injected at namespace scope: the clone of
++// `void S::f(int)` there declares a free function `void f(int)`.
++// DECIDED: cloning a member function into a non-class scope (and a free function into a class):
++// allowed when the declaration makes sense there; a cv- or
++// ref-qualified or virtual member clone at namespace scope is the ordinary
++// error for such a declaration.
++namespace free_clones {
++  consteval { queue_injection(^^{ \(declaration_of(^^S::f)) { } }); }
++  static_assert(requires { f(1); });
++  consteval { queue_injection(^^{ \(declaration_of(^^S::operator int)) { return 0; } }); }   // { dg-error "" }
++}
++
++// A declaration-only injection `\(d);` followed by a second, defining one
++// with a different description of the same function: an ordinary
++// redeclaration, fine.
++namespace redecl {
++  consteval { queue_injection(^^{ \(declaration_of(^^::fn)); }); }
++  consteval { queue_injection(^^{ \(declaration_of(^^::fn)) { } }); }
++  // Two definitions: ordinary redefinition error.
++  consteval { queue_injection(^^{ \(declaration_of(^^::fn)) { } }); }   // { dg-error "" }
++}
++
++// The body of a clone sees the clone's names only (p0), and is parsed where
++// it is injected like any other tokens.
++namespace body {
++  consteval { queue_injection(^^{ \(declaration_of(^^::fn)) { undeclared_name(p0); } }); }   // { dg-error "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-template-argument-list-for.C b/gcc/testsuite/g++.dg/token-injection/clone-template-argument-list-for.C
+new file mode 100644
+index 00000000000..fcd9dd32029
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-template-argument-list-for.C
+@@ -0,0 +1,69 @@
++// P4380R1 §2.9 — template_argument_list_for(d): the clone's template parameter names as an argument list; refused for a non-terminal pack
++// §4.1: -> token_sequence, `T0, T1, T2...` (refused: nonterminal pack).
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <cstddef>
++#include <meta>
++#include <type_traits>
++
++template <class T> struct Unary { };
++template <class A, std::size_t N, class... Rest> struct Variadic { };
++
++consteval bool as_documented() {
++  using namespace std::meta;
++  return template_argument_list_for(declaration_of(^^Unary)) == ^^{ T0 }
++      && template_argument_list_for(declaration_of(^^Variadic)) == ^^{ T0, T1, T2... }
++      && template_argument_list_for(
++           declaration_of(^^Variadic, {.template_parameter_prefix = "Arg"}))
++         == ^^{ Arg0, Arg1, Arg2... };
++}
++static_assert(as_documented());
++
++// §2.9: `auto self = ^^{ \(tmpl)<\(args)> };` names "the template applied to
++// its own parameters" inside a head built from the same clone.
++template <class T> constexpr bool is_marked = false;
++consteval void mark(std::meta::info tmpl) {
++  using namespace std::meta;
++  auto d = declaration_of(tmpl);
++  auto self = ^^{ \(tmpl)<\(template_argument_list_for(d))> };
++  queue_injection(^^::, ^^{
++    template <\(template_parameter_list_for(d, {.defaults = false}))>
++    constexpr bool is_marked<\(self)> = true;
++  });
++}
++consteval { mark(^^Unary); mark(^^Variadic); }
++static_assert(is_marked<Unary<int>>);
++static_assert(is_marked<Variadic<int, 0>>);
++static_assert(is_marked<Variadic<int, 1, char, char>>);
++static_assert(!is_marked<int>);
++
++// A function template whose pack is not last (deducible, so it is a valid
++// declaration): an argument list `T0..., T1` cannot name its specializations.
++template <class... Ts, class U> void nonterminal(Ts..., U);
++
++// DECIDED: the paper says "refused" without saying how; it is an error at the
++// call.
++constexpr auto refused = std::meta::template_argument_list_for(std::meta::declaration_of(^^nonterminal));   // { dg-error "" }
++
++// template_parameter_list_for has no such restriction.
++static_assert(!std::meta::template_parameter_list_for(std::meta::declaration_of(^^nonterminal)).empty());
++
++// The lists of two clones of the same template with the same naming are
++// equal token sequences: the names are plain identifiers T0, T1, ...
++static_assert(std::meta::template_argument_list_for(std::meta::declaration_of(^^Unary))
++              == std::meta::template_argument_list_for(std::meta::declaration_of(^^Unary)));
++
++// DECIDED: is a fragment usable with a clone other than the one it was made from?
++// §4.1 says each fragment is "usable only in the position it names".  Since
++// the fragments are ordinary identifier tokens, nothing ties `T0` to one
++// particular clone; assumed: no check, the tokens are looked up where they
++// are injected like any others.
++consteval {
++  using namespace std::meta;
++  auto args = template_argument_list_for(declaration_of(^^Unary));   // T0
++  queue_injection(^^{
++    template <class T0> using wrap_unary = Unary<\(args)>;           // hand-written head
++  });
++}
++static_assert(std::is_same_v<wrap_unary<int>, Unary<int>>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/clone-template-parameter-list-for.C b/gcc/testsuite/g++.dg/token-injection/clone-template-parameter-list-for.C
+new file mode 100644
+index 00000000000..bd2c71dd782
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/clone-template-parameter-list-for.C
+@@ -0,0 +1,103 @@
++// P4380R1 §2.9 — template_parameter_list_for(d): the template parameters of a cloned declaration as tokens, with or without default arguments
++// §4.1: -> token_sequence, e.g. `class T0, size_t T1, class... T2`, used inside
++// a written template<...>; option {.defaults = false}.
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++// { dg-prune-output "in token sequence injected here" }
++
++#include <cstddef>
++#include <meta>
++#include <type_traits>
++
++template <class A, std::size_t N, class... Rest>
++struct Shape { };
++
++template <class A, class B = int, int V = 7>
++struct WithDefaults { };
++
++template <template <class...> class TT, auto X>
++struct Exotic { };
++
++// Compare as token sequences against what §4.1 documents.
++// TODO(api): the comment in §4.1 writes `size_t T1`; a type written by the
++// compiler is more plausibly an entity token for std::size_t than the
++// identifier `size_t`, so the whole list is not compared with a written
++// literal: only its length (9 tokens either way) and the parameter name.
++consteval bool spelled_as_documented() {
++  using namespace std::meta;
++  auto d = declaration_of(^^Shape);
++  return template_parameter_list_for(d).size() == ^^{ class T0, size_t T1, class... T2 }.size()
++      && template_parameter_list_for(d)[1] == ^^{ T0 }
++      && template_argument_list_for(d) == ^^{ T0, T1, T2... };
++}
++static_assert(spelled_as_documented());
++
++// By use: a variable template declared with the cloned head, specialized on
++// the source template (the §2.9 pattern).
++template <class T> constexpr int arity = -1;
++
++consteval void inject_arity(std::meta::info tmpl) {
++  using namespace std::meta;
++  auto d = declaration_of(tmpl);
++  auto head = template_parameter_list_for(d, {.defaults = false});
++  auto args = template_argument_list_for(d);
++  queue_injection(^^::, ^^{
++    template <\(head)>
++    constexpr int arity<\(tmpl)<\(args)>> = \(split_commas(args).size());
++  });
++}
++consteval { inject_arity(^^Shape); }
++consteval { inject_arity(^^WithDefaults); }
++consteval { inject_arity(^^Exotic); }
++
++static_assert(arity<Shape<int, 3, char, long>> == 3);
++static_assert(arity<Shape<int, 3>> == 3);
++static_assert(arity<WithDefaults<char>> == 3);
++template <class...> struct Pack { };
++static_assert(arity<Exotic<Pack, 'c'>> == 2);
++static_assert(arity<int> == -1);
++
++// defaults = true (the default): the default template arguments are part of
++// the list, so a new primary template declared with it has them.
++consteval {
++  using namespace std::meta;
++  auto d = declaration_of(^^WithDefaults);
++  auto head = template_parameter_list_for(d);
++  queue_injection(^^{
++    template <\(head)> struct Mirror { using second = T1; static constexpr int third = T2; };
++  });
++}
++static_assert(std::is_same_v<Mirror<char>::second, int>);
++static_assert(Mirror<char>::third == 7);
++
++// defaults = false on a partial specialization is required: a partial
++// specialization may not have default template arguments.
++consteval {
++  using namespace std::meta;
++  auto d = declaration_of(^^WithDefaults);
++  auto head = template_parameter_list_for(d);          // defaults kept
++  auto args = template_argument_list_for(d);
++  queue_injection(^^{
++    template <\(head)>
++    constexpr int arity<\(^^WithDefaults)<\(args)> const> = 0;   // { dg-error "" }
++  });
++}
++
++// A function template's parameters work the same way.
++struct Fn { template <class K, class V = K> static V convert(K k) { return V(k); } };
++consteval {
++  using namespace std::meta;
++  auto d = declaration_of(^^Fn::convert);
++  queue_injection(^^{
++    template <\(template_parameter_list_for(d))>
++    constexpr bool same_kv = std::is_same_v<T0, T1>;
++  });
++}
++static_assert(same_kv<int>);
++static_assert(!same_kv<int, long>);
++
++// Not a template: nothing to list.
++// DECISION NEEDED: template_parameter_list_for on a description of a non-template.
++// Assumed: an empty sequence, not an exception (so generic code can test .empty()).
++void plain();
++static_assert(std::meta::template_parameter_list_for(std::meta::declaration_of(^^plain)).empty());
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index de1104b9bdc..1faade8afe9 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -1133,6 +1133,88 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+     consteval info
+     macro_expansion_context()
+     { return __builtin_macro_expansion_context(); }
++
++    // P4380R1 declaration cloning (2.7 to 2.9).
++
++    /// How the clone, its template parameters and its parameters are named.
++    struct clone_naming
++    {
++      /// The clone's name; empty keeps the name of the source.
++      token_sequence name = token_sequence();
++      string_view template_parameter_prefix = "T";
++      string_view parameter_prefix = "p";
++    };
++
++    /// A declaration description of a function, a function template or
++    /// (for the template lists only) any other template.
++    consteval info
++    declaration_of(info __fn, clone_naming __n = {})
++    {
++      return __builtin_token_seq(7, __fn, __n.name._M_info(),
++				 __n.template_parameter_prefix,
++				 __n.parameter_prefix);
++    }
++
++    consteval bool
++    is_declaration_spec(info __r)
++    { return __builtin_token_query(4, __r) != 0; }
++
++    /// The description of the same clone declared 'override'.
++    consteval info
++    make_override(info __d)
++    { return __builtin_token_seq(8, __d, 1); }
++
++    /// The description of the same clone declared 'noexcept'.
++    consteval info
++    make_noexcept(info __d)
++    { return __builtin_token_seq(8, __d, 2); }
++
++    struct template_list_options
++    {
++      bool defaults = true;
++    };
++
++    /// 'class T0, size_t T1, class... T2'
++    consteval token_sequence
++    template_parameter_list_for(info __d, template_list_options __o = {})
++    {
++      return token_sequence(__token_tag(),
++			    __builtin_token_seq(9, __d, 1, int(__o.defaults),
++						token_sequence()._M_info()));
++    }
++
++    /// 'T0, T1, T2...'
++    consteval token_sequence
++    template_argument_list_for(info __d)
++    {
++      return token_sequence(__token_tag(),
++			    __builtin_token_seq(9, __d, 2, 0,
++						token_sequence()._M_info()));
++    }
++
++    struct argument_list_options
++    {
++      bool forward = true;
++    };
++
++    /// 'static_cast<decltype(p0)&&>(p0), p1...' or 'p0, p1...'
++    consteval token_sequence
++    argument_list_for(info __d, argument_list_options __o = {})
++    {
++      return token_sequence(__token_tag(),
++			    __builtin_token_seq(9, __d, 3, int(__o.forward),
++						token_sequence()._M_info()));
++    }
++
++    /// '(receiver).name<T0...>(args...)'
++    consteval token_sequence
++    forwarding_call_for(info __d, token_sequence __receiver,
++			argument_list_options __o = {})
++    {
++      return token_sequence(__token_tag(),
++			    __builtin_token_seq(9, __d, 4, int(__o.forward),
++						__receiver._M_info()));
++    }
+   } // namespace meta
+ 
+   // P2758 is not in this library; this is what P4380R1 prints and reports
