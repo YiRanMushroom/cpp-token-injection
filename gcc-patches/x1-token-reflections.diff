@@ -1,0 +1,3508 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index dc7df67485a..7c242e66c33 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -9,6 +9,220 @@ not fixed are in `KNOWN_ISSUES.md`.
+ Flag: `-ftoken-injection`. It implies `-freflection` (so it needs
+ `-std=c++26`) and defines `__cpp_impl_token_injection=202410L`.
+ 
++Sections, newest first: X1 (token reflections, a project extension with its
++own flag `-ftoken-reflections`), M2, M1.
++
++## X1: token reflections (project extension)
++
++Not in P4380R1. Plan §3.3, with the changes listed under "Decisions".
++
++Flag: `-ftoken-reflections`. It implies `-ftoken-injection` (and so
++`-freflection`) and defines `__cpp_impl_token_reflections=202611L`. Without
++the flag the names below do not exist in `<meta>`.
++
++### What exists
++
++| Function (`std::meta`, all `consteval`) | Argument | Result |
++|---|---|---|
++| `default_argument_of(info)` -> `token_sequence` | function parameter | the tokens after the `=` |
++| `default_initializer_of(info)` -> `token_sequence` | non-static data member | `= e` gives `e`; `{ ... }` gives the braces and their contents |
++| `function_body_of(info)` -> `info` | function, function template, constructor, destructor, lambda call operator | a reflection of the function-body (a new kind of reflection, see below) |
++| `is_function_body(info)` -> `bool` | anything | whether it is such a reflection |
++| `body_tokens_of(info)` -> `token_sequence` | function-body reflection | the compound-statement with its outer braces; for a function-try-block `try { ... } catch ... { ... }` whole, without the ctor-initializer |
++| `member_initializers_of(info)` -> `vector<pair<info, token_sequence>>` | function-body reflection | one entry per mem-initializer in source order: what is initialized, and the initializer tokens with their `( )` or `{ }`; empty when there is no ctor-initializer |
++
++Example: for `int compute(int x, int y = 10) { int r = x * y; return r + 1; }`,
++`stringize(body_tokens_of(function_body_of(^^compute)))` is
++`{ int r = x * y; return r + 1; }`,
++`display_string_of(function_body_of(^^compute))` is
++`<function-body of int compute(int, int)>`
++and `stringize(default_argument_of(parameters_of(^^compute)[1]))` is `10`.
++For `S(int x) : Base(x), a{x + 1} { }` the entries are `(^^Base, ^^{ (x) })`
++and `(^^S::a, ^^{ {x + 1} })`.
++
++The tokens are those of translation phase 7 as GCC's C++ lexer produces
++them: macros expanded, comments gone, and with the properties of every
++other token sequence in this implementation (number spellings lost, adjacent
++string literals not concatenated; see "Equality" under M1). They are the
++tokens as written, not the ones the parser leaves behind: `std::pair<int,
++int>(1, 2)` is 13 tokens, not one `CPP_TEMPLATE_ID`.
++
++There is no injection in this tree yet, so the tests compare with literals,
++use `size()` and `[]`, and print with `stringize` / `__report_tokens`.
++
++### Representation, and where tokens are saved
++
++- **One copy of the whole main token buffer.** With the flag,
++  `cp_lexer_new_main` copies the main lexer's buffer once lexing is done
++  (`token_refl_pristine`, a GC root in `parser.cc`). The parser never sees
++  the copy, so it is never rewritten (`CPP_TEMPLATE_ID`,
++  `CPP_NESTED_NAME_SPECIFIER`, `CPP_DECLTYPE`, `CPP_PREPARSED_EXPR`,
++  `purged_p`, the `$name` rewriting of M2) and it outlives
++  `cp_parser_translation_unit`, which frees the buffer the parser used.
++- **A part of a declaration is a pair of indices into that copy**, not a
++  copy of its own. Two GC hash maps keyed by the declaration hold
++  `TREE_LIST (first, last)`: `token_refl_ranges` (`PARM_DECL` -> default
++  argument, `FIELD_DECL` -> default member initializer, `FUNCTION_DECL` ->
++  body) and `token_refl_minit_ranges` (constructor -> mem-initializer-list).
++  A third map, `token_refl_minit_entries`, has for a constructor one
++  `TREE_LIST` node per mem-initializer: purpose = the `FIELD_DECL`, the
++  base class type, the constructor itself as a marker for a delegation, or
++  null (pack expansion, dependent type); value = the range of the
++  initializer, or of the whole mem-initializer when the purpose is null.
++  A fourth, `token_refl_delegation_targets`, maps a delegating constructor
++  to the constructor it calls.
++  A `TOKEN_SEQ` is only built when a metafunction asks
++  (`token_reflection_of`, `token_reflection_mem_initializers`), by copying
++  the range out of the pristine buffer.
++- **A function-body reflection** is a `REFLECT_EXPR` of the new kind
++  `REFLECT_FUNCTION_BODY` whose handle is the `FUNCTION_DECL` (or the
++  `TEMPLATE_DECL` when the function template itself was asked). Nothing
++  new is allocated for it, and equality is the existing comparison of kind
++  and handle.
++- Why not a copy per declaration before it is parsed, as the plan suggests:
++  it needs a scan for the end of each construct before parsing it
++  (out-of-class bodies, namespace-scope default arguments), in the
++  tentative-parsing paths too, and it copies every function body of every
++  header whether or not anyone asks. With the whole-buffer copy the parser
++  only notes `lexer->next_token` before and after parsing a construct, and
++  the late-parsed constructs (`cp_token_cache` of in-class bodies, default
++  arguments and NSDMIs) need nothing special, because a cache holds
++  pointers into the main buffer and a pointer converts to an index.
++- Where the ranges are recorded (all in `parser.cc`, all a few lines):
++  - default argument: `cp_parser_parameter_declaration` stores the range in
++    two new fields of `cp_parameter_declarator` (`defarg_tok_first`,
++    `defarg_tok_last`); `cp_parser_parameter_declaration_list` records it
++    for the `PARM_DECL`. This one path covers both the directly parsed and
++    the cached (`cp_parser_cache_defarg`) case.
++  - default member initializer: `cp_parser_member_declaration`, after
++    `grokfield` / `grokbitfield`, from the `DEFPARSE_TOKENS` of the
++    `DEFERRED_PARSE`.
++  - mem-initializer-list: `cp_parser_ctor_initializer_opt` (the range of
++    the list) and the loop in `cp_parser_mem_initializer_list` (one entry
++    per mem-initializer, from what `cp_parser_mem_initializer` /
++    `expand_member_init` returned for it).
++  - delegation target: `perform_target_ctor` in `init.cc`, after
++    `build_aggr_init`, looks in the built initialization for the call to a
++    constructor of the class and records its callee (the abstract
++    constructor when the callee is a clone).
++  - function body: `cp_parser_function_definition_after_declarator` (direct
++    and late-parsed definitions both come through here) and
++    `cp_parser_lambda_body`. The recorded range is everything that function
++    parsed: `{ ... }`, `: inits { ... }` or `try ... handlers`; the query
++    trims it.
++- Redeclarations: `duplicate_decls` keeps the `PARM_DECL`s of one of the
++  two declarations, so `merge_token_reflections` (called from both the
++  template and the non-template path of `duplicate_decls`) copies the
++  entries between corresponding parameters, in both directions.
++  `maybe_update_function_parm` (existing reflection code) handles a
++  reflection of a parameter that was taken before the definition.
++- Templates: a query on a specialization walks to the pattern
++  (`token_refl_more_general`: `DECL_TI_TEMPLATE` -> `DECL_TEMPLATE_RESULT`,
++  once more for a member template of a class template instantiation, and
++  the pattern `FIELD_DECL` an instantiated field with an NSDMI points at).
++  A parameter is found by its position in the pattern's parameter list. The
++  call operator of a lambda in a template has no such link, so
++  `tsubst_lambda_expr` copies the entry (`copy_token_reflections`).
++- Library and metafunction chain: `function_body_of` and
++  `is_function_body` are metafunctions directly; the others go through the
++  internal `std::meta::__default_argument_tokens`,
++  `__default_initializer_tokens`, `__body_tokens` (`info` -> `info` of kind
++  `REFLECT_TOKENS`) and `__member_initializers` (`info` -> `vector<info>`,
++  alternating entity and tokens) in `metafns.gperf`, evaluated by
++  `eval_token_reflection` in `reflect.cc`, which throws like every other
++  metafunction. `<meta>` wraps the results in `token_sequence` and builds
++  the vector of pairs. They are metafunctions and not `__builtin_token_*`
++  builtins because only the metafunction path can throw
++  `std::meta::exception`.
++- **Every other metafunction sees a body reflection as something that is
++  nothing**: `process_metafunction` replaces the handle of a body
++  reflection argument by an empty `TOKEN_SEQ` node unless the metafunction
++  is `body_tokens_of`, `member_initializers_of`, `is_function_body` or
++  `(u8)display_string_of`. So `is_function(body)`, `is_type(body)`,
++  `has_identifier(body)` ... are false and the ones that require an entity
++  throw, instead of treating the body as its function. `splice` rejects it
++  ("cannot splice a reflection of a function body"). It can be a template
++  argument; it mangles as `fb` + the encoding of the function (project
++  invention, like everything here).
++
++### Decisions
++
++1. **The body is a reflection, its tokens a separate query** (user
++   decision, replaces the first design where `function_body_of` returned
++   the tokens between the braces). `body_tokens_of` includes the outer
++   braces, so the result goes straight after a declarator:
++   `^^{ int g(int x) \(body_tokens_of(function_body_of(^^f))) }`.
++   `void f() {}` gives the two tokens `{ }`.
++2. **Function-try-block: `try { ... } catch ... { ... }` in full, with the
++   ctor-initializer cut out.** The list is available from
++   `member_initializers_of`. The result starts with the keyword `try`, which
++   is how a caller can tell.
++3. **`function_body_of` throws for `= default`, `= delete`, pure virtual,
++   declared-only and implicitly declared functions**, for anything that is
++   not a function, and for a body reflection. On a function template it
++   gives the body of the template's definition.
++3a. **Equality: same function.** `function_body_of(^^f) ==
++   function_body_of(^^f)`; the body of `twice<int>`, of `twice<double>` and
++   of the template `twice` are three different reflections with equal
++   `body_tokens_of`. A body is never equal to its function.
++4. **`member_initializers_of`** throws for anything that is not a body
++   reflection. Bodies of non-constructors and of constructors without a
++   ctor-initializer give the empty vector. Entries are in source order, not
++   initialization order. `first` is
++   - the reflection of the non-static data member; for a constructor of a
++     class template specialization the member of that specialization (found
++     by name in the constructor's class), while the tokens are the
++     pattern's;
++   - the reflection of the base class type, when that type is not
++     dependent where the mem-initializer was parsed (`TBase(2)` naming the
++     base by its injected-class-name gives `^^TBase<int>`);
++   - **for a delegating constructor the reflection of the target
++     constructor** (user decision). It is known once the delegating
++     constructor's definition has been processed: for a non-template right
++     after its body, for a member of a class template only after that
++     definition has been instantiated. Until then, and for a constructor
++     template queried as a template, `first` is the reflection of the
++     class (cheapest fallback);
++   - **the null reflection for a pack expansion (`Bs(args)...`) and for a
++     dependent base (`TBase<T>(x)` in a template)**: the entity is not
++     known from the pattern, and nothing is instantiated to find it. In
++     these two cases `second` is the whole mem-initializer as written
++     (`Bs()...`, `TBase<T>(T())`), so that a caller can still re-emit it.
++   An anonymous-union member named directly gives whatever
++   `expand_member_init` returned for it (not tested).
++5. **`default_initializer_of`**: only non-static data members (bit-fields
++   included); static data members and variables throw. `= {4}` and `{4}`
++   both give `{4}`.
++6. **`default_argument_of`** returns the default argument written in any
++   declaration seen so far (redeclarations add them). It throws for a
++   parameter without one, also when `has_default_argument` is true but the
++   tokens are not available (see known issues).
++7. **Availability follows the point of the query**: tokens exist once the
++   parser has gone over them. A default member initializer and a default
++   argument are available right after their declarator; a function body
++   after its closing brace, which for a member function defined in the
++   class is at the end of the outermost class. Inside its own body a
++   function has no body yet.
++8. **Templates: the tokens of the pattern, unsubstituted**, as plain
++   identifiers (`T`, not an entity token), for members of class template
++   instantiations, specializations of function and member templates,
++   members of partial specializations and lambdas in templates. Nothing has
++   to be instantiated. An explicit specialization has its own tokens; one
++   that is only declared throws.
++9. **Lambdas**: the call operator of a closure type is a function like any
++   other (`^^decltype(lam)::operator()`).
++10. **"Written in this translation unit"** means in the main token buffer:
++    the source file and everything it includes. Tokens that come from
++    another buffer are not recorded and the query throws.
++11. **`what()` texts**: "reflection does not represent a function parameter
++    / non-static data member / function / function body", "parameter has no
++    default argument written in this translation unit", "member has no
++    default member initializer written in this translation unit", "function
++    has no body written in this translation unit".
++12. **The tests have `dg-options "-std=c++26 -ftoken-reflections"`** and a
++    plain `dg-do compile`; a `target c++26` selector together with `-std=`
++    in `dg-options` makes the g++ harness report the test unsupported.
++
+ ## M2: `token_sequence`, `token` and the library
+ 
+ M2 replaces the M1 type model. Where this section and the M1 section below
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index 2ee2c358b62..34c8f512945 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -160,3 +160,133 @@ by construction, see 19.
+     `--param ggc-min-expand=0 --param ggc-min-heapsize=0` (optimized
+     compiler, `-fsyntax-only`, about 21 minutes with 12 jobs) gave no
+     internal compiler error and no timeout. It only looked for ICEs.
++
++## X1
++
++All commands here assume `-std=c++26 -ftoken-reflections` and
++`#include <meta>`.
++
++26. **Memory: the whole main token buffer is kept twice, and the copy
++    lives until the end of compilation.** `-ftoken-reflections` copies every
++    token of the translation unit after lexing and never frees the copy; the buffer the parser uses is still freed
++    when parsing ends. Measured on a file that includes `<meta>`, `<vector>`,
++    `<string>` and `<algorithm>` (`-fsyntax-only`, `-O0` compiler): peak
++    RSS 104.8 MB with `-ftoken-injection`, 115.8 MB with
++    `-ftoken-reflections`, no measurable difference in time (measured before the per-mem-initializer entries were added). The hash maps add one entry per
++    function body, default argument, default member initializer,
++    mem-initializer-list and mem-initializer in the translation unit, headers included, and
++    keep those declarations alive (also `PARM_DECL`s of declarators that
++    were parsed tentatively and dropped).
++
++27. **Only tokens of the main buffer are recorded.** A function, default
++    argument or initializer whose tokens the parser reads from any other
++    buffer has no token reflection and the query throws. No ordinary
++    declaration in this tree is parsed from another buffer (not checked
++    for OpenMP). **It will matter for injected
++    code**: a function defined by `queue_injection` is parsed from the
++    injected sequence's buffer, so `function_body_of` on it will throw
++    until the merge teaches `cp_parser_note_tokens` about such buffers
++    (copy the range at that point; the injected tokens come from an
++    immutable `TOKEN_SEQ`, so the copy can be taken from there). Modules and
++    PCH: nothing is streamed; an imported entity throws (not tested).
++
++28. **A defaulted parameter after a function parameter pack is not
++    found in a specialization.** The parameter is looked up by position in
++    the pattern, and a pack shifts positions.
++    `template <class... Ts> int f(Ts... ts, int last = 42);`
++    `default_argument_of(parameters_of(^^f<int, long>)[2])` throws although
++    `has_default_argument` is true.
++
++29. **A function's body is not available inside the function, and a
++    member function's body not inside its class.** The range is recorded
++    when the parser has finished the body; bodies of member functions
++    defined in the class are parsed at the end of the outermost enclosing
++    class. `struct S { void f() {} static constexpr auto b =
++    function_body_of(^^f); };` is an uncaught exception.
++    Same for the delegation target of item 38.
++
++30. **`#pragma` inside a body** comes back as pragma tokens that print as
++    `<pragma>` (M1 item 2). `int f() {` / `#pragma GCC diagnostic push` /
++    `return 1; }`.
++
++31. **Tokens are GCC's, not the source spelling** (as for every sequence,
++    M1 "Equality"): `int f(int a = 0x10)` gives `16`; a floating literal
++    prints as `5.0e-1`; `"ab" "cd"` is two tokens. Alternative tokens and
++    raw strings keep their spelling.
++
++32. **The contents of a nested token sequence literal are returned raw.**
++    The body tokens of `consteval auto gen(int n) { return ^^{ int v =
++    \(n); }; }` are 15 tokens including `^^`, `{`, the backslash (kind
++    `unknown`), `(`, `n`, `)`. That is the same as the M2 form of a nested
++    literal, so it equals `^^{ { return ^^{ int v = \(n); }; } }`. A `$name`
++    inside such a body is returned as the one identifier `$name` (the copy
++    is taken before the M2 `$` rewriting, item 19). Whether such a body
++    parses again as intended needs injection and was not tried.
++
++33. **A friend function defined in a class template has no token
++    reflection.** `template <class T> struct F { friend T fr(F f, T t)
++    { return t; } };` with a matching namespace-scope
++    `template <class T> T fr(F<T>, T);` and `F<int> x;`:
++    `function_body_of(^^fr<int>)` throws. The walk from a specialization to
++    its pattern (`token_refl_more_general`) does not find the friend's
++    definition. A friend defined in a non-template class works.
++
++34. **`__transaction_atomic` / `__transaction_relaxed` function bodies**
++    are returned whole, keyword included; never tested.
++
++35. **Error recovery is not considered.** After a syntax error in a body
++    the recorded range ends wherever the parser stopped, and the
++    per-mem-initializer entries are whatever was recorded up to there.
++
++36. **GC rooting** (see items 1 and 25): the pristine buffer and both maps
++    are GC roots; `token_refl_build` holds a new token vector in a local
++    until `build_token_seq_reflection`, with no allocation of anything else
++    in between.
++    One pass over 8 of the positive tests (`function-body`, `templates`,
++    `misc`, `default-argument`, `member-initializers`, `lambdas-and-
++    headers`, `default-initializer`, `default-argument-redecl`) with
++    `--param ggc-min-expand=0 --param ggc-min-heapsize=0` gave no error and
++    no internal compiler error. That is not a review.
++
++37. **No test of `-ftoken-reflections` together with injection**, because
++    this tree has none. The two exit examples of the milestone (logging
++    wrapper, moving initializers to another class) build the token
++    sequence of the new declaration and check its text
++    (`exit-logging-wrapper.C`, `exit-move-initializers.C`); they do not
++    compile the result.
++
++38. **Delegating constructor: the target is only known after the
++    delegating constructor's definition has been processed.**
++    `member_initializers_of(body)[0].first` is the target constructor for a
++    non-template class once the constructor's body has been parsed. For
++    `template <class T> struct Box { Box(); Box(int) : Box() {} };` it is
++    `^^Box<long>` (the class) as long as `Box<long>::Box(int)` has not been
++    instantiated, and the target constructor afterwards; so the answer
++    changes during the translation unit. A constructor template queried as
++    a template always gives the class. The target is taken from the
++    initialization `perform_target_ctor` built (first call to a constructor
++    of the class); a delegation whose initialization contains no such call
++    (never seen) gives the class.
++
++39. **`member_initializers_of`: null `first` for pack expansions and
++    dependent bases.** `template <class... Bs> struct M : Bs... { M() :
++    Bs()... {} };` gives one entry `(info{}, ^^{ Bs()... })` for any
++    `M<B1, B2>`, not one per base; `TBase<T>(x)` in a class template gives
++    `(info{}, ^^{ TBase<T>(x) })` also for a specialization where the base
++    is known. Callers have to test `first == info{}` before using
++    `second` as an initializer.
++
++40. **A function-body reflection is hidden from other metafunctions by
++    replacing its handle, per argument.** Only direct `info` arguments are
++    covered. A body reflection inside a range of `info` (`substitute`,
++    `can_substitute`, `reflect_invoke`-like arguments) is not neutralized
++    and is then treated as a reflection of a strange kind by code that
++    looks at the handle only; not tested. `identifier_of` and `parent_of` throw;
++    `source_location_of` returns a default location and `can_substitute`
++    with a body in the argument range returns without an exception.
++
++41. **Mangling of a body reflection as a template argument** is `fb`
++    followed by the function's encoding; not demangled by anything, and
++    for the body of a function template it is the same as for the
++    template's pattern declaration. Only exercised by one variable template
++    in `function-body.C`.
+diff --git a/gcc/c-family/c-cppbuiltin.cc b/gcc/c-family/c-cppbuiltin.cc
+index c840b0be219..73351c5954f 100644
+--- a/gcc/c-family/c-cppbuiltin.cc
++++ b/gcc/c-family/c-cppbuiltin.cc
+@@ -1133,6 +1133,8 @@ c_cpp_builtins (cpp_reader *pfile)
+ 	    cpp_warn (pfile, "__cpp_impl_reflection");
+ 	  if (flag_token_injection)
+ 	    cpp_define (pfile, "__cpp_impl_token_injection=202410L");
++	  if (flag_token_reflections)
++	    cpp_define (pfile, "__cpp_impl_token_reflections=202611L");
+ 	  cpp_define (pfile, "__cpp_trivial_union=202603L");
+ 	}
+       if (cxx_dialect > cxx26)
+diff --git a/gcc/c-family/c-opts.cc b/gcc/c-family/c-opts.cc
+index 3ef7f1f6e3e..283bcbd8d10 100644
+--- a/gcc/c-family/c-opts.cc
++++ b/gcc/c-family/c-opts.cc
+@@ -1281,6 +1281,11 @@ c_common_post_options (const char **pfilename)
+   if (flag_immediate_escalation && cxx_dialect < cxx20)
+     flag_immediate_escalation = 0;
+ 
++  /* -ftoken-reflections (project extension X1) is built on token
++     sequences.  */
++  if (flag_token_reflections)
++    flag_token_injection = 1;
++
+   /* -ftoken-injection (P3294) is built on reflection.  */
+   if (flag_token_injection)
+     flag_reflection = 1;
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+index 0eb2c127a31..c8977c01293 100644
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -2377,6 +2377,10 @@ ftoken-injection
+ C++ ObjC++ Var(flag_token_injection) Init(0)
+ Enable experimental P3294 token sequences and token injection.  Implies -freflection.
+ 
++ftoken-reflections
++C++ ObjC++ Var(flag_token_reflections) Init(0)
++Enable experimental token reflections (std::meta::function_body_of and friends).  Implies -ftoken-injection.
++
+ freplace-objc-classes
+ ObjC ObjC++ LTO Var(flag_replace_objc_classes)
+ Used in Fix-and-Continue mode to indicate that object files may be swapped in at runtime.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index b2ab1528874..310a194ec6e 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -1984,7 +1984,10 @@ enum reflect_kind : addr_space_t {
+   REFLECT_ANNOTATION,
+   /* The reflection is a P3294 token sequence; the handle is a
+      TOKEN_SEQ.  */
+-  REFLECT_TOKENS
++  REFLECT_TOKENS,
++  /* The reflection represents the function-body of a function (token
++     reflections); the handle is the FUNCTION_DECL.  */
++  REFLECT_FUNCTION_BODY
+ };
+ 
+ /* True if NODE is a REFLECT_EXPR holding a token sequence.  */
+@@ -7096,6 +7099,9 @@ struct cp_parameter_declarator {
+   cp_declarator *declarator;
+   /* The default-argument expression, or NULL_TREE, if none.  */
+   tree default_argument;
++  /* With -ftoken-reflections, the tokens of the default argument: a range
++     for note_token_reflection_range.  Both zero if there is none.  */
++  unsigned defarg_tok_first, defarg_tok_last;
+   /* True iff this is a template parameter pack.  */
+   bool template_parameter_pack_p;
+   /* Location within source.  */
+@@ -9616,6 +9622,14 @@ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
+ 				    bool *, tree *);
+ extern bool token_seqs_equal_p (tree, tree);
+ extern tree token_seq_of_value (tree);
++extern void note_token_reflection_range (tree, unsigned, unsigned,
++					 bool = false);
++extern tree token_reflection_of (location_t, tree, int);
++extern tree token_reflection_mem_initializers (location_t, tree);
++extern void note_delegation_target (tree, tree);
++extern tree delegation_target (tree);
++extern void merge_token_reflections (tree, tree);
++extern void copy_token_reflections (tree, tree);
+ /* In reflect.cc.  */
+ extern int meta_operator_from_symbol (location_t, const char *);
+ extern const char *meta_operator_symbol (location_t, unsigned HOST_WIDE_INT);
+diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
+index e5f4cf23d68..0c36e126433 100644
+--- a/gcc/cp/decl.cc
++++ b/gcc/cp/decl.cc
+@@ -2842,6 +2842,9 @@ duplicate_decls (tree newdecl, tree olddecl, bool hiding, bool was_hidden)
+ 	    }
+ 	}
+ 
++      if (DECL_FUNCTION_TEMPLATE_P (newdecl))
++	merge_token_reflections (new_result, old_result);
++
+       /* If the new declaration is a definition, update the file and
+ 	 line information on the declaration, and also make
+ 	 the old declaration the same definition.  */
+@@ -3298,6 +3301,7 @@ duplicate_decls (tree newdecl, tree olddecl, bool hiding, bool was_hidden)
+       for (tree parm = DECL_ARGUMENTS (newdecl); parm;
+ 	   parm = DECL_CHAIN (parm))
+ 	DECL_CONTEXT (parm) = olddecl;
++      merge_token_reflections (newdecl, olddecl);
+ 
+       if (! types_match)
+ 	{
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index 95519977adf..ed7ed80b5b4 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -3356,6 +3356,11 @@ dump_expr (cxx_pretty_printer *pp, tree t, int flags)
+ 	bool any;
+ 	switch (REFLECT_EXPR_KIND (t))
+ 	  {
++	  case REFLECT_FUNCTION_BODY:
++	    pp_string (pp, "<function-body of ");
++	    dump_decl (pp, h, TFF_PLAIN_IDENTIFIER);
++	    pp_string (pp, ">");
++	    break;
+ 	  case REFLECT_TOKENS:
+ 	    pp_string (pp, "^^{ ");
+ 	    print_token_seq (pp, h);
+diff --git a/gcc/cp/init.cc b/gcc/cp/init.cc
+index e8958051656..25996ee9c72 100644
+--- a/gcc/cp/init.cc
++++ b/gcc/cp/init.cc
+@@ -550,6 +550,25 @@ build_value_init_noctor (tree type, tsubst_flags_t complain)
+   return build_zero_init (type, NULL_TREE, /*static_storage_p=*/false);
+ }
+ 
++/* Callback for perform_target_ctor: find a direct call to a constructor of
++   the class DATA.  Returns the address of the call.  */
++
++static tree
++find_ctor_call_r (tree *tp, int *, void *data)
++{
++  if (TREE_CODE (*tp) != CALL_EXPR && TREE_CODE (*tp) != AGGR_INIT_EXPR)
++    return NULL_TREE;
++  tree fn = (TREE_CODE (*tp) == AGGR_INIT_EXPR
++	     ? AGGR_INIT_EXPR_FN (*tp) : CALL_EXPR_FN (*tp));
++  if (fn
++      && TREE_CODE (fn) == ADDR_EXPR
++      && TREE_CODE (TREE_OPERAND (fn, 0)) == FUNCTION_DECL
++      && DECL_CONSTRUCTOR_P (TREE_OPERAND (fn, 0))
++      && same_type_p (DECL_CONTEXT (TREE_OPERAND (fn, 0)), (tree) data))
++    return (tree) tp;
++  return NULL_TREE;
++}
++
+ /* Initialize current class with INIT, a TREE_LIST of arguments for
+    a target constructor.  If TREE_LIST is void_type_node, an empty
+    initializer list was given.  Return the target constructor.  */
+@@ -562,6 +581,19 @@ perform_target_ctor (tree init)
+ 
+   init = build_aggr_init (decl, init, LOOKUP_NORMAL|LOOKUP_DELEGATING_CONS,
+ 			  tf_warning_or_error);
++  /* For std::meta::member_initializers_of: the constructor that was
++     selected.  */
++  if (flag_token_reflections && current_function_decl)
++    if (tree *callp = (tree *) cp_walk_tree_without_duplicates
++			 (&init, find_ctor_call_r, type))
++      {
++	tree fn = (TREE_CODE (*callp) == AGGR_INIT_EXPR
++		   ? AGGR_INIT_EXPR_FN (*callp) : CALL_EXPR_FN (*callp));
++	fn = TREE_OPERAND (fn, 0);
++	if (DECL_CLONED_FUNCTION_P (fn))
++	  fn = DECL_CLONED_FUNCTION (fn);
++	note_delegation_target (current_function_decl, fn);
++      }
+   finish_expr_stmt (init);
+   if (type_build_dtor_call (type))
+     {
+diff --git a/gcc/cp/mangle.cc b/gcc/cp/mangle.cc
+index d2815354df6..d950dae2581 100644
+--- a/gcc/cp/mangle.cc
++++ b/gcc/cp/mangle.cc
+@@ -4264,7 +4264,7 @@ write_reflection (tree refl)
+     write_expression (arg);
+   else if (strcmp (prefix, "vr") == 0 || strcmp (prefix, "sb") == 0)
+     write_name (arg);
+-  else if (strcmp (prefix, "fn") == 0)
++  else if (strcmp (prefix, "fn") == 0 || strcmp (prefix, "fb") == 0)
+     write_encoding (arg);
+   else if (strcmp (prefix, "pa") == 0)
+     {
+diff --git a/gcc/cp/metafns.gperf b/gcc/cp/metafns.gperf
+index 7e766c0a318..7dd992ccbf9 100644
+--- a/gcc/cp/metafns.gperf
++++ b/gcc/cp/metafns.gperf
+@@ -114,6 +114,12 @@ enum metafn_code {
+   METAFN_TEMPLATE_ARGUMENTS_OF,
+   METAFN_PARAMETERS_OF,
+   METAFN_VARIABLE_OF,
++  METAFN_DEFAULT_ARGUMENT_TOKENS,
++  METAFN_DEFAULT_INITIALIZER_TOKENS,
++  METAFN_FUNCTION_BODY_OF,
++  METAFN_IS_FUNCTION_BODY,
++  METAFN_BODY_TOKENS,
++  METAFN_MEMBER_INITIALIZERS,
+   METAFN_RETURN_TYPE_OF,
+   METAFN_IS_ACCESSIBLE,
+   METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS,
+@@ -562,6 +568,12 @@ template_of, METAFN_TEMPLATE_OF, METAFN_KIND_INFO_INFO,
+ template_arguments_of, METAFN_TEMPLATE_ARGUMENTS_OF, METAFN_KIND_VECTOR_INFO_INFO,
+ parameters_of, METAFN_PARAMETERS_OF, METAFN_KIND_VECTOR_INFO_INFO,
+ variable_of, METAFN_VARIABLE_OF, METAFN_KIND_INFO_INFO,
++__default_argument_tokens, METAFN_DEFAULT_ARGUMENT_TOKENS, METAFN_KIND_INFO_INFO,
++__default_initializer_tokens, METAFN_DEFAULT_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,
++function_body_of, METAFN_FUNCTION_BODY_OF, METAFN_KIND_INFO_INFO,
++is_function_body, METAFN_IS_FUNCTION_BODY, METAFN_KIND_BOOL_INFO,
++__body_tokens, METAFN_BODY_TOKENS, METAFN_KIND_INFO_INFO,
++__member_initializers, METAFN_MEMBER_INITIALIZERS, METAFN_KIND_VECTOR_INFO_INFO,
+ return_type_of, METAFN_RETURN_TYPE_OF, METAFN_KIND_INFO_INFO,
+ is_accessible, METAFN_IS_ACCESSIBLE, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,
+ has_inaccessible_nonstatic_data_members, METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,
+diff --git a/gcc/cp/metafns.h b/gcc/cp/metafns.h
+index f62f39f90fd..56cbf783270 100644
+--- a/gcc/cp/metafns.h
++++ b/gcc/cp/metafns.h
+@@ -1,4 +1,4 @@
+-/* C++ code produced by gperf version 3.2.1 */
++/* C++ code produced by gperf version 3.1 */
+ /* Command-line: gperf -o -C -E -k '1,4,5,11,14,$' -D -N find -L C++ --output-file metafns.h metafns.gperf  */
+ 
+ #if !((' ' == 32) && ('!' == 33) && ('"' == 34) && ('#' == 35) \
+@@ -142,6 +142,12 @@ enum metafn_code {
+   METAFN_TEMPLATE_ARGUMENTS_OF,
+   METAFN_PARAMETERS_OF,
+   METAFN_VARIABLE_OF,
++  METAFN_DEFAULT_ARGUMENT_TOKENS,
++  METAFN_DEFAULT_INITIALIZER_TOKENS,
++  METAFN_FUNCTION_BODY_OF,
++  METAFN_IS_FUNCTION_BODY,
++  METAFN_BODY_TOKENS,
++  METAFN_MEMBER_INITIALIZERS,
+   METAFN_RETURN_TYPE_OF,
+   METAFN_IS_ACCESSIBLE,
+   METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS,
+@@ -485,7 +491,7 @@ enum metafn_kind {
+     = (METAFN_KIND_ARGS_INPUT_RANGE << METAFN_KIND_SHIFT)
+       | METAFN_KIND_RET_U8STRING_VIEW
+ };
+-#line 461 "metafns.gperf"
++#line 467 "metafns.gperf"
+ struct metafn_info
+ {
+   /* A name within "std::meta::" (or "std::meta::access_context::").  */
+@@ -497,7 +503,7 @@ struct metafn_info
+   /* METAFN_KIND_ kind of arguments and return type.  */
+   metafn_kind kind;
+ };
+-/* maximum key range = 782, duplicates = 0 */
++/* maximum key range = 836, duplicates = 0 */
+ 
+ class metafn_lookup
+ {
+@@ -512,32 +518,32 @@ metafn_lookup::hash (const char *str, size_t len)
+ {
+   static const unsigned short asso_values[] =
+     {
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821,   0, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821,   5,  10, 145,  10,  45,
+-      190,   5,  55,  35, 154,  20, 253,   0,  60, 110,
+-        0, 219,   0,  40,  35,  20,  25, 160,   5, 253,
+-        0, 200,  20, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+-      821, 821, 821, 821, 821, 821, 821
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875,   0, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875,   5,  10, 145,  10,  45,
++      190,   5,  55,   5, 115,  20, 341,   0,  60, 110,
++        0, 249,   0, 145,  35,  20,  25, 160,   5, 276,
++        0, 234,  20, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875, 875, 875, 875,
++      875, 875, 875, 875, 875, 875, 875
+     };
+   unsigned int hval = len;
+ 
+@@ -545,21 +551,11 @@ metafn_lookup::hash (const char *str, size_t len)
+     {
+       default:
+         hval += asso_values[static_cast<unsigned char>(str[13])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 13:
+       case 12:
+       case 11:
+         hval += asso_values[static_cast<unsigned char>(str[10])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 10:
+       case 9:
+@@ -568,19 +564,9 @@ metafn_lookup::hash (const char *str, size_t len)
+       case 6:
+       case 5:
+         hval += asso_values[static_cast<unsigned char>(str[4]+1)];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 4:
+         hval += asso_values[static_cast<unsigned char>(str[3])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 3:
+       case 2:
+@@ -596,497 +582,502 @@ metafn_lookup::find (const char *str, size_t len)
+ {
+   enum
+     {
+-      TOTAL_KEYWORDS = 237,
++      TOTAL_KEYWORDS = 243,
+       MIN_WORD_LENGTH = 4,
+       MAX_WORD_LENGTH = 40,
+       MIN_HASH_VALUE = 39,
+-      MAX_HASH_VALUE = 820
++      MAX_HASH_VALUE = 874
+     };
+ 
+-#if (defined __GNUC__ && __GNUC__ + (__GNUC_MINOR__ >= 6) > 4) || (defined __clang__ && __clang_major__ >= 3)
+-#pragma GCC diagnostic push
+-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+-#endif
+   static const struct metafn_info wordlist[] =
+     {
+-#line 664 "metafns.gperf"
++#line 676 "metafns.gperf"
+       {"rank", METAFN_RANK, METAFN_KIND_SIZE_T_TINFO,},
+-#line 594 "metafns.gperf"
++#line 606 "metafns.gperf"
+       {"is_void_type", METAFN_IS_VOID_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 599 "metafns.gperf"
++#line 611 "metafns.gperf"
+       {"is_pointer_type", METAFN_IS_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 502 "metafns.gperf"
++#line 508 "metafns.gperf"
+       {"is_volatile", METAFN_IS_VOLATILE, METAFN_KIND_BOOL_INFO,},
+-#line 548 "metafns.gperf"
++#line 554 "metafns.gperf"
+       {"is_value", METAFN_IS_VALUE, METAFN_KIND_BOOL_INFO,},
+-#line 555 "metafns.gperf"
++#line 561 "metafns.gperf"
+       {"is_base", METAFN_IS_BASE, METAFN_KIND_BOOL_INFO,},
+-#line 487 "metafns.gperf"
++#line 493 "metafns.gperf"
+       {"is_private", METAFN_IS_PRIVATE, METAFN_KIND_BOOL_INFO,},
+-#line 516 "metafns.gperf"
++#line 522 "metafns.gperf"
+       {"is_variable", METAFN_IS_VARIABLE, METAFN_KIND_BOOL_INFO,},
+-#line 670 "metafns.gperf"
++#line 682 "metafns.gperf"
+       {"is_nothrow_convertible_type", METAFN_IS_NOTHROW_CONVERTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 649 "metafns.gperf"
++#line 661 "metafns.gperf"
+       {"is_nothrow_constructible_type", METAFN_IS_NOTHROW_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 675 "metafns.gperf"
++#line 687 "metafns.gperf"
+       {"is_nothrow_invocable_type", METAFN_IS_NOTHROW_INVOCABLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 654 "metafns.gperf"
++#line 666 "metafns.gperf"
+       {"is_nothrow_copy_assignable_type", METAFN_IS_NOTHROW_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 676 "metafns.gperf"
++#line 688 "metafns.gperf"
+       {"is_nothrow_invocable_r_type", METAFN_IS_NOTHROW_INVOCABLE_R_TYPE, METAFN_KIND_BOOL_TINFO_TINFO_REFLECTION_RANGET,},
+-#line 651 "metafns.gperf"
++#line 663 "metafns.gperf"
+       {"is_nothrow_copy_constructible_type", METAFN_IS_NOTHROW_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 667 "metafns.gperf"
++#line 679 "metafns.gperf"
+       {"is_base_of_type", METAFN_IS_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 655 "metafns.gperf"
++#line 667 "metafns.gperf"
+       {"is_nothrow_move_assignable_type", METAFN_IS_NOTHROW_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 666 "metafns.gperf"
++#line 678 "metafns.gperf"
+       {"is_same_type", METAFN_IS_SAME_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 652 "metafns.gperf"
++#line 664 "metafns.gperf"
+       {"is_nothrow_move_constructible_type", METAFN_IS_NOTHROW_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 540 "metafns.gperf"
++#line 546 "metafns.gperf"
+       {"is_variable_template", METAFN_IS_VARIABLE_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 702 "metafns.gperf"
++#line 576 "metafns.gperf"
++      {"__member_initializers", METAFN_MEMBER_INITIALIZERS, METAFN_KIND_VECTOR_INFO_INFO,},
++#line 714 "metafns.gperf"
+       {"variant_size", METAFN_VARIANT_SIZE, METAFN_KIND_SIZE_T_TINFO,},
+-#line 595 "metafns.gperf"
++#line 607 "metafns.gperf"
+       {"is_null_pointer_type", METAFN_IS_NULL_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 653 "metafns.gperf"
++#line 665 "metafns.gperf"
+       {"is_nothrow_assignable_type", METAFN_IS_NOTHROW_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 517 "metafns.gperf"
++#line 523 "metafns.gperf"
+       {"is_type", METAFN_IS_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 658 "metafns.gperf"
++#line 670 "metafns.gperf"
+       {"is_nothrow_destructible_type", METAFN_IS_NOTHROW_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 485 "metafns.gperf"
++#line 491 "metafns.gperf"
+       {"is_public", METAFN_IS_PUBLIC, METAFN_KIND_BOOL_INFO,},
+-#line 497 "metafns.gperf"
++#line 503 "metafns.gperf"
+       {"is_noexcept", METAFN_IS_NOEXCEPT, METAFN_KIND_BOOL_INFO,},
+-#line 583 "metafns.gperf"
++#line 595 "metafns.gperf"
+       {"extract", METAFN_EXTRACT, METAFN_KIND_TEMPLATE_PARM_INFO,},
+-#line 703 "metafns.gperf"
++#line 715 "metafns.gperf"
+       {"variant_alternative", METAFN_VARIANT_ALTERNATIVE, METAFN_KIND_INFO_SIZE_T_TINFO,},
+-#line 704 "metafns.gperf"
++#line 716 "metafns.gperf"
+       {"type_order", METAFN_TYPE_ORDER, METAFN_KIND_STRONG_ORDERING_TINFO_TINFO,},
+-#line 621 "metafns.gperf"
++#line 633 "metafns.gperf"
+       {"is_polymorphic_type", METAFN_IS_POLYMORPHIC_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 521 "metafns.gperf"
++#line 527 "metafns.gperf"
+       {"is_function", METAFN_IS_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 518 "metafns.gperf"
++#line 524 "metafns.gperf"
+       {"is_namespace", METAFN_IS_NAMESPACE, METAFN_KIND_BOOL_INFO,},
+-#line 474 "metafns.gperf"
++#line 480 "metafns.gperf"
+       {"symbol_of", METAFN_SYMBOL_OF, METAFN_KIND_STRING_VIEW_OPERATORS,},
+-#line 672 "metafns.gperf"
++#line 684 "metafns.gperf"
+       {"is_pointer_interconvertible_base_of_type", METAFN_IS_POINTER_INTERCONVERTIBLE_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 628 "metafns.gperf"
++#line 640 "metafns.gperf"
+       {"is_bounded_array_type", METAFN_IS_BOUNDED_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 580 "metafns.gperf"
++#line 592 "metafns.gperf"
+       {"size_of", METAFN_SIZE_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 501 "metafns.gperf"
++#line 507 "metafns.gperf"
+       {"is_const", METAFN_IS_CONST, METAFN_KIND_BOOL_INFO,},
+-#line 547 "metafns.gperf"
++#line 553 "metafns.gperf"
+       {"is_concept", METAFN_IS_CONCEPT, METAFN_KIND_BOOL_INFO,},
+-#line 482 "metafns.gperf"
++#line 488 "metafns.gperf"
+       {"type_of", METAFN_TYPE_OF, METAFN_KIND_INFO_INFO,},
+-#line 574 "metafns.gperf"
++#line 586 "metafns.gperf"
+       {"bases_of", METAFN_BASES_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 539 "metafns.gperf"
++#line 572 "metafns.gperf"
++      {"__default_initializer_tokens", METAFN_DEFAULT_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 545 "metafns.gperf"
+       {"is_function_template", METAFN_IS_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 522 "metafns.gperf"
++#line 528 "metafns.gperf"
+       {"is_conversion_function", METAFN_IS_CONVERSION_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 636 "metafns.gperf"
++#line 648 "metafns.gperf"
+       {"is_copy_assignable_type", METAFN_IS_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 669 "metafns.gperf"
++#line 681 "metafns.gperf"
+       {"is_convertible_type", METAFN_IS_CONVERTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 659 "metafns.gperf"
++#line 671 "metafns.gperf"
+       {"is_implicit_lifetime_type", METAFN_IS_IMPLICIT_LIFETIME_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 519 "metafns.gperf"
++#line 525 "metafns.gperf"
+       {"is_type_alias", METAFN_IS_TYPE_ALIAS, METAFN_KIND_BOOL_INFO,},
+-#line 538 "metafns.gperf"
++#line 544 "metafns.gperf"
+       {"is_template", METAFN_IS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 650 "metafns.gperf"
++#line 662 "metafns.gperf"
+       {"is_nothrow_default_constructible_type", METAFN_IS_NOTHROW_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 584 "metafns.gperf"
++#line 596 "metafns.gperf"
+       {"can_substitute", METAFN_CAN_SUBSTITUTE, METAFN_KIND_BOOL_INFO_REFLECTION_RANGE,},
+-#line 543 "metafns.gperf"
++#line 549 "metafns.gperf"
+       {"is_conversion_function_template", METAFN_IS_CONVERSION_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 531 "metafns.gperf"
++#line 537 "metafns.gperf"
+       {"is_copy_assignment", METAFN_IS_COPY_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+-#line 633 "metafns.gperf"
++#line 645 "metafns.gperf"
+       {"is_copy_constructible_type", METAFN_IS_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 631 "metafns.gperf"
++#line 643 "metafns.gperf"
+       {"is_constructible_type", METAFN_IS_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 639 "metafns.gperf"
++#line 651 "metafns.gperf"
+       {"is_swappable_type", METAFN_IS_SWAPPABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 537 "metafns.gperf"
++#line 516 "metafns.gperf"
++      {"has_module_linkage", METAFN_HAS_MODULE_LINKAGE, METAFN_KIND_BOOL_INFO,},
++#line 543 "metafns.gperf"
+       {"is_vararg_function", METAFN_IS_VARARG_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 528 "metafns.gperf"
++#line 534 "metafns.gperf"
+       {"is_copy_constructor", METAFN_IS_COPY_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 700 "metafns.gperf"
++#line 712 "metafns.gperf"
+       {"tuple_size", METAFN_TUPLE_SIZE, METAFN_KIND_SIZE_T_TINFO,},
+-#line 564 "metafns.gperf"
++#line 570 "metafns.gperf"
+       {"variable_of", METAFN_VARIABLE_OF, METAFN_KIND_INFO_INFO,},
+-#line 608 "metafns.gperf"
++#line 620 "metafns.gperf"
+       {"is_reflection_type", METAFN_IS_REFLECTION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 582 "metafns.gperf"
++#line 594 "metafns.gperf"
+       {"bit_size_of", METAFN_BIT_SIZE_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 611 "metafns.gperf"
++#line 623 "metafns.gperf"
+       {"is_fundamental_type", METAFN_IS_FUNDAMENTAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 671 "metafns.gperf"
++#line 683 "metafns.gperf"
+       {"is_layout_compatible_type", METAFN_IS_LAYOUT_COMPATIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 707 "metafns.gperf"
++#line 719 "metafns.gperf"
+       {"current", METAFN_ACCESS_CONTEXT_CURRENT, METAFN_KIND_ACCESS_CONTEXT_VOID,},
+-#line 570 "metafns.gperf"
++#line 582 "metafns.gperf"
+       {"current_function", METAFN_CURRENT_FUNCTION, METAFN_KIND_INFO_VOID,},
+-#line 546 "metafns.gperf"
++#line 552 "metafns.gperf"
+       {"is_constructor_template", METAFN_IS_CONSTRUCTOR_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 694 "metafns.gperf"
++#line 706 "metafns.gperf"
+       {"common_type", METAFN_COMMON_TYPE, METAFN_KIND_INFO_REFLECTION_RANGET,},
+-#line 637 "metafns.gperf"
++#line 649 "metafns.gperf"
+       {"is_move_assignable_type", METAFN_IS_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 695 "metafns.gperf"
++#line 707 "metafns.gperf"
+       {"common_reference", METAFN_COMMON_REFERENCE, METAFN_KIND_INFO_REFLECTION_RANGET,},
+-#line 701 "metafns.gperf"
++#line 713 "metafns.gperf"
+       {"tuple_element", METAFN_TUPLE_ELEMENT, METAFN_KIND_INFO_SIZE_T_TINFO,},
+-#line 588 "metafns.gperf"
++#line 600 "metafns.gperf"
+       {"reflect_function", METAFN_REFLECT_FUNCTION, METAFN_KIND_INFO_TEMPLATE_PARM_REF,},
+-#line 510 "metafns.gperf"
+-      {"has_module_linkage", METAFN_HAS_MODULE_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 532 "metafns.gperf"
++#line 514 "metafns.gperf"
++      {"has_automatic_storage_duration", METAFN_HAS_AUTOMATIC_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
++#line 538 "metafns.gperf"
+       {"is_move_assignment", METAFN_IS_MOVE_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+-#line 526 "metafns.gperf"
++#line 532 "metafns.gperf"
+       {"is_constructor", METAFN_IS_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 634 "metafns.gperf"
++#line 646 "metafns.gperf"
+       {"is_move_constructible_type", METAFN_IS_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 657 "metafns.gperf"
++#line 669 "metafns.gperf"
+       {"is_nothrow_swappable_type", METAFN_IS_NOTHROW_SWAPPABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 618 "metafns.gperf"
++#line 630 "metafns.gperf"
+       {"is_trivially_copyable_type", METAFN_IS_TRIVIALLY_COPYABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 609 "metafns.gperf"
++#line 621 "metafns.gperf"
+       {"is_reference_type", METAFN_IS_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 656 "metafns.gperf"
++#line 668 "metafns.gperf"
+       {"is_nothrow_swappable_with_type", METAFN_IS_NOTHROW_SWAPPABLE_WITH_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 641 "metafns.gperf"
++#line 653 "metafns.gperf"
+       {"is_trivially_constructible_type", METAFN_IS_TRIVIALLY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 646 "metafns.gperf"
++#line 658 "metafns.gperf"
+       {"is_trivially_copy_assignable_type", METAFN_IS_TRIVIALLY_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 696 "metafns.gperf"
++#line 708 "metafns.gperf"
+       {"underlying_type", METAFN_UNDERLYING_TYPE, METAFN_KIND_INFO_TINFO,},
+-#line 643 "metafns.gperf"
++#line 655 "metafns.gperf"
+       {"is_trivially_copy_constructible_type", METAFN_IS_TRIVIALLY_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 615 "metafns.gperf"
++#line 627 "metafns.gperf"
+       {"is_member_pointer_type", METAFN_IS_MEMBER_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 585 "metafns.gperf"
++#line 597 "metafns.gperf"
+       {"substitute", METAFN_SUBSTITUTE, METAFN_KIND_INFO_INFO_REFLECTION_RANGE,},
+-#line 563 "metafns.gperf"
++#line 569 "metafns.gperf"
+       {"parameters_of", METAFN_PARAMETERS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 529 "metafns.gperf"
++#line 535 "metafns.gperf"
+       {"is_move_constructor", METAFN_IS_MOVE_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 525 "metafns.gperf"
+-      {"is_special_member_function", METAFN_IS_SPECIAL_MEMBER_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 635 "metafns.gperf"
++#line 562 "metafns.gperf"
++      {"has_default_member_initializer", METAFN_HAS_DEFAULT_MEMBER_INITIALIZER, METAFN_KIND_BOOL_INFO,},
++#line 647 "metafns.gperf"
+       {"is_assignable_type", METAFN_IS_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 508 "metafns.gperf"
+-      {"has_automatic_storage_duration", METAFN_HAS_AUTOMATIC_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
+-#line 698 "metafns.gperf"
++#line 542 "metafns.gperf"
++      {"has_default_argument", METAFN_HAS_DEFAULT_ARGUMENT, METAFN_KIND_BOOL_INFO,},
++#line 710 "metafns.gperf"
+       {"unwrap_reference", METAFN_UNWRAP_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 530 "metafns.gperf"
++#line 536 "metafns.gperf"
+       {"is_assignment", METAFN_IS_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+ #line 557 "metafns.gperf"
+-      {"has_parent", METAFN_HAS_PARENT, METAFN_KIND_BOOL_INFO,},
+-#line 551 "metafns.gperf"
+       {"is_class_member", METAFN_IS_CLASS_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 610 "metafns.gperf"
++#line 622 "metafns.gperf"
+       {"is_arithmetic_type", METAFN_IS_ARITHMETIC_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 552 "metafns.gperf"
++#line 558 "metafns.gperf"
+       {"is_namespace_member", METAFN_IS_NAMESPACE_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 573 "metafns.gperf"
++#line 585 "metafns.gperf"
+       {"members_of", METAFN_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 620 "metafns.gperf"
+-      {"is_empty_type", METAFN_IS_EMPTY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 486 "metafns.gperf"
++#line 492 "metafns.gperf"
+       {"is_protected", METAFN_IS_PROTECTED, METAFN_KIND_BOOL_INFO,},
+-#line 617 "metafns.gperf"
+-      {"is_volatile_type", METAFN_IS_VOLATILE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 477 "metafns.gperf"
++#line 519 "metafns.gperf"
++      {"has_linkage", METAFN_HAS_LINKAGE, METAFN_KIND_BOOL_INFO,},
++#line 483 "metafns.gperf"
+       {"identifier_of", METAFN_IDENTIFIER_OF, METAFN_KIND_STRING_VIEW_INFO,},
+-#line 685 "metafns.gperf"
++#line 697 "metafns.gperf"
+       {"add_rvalue_reference", METAFN_ADD_RVALUE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 561 "metafns.gperf"
++#line 567 "metafns.gperf"
+       {"template_of", METAFN_TEMPLATE_OF, METAFN_KIND_INFO_INFO,},
+-#line 520 "metafns.gperf"
++#line 526 "metafns.gperf"
+       {"is_namespace_alias", METAFN_IS_NAMESPACE_ALIAS, METAFN_KIND_BOOL_INFO,},
+-#line 556 "metafns.gperf"
+-      {"has_default_member_initializer", METAFN_HAS_DEFAULT_MEMBER_INITIALIZER, METAFN_KIND_BOOL_INFO,},
+-#line 665 "metafns.gperf"
+-      {"extent", METAFN_EXTENT, METAFN_KIND_SIZE_T_TINFO_UNSIGNED,},
+-#line 604 "metafns.gperf"
+-      {"is_enum_type", METAFN_IS_ENUM_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 541 "metafns.gperf"
++#line 547 "metafns.gperf"
+       {"is_class_template", METAFN_IS_CLASS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 625 "metafns.gperf"
++#line 637 "metafns.gperf"
+       {"is_structural_type", METAFN_IS_STRUCTURAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 572 "metafns.gperf"
++#line 556 "metafns.gperf"
++      {"is_structured_binding", METAFN_IS_STRUCTURED_BINDING, METAFN_KIND_BOOL_INFO,},
++#line 584 "metafns.gperf"
+       {"current_namespace", METAFN_CURRENT_NAMESPACE, METAFN_KIND_INFO_VOID,},
+-#line 536 "metafns.gperf"
+-      {"has_default_argument", METAFN_HAS_DEFAULT_ARGUMENT, METAFN_KIND_BOOL_INFO,},
+-#line 691 "metafns.gperf"
+-      {"add_pointer", METAFN_ADD_POINTER, METAFN_KIND_INFO_TINFO,},
+-#line 647 "metafns.gperf"
++#line 659 "metafns.gperf"
+       {"is_trivially_move_assignable_type", METAFN_IS_TRIVIALLY_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 644 "metafns.gperf"
++#line 656 "metafns.gperf"
+       {"is_trivially_move_constructible_type", METAFN_IS_TRIVIALLY_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 613 "metafns.gperf"
++#line 632 "metafns.gperf"
++      {"is_empty_type", METAFN_IS_EMPTY_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 625 "metafns.gperf"
+       {"is_scalar_type", METAFN_IS_SCALAR_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 489 "metafns.gperf"
++#line 495 "metafns.gperf"
+       {"is_pure_virtual", METAFN_IS_PURE_VIRTUAL, METAFN_KIND_BOOL_INFO,},
+-#line 534 "metafns.gperf"
++#line 540 "metafns.gperf"
+       {"is_function_parameter", METAFN_IS_FUNCTION_PARAMETER, METAFN_KIND_BOOL_INFO,},
+-#line 515 "metafns.gperf"
+-      {"is_enumerable_type", METAFN_IS_ENUMERABLE_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 616 "metafns.gperf"
+-      {"is_const_type", METAFN_IS_CONST_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 496 "metafns.gperf"
+-      {"is_explicit", METAFN_IS_EXPLICIT, METAFN_KIND_BOOL_INFO,},
+-#line 558 "metafns.gperf"
+-      {"parent_of", METAFN_PARENT_OF, METAFN_KIND_INFO_INFO,},
+-#line 553 "metafns.gperf"
++#line 629 "metafns.gperf"
++      {"is_volatile_type", METAFN_IS_VOLATILE_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 559 "metafns.gperf"
+       {"is_nonstatic_data_member", METAFN_IS_NONSTATIC_DATA_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 513 "metafns.gperf"
+-      {"has_linkage", METAFN_HAS_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 514 "metafns.gperf"
+-      {"is_complete_type", METAFN_IS_COMPLETE_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 550 "metafns.gperf"
+-      {"is_structured_binding", METAFN_IS_STRUCTURED_BINDING, METAFN_KIND_BOOL_INFO,},
+-#line 607 "metafns.gperf"
+-      {"is_function_type", METAFN_IS_FUNCTION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 503 "metafns.gperf"
++#line 677 "metafns.gperf"
++      {"extent", METAFN_EXTENT, METAFN_KIND_SIZE_T_TINFO_UNSIGNED,},
++#line 616 "metafns.gperf"
++      {"is_enum_type", METAFN_IS_ENUM_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 575 "metafns.gperf"
++      {"__body_tokens", METAFN_BODY_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 563 "metafns.gperf"
++      {"has_parent", METAFN_HAS_PARENT, METAFN_KIND_BOOL_INFO,},
++#line 509 "metafns.gperf"
+       {"is_mutable_member", METAFN_IS_MUTABLE_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 645 "metafns.gperf"
++#line 657 "metafns.gperf"
+       {"is_trivially_assignable_type", METAFN_IS_TRIVIALLY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 632 "metafns.gperf"
++#line 644 "metafns.gperf"
+       {"is_default_constructible_type", METAFN_IS_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 571 "metafns.gperf"
++#line 521 "metafns.gperf"
++      {"is_enumerable_type", METAFN_IS_ENUMERABLE_TYPE, METAFN_KIND_BOOL_INFO,},
++#line 583 "metafns.gperf"
+       {"current_class", METAFN_CURRENT_CLASS, METAFN_KIND_INFO_VOID,},
+-#line 578 "metafns.gperf"
++#line 590 "metafns.gperf"
+       {"enumerators_of", METAFN_ENUMERATORS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 499 "metafns.gperf"
+-      {"is_enumerator", METAFN_IS_ENUMERATOR, METAFN_KIND_BOOL_INFO,},
+-#line 549 "metafns.gperf"
+-      {"is_object", METAFN_IS_OBJECT, METAFN_KIND_BOOL_INFO,},
+-#line 480 "metafns.gperf"
++#line 628 "metafns.gperf"
++      {"is_const_type", METAFN_IS_CONST_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 564 "metafns.gperf"
++      {"parent_of", METAFN_PARENT_OF, METAFN_KIND_INFO_INFO,},
++#line 486 "metafns.gperf"
+       {"u8display_string_of", METAFN_U8DISPLAY_STRING_OF, METAFN_KIND_U8STRING_VIEW_INFO,},
+-#line 603 "metafns.gperf"
++#line 502 "metafns.gperf"
++      {"is_explicit", METAFN_IS_EXPLICIT, METAFN_KIND_BOOL_INFO,},
++#line 615 "metafns.gperf"
+       {"is_member_function_pointer_type", METAFN_IS_MEMBER_FUNCTION_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 535 "metafns.gperf"
+-      {"is_explicit_object_parameter", METAFN_IS_EXPLICIT_OBJECT_PARAMETER, METAFN_KIND_BOOL_INFO,},
+-#line 527 "metafns.gperf"
++#line 601 "metafns.gperf"
++      {"reflect_constant_string", METAFN_REFLECT_CONSTANT_STRING, METAFN_KIND_INFO_INPUT_RANGE,},
++#line 520 "metafns.gperf"
++      {"is_complete_type", METAFN_IS_COMPLETE_TYPE, METAFN_KIND_BOOL_INFO,},
++#line 531 "metafns.gperf"
++      {"is_special_member_function", METAFN_IS_SPECIAL_MEMBER_FUNCTION, METAFN_KIND_BOOL_INFO,},
++#line 533 "metafns.gperf"
+       {"is_default_constructor", METAFN_IS_DEFAULT_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 687 "metafns.gperf"
++#line 699 "metafns.gperf"
+       {"make_unsigned", METAFN_MAKE_UNSIGNED, METAFN_KIND_INFO_TINFO,},
+-#line 668 "metafns.gperf"
+-      {"is_virtual_base_of_type", METAFN_IS_VIRTUAL_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 612 "metafns.gperf"
+-      {"is_object_type", METAFN_IS_OBJECT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 586 "metafns.gperf"
++#line 619 "metafns.gperf"
++      {"is_function_type", METAFN_IS_FUNCTION_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 598 "metafns.gperf"
+       {"reflect_constant", METAFN_REFLECT_CONSTANT, METAFN_KIND_INFO_TEMPLATE_PARM,},
+-#line 533 "metafns.gperf"
++#line 539 "metafns.gperf"
+       {"is_destructor", METAFN_IS_DESTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 626 "metafns.gperf"
+-      {"is_signed_type", METAFN_IS_SIGNED_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 663 "metafns.gperf"
+-      {"reference_converts_from_temporary", METAFN_REFERENCE_CONVERTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 565 "metafns.gperf"
++#line 577 "metafns.gperf"
+       {"return_type_of", METAFN_RETURN_TYPE_OF, METAFN_KIND_INFO_INFO,},
+-#line 684 "metafns.gperf"
++#line 696 "metafns.gperf"
+       {"add_lvalue_reference", METAFN_ADD_LVALUE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 484 "metafns.gperf"
++#line 490 "metafns.gperf"
+       {"constant_of", METAFN_CONSTANT_OF, METAFN_KIND_INFO_INFO,},
+-#line 488 "metafns.gperf"
+-      {"is_virtual", METAFN_IS_VIRTUAL, METAFN_KIND_BOOL_INFO,},
+-#line 648 "metafns.gperf"
++#line 505 "metafns.gperf"
++      {"is_enumerator", METAFN_IS_ENUMERATOR, METAFN_KIND_BOOL_INFO,},
++#line 555 "metafns.gperf"
++      {"is_object", METAFN_IS_OBJECT, METAFN_KIND_BOOL_INFO,},
++#line 660 "metafns.gperf"
+       {"is_trivially_destructible_type", METAFN_IS_TRIVIALLY_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 682 "metafns.gperf"
++#line 694 "metafns.gperf"
+       {"add_cv", METAFN_ADD_CV, METAFN_KIND_INFO_TINFO,},
+-#line 589 "metafns.gperf"
+-      {"reflect_constant_string", METAFN_REFLECT_CONSTANT_STRING, METAFN_KIND_INFO_INPUT_RANGE,},
+-#line 562 "metafns.gperf"
++#line 636 "metafns.gperf"
++      {"is_aggregate_type", METAFN_IS_AGGREGATE_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 568 "metafns.gperf"
+       {"template_arguments_of", METAFN_TEMPLATE_ARGUMENTS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 577 "metafns.gperf"
+-      {"subobjects_of", METAFN_SUBOBJECTS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 579 "metafns.gperf"
+-      {"offset_of", METAFN_OFFSET_OF, METAFN_KIND_MEMBER_OFFSET_INFO,},
+-#line 642 "metafns.gperf"
++#line 541 "metafns.gperf"
++      {"is_explicit_object_parameter", METAFN_IS_EXPLICIT_OBJECT_PARAMETER, METAFN_KIND_BOOL_INFO,},
++#line 654 "metafns.gperf"
+       {"is_trivially_default_constructible_type", METAFN_IS_TRIVIALLY_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 662 "metafns.gperf"
+-      {"reference_constructs_from_temporary", METAFN_REFERENCE_CONSTRUCTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 542 "metafns.gperf"
++#line 548 "metafns.gperf"
+       {"is_alias_template", METAFN_IS_ALIAS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 673 "metafns.gperf"
+-      {"is_invocable_type", METAFN_IS_INVOCABLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 630 "metafns.gperf"
++#line 624 "metafns.gperf"
++      {"is_object_type", METAFN_IS_OBJECT_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 571 "metafns.gperf"
++      {"__default_argument_tokens", METAFN_DEFAULT_ARGUMENT_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 642 "metafns.gperf"
+       {"is_scoped_enum_type", METAFN_IS_SCOPED_ENUM_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 554 "metafns.gperf"
++#line 560 "metafns.gperf"
+       {"is_static_member", METAFN_IS_STATIC_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 680 "metafns.gperf"
++#line 692 "metafns.gperf"
+       {"add_const", METAFN_ADD_CONST, METAFN_KIND_INFO_TINFO,},
+-#line 640 "metafns.gperf"
++#line 652 "metafns.gperf"
+       {"is_destructible_type", METAFN_IS_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 545 "metafns.gperf"
+-      {"is_literal_operator_template", METAFN_IS_LITERAL_OPERATOR_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 601 "metafns.gperf"
+-      {"is_rvalue_reference_type", METAFN_IS_RVALUE_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 703 "metafns.gperf"
++      {"add_pointer", METAFN_ADD_POINTER, METAFN_KIND_INFO_TINFO,},
++#line 675 "metafns.gperf"
++      {"reference_converts_from_temporary", METAFN_REFERENCE_CONVERTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
++#line 578 "metafns.gperf"
++      {"is_accessible", METAFN_IS_ACCESSIBLE, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
++#line 589 "metafns.gperf"
++      {"subobjects_of", METAFN_SUBOBJECTS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
++#line 591 "metafns.gperf"
++      {"offset_of", METAFN_OFFSET_OF, METAFN_KIND_MEMBER_OFFSET_INFO,},
+ #line 674 "metafns.gperf"
+-      {"is_invocable_r_type", METAFN_IS_INVOCABLE_R_TYPE, METAFN_KIND_BOOL_TINFO_TINFO_REFLECTION_RANGET,},
+-#line 638 "metafns.gperf"
++      {"reference_constructs_from_temporary", METAFN_REFERENCE_CONSTRUCTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
++#line 685 "metafns.gperf"
++      {"is_invocable_type", METAFN_IS_INVOCABLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
++#line 613 "metafns.gperf"
++      {"is_rvalue_reference_type", METAFN_IS_RVALUE_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 650 "metafns.gperf"
+       {"is_swappable_with_type", METAFN_IS_SWAPPABLE_WITH_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 566 "metafns.gperf"
+-      {"is_accessible", METAFN_IS_ACCESSIBLE, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 473 "metafns.gperf"
++#line 517 "metafns.gperf"
++      {"has_external_linkage", METAFN_HAS_EXTERNAL_LINKAGE, METAFN_KIND_BOOL_INFO,},
++#line 686 "metafns.gperf"
++      {"is_invocable_r_type", METAFN_IS_INVOCABLE_R_TYPE, METAFN_KIND_BOOL_TINFO_TINFO_REFLECTION_RANGET,},
++#line 485 "metafns.gperf"
++      {"display_string_of", METAFN_DISPLAY_STRING_OF, METAFN_KIND_STRING_VIEW_INFO,},
++#line 479 "metafns.gperf"
+       {"operator_of", METAFN_OPERATOR_OF, METAFN_KIND_OPERATORS_INFO,},
+-#line 624 "metafns.gperf"
+-      {"is_aggregate_type", METAFN_IS_AGGREGATE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 606 "metafns.gperf"
+-      {"is_class_type", METAFN_IS_CLASS_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 491 "metafns.gperf"
+-      {"is_final", METAFN_IS_FINAL, METAFN_KIND_BOOL_INFO,},
+-#line 524 "metafns.gperf"
+-      {"is_literal_operator", METAFN_IS_LITERAL_OPERATOR, METAFN_KIND_BOOL_INFO,},
+-#line 600 "metafns.gperf"
++#line 680 "metafns.gperf"
++      {"is_virtual_base_of_type", METAFN_IS_VIRTUAL_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
++#line 612 "metafns.gperf"
+       {"is_lvalue_reference_type", METAFN_IS_LVALUE_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 598 "metafns.gperf"
+-      {"is_array_type", METAFN_IS_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 500 "metafns.gperf"
+-      {"is_annotation", METAFN_IS_ANNOTATION, METAFN_KIND_BOOL_INFO,},
+-#line 592 "metafns.gperf"
+-      {"is_data_member_spec", METAFN_IS_DATA_MEMBER_SPEC, METAFN_KIND_BOOL_INFO,},
+-#line 506 "metafns.gperf"
++#line 512 "metafns.gperf"
+       {"has_static_storage_duration", METAFN_HAS_STATIC_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
+-#line 591 "metafns.gperf"
++#line 618 "metafns.gperf"
++      {"is_class_type", METAFN_IS_CLASS_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 604 "metafns.gperf"
++      {"is_data_member_spec", METAFN_IS_DATA_MEMBER_SPEC, METAFN_KIND_BOOL_INFO,},
++#line 638 "metafns.gperf"
++      {"is_signed_type", METAFN_IS_SIGNED_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 494 "metafns.gperf"
++      {"is_virtual", METAFN_IS_VIRTUAL, METAFN_KIND_BOOL_INFO,},
++#line 610 "metafns.gperf"
++      {"is_array_type", METAFN_IS_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 603 "metafns.gperf"
+       {"data_member_spec", METAFN_DATA_MEMBER_SPEC, METAFN_KIND_INFO_TINFO_DATA_MEMBER_OPTIONS,},
+-#line 479 "metafns.gperf"
+-      {"display_string_of", METAFN_DISPLAY_STRING_OF, METAFN_KIND_STRING_VIEW_INFO,},
+-#line 602 "metafns.gperf"
+-      {"is_member_object_pointer_type", METAFN_IS_MEMBER_OBJECT_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 511 "metafns.gperf"
+-      {"has_external_linkage", METAFN_HAS_EXTERNAL_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 622 "metafns.gperf"
+-      {"is_abstract_type", METAFN_IS_ABSTRACT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 492 "metafns.gperf"
++#line 506 "metafns.gperf"
++      {"is_annotation", METAFN_IS_ANNOTATION, METAFN_KIND_BOOL_INFO,},
++#line 551 "metafns.gperf"
++      {"is_literal_operator_template", METAFN_IS_LITERAL_OPERATOR_TEMPLATE, METAFN_KIND_BOOL_INFO,},
++#line 498 "metafns.gperf"
+       {"is_deleted", METAFN_IS_DELETED, METAFN_KIND_BOOL_INFO,},
+-#line 597 "metafns.gperf"
++#line 609 "metafns.gperf"
+       {"is_floating_point_type", METAFN_IS_FLOATING_POINT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 587 "metafns.gperf"
+-      {"reflect_object", METAFN_REFLECT_OBJECT, METAFN_KIND_INFO_TEMPLATE_PARM_REF,},
+-#line 699 "metafns.gperf"
+-      {"unwrap_ref_decay", METAFN_UNWRAP_REF_DECAY, METAFN_KIND_INFO_TINFO,},
+-#line 493 "metafns.gperf"
++#line 499 "metafns.gperf"
+       {"is_defaulted", METAFN_IS_DEFAULTED, METAFN_KIND_BOOL_INFO,},
+-#line 661 "metafns.gperf"
+-      {"has_unique_object_representations", METAFN_HAS_UNIQUE_OBJECT_REPRESENTATIONS, METAFN_KIND_BOOL_TINFO,},
+ #line 614 "metafns.gperf"
+-      {"is_compound_type", METAFN_IS_COMPOUND_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 483 "metafns.gperf"
+-      {"object_of", METAFN_OBJECT_OF, METAFN_KIND_INFO_INFO,},
+-#line 681 "metafns.gperf"
++      {"is_member_object_pointer_type", METAFN_IS_MEMBER_OBJECT_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 497 "metafns.gperf"
++      {"is_final", METAFN_IS_FINAL, METAFN_KIND_BOOL_INFO,},
++#line 530 "metafns.gperf"
++      {"is_literal_operator", METAFN_IS_LITERAL_OPERATOR, METAFN_KIND_BOOL_INFO,},
++#line 634 "metafns.gperf"
++      {"is_abstract_type", METAFN_IS_ABSTRACT_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 501 "metafns.gperf"
++      {"is_user_declared", METAFN_IS_USER_DECLARED, METAFN_KIND_BOOL_INFO,},
++#line 566 "metafns.gperf"
++      {"has_template_arguments", METAFN_HAS_TEMPLATE_ARGUMENTS, METAFN_KIND_BOOL_INFO,},
++#line 518 "metafns.gperf"
++      {"has_c_language_linkage", METAFN_HAS_C_LANGUAGE_LINKAGE, METAFN_KIND_BOOL_INFO,},
++#line 693 "metafns.gperf"
+       {"add_volatile", METAFN_ADD_VOLATILE, METAFN_KIND_INFO_TINFO,},
+-#line 475 "metafns.gperf"
++#line 711 "metafns.gperf"
++      {"unwrap_ref_decay", METAFN_UNWRAP_REF_DECAY, METAFN_KIND_INFO_TINFO,},
++#line 489 "metafns.gperf"
++      {"object_of", METAFN_OBJECT_OF, METAFN_KIND_INFO_INFO,},
++#line 626 "metafns.gperf"
++      {"is_compound_type", METAFN_IS_COMPOUND_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 481 "metafns.gperf"
+       {"u8symbol_of", METAFN_U8SYMBOL_OF, METAFN_KIND_U8STRING_VIEW_OPERATORS,},
+-#line 568 "metafns.gperf"
++#line 698 "metafns.gperf"
++      {"make_signed", METAFN_MAKE_SIGNED, METAFN_KIND_INFO_TINFO,},
++#line 672 "metafns.gperf"
++      {"has_virtual_destructor", METAFN_HAS_VIRTUAL_DESTRUCTOR, METAFN_KIND_BOOL_TINFO,},
++#line 673 "metafns.gperf"
++      {"has_unique_object_representations", METAFN_HAS_UNIQUE_OBJECT_REPRESENTATIONS, METAFN_KIND_BOOL_TINFO,},
++#line 709 "metafns.gperf"
++      {"invoke_result", METAFN_INVOKE_RESULT, METAFN_KIND_INFO_TINFO_REFLECTION_RANGET,},
++#line 580 "metafns.gperf"
+       {"has_inaccessible_bases", METAFN_HAS_INACCESSIBLE_BASES, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 569 "metafns.gperf"
++#line 581 "metafns.gperf"
+       {"has_inaccessible_subobjects", METAFN_HAS_INACCESSIBLE_SUBOBJECTS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 495 "metafns.gperf"
+-      {"is_user_declared", METAFN_IS_USER_DECLARED, METAFN_KIND_BOOL_INFO,},
+-#line 523 "metafns.gperf"
+-      {"is_operator_function", METAFN_IS_OPERATOR_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 697 "metafns.gperf"
+-      {"invoke_result", METAFN_INVOKE_RESULT, METAFN_KIND_INFO_TINFO_REFLECTION_RANGET,},
+-#line 708 "metafns.gperf"
++#line 579 "metafns.gperf"
++      {"has_inaccessible_nonstatic_data_members", METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
++#line 602 "metafns.gperf"
++      {"reflect_constant_array", METAFN_REFLECT_CONSTANT_ARRAY, METAFN_KIND_INFO_INPUT_RANGE,},
++#line 599 "metafns.gperf"
++      {"reflect_object", METAFN_REFLECT_OBJECT, METAFN_KIND_INFO_TEMPLATE_PARM_REF,},
++#line 513 "metafns.gperf"
++      {"has_thread_storage_duration", METAFN_HAS_THREAD_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
++#line 720 "metafns.gperf"
+       {"_S_exception_cvt_to_utf8", METAFN_EXCEPTION__S_EXCEPTION_CVT_TO_UTF8, METAFN_KIND_U8STRING_VIEW_INPUT_RANGE,},
+-#line 709 "metafns.gperf"
++#line 631 "metafns.gperf"
++      {"is_standard_layout_type", METAFN_IS_STANDARD_LAYOUT_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 721 "metafns.gperf"
+       {"_S_exception_cvt_from_utf8", METAFN_EXCEPTION__S_EXCEPTION_CVT_FROM_UTF8, METAFN_KIND_STRING_VIEW_INPUT_RANGE,},
+-#line 567 "metafns.gperf"
+-      {"has_inaccessible_nonstatic_data_members", METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 544 "metafns.gperf"
+-      {"is_operator_function_template", METAFN_IS_OPERATOR_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 490 "metafns.gperf"
++#line 496 "metafns.gperf"
+       {"is_override", METAFN_IS_OVERRIDE, METAFN_KIND_BOOL_INFO,},
+-#line 686 "metafns.gperf"
+-      {"make_signed", METAFN_MAKE_SIGNED, METAFN_KIND_INFO_TINFO,},
+-#line 590 "metafns.gperf"
+-      {"reflect_constant_array", METAFN_REFLECT_CONSTANT_ARRAY, METAFN_KIND_INFO_INPUT_RANGE,},
+-#line 679 "metafns.gperf"
++#line 691 "metafns.gperf"
+       {"remove_cv", METAFN_REMOVE_CV, METAFN_KIND_INFO_TINFO,},
+-#line 575 "metafns.gperf"
+-      {"static_data_members_of", METAFN_STATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 559 "metafns.gperf"
+-      {"dealias", METAFN_DEALIAS, METAFN_KIND_INFO_INFO,},
+-#line 560 "metafns.gperf"
+-      {"has_template_arguments", METAFN_HAS_TEMPLATE_ARGUMENTS, METAFN_KIND_BOOL_INFO,},
+-#line 683 "metafns.gperf"
++#line 574 "metafns.gperf"
++      {"is_function_body", METAFN_IS_FUNCTION_BODY, METAFN_KIND_BOOL_INFO,},
++#line 573 "metafns.gperf"
++      {"function_body_of", METAFN_FUNCTION_BODY_OF, METAFN_KIND_INFO_INFO,},
++#line 695 "metafns.gperf"
+       {"remove_reference", METAFN_REMOVE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 660 "metafns.gperf"
+-      {"has_virtual_destructor", METAFN_HAS_VIRTUAL_DESTRUCTOR, METAFN_KIND_BOOL_TINFO,},
+-#line 596 "metafns.gperf"
+-      {"is_integral_type", METAFN_IS_INTEGRAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 512 "metafns.gperf"
+-      {"has_c_language_linkage", METAFN_HAS_C_LANGUAGE_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 498 "metafns.gperf"
+-      {"is_bit_field", METAFN_IS_BIT_FIELD, METAFN_KIND_BOOL_INFO,},
+-#line 623 "metafns.gperf"
+-      {"is_final_type", METAFN_IS_FINAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 688 "metafns.gperf"
+-      {"remove_extent", METAFN_REMOVE_EXTENT, METAFN_KIND_INFO_TINFO,},
+-#line 476 "metafns.gperf"
+-      {"has_identifier", METAFN_HAS_IDENTIFIER, METAFN_KIND_BOOL_INFO,},
+-#line 693 "metafns.gperf"
+-      {"decay", METAFN_DECAY, METAFN_KIND_INFO_TINFO,},
+-#line 619 "metafns.gperf"
+-      {"is_standard_layout_type", METAFN_IS_STANDARD_LAYOUT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 677 "metafns.gperf"
+-      {"remove_const", METAFN_REMOVE_CONST, METAFN_KIND_INFO_TINFO,},
+-#line 505 "metafns.gperf"
++#line 511 "metafns.gperf"
+       {"is_rvalue_reference_qualified", METAFN_IS_RVALUE_REFERENCE_QUALIFIED, METAFN_KIND_BOOL_INFO,},
+-#line 507 "metafns.gperf"
+-      {"has_thread_storage_duration", METAFN_HAS_THREAD_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
++#line 705 "metafns.gperf"
++      {"decay", METAFN_DECAY, METAFN_KIND_INFO_TINFO,},
++#line 588 "metafns.gperf"
++      {"nonstatic_data_members_of", METAFN_NONSTATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
++#line 482 "metafns.gperf"
++      {"has_identifier", METAFN_HAS_IDENTIFIER, METAFN_KIND_BOOL_INFO,},
++#line 700 "metafns.gperf"
++      {"remove_extent", METAFN_REMOVE_EXTENT, METAFN_KIND_INFO_TINFO,},
++#line 608 "metafns.gperf"
++      {"is_integral_type", METAFN_IS_INTEGRAL_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 641 "metafns.gperf"
++      {"is_unbounded_array_type", METAFN_IS_UNBOUNDED_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 587 "metafns.gperf"
++      {"static_data_members_of", METAFN_STATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
++#line 510 "metafns.gperf"
++      {"is_lvalue_reference_qualified", METAFN_IS_LVALUE_REFERENCE_QUALIFIED, METAFN_KIND_BOOL_INFO,},
+ #line 689 "metafns.gperf"
++      {"remove_const", METAFN_REMOVE_CONST, METAFN_KIND_INFO_TINFO,},
++#line 565 "metafns.gperf"
++      {"dealias", METAFN_DEALIAS, METAFN_KIND_INFO_INFO,},
++#line 701 "metafns.gperf"
+       {"remove_all_extents", METAFN_REMOVE_ALL_EXTENTS, METAFN_KIND_INFO_TINFO,},
+-#line 629 "metafns.gperf"
+-      {"is_unbounded_array_type", METAFN_IS_UNBOUNDED_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 692 "metafns.gperf"
++#line 529 "metafns.gperf"
++      {"is_operator_function", METAFN_IS_OPERATOR_FUNCTION, METAFN_KIND_BOOL_INFO,},
++#line 704 "metafns.gperf"
+       {"remove_cvref", METAFN_REMOVE_CVREF, METAFN_KIND_INFO_TINFO,},
+-#line 690 "metafns.gperf"
+-      {"remove_pointer", METAFN_REMOVE_POINTER, METAFN_KIND_INFO_TINFO,},
+ #line 504 "metafns.gperf"
+-      {"is_lvalue_reference_qualified", METAFN_IS_LVALUE_REFERENCE_QUALIFIED, METAFN_KIND_BOOL_INFO,},
+-#line 576 "metafns.gperf"
+-      {"nonstatic_data_members_of", METAFN_NONSTATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 605 "metafns.gperf"
+-      {"is_union_type", METAFN_IS_UNION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 706 "metafns.gperf"
++      {"is_bit_field", METAFN_IS_BIT_FIELD, METAFN_KIND_BOOL_INFO,},
++#line 550 "metafns.gperf"
++      {"is_operator_function_template", METAFN_IS_OPERATOR_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
++#line 702 "metafns.gperf"
++      {"remove_pointer", METAFN_REMOVE_POINTER, METAFN_KIND_INFO_TINFO,},
++#line 718 "metafns.gperf"
+       {"annotations_of_with_type", METAFN_ANNOTATIONS_OF_WITH_TYPE, METAFN_KIND_VECTOR_INFO_INFO_INFO,},
+-#line 593 "metafns.gperf"
++#line 605 "metafns.gperf"
+       {"define_aggregate", METAFN_DEFINE_AGGREGATE, METAFN_KIND_INFO_INFO_REFLECTION_RANGE,},
+-#line 509 "metafns.gperf"
++#line 635 "metafns.gperf"
++      {"is_final_type", METAFN_IS_FINAL_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 617 "metafns.gperf"
++      {"is_union_type", METAFN_IS_UNION_TYPE, METAFN_KIND_BOOL_TINFO,},
++#line 515 "metafns.gperf"
+       {"has_internal_linkage", METAFN_HAS_INTERNAL_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 705 "metafns.gperf"
++#line 717 "metafns.gperf"
+       {"annotations_of", METAFN_ANNOTATIONS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 481 "metafns.gperf"
++#line 487 "metafns.gperf"
+       {"source_location_of", METAFN_SOURCE_LOCATION_OF, METAFN_KIND_SOURCE_LOCATION_INFO,},
+-#line 581 "metafns.gperf"
++#line 593 "metafns.gperf"
+       {"alignment_of", METAFN_ALIGNMENT_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 478 "metafns.gperf"
++#line 484 "metafns.gperf"
+       {"u8identifier_of", METAFN_U8IDENTIFIER_OF, METAFN_KIND_U8STRING_VIEW_INFO,},
+-#line 678 "metafns.gperf"
++#line 690 "metafns.gperf"
+       {"remove_volatile", METAFN_REMOVE_VOLATILE, METAFN_KIND_INFO_TINFO,},
+-#line 627 "metafns.gperf"
+-      {"is_unsigned_type", METAFN_IS_UNSIGNED_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 494 "metafns.gperf"
+-      {"is_user_provided", METAFN_IS_USER_PROVIDED, METAFN_KIND_BOOL_INFO,}
++#line 500 "metafns.gperf"
++      {"is_user_provided", METAFN_IS_USER_PROVIDED, METAFN_KIND_BOOL_INFO,},
++#line 639 "metafns.gperf"
++      {"is_unsigned_type", METAFN_IS_UNSIGNED_TYPE, METAFN_KIND_BOOL_TINFO,}
+     };
+-#if (defined __GNUC__ && __GNUC__ + (__GNUC_MINOR__ >= 6) > 4) || (defined __clang__ && __clang_major__ >= 3)
+-#pragma GCC diagnostic pop
+-#endif
+ 
+   static const short lookup[] =
+     {
+@@ -1097,82 +1088,87 @@ metafn_lookup::find (const char *str, size_t len)
+        -1,  -1,   1,  -1,  -1,   2,   3,  -1,   4,  -1,
+        -1,  -1,   5,  -1,  -1,   6,   7,   8,  -1,   9,
+        10,  11,  12,  -1,  13,  14,  15,  16,  -1,  17,
+-       18,  -1,  19,  -1,  -1,  20,  21,  22,  23,  24,
+-       -1,  25,  26,  -1,  27,  28,  -1,  -1,  -1,  29,
+-       -1,  30,  31,  -1,  32,  33,  34,  35,  36,  -1,
+-       37,  -1,  38,  39,  -1,  -1,  -1,  -1,  -1,  -1,
+-       40,  -1,  41,  42,  43,  44,  -1,  -1,  45,  -1,
+-       -1,  46,  47,  -1,  48,  -1,  49,  -1,  50,  -1,
+-       -1,  51,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  52,  53,  -1,  -1,
+-       -1,  -1,  -1,  54,  55,  56,  57,  -1,  58,  -1,
+-       -1,  59,  -1,  -1,  60,  61,  -1,  62,  -1,  -1,
+-       -1,  63,  -1,  64,  -1,  -1,  65,  -1,  66,  -1,
+-       -1,  67,  -1,  68,  -1,  -1,  69,  70,  -1,  -1,
+-       -1,  -1,  -1,  71,  72,  -1,  73,  -1,  -1,  -1,
+-       74,  75,  76,  -1,  -1,  77,  78,  -1,  79,  -1,
+-       80,  81,  82,  -1,  -1,  83,  -1,  -1,  84,  85,
+-       -1,  86,  -1,  -1,  -1,  -1,  -1,  -1,  87,  88,
+-       -1,  89,  -1,  90,  91,  92,  -1,  -1,  93,  94,
+-       95,  -1,  -1,  96,  -1,  -1,  -1,  97,  -1,  -1,
+-       -1,  98,  -1,  99,  -1, 100, 101,  -1, 102, 103,
+-      104, 105, 106, 107,  -1,  -1,  -1, 108,  -1, 109,
+-       -1, 110,  -1, 111,  -1,  -1, 112,  -1,  -1, 113,
+-      114, 115, 116, 117,  -1,  -1, 118,  -1, 119, 120,
+-      121, 122,  -1,  -1,  -1,  -1, 123,  -1,  -1,  -1,
+-       -1, 124, 125, 126, 127,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1, 128, 129,  -1,  -1, 130, 131, 132,
+-       -1, 133,  -1, 134,  -1,  -1,  -1, 135, 136,  -1,
+-       -1, 137,  -1, 138,  -1,  -1, 139,  -1, 140,  -1,
+-       -1,  -1, 141, 142, 143, 144, 145,  -1, 146,  -1,
+-      147, 148,  -1, 149,  -1,  -1, 150, 151, 152, 153,
+-      154,  -1, 155,  -1,  -1,  -1, 156,  -1,  -1, 157,
+-       -1, 158,  -1,  -1, 159, 160, 161, 162, 163,  -1,
+-      164,  -1,  -1, 165,  -1, 166,  -1,  -1,  -1,  -1,
+-       -1, 167,  -1, 168,  -1,  -1, 169, 170,  -1,  -1,
+-       -1,  -1, 171, 172,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1, 173,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 174,
+-       -1,  -1,  -1,  -1,  -1, 175,  -1,  -1,  -1,  -1,
+-       -1, 176, 177, 178, 179,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1, 180,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1, 181, 182, 183,  -1,  -1,
+-       -1, 184, 185,  -1,  -1, 186, 187,  -1, 188,  -1,
+-      189, 190,  -1,  -1, 191,  -1,  -1,  -1,  -1, 192,
+-       -1, 193,  -1,  -1, 194,  -1,  -1, 195, 196,  -1,
+-      197, 198,  -1,  -1,  -1,  -1,  -1,  -1, 199,  -1,
+-       -1,  -1,  -1, 200,  -1,  -1, 201, 202,  -1,  -1,
+-       -1, 203,  -1,  -1,  -1, 204,  -1,  -1,  -1,  -1,
+-      205, 206,  -1, 207, 208,  -1,  -1,  -1,  -1,  -1,
+-      209, 210,  -1,  -1,  -1, 211, 212,  -1,  -1,  -1,
+-      213, 214,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      215,  -1,  -1, 216, 217,  -1,  -1, 218,  -1,  -1,
+-      219,  -1,  -1,  -1,  -1, 220,  -1, 221,  -1, 222,
++       18,  19,  20,  -1,  -1,  21,  22,  23,  24,  25,
++       -1,  26,  27,  -1,  28,  29,  -1,  -1,  -1,  30,
++       -1,  31,  32,  -1,  33,  34,  35,  36,  37,  -1,
++       38,  -1,  39,  40,  -1,  -1,  -1,  -1,  41,  -1,
++       42,  -1,  43,  44,  45,  46,  -1,  -1,  47,  -1,
++       -1,  48,  49,  -1,  50,  -1,  51,  -1,  52,  -1,
++       -1,  53,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  54,  55,  56,  -1,
++       -1,  -1,  -1,  57,  58,  59,  60,  -1,  61,  -1,
++       -1,  62,  -1,  -1,  63,  64,  -1,  65,  -1,  -1,
++       -1,  66,  -1,  67,  -1,  -1,  68,  -1,  69,  -1,
++       -1,  70,  -1,  71,  -1,  -1,  72,  -1,  -1,  -1,
++       73,  -1,  -1,  74,  75,  -1,  76,  -1,  -1,  -1,
++       77,  78,  79,  -1,  -1,  80,  81,  -1,  82,  -1,
++       83,  84,  85,  -1,  -1,  86,  -1,  -1,  87,  88,
++       89,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  90,  -1,
++       91,  92,  -1,  93,  -1,  94,  -1,  -1,  95,  96,
++       97,  -1,  -1,  -1,  -1,  -1,  -1,  98,  -1,  -1,
++       -1,  99,  -1, 100,  -1, 101, 102,  -1, 103,  -1,
++       -1,  -1, 104, 105,  -1,  -1, 106, 107,  -1,  -1,
++       -1,  -1,  -1, 108,  -1,  -1, 109, 110,  -1, 111,
++      112, 113,  -1,  -1,  -1, 114,  -1,  -1,  -1, 115,
++      116, 117,  -1,  -1,  -1,  -1,  -1, 118,  -1,  -1,
++      119,  -1, 120, 121, 122,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1, 123, 124, 125,  -1,  -1, 126, 127, 128,
++      129, 130,  -1, 131,  -1, 132, 133, 134, 135,  -1,
++       -1,  -1,  -1,  -1,  -1, 136, 137,  -1, 138,  -1,
++       -1,  -1,  -1,  -1, 139, 140, 141, 142, 143,  -1,
++      144, 145, 146,  -1,  -1,  -1, 147, 148,  -1, 149,
++       -1,  -1, 150, 151,  -1, 152,  -1,  -1,  -1, 153,
++       -1, 154,  -1,  -1, 155, 156, 157, 158,  -1,  -1,
++       -1,  -1,  -1, 159,  -1,  -1,  -1, 160, 161,  -1,
++       -1,  -1,  -1,  -1, 162,  -1, 163,  -1,  -1,  -1,
++      164,  -1,  -1, 165,  -1, 166,  -1,  -1, 167,  -1,
++       -1,  -1, 168,  -1,  -1, 169,  -1,  -1,  -1, 170,
++       -1,  -1,  -1,  -1,  -1, 171, 172, 173,  -1, 174,
++      175,  -1,  -1,  -1,  -1,  -1, 176, 177,  -1,  -1,
++       -1, 178,  -1,  -1,  -1,  -1,  -1, 179,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1, 180, 181, 182,  -1,  -1,  -1,
++       -1,  -1, 183, 184,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1, 185, 186,  -1,  -1,  -1,  -1,
++      187, 188, 189,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1, 190, 191,  -1, 192,  -1,  -1, 193,  -1,
++      194,  -1,  -1,  -1,  -1, 195, 196,  -1, 197,  -1,
++       -1,  -1,  -1,  -1, 198,  -1,  -1, 199,  -1,  -1,
++       -1,  -1,  -1, 200,  -1,  -1,  -1,  -1, 201,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++      202, 203,  -1,  -1,  -1, 204,  -1,  -1,  -1,  -1,
++       -1, 205, 206, 207, 208,  -1, 209,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1, 210,  -1,  -1,  -1,  -1, 211,
++       -1,  -1,  -1,  -1,  -1, 212, 213,  -1,  -1,  -1,
++      214,  -1,  -1,  -1, 215, 216,  -1,  -1,  -1,  -1,
++      217,  -1,  -1, 218, 219,  -1,  -1, 220,  -1,  -1,
++       -1,  -1,  -1, 221,  -1, 222,  -1, 223, 224,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 225, 226,
++       -1,  -1, 227, 228,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1, 229, 230,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 231,  -1,
++      232,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 233,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1, 223, 224,  -1,  -1, 225,  -1,  -1,  -1,  -1,
++       -1, 234,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1, 235,  -1,  -1,  -1,  -1,  -1,  -1, 236,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1, 226,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 227,  -1,
+-      228,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 229,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1, 237,  -1,  -1, 238,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 239,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 230,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 231,  -1,  -1, 232,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 233,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 234,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1, 240,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++      241,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      235,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      236
++       -1,  -1,  -1,  -1, 242
+     };
+ 
+   if (len <= MAX_WORD_LENGTH && len >= MIN_WORD_LENGTH)
+@@ -1192,5 +1188,5 @@ metafn_lookup::find (const char *str, size_t len)
+             }
+         }
+     }
+-  return static_cast<struct metafn_info *> (0);
++  return 0;
+ }
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index b9836d79add..8e84c957f17 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -760,6 +760,98 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
+ static cp_parser *cp_parser_new (cp_lexer *);
+ static GTY (()) cp_parser *the_parser;
+ 
++/* Token reflections (project extension X1, -ftoken-reflections).
++
++   The parser rewrites the tokens of the main lexer in place and frees
++   them at the end of the translation unit, so with the flag a copy of the
++   whole buffer is taken right after lexing.  A default argument, default
++   member initializer, mem-initializer-list or function body is then only
++   a pair of indices into that copy, recorded when the parser has gone
++   over it.  */
++
++/* The copy of the main lexer's buffer.  */
++static GTY (()) vec<cp_token, va_gc> *token_refl_pristine;
++
++/* The bounds of the main lexer's buffer, for turning a token pointer
++   into an index.  Only compared, never dereferenced.  */
++static cp_token *token_refl_first, *token_refl_last;
++
++/* PARM_DECL, FIELD_DECL or FUNCTION_DECL -> TREE_LIST (first, last), the
++   range of the default argument, default member initializer or function
++   body.  */
++static GTY (()) hash_map<tree, tree> *token_refl_ranges;
++
++/* Constructor -> range of its mem-initializer-list.  */
++static GTY (()) hash_map<tree, tree> *token_refl_minit_ranges;
++
++/* Constructor -> its mem-initializers in source order, a TREE_LIST chain.
++   TREE_PURPOSE is the FIELD_DECL or the base class type that is
++   initialized, or the constructor itself for a delegation, and
++   TREE_VALUE the range of the parenthesized or braced initializer; for a
++   pack expansion or a dependent type TREE_PURPOSE is null and the range is
++   the whole mem-initializer.  */
++static GTY (()) hash_map<tree, tree> *token_refl_minit_entries;
++
++/* The token after the mem-initializer-id of the mem-initializer that
++   cp_parser_mem_initializer parsed last.  */
++static cp_token *token_refl_minit_init;
++
++/* Delegating constructor -> the constructor it delegates to, recorded by
++   perform_target_ctor.  */
++static GTY (()) hash_map<tree, tree> *token_refl_delegation_targets;
++
++/* Record that the constructor FN delegates to TARGET.  */
++
++void
++note_delegation_target (tree fn, tree target)
++{
++  if (!token_refl_delegation_targets)
++    token_refl_delegation_targets = hash_map<tree, tree>::create_ggc (16);
++  token_refl_delegation_targets->put (fn, target);
++}
++
++/* The constructor FN delegates to, if that is known.  */
++
++tree
++delegation_target (tree fn)
++{
++  if (token_refl_delegation_targets)
++    if (tree *t = token_refl_delegation_targets->get (fn))
++      return *t;
++  return NULL_TREE;
++}
++
++/* Record that the tokens [FIRST, LAST) of the pristine copy belong to
++   DECL.  */
++
++void
++note_token_reflection_range (tree decl, unsigned first, unsigned last,
++			     bool minit)
++{
++  hash_map<tree, tree> *&map
++    = minit ? token_refl_minit_ranges : token_refl_ranges;
++  if (!map)
++    map = hash_map<tree, tree>::create_ggc (64);
++  map->put (decl, build_tree_list (size_int (first), size_int (last)));
++}
++
++/* Likewise for the tokens [FIRST, LAST) of the main lexer's buffer.  Tokens
++   of any other buffer are not recorded.  */
++
++static void
++cp_parser_note_tokens (tree decl, cp_token *first, cp_token *last,
++		       bool minit = false)
++{
++  if (!flag_token_reflections
++      || !decl
++      || first < token_refl_first
++      || last > token_refl_last
++      || last < first)
++    return;
++  note_token_reflection_range (decl, first - token_refl_first,
++			       last - token_refl_first, minit);
++}
++
+ /* Create a new main C++ lexer, the lexer that gets tokens from the
+    preprocessor, and also create the main parser.  */
+ 
+@@ -909,6 +1001,13 @@ cp_lexer_new_main (void)
+                       + lexer->buffer->length ()
+ 		      - 1;
+ 
++  if (flag_token_reflections)
++    {
++      token_refl_pristine = vec_safe_copy (lexer->buffer);
++      token_refl_first = lexer->buffer->address ();
++      token_refl_last = token_refl_first + lexer->buffer->length ();
++    }
++
+   if (lexer->buffer->length () != 1)
+     {
+       /* Set the EOF token's location to be the just after the previous
+@@ -2191,6 +2290,7 @@ make_parameter_declarator (cp_decl_specifier_seq *decl_specifiers,
+     clear_decl_specs (&parameter->decl_specifiers);
+   parameter->declarator = declarator;
+   parameter->default_argument = default_argument;
++  parameter->defarg_tok_first = parameter->defarg_tok_last = 0;
+   parameter->template_parameter_pack_p = template_parameter_pack_p;
+   parameter->loc = loc;
+ 
+@@ -5732,6 +5832,8 @@ cp_parser_translation_unit (cp_parser* parser)
+   /* Get rid of the token array; we don't need it any more.  */
+   cp_lexer_destroy (parser->lexer);
+   parser->lexer = NULL;
++  /* No token is in the main buffer from here on (token reflections).  */
++  token_refl_first = token_refl_last = NULL;
+ 
+   /* The EOF should have reset this. */
+   gcc_checking_assert (!implicit_extern_c);
+@@ -10524,6 +10626,193 @@ token_seq_of_value (tree v)
+   return NULL_TREE;
+ }
+ 
++/* Token reflections: the queries.  */
++
++/* DECL is a field or function for which no tokens are recorded.  Return
++   the declaration it was instantiated from, or NULL_TREE.  */
++
++static tree
++token_refl_more_general (tree decl)
++{
++  if (!DECL_LANG_SPECIFIC (decl) || !DECL_TEMPLATE_INFO (decl))
++    return NULL_TREE;
++  if (TREE_CODE (decl) == FUNCTION_DECL && DECL_TEMPLATE_SPECIALIZATION (decl))
++    return NULL_TREE;
++  tree tmpl = DECL_TI_TEMPLATE (decl);
++  /* An instantiated FIELD_DECL with an NSDMI points at the field of the
++     pattern.  */
++  if (TREE_CODE (tmpl) == FIELD_DECL)
++    return tmpl;
++  if (TREE_CODE (tmpl) != TEMPLATE_DECL)
++    return NULL_TREE;
++  tree res = DECL_TEMPLATE_RESULT (tmpl);
++  if (res != decl)
++    return res;
++  /* DECL is the pattern of a partial instantiation of a member template.  */
++  if (!DECL_TEMPLATE_INFO (tmpl))
++    return NULL_TREE;
++  tree gen = DECL_TI_TEMPLATE (tmpl);
++  if (!gen || gen == tmpl || TREE_CODE (gen) != TEMPLATE_DECL)
++    return NULL_TREE;
++  return DECL_TEMPLATE_RESULT (gen);
++}
++
++/* Look DECL up in MAP, going from an instantiation to its pattern.  Set
++   *WHERE to the declaration that was found.  */
++
++static tree
++token_refl_lookup (hash_map<tree, tree> *map, tree decl, tree *where)
++{
++  for (; decl; decl = token_refl_more_general (decl))
++    if (tree *v = map->get (decl))
++      {
++	*where = decl;
++	return *v;
++      }
++  return NULL_TREE;
++}
++
++/* A new token sequence: LEAD if nonnull, then the tokens [FIRST, LAST) of
++   the pristine copy.  */
++
++static tree
++token_refl_build (location_t loc, unsigned first, unsigned last,
++		  cp_token *lead = NULL)
++{
++  vec<cp_token, va_gc> *v = NULL;
++  vec_alloc (v, last - first + 2);
++  if (lead)
++    v->quick_push (*lead);
++  for (unsigned i = first; i < last; i++)
++    v->quick_push ((*token_refl_pristine)[i]);
++  return build_token_seq_reflection (loc, v);
++}
++
++/* The tokens of a part of DECL as a reflection of kind REFLECT_TOKENS, or
++   NULL_TREE if none are recorded.  KIND is 0 for the default argument of
++   the PARM_DECL DECL, 1 for the default member initializer of the
++   FIELD_DECL DECL and 3 for the body of the FUNCTION_DECL DECL.  */
++
++tree
++token_reflection_of (location_t loc, tree decl, int kind)
++{
++  if (!token_refl_ranges)
++    return NULL_TREE;
++  tree r = NULL_TREE, where = NULL_TREE;
++  if (kind == 0)
++    {
++      tree fn = DECL_CONTEXT (decl);
++      int idx = 0;
++      for (tree p = DECL_ARGUMENTS (fn); p && p != decl; p = DECL_CHAIN (p))
++	idx++;
++      for (; fn && !r; fn = token_refl_more_general (fn))
++	{
++	  tree p = DECL_ARGUMENTS (fn);
++	  for (int i = 0; p && i < idx; i++)
++	    p = DECL_CHAIN (p);
++	  if (!p)
++	    break;
++	  if (tree *v = token_refl_ranges->get (p))
++	    r = *v;
++	}
++    }
++  else
++    r = token_refl_lookup (token_refl_ranges, decl, &where);
++  if (!r)
++    return NULL_TREE;
++  unsigned first = tree_to_uhwi (TREE_PURPOSE (r));
++  unsigned last = tree_to_uhwi (TREE_VALUE (r));
++  cp_token *tok = &(*token_refl_pristine)[first];
++  if (kind == 0)
++    return token_refl_build (loc, first, last);
++  if (kind == 1)
++    /* `= e' gives e, `{ ... }' gives the braces too.  */
++    return token_refl_build (loc, first + (tok->type == CPP_EQ), last);
++
++  tree *m = (token_refl_minit_ranges
++	     ? token_refl_minit_ranges->get (where) : NULL);
++  /* The range of a constructor's body starts at the `:'; the result is
++     the compound-statement.  */
++  if (m && tok->type == CPP_COLON)
++    first = tree_to_uhwi (TREE_VALUE (*m));
++  /* A function-try-block: `try', the compound-statement and the handlers,
++     without the ctor-initializer.  */
++  else if (m && tok->keyword == RID_TRY)
++    return token_refl_build (loc, tree_to_uhwi (TREE_VALUE (*m)), last, tok);
++  return token_refl_build (loc, first, last);
++}
++
++/* The mem-initializers of the constructor FN for
++   std::meta::member_initializers_of: a TREE_LIST chain in source order.
++   TREE_PURPOSE is the initialized FIELD_DECL or base class type, a
++   FUNCTION_DECL for a delegation, or null (pack expansion, dependent
++   type); TREE_VALUE is a reflection of kind
++   REFLECT_TOKENS.  */
++
++tree
++token_reflection_mem_initializers (location_t loc, tree fn)
++{
++  if (!token_refl_ranges || !token_refl_minit_entries)
++    return NULL_TREE;
++  tree where = NULL_TREE;
++  if (!token_refl_lookup (token_refl_ranges, fn, &where))
++    return NULL_TREE;
++  tree *e = token_refl_minit_entries->get (where);
++  if (!e)
++    return NULL_TREE;
++  tree ret = NULL_TREE;
++  for (tree t = *e; t; t = TREE_CHAIN (t))
++    {
++      tree r = TREE_VALUE (t);
++      ret = tree_cons (TREE_PURPOSE (t),
++		       token_refl_build (loc, tree_to_uhwi (TREE_PURPOSE (r)),
++					 tree_to_uhwi (TREE_VALUE (r))),
++		       ret);
++    }
++  return nreverse (ret);
++}
++
++/* The function TO is the instantiation of the body of FROM, the call
++   operator of a lambda in a template; nothing else links the two.  */
++
++void
++copy_token_reflections (tree from, tree to)
++{
++  if (token_refl_ranges)
++    if (tree *v = token_refl_ranges->get (from))
++      {
++	tree r = *v;
++	token_refl_ranges->put (to, r);
++      }
++}
++
++/* NEWFN is a redeclaration of OLDFN and duplicate_decls keeps the
++   parameters of one of them.  Make the default argument tokens recorded
++   for a parameter of either known for both.  */
++
++void
++merge_token_reflections (tree newfn, tree oldfn)
++{
++  if (!token_refl_ranges)
++    return;
++  for (tree n = DECL_ARGUMENTS (newfn), o = DECL_ARGUMENTS (oldfn);
++       n && o; n = DECL_CHAIN (n), o = DECL_CHAIN (o))
++    {
++      tree *nv = token_refl_ranges->get (n);
++      tree *ov = token_refl_ranges->get (o);
++      if (nv && !ov)
++	{
++	  tree v = *nv;
++	  token_refl_ranges->put (o, v);
++	}
++      else if (ov && !nv)
++	{
++	  tree v = *ov;
++	  token_refl_ranges->put (n, v);
++	}
++    }
++}
++
+ /* Return a call to the function NAME that <meta> declares in std::meta,
+    with ARGS.  */
+ 
+@@ -15084,7 +15373,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
+     /* Originally C++11 required us to peek for 'return expr'; and
+        process it specially here to deduce the return type.  N3638
+        removed the need for that.  */
++    cp_token *body_first = parser->lexer->next_token;
+     cp_parser_function_body (parser, false);
++    /* For std::meta::function_body_of.  */
++    cp_parser_note_tokens (fco, body_first, parser->lexer->next_token);
+ 
+     /* We need to parse deferred contract conditions before we try to call
+        finish_function (which will try to emit the contracts).  */
+@@ -21131,8 +21423,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
+ 
+   /* Consume the `:' token.  */
+   cp_lexer_consume_token (parser->lexer);
++  cp_token *minit_first = parser->lexer->next_token;
+   /* And the mem-initializer-list.  */
+   cp_parser_mem_initializer_list (parser);
++  /* For std::meta::member_initializers_of.  */
++  cp_parser_note_tokens (current_function_decl, minit_first,
++			 parser->lexer->next_token, /*minit=*/true);
+ }
+ 
+ /* Parse a mem-initializer-list.
+@@ -21146,6 +21442,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+ {
+   tree mem_initializer_list = NULL_TREE;
+   tree target_ctor = error_mark_node;
++  tree minit_entries = NULL_TREE;
+   cp_token *token = cp_lexer_peek_token (parser->lexer);
+ 
+   /* Let the semantic analysis code know that we are starting the
+@@ -21164,6 +21461,36 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+       mem_initializer = cp_parser_mem_initializer (parser);
+       /* If the next token is a `...', we're expanding member initializers. */
+       bool ellipsis = cp_lexer_next_token_is (parser->lexer, CPP_ELLIPSIS);
++      /* For std::meta::member_initializers_of.  */
++      if (flag_token_reflections
++	  && mem_initializer != error_mark_node
++	  && token >= token_refl_first
++	  && parser->lexer->next_token < token_refl_last)
++	{
++	  tree who = TREE_PURPOSE (mem_initializer);
++	  if (who && TREE_CODE (who) == TREE_BINFO)
++	    who = BINFO_TYPE (who);
++	  cp_token *first = token_refl_minit_init;
++	  cp_token *last = parser->lexer->next_token;
++	  if (!ellipsis
++	      && who
++	      && CLASS_TYPE_P (who)
++	      && same_type_p (who, current_class_type))
++	    /* A delegation is marked with the delegating constructor.  */
++	    who = current_function_decl;
++	  else if (ellipsis
++		   || !who
++		   || (TREE_CODE (who) != FIELD_DECL
++		       && !(TYPE_P (who) && !dependent_type_p (who))))
++	    {
++	      who = NULL_TREE;
++	      first = token;
++	      last += ellipsis;
++	    }
++	  tree range = build_tree_list (size_int (first - token_refl_first),
++					size_int (last - token_refl_first));
++	  minit_entries = tree_cons (who, range, minit_entries);
++	}
+       if (ellipsis
+ 	  || (mem_initializer != error_mark_node
+ 	      && check_for_bare_parameter_packs (TREE_PURPOSE
+@@ -21222,6 +21549,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+       cp_lexer_consume_token (parser->lexer);
+     }
+ 
++  if (minit_entries)
++    {
++      if (!token_refl_minit_entries)
++	token_refl_minit_entries = hash_map<tree, tree>::create_ggc (64);
++      token_refl_minit_entries->put (current_function_decl,
++				     nreverse (minit_entries));
++    }
++
+   /* Perform semantic analysis.  */
+   if (DECL_CONSTRUCTOR_P (current_function_decl))
+     finish_mem_initializers (mem_initializer_list);
+@@ -21267,6 +21602,7 @@ cp_parser_mem_initializer (cp_parser* parser)
+   member = expand_member_init (mem_initializer_id);
+   if (member && !DECL_P (member))
+     in_base_initializer = 1;
++  token_refl_minit_init = parser->lexer->next_token;
+ 
+   if (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
+     {
+@@ -29722,6 +30058,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
+ 	  break;
+ 	}
+ 
++      /* For std::meta::default_argument_of.  */
++      if (parameter->defarg_tok_last)
++	note_token_reflection_range (decl, parameter->defarg_tok_first,
++				     parameter->defarg_tok_last);
++
+       if (parameter->decl_specifiers.attributes)
+ 	cplus_decl_attributes (&decl,
+ 			       parameter->decl_specifiers.attributes,
+@@ -30121,6 +30462,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
+      of the parameter, not to the default argument.  */
+   parser->type_definition_forbidden_message = saved_message;
+   cp_token *eq_token = nullptr;
++  cp_token *defarg_last = nullptr;
+   /* If the next token is `=', then process a default argument.  */
+   if (has_defarg_p)
+     {
+@@ -30156,6 +30498,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
+ 	default_argument
+ 	  = cp_parser_default_argument (parser, template_parm_p);
+ 
++      defarg_last = parser->lexer->next_token;
++
+       if (!parser->default_arg_ok_p)
+ 	{
+ 	  permerror (token->location,
+@@ -30242,11 +30586,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
+   if (declp && *declp != error_mark_node && param_loc != UNKNOWN_LOCATION)
+     DECL_SOURCE_LOCATION (*declp) = param_loc;
+ 
+-  return make_parameter_declarator (&decl_specifiers,
+-				    declarator,
+-				    default_argument,
+-				    param_loc,
+-				    template_parameter_pack_p);
++  cp_parameter_declarator *parm
++    = make_parameter_declarator (&decl_specifiers,
++				 declarator,
++				 default_argument,
++				 param_loc,
++				 template_parameter_pack_p);
++  /* For std::meta::default_argument_of: the tokens after the `='.  */
++  if (flag_token_reflections
++      && default_argument
++      && !xobj_param_p
++      && eq_token >= token_refl_first
++      && defarg_last <= token_refl_last)
++    {
++      parm->defarg_tok_first = eq_token + 1 - token_refl_first;
++      parm->defarg_tok_last = defarg_last - token_refl_first;
++    }
++  return parm;
+ }
+ 
+ /* Parse a default argument and return it.
+@@ -32829,6 +33185,16 @@ cp_parser_member_declaration (cp_parser* parser)
+ 				   &decl_specifiers,
+ 				   width, initializer,
+ 				   attributes);
++
++	      /* For std::meta::default_initializer_of.  */
++	      if (flag_token_reflections
++	          && initializer
++	          && TREE_CODE (initializer) == DEFERRED_PARSE
++	          && decl
++	          && TREE_CODE (decl) == FIELD_DECL)
++	        cp_parser_note_tokens (decl,
++				       DEFPARSE_TOKENS (initializer)->first,
++				       DEFPARSE_TOKENS (initializer)->last);
+ 	    }
+ 	  else
+ 	    {
+@@ -33085,6 +33451,16 @@ cp_parser_member_declaration (cp_parser* parser)
+ 				    initializer, /*init_const_expr_p=*/true,
+ 				    asm_specification, attributes);
+ 
++		  /* For std::meta::default_initializer_of.  */
++		  if (flag_token_reflections
++		      && initializer
++		      && TREE_CODE (initializer) == DEFERRED_PARSE
++		      && decl
++		      && TREE_CODE (decl) == FIELD_DECL)
++		    cp_parser_note_tokens (decl,
++					   DEFPARSE_TOKENS (initializer)->first,
++					   DEFPARSE_TOKENS (initializer)->last);
++
+ 		  if (parser->fully_implicit_function_template_p)
+ 		    {
+ 		      if (friend_p)
+@@ -37674,6 +38050,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+      `__transaction_relaxed`, then we are looking at either function-try-block
+      or function-transaction-block.  Note that all of these include the
+      function-body.  */
++  cp_token *body_first = parser->lexer->next_token;
+   if (cp_lexer_next_token_is_keyword (parser->lexer, RID_TRANSACTION_ATOMIC))
+     cp_parser_function_transaction (parser, RID_TRANSACTION_ATOMIC);
+   else if (cp_lexer_next_token_is_keyword (parser->lexer,
+@@ -37684,6 +38061,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+   else
+     cp_parser_ctor_initializer_opt_and_function_body
+       (parser, /*in_function_try_block=*/false);
++  /* For std::meta::function_body_of.  */
++  cp_parser_note_tokens (current_function_decl, body_first,
++			 parser->lexer->next_token);
+ 
+   /* Finish the function.  */
+   fn = finish_function (inline_p);
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index feb89839c30..02e162a2453 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -21483,6 +21483,9 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 
+       tree fn = oldtmpl ? DECL_TEMPLATE_RESULT (inst) : inst;
+ 
++      /* For std::meta::function_body_of.  */
++      copy_token_reflections (oldfn, fn);
++
+       /* Let finish_function set this.  */
+       DECL_DECLARED_CONSTEXPR_P (fn) = false;
+ 
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 38056c659e3..f0ec15be07f 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -3277,6 +3277,104 @@ eval_variable_of (location_t loc, const constexpr_ctx *ctx, tree r,
+   return get_reflection_raw (loc, r, REFLECT_UNDEF);
+ }
+ 
++/* Token reflections (project extension X1): process
++   std::meta::__default_argument_tokens (WHICH 0),
++   __default_initializer_tokens (1), function_body_of (2), __body_tokens (3)
++   and __member_initializers (4).
++   Returns: for 0, 1 and 3 a reflection of kind REFLECT_TOKENS holding the
++   tokens as written; for 2 a reflection of the function-body of R; for 4 a
++   vector<info> with two elements per mem-initializer, the reflection of
++   what is initialized (or the null reflection) and its tokens.
++   Throws: meta::exception if R is not the right kind of entity or no such
++   tokens were written in this translation unit.  */
++
++static tree
++eval_token_reflection (location_t loc, const constexpr_ctx *ctx, tree r,
++		       reflect_kind kind, int which, bool *non_constant_p,
++		       tree *jump_target, tree fun)
++{
++  const char *msg;
++  bool ok;
++  switch (which)
++    {
++    case 0:
++      ok = eval_is_function_parameter (r, kind) == boolean_true_node;
++      if (ok)
++	r = maybe_update_function_parm (r);
++      msg = (ok
++	     ? "parameter has no default argument written in this "
++	       "translation unit"
++	     : "reflection does not represent a function parameter");
++      break;
++    case 1:
++      ok = (kind == REFLECT_UNDEF
++	    && eval_is_nonstatic_data_member (r) == boolean_true_node);
++      msg = (ok
++	     ? "member has no default member initializer written in this "
++	       "translation unit"
++	     : "reflection does not represent a non-static data member");
++      break;
++    case 2:
++      ok = false;
++      msg = "reflection does not represent a function";
++      if (kind != REFLECT_UNDEF)
++	break;
++      r = maybe_get_first_fn (r);
++      if (DECL_FUNCTION_TEMPLATE_P (r))
++	r = DECL_TEMPLATE_RESULT (r);
++      if (TREE_CODE (r) != FUNCTION_DECL)
++	break;
++      msg = "function has no body written in this translation unit";
++      if (token_reflection_of (loc, r, 3))
++	return get_reflection_raw (loc, r, REFLECT_FUNCTION_BODY);
++      break;
++    default:
++      ok = kind == REFLECT_FUNCTION_BODY;
++      msg = "reflection does not represent a function body";
++      break;
++    }
++  if (ok && which == 4)
++    {
++      vec<constructor_elt, va_gc> *elts = nullptr;
++      tree ctx_type = DECL_CONTEXT (r);
++      for (tree t = token_reflection_mem_initializers (loc, r); t;
++	   t = TREE_CHAIN (t))
++	{
++	  tree who = TREE_PURPOSE (t);
++	  /* A member of the pattern: give the member of the class R belongs
++	     to.  */
++	  if (who
++	      && TREE_CODE (who) == FIELD_DECL
++	      && DECL_NAME (who)
++	      && CLASS_TYPE_P (ctx_type)
++	      && DECL_CONTEXT (who) != ctx_type)
++	    {
++	      tree m = lookup_member (ctx_type, DECL_NAME (who), 0, false,
++				      tf_none);
++	      if (m && TREE_CODE (m) == FIELD_DECL)
++		who = m;
++	    }
++	  /* A delegation: the target constructor if it is known, else the
++	     class.  */
++	  if (who && TREE_CODE (who) == FUNCTION_DECL)
++	    {
++	      who = delegation_target (r);
++	      if (!who)
++		who = ctx_type;
++	    }
++	  CONSTRUCTOR_APPEND_ELT (elts, NULL_TREE,
++				  who ? get_reflection_raw (loc, who)
++				  : get_null_reflection ());
++	  CONSTRUCTOR_APPEND_ELT (elts, NULL_TREE, TREE_VALUE (t));
++	}
++      return get_vector_of_info_elts (elts);
++    }
++  if (ok)
++    if (tree t = token_reflection_of (loc, r, which))
++      return t;
++  return throw_exception (loc, ctx, msg, fun, non_constant_p, jump_target);
++}
++
+ /* Process std::meta::return_type_of.
+    Returns: The reflection of the return type of the function or function type
+    represented by r.
+@@ -3840,6 +3938,8 @@ eval_display_string_of (location_t loc, const constexpr_ctx *ctx, tree r,
+     pp_printf (&pp, "<null reflection>");
+   else if (kind == REFLECT_TOKENS)
+     pp_printf (&pp, "^^{ %s }", token_seq_to_string (r));
++  else if (kind == REFLECT_FUNCTION_BODY)
++    pp_printf (&pp, "<function-body of %D>", r);
+   else if (TYPE_P (r))
+     pp_printf (&pp, "%T", r);
+   else if (kind == REFLECT_PARM)
+@@ -8144,6 +8244,16 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
+ 	    *non_constant_p = true;
+ 	    return NULL_TREE;
+ 	  }
++	/* The handle of a function-body reflection is the function.  Only
++	   the token reflection metafunctions and display_string_of may see
++	   it; every other metafunction gets a handle that is nothing.  */
++	if (REFLECT_EXPR_KIND (info) == REFLECT_FUNCTION_BODY
++	    && minfo->code != METAFN_BODY_TOKENS
++	    && minfo->code != METAFN_MEMBER_INITIALIZERS
++	    && minfo->code != METAFN_IS_FUNCTION_BODY
++	    && minfo->code != METAFN_DISPLAY_STRING_OF
++	    && minfo->code != METAFN_U8DISPLAY_STRING_OF)
++	  ht = make_node (TOKEN_SEQ);
+ 	if (METAFN_KIND_ARG (minfo, argno) == METAFN_KIND_ARG_TINFO
+ 	    && eval_is_type (ht) != boolean_true_node)
+ 	  return throw_exception_nontype (loc, ctx, fun, non_constant_p,
+@@ -8402,6 +8512,24 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
+ 			     fun);
+     case METAFN_DEALIAS:
+       return eval_dealias (loc, h, kind);
++    case METAFN_DEFAULT_ARGUMENT_TOKENS:
++      return eval_token_reflection (loc, ctx, h, kind, 0, non_constant_p,
++				    jump_target, fun);
++    case METAFN_DEFAULT_INITIALIZER_TOKENS:
++      return eval_token_reflection (loc, ctx, h, kind, 1, non_constant_p,
++				    jump_target, fun);
++    case METAFN_FUNCTION_BODY_OF:
++      return eval_token_reflection (loc, ctx, h, kind, 2, non_constant_p,
++				    jump_target, fun);
++    case METAFN_BODY_TOKENS:
++      return eval_token_reflection (loc, ctx, h, kind, 3, non_constant_p,
++				    jump_target, fun);
++    case METAFN_MEMBER_INITIALIZERS:
++      return eval_token_reflection (loc, ctx, h, kind, 4, non_constant_p,
++				    jump_target, fun);
++    case METAFN_IS_FUNCTION_BODY:
++      return (kind == REFLECT_FUNCTION_BODY
++	      ? boolean_true_node : boolean_false_node);
+     case METAFN_HAS_TEMPLATE_ARGUMENTS:
+       return eval_has_template_arguments (h);
+     case METAFN_TEMPLATE_OF:
+@@ -8861,6 +8989,12 @@ splice (tree refl)
+       return error_mark_node;
+     }
+ 
++  if (REFLECT_EXPR_KIND (refl) == REFLECT_FUNCTION_BODY)
++    {
++      error_at (loc, "cannot splice a reflection of a function body");
++      return error_mark_node;
++    }
++
+   /* This isn't checked in check_splice_expr, because reflect_kind isn't
+      available there and variable_of (parameters_of (...)[...]) can be
+      spliced.  */
+@@ -9629,6 +9763,13 @@ reflection_mangle_prefix (tree refl, char prefix[3])
+       sorry ("mangling a token sequence");
+       h = unknown_type_node;
+     }
++  if (kind == REFLECT_FUNCTION_BODY)
++    {
++      /* Project extension: "fb" followed by the encoding of the
++	 function.  */
++      strcpy (prefix, "fb");
++      return TREE_CODE (h) == TEMPLATE_DECL ? DECL_TEMPLATE_RESULT (h) : h;
++    }
+   if (h == unknown_type_node)
+     {
+       strcpy (prefix, "nu");
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C b/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C
+new file mode 100755
+index 00000000000..fc41eb718bd
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C
+@@ -0,0 +1,27 @@
++// project extension X1 — default_argument_of throws std::meta::exception when there is no default argument, and for non-parameters
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++void f(int a, int b = 1);
++struct S { int m = 1; };
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval bool throws(std::meta::info r) {
++  try { (void)default_argument_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++static_assert(throws(parm(^^f, 0)));
++static_assert(!throws(parm(^^f, 1)));
++static_assert(throws(^^f));
++static_assert(throws(^^int));
++static_assert(throws(^^S::m));            // a member initializer is not a default argument
++static_assert(throws(std::meta::info{}));
++
++// An error when it escapes.
++constexpr auto t = default_argument_of(parm(^^f, 0));   // { dg-error "uncaught exception" }
++
++// A token sequence is not a reflection: a type error, not an exception.
++constexpr auto u = default_argument_of(^^{ = 1 });      // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C b/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C
+new file mode 100755
+index 00000000000..07f53106dbb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C
+@@ -0,0 +1,34 @@
++// project extension X1 — default arguments added by later redeclarations
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++void f(int a, int b);
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval bool has_none(std::meta::info p) {
++  try { (void)default_argument_of(p); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++static_assert(has_none(parm(^^f, 1)));
++
++void f(int a, int b = 7);
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++static_assert(has_none(parm(^^f, 0)));
++
++void f(int a = 6, int b);
++static_assert(default_argument_of(parm(^^f, 0)) == ^^{ 6 });
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++
++// A reflection of the parameter taken before the definition still works after it.
++constexpr auto early = parm(^^f, 0);
++
++void f(int a, int b) {}      // the definition repeats neither
++static_assert(default_argument_of(parm(^^f, 0)) == ^^{ 6 });
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++static_assert(default_argument_of(early) == ^^{ 6 });
++
++template <class T> T g(T a, T b = T());
++template <class T> T g(T a, T b) { return a + b; }
++static_assert(default_argument_of(parm(^^g<int>, 1)) == ^^{ T() });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument.C b/gcc/testsuite/g++.dg/token-reflections/default-argument.C
+new file mode 100755
+index 00000000000..f6dfd96d7a0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument.C
+@@ -0,0 +1,67 @@
++// project extension X1 — default_argument_of(p): the tokens after the `=', without the `='
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++
++#define FORTY 40
++constexpr int two = 2;
++
++void f(int plain,
++       int sum = 1 + two,
++       const char* s = "ab" "cd",
++       int m = FORTY + 2,
++       std::pair<int, int> braced = {1, 2},
++       int call = (two, 3),
++       std::pair<int, int> tmpl = std::pair<int, int>(1, 2),
++       int (*fp)(int) = [](int v) { return v + 1; });
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++
++static_assert(!has_default_argument(parm(^^f, 0)));
++static_assert(has_default_argument(parm(^^f, 1)));
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 1 + two });
++static_assert(default_argument_of(parm(^^f, 1)) != ^^{ = 1 + two });       // `=' is not included
++static_assert(default_argument_of(parm(^^f, 1)) != ^^{ 3 });               // tokens, not the value
++// Adjacent string literals are separate tokens in GCC (see the M1 notes).
++static_assert(default_argument_of(parm(^^f, 2)) == ^^{ "ab" "cd" });
++static_assert(default_argument_of(parm(^^f, 2)).size() == 2);
++static_assert(default_argument_of(parm(^^f, 3)) == ^^{ 40 + 2 });          // macros already expanded
++static_assert(default_argument_of(parm(^^f, 4)) == ^^{ {1, 2} });          // braces are part of it
++static_assert(default_argument_of(parm(^^f, 5)) == ^^{ (two, 3) });        // stops at the right comma
++// The parser turns `std::pair<int, int>' into one internal token; the
++// reflection has the tokens as written.
++static_assert(default_argument_of(parm(^^f, 6)) == ^^{ std::pair<int, int>(1, 2) });
++static_assert(default_argument_of(parm(^^f, 6)).size() == 13);
++static_assert(default_argument_of(parm(^^f, 7)) == ^^{ [](int v) { return v + 1; } });   // last one stops at `)'
++
++// The result is an ordinary token sequence.
++static_assert(std::is_same_v<decltype(default_argument_of(parm(^^f, 1))), std::meta::token_sequence>);
++static_assert(default_argument_of(parm(^^f, 1)).size() == 3);
++static_assert(default_argument_of(parm(^^f, 1))[1] == ^^{ + });
++static_assert(^^{ x = \(default_argument_of(parm(^^f, 1))); } == ^^{ x = 1 + two; });
++static_assert(^^{ x = } + default_argument_of(parm(^^f, 1)) + ^^{ ; } == ^^{ x = 1 + two; });
++static_assert(std::string_view(stringize(default_argument_of(parm(^^f, 6)))) == "std::pair<int, int>(1, 2)");
++
++// Member functions: default arguments are parsed late (complete-class context),
++// their tokens are still recorded.
++struct S {
++  int g(int a = later + 1, std::pair<int, int> p = std::pair<int, int>{}) const;
++  static constexpr int later = 5;
++  S(int x = sizeof(S)) {}
++};
++static_assert(default_argument_of(parm(^^S::g, 0)) == ^^{ later + 1 });
++static_assert(default_argument_of(parm(^^S::g, 1)) == ^^{ std::pair<int, int>{} });
++// Still there after the out-of-class definition.
++int S::g(int a, std::pair<int, int>) const { return a; }
++static_assert(default_argument_of(parm(^^S::g, 0)) == ^^{ later + 1 });
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(default_argument_of(parm(ctor(^^S), 0)) == ^^{ sizeof(S) });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C b/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C
+new file mode 100755
+index 00000000000..7208e6de094
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C
+@@ -0,0 +1,31 @@
++// project extension X1 — default_initializer_of throws when the member has no initializer or is not a non-static data member
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++struct S {
++  int none;
++  int with = 1;
++  static constexpr int stat = 2;
++  static inline int stat_inline = 3;
++  void f(int p = 4);
++};
++int global = 5;
++
++consteval bool throws(std::meta::info r) {
++  try { (void)default_initializer_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++static_assert(!throws(^^S::with));
++static_assert(throws(^^S::none));
++// DECIDED: static data members and namespace-scope variables are rejected.
++static_assert(throws(^^S::stat));
++static_assert(throws(^^S::stat_inline));
++static_assert(throws(^^global));
++static_assert(throws(parameters_of(^^S::f)[0]));
++static_assert(throws(^^S));
++static_assert(throws(^^S::f));
++
++constexpr auto t = default_initializer_of(^^S::none);   // { dg-error "uncaught exception" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-initializer.C b/gcc/testsuite/g++.dg/token-reflections/default-initializer.C
+new file mode 100755
+index 00000000000..4b8633ada49
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-initializer.C
+@@ -0,0 +1,58 @@
++// project extension X1 — default_initializer_of(m): `= e' gives e; `{ ... }' gives the braces and all
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <utility>
++
++#define SEVEN 7
++
++struct S {
++  int none;
++  int eq = 1 + 2;
++  int braced{3};
++  int eq_braced = {4};
++  int empty_braces{};
++  int macro = SEVEN;
++  std::string_view str = "ab" "cd";
++  int uses_later = later * 2;        // complete-class context
++  int bits : 4 = 5;
++  int arr[2] = {1, 2};
++  std::pair<int, int> tmpl = std::pair<int, int>(1, 2);
++  int (*fp)(int) = [](int v) { return v + 1; };
++  static constexpr int later = 21;
++};
++
++static_assert(!has_default_member_initializer(^^S::none));
++static_assert(has_default_member_initializer(^^S::eq));
++static_assert(default_initializer_of(^^S::eq) == ^^{ 1 + 2 });
++static_assert(default_initializer_of(^^S::braced) == ^^{ {3} });
++static_assert(default_initializer_of(^^S::braced) != ^^{ 3 });
++static_assert(default_initializer_of(^^S::braced).size() == 3);       // `{', `3', `}'
++// `= {4}': the `= e' rule with e being `{4}'.  Indistinguishable from `{4}' written directly.
++static_assert(default_initializer_of(^^S::eq_braced) == ^^{ {4} });
++static_assert(default_initializer_of(^^S::empty_braces) == ^^{ {} });
++static_assert(default_initializer_of(^^S::macro) == ^^{ 7 });
++static_assert(default_initializer_of(^^S::str) == ^^{ "ab" "cd" });
++static_assert(default_initializer_of(^^S::uses_later) == ^^{ later * 2 });
++static_assert(default_initializer_of(^^S::bits) == ^^{ 5 });         // not the width
++static_assert(default_initializer_of(^^S::arr) == ^^{ {1, 2} });
++static_assert(default_initializer_of(^^S::tmpl) == ^^{ std::pair<int, int>(1, 2) });
++static_assert(default_initializer_of(^^S::fp) == ^^{ [](int v) { return v + 1; } });
++
++// Reached through nonstatic_data_members_of as well.
++consteval int count_with_initializer(std::meta::info cls) {
++  int n = 0;
++  for (auto m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked()))
++    if (has_default_member_initializer(m) && !default_initializer_of(m).empty()) ++n;
++  return n;
++}
++static_assert(count_with_initializer(^^S) == 11);
++
++// Available as soon as the member is declared, before the class is complete.
++struct Early {
++  int a = 1 + 1;
++  static constexpr auto toks = default_initializer_of(^^a);
++};
++static_assert(Early::toks == ^^{ 1 + 1 });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C b/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C
+new file mode 100755
+index 00000000000..a2189a0eebd
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C
+@@ -0,0 +1,28 @@
++// project extension X1 — exit example, without injection: take a function's body and default arguments and wrap the body in logging as the text of another function
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++
++int compute(int x, int y = 10) { int r = x * y; return r + 1; }
++
++consteval std::meta::token_sequence logged(std::meta::info fn, std::string_view name) {
++  std::meta::list_builder params(^^{ , });
++  for (auto p : parameters_of(fn)) {
++    auto one = ^^{ \(type_of(p)) \(std::meta::id(identifier_of(p))) };
++    if (has_default_argument(p))
++      one += ^^{ = \(default_argument_of(p)) };
++    params += one;
++  }
++  return ^^{
++    \(return_type_of(fn)) \(std::meta::id(name))(\(params)) {
++      log_enter(\(identifier_of(fn)));
++      struct guard { ~guard() { log_exit(); } } g;
++      \(body_tokens_of(function_body_of(fn)))
++    }
++  };
++}
++
++consteval { std::constexpr_print_str(stringize(logged(^^compute, "compute_logged"))); }
++// { dg-message "constexpr message: ..int compute_logged...int x ?, ..int y = 10. . log_enter..compute..; struct guard . ~guard.. . log_exit..; . . g; . int r = x . y; return r . 1; . ." "" { target *-*-* } .-1 }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C b/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C
+new file mode 100755
+index 00000000000..fa8aa50eaba
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C
+@@ -0,0 +1,44 @@
++// project extension X1 — exit example, without injection: carry a class's default member initializers and a constructor's mem-initializer-list and body over into the text of another class
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++
++struct Src {
++  int a = 1 + 2;
++  double b{0.5};
++  int c;
++  Src(int x) : a(x), c{x * 2} { c += a; }
++};
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++
++consteval std::meta::token_sequence clone(std::meta::info cls, std::string_view name) {
++  std::meta::token_sequence body;
++  for (auto m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked())) {
++    body += ^^{ \(type_of(m)) \(std::meta::id(identifier_of(m))) };
++    if (has_default_member_initializer(m)) {
++      auto init = default_initializer_of(m);
++      if (token_kind_of(init.front()) == std::meta::token_kind::punctuator
++	  && punctuator_of(init.front()) == std::meta::punctuator::left_brace)
++	body += init;
++      else
++	body += ^^{ = \(init) };
++    }
++    body += ^^{ ; };
++  }
++  auto fb = function_body_of(ctor(cls));
++  std::meta::list_builder inits(^^{ , });
++  for (auto [what, init] : member_initializers_of(fb))
++    inits += ^^{ \(std::meta::id(identifier_of(what))) \(init) };
++  body += ^^{ \(std::meta::id(name))(int x) : \(inits) \(body_tokens_of(fb)) };
++  return ^^{ struct \(std::meta::id(name)) { \(body) }; };
++}
++
++consteval { std::constexpr_print_str(stringize(clone(^^Src, "Dst"))); }
++// { dg-message "constexpr message: struct Dst . ..int a = 1 . 2 ?; ..double b.\[0-9.e-\]*. ?; ..int c ?; Dst.int x. : a .x. , c .x . 2. . c .= a; . .;" "" { target *-*-* } .-1 }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/flag-implies.C b/gcc/testsuite/g++.dg/token-reflections/flag-implies.C
+new file mode 100755
+index 00000000000..b7dbd8aefda
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/flag-implies.C
+@@ -0,0 +1,18 @@
++// project extension X1 — -ftoken-reflections implies -ftoken-injection and -freflection
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++#ifndef __cpp_impl_token_reflections
++#error "no __cpp_impl_token_reflections"
++#endif
++#ifndef __cpp_impl_token_injection
++#error "no __cpp_impl_token_injection"
++#endif
++#ifndef __cpp_impl_reflection
++#error "no __cpp_impl_reflection"
++#endif
++
++int f() { return 1; }
++static_assert(body_tokens_of(function_body_of(^^f)) == ^^{ { return 1; } });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/flag-off.C b/gcc/testsuite/g++.dg/token-reflections/flag-off.C
+new file mode 100755
+index 00000000000..959de4574c0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/flag-off.C
+@@ -0,0 +1,19 @@
++// project extension X1 — the token-reflection functions exist only with -ftoken-reflections
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <meta>
++
++#ifdef __cpp_impl_token_reflections
++#error "macro defined without the flag"
++#endif
++
++int f(int a = 1) { return a; }
++struct S { int m = 1; S() : m(2) {} };
++
++constexpr auto t1 = function_body_of(^^f);                              // { dg-error "" }
++constexpr auto t2 = default_argument_of(parameters_of(^^f)[0]);         // { dg-error "" }
++constexpr auto t3 = default_initializer_of(^^S::m);                     // { dg-error "" }
++constexpr auto t4 = std::meta::member_initializers_of(^^S);             // { dg-error "" }
++constexpr auto t5 = std::meta::body_tokens_of(^^f);                     // { dg-error "" }
++constexpr auto t6 = std::meta::is_function_body(^^f);                   // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C b/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C
+new file mode 100755
+index 00000000000..76b409b8f17
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C
+@@ -0,0 +1,81 @@
++// project extension X1 — function_body_of throws for functions without a written body (declared only, = default, = delete, implicit) and for non-functions; body_tokens_of throws for anything but a body
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++int declared_only(int);
++int deleted(int) = delete;
++int defined_later(int);
++int defined(int x) { return x; }
++
++struct S {
++  int v;
++  S() = default;
++  S(const S&) = delete;
++  bool operator==(const S&) const = default;
++  void pure_like();                     // no definition in this TU
++};
++struct Implicit { int v; };
++struct Abstract { virtual void pv() = 0; };
++
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++consteval bool all_functions_throw(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_function(m) && !throws(m)) return false;
++  return true;
++}
++
++static_assert(throws(^^declared_only));
++static_assert(throws(^^deleted));
++static_assert(all_functions_throw(^^S));          // defaulted, deleted, undefined
++static_assert(all_functions_throw(^^Implicit));   // implicit special members
++static_assert(throws(^^Abstract::pv));
++static_assert(throws(^^S));
++static_assert(throws(^^S::v));
++static_assert(throws(^^int));
++static_assert(throws(std::meta::info{}));
++static_assert(throws(function_body_of(^^defined)));   // the body of a body
++
++// Availability follows the point of the query.
++static_assert(throws(^^defined_later));
++int defined_later(int x) { return x; }
++static_assert(!throws(^^defined_later));
++
++// The body of an in-class member function is recorded when it is parsed,
++// which is at the end of the class.
++struct Late {
++  void f() {}
++  static constexpr bool inside = throws(^^f);
++};
++static_assert(Late::inside);
++static_assert(!throws(^^Late::f));
++
++// body_tokens_of and member_initializers_of take a body reflection only.
++consteval bool tokens_throw(std::meta::info r) {
++  try { (void)body_tokens_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++consteval bool inits_throw(std::meta::info r) {
++  try { (void)member_initializers_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++static_assert(!tokens_throw(function_body_of(^^defined)));
++static_assert(tokens_throw(^^defined));
++static_assert(tokens_throw(^^int));
++static_assert(tokens_throw(std::meta::info{}));
++static_assert(!inits_throw(function_body_of(^^defined)));
++static_assert(inits_throw(^^defined));
++static_assert(inits_throw(^^S));
++
++constexpr auto t = function_body_of(^^declared_only);   // { dg-error "uncaught exception" }
++constexpr auto v = body_tokens_of(^^defined);           // { dg-error "uncaught exception" }
++
++// A body cannot be spliced.
++int w = [: function_body_of(^^defined) :];              // { dg-error "cannot splice" }
++
++// A token sequence is not a reflection: a type error, not an exception.
++constexpr auto u = function_body_of(^^{ { } });         // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C b/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C
+new file mode 100755
+index 00000000000..fd47a6370e0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C
+@@ -0,0 +1,37 @@
++// project extension X1 — function-try-block: body_tokens_of returns `try' through the last handler, without the ctor-initializer
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++consteval std::meta::token_sequence body(std::meta::info f) { return body_tokens_of(function_body_of(f)); }
++
++int f(int x) try { return x; } catch (int) { return 1; } catch (...) { return 2; }
++
++static_assert(body(^^f)
++	      == ^^{ try { return x; } catch (int) { return 1; } catch (...) { return 2; } });
++
++struct S {
++  int a, b;
++  S(int v) try : a(v), b{v} { a += 1; } catch (...) { throw; }
++  S() try { a = b = 0; } catch (...) { }
++  void m() try { a = 1; } catch (...) { }
++};
++
++consteval std::meta::info ctor(std::meta::info cls, unsigned arity) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m) && parameters_of(m).size() == arity) return m;
++  throw "no constructor";
++}
++
++// DECIDED: the ctor-initializer is cut out; the initializers are available
++// separately.
++static_assert(body(ctor(^^S, 1)) == ^^{ try { a += 1; } catch (...) { throw; } });
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 1))).size() == 2);
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 1)))[0].first == ^^S::a);
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 1)))[0].second == ^^{ (v) });
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 1)))[1].first == ^^S::b);
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 1)))[1].second == ^^{ {v} });
++static_assert(body(ctor(^^S, 0)) == ^^{ try { a = b = 0; } catch (...) { } });
++static_assert(member_initializers_of(function_body_of(ctor(^^S, 0))).empty());
++static_assert(body(^^S::m) == ^^{ try { a = 1; } catch (...) { } });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body.C b/gcc/testsuite/g++.dg/token-reflections/function-body.C
+new file mode 100755
+index 00000000000..f287cb6c416
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body.C
+@@ -0,0 +1,98 @@
++// project extension X1 — function_body_of(f) is a reflection of the function body; body_tokens_of gives its compound-statement with the braces
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <vector>
++
++#define TWICE(x) ((x) * 2)
++
++int add_one(int x) { return x + 1; }
++void empty() {}
++int with_macro(int x) { return TWICE(x); /* comment */ }
++constexpr int nested(int x) { if (x) { return 1; } return 0; }
++consteval int immediate() { return 7; }
++auto trailing(int x) noexcept -> int { return x; }
++int declared_first(int);
++int declared_first(int y) { return y; }
++// Tokens the parser rewrites in place: template-ids, nested-name-specifiers, decltype.
++int rewritten(int z) { std::vector<int> v; decltype(z) w = std::vector<int>::size_type(); return w + v.size(); }
++
++// The reflection.
++static_assert(std::is_same_v<decltype(function_body_of(^^add_one)), std::meta::info>);
++static_assert(is_function_body(function_body_of(^^add_one)));
++static_assert(!is_function_body(^^add_one));
++static_assert(!is_function_body(^^int));
++static_assert(!is_function_body(std::meta::info{}));
++// Equal iff bodies of the same function; never equal to the function.
++static_assert(function_body_of(^^add_one) == function_body_of(^^add_one));
++static_assert(function_body_of(^^add_one) != function_body_of(^^empty));
++static_assert(function_body_of(^^add_one) != ^^add_one);
++static_assert(function_body_of(^^add_one) != std::meta::info{});
++constexpr std::meta::info held = function_body_of(^^add_one);
++static_assert(held == function_body_of(^^add_one));
++template <std::meta::info B> constexpr bool tmpl_arg = is_function_body(B);
++static_assert(tmpl_arg<function_body_of(^^add_one)>);
++// A body is not a function, a type, a value, ...
++static_assert(!is_function(held) && !is_type(held) && !is_variable(held) && !is_value(held)
++	      && !is_namespace(held) && !is_template(held) && !is_class_member(held)
++	      && !is_namespace_member(held) && !has_identifier(held)
++	      && !is_public(held) && !is_static_member(held) && !has_parent(held)
++	      && !is_function_parameter(held) && !is_special_member_function(held));
++static_assert(std::string_view(display_string_of(held)) == "<function-body of int add_one(int)>");
++
++// The tokens: the compound-statement, braces included.
++consteval std::meta::token_sequence body(std::meta::info f) { return body_tokens_of(function_body_of(f)); }
++
++static_assert(std::is_same_v<decltype(body_tokens_of(held)), std::meta::token_sequence>);
++static_assert(body_tokens_of(held) == ^^{ { return x + 1; } });
++static_assert(body(^^add_one) != ^^{ return x + 1; });   // braces included
++static_assert(body(^^empty) == ^^{ {} });
++static_assert(body(^^empty).size() == 2);
++static_assert(body(^^with_macro) == ^^{ { return ((x) * 2); } });
++static_assert(body(^^nested) == ^^{ { if (x) { return 1; } return 0; } });
++static_assert(body(^^immediate) == ^^{ { return 7; } });
++static_assert(body(^^trailing) == ^^{ { return x; } });
++static_assert(body(^^declared_first) == ^^{ { return y; } });
++static_assert(body(^^rewritten)
++	      == ^^{ { std::vector<int> v; decltype(z) w = std::vector<int>::size_type(); return w + v.size(); } });
++static_assert(std::string_view(stringize(body(^^add_one))) == "{ return x + 1; }");
++
++struct S {
++  int v;
++  int get() const { return v + later; }            // body parsed late; tokens still recorded
++  static int stat() { return 1; }
++  int out_of_class(int);
++  S(int a) : v(a) { v += 1; }           // the compound-statement only
++  ~S() { v = 0; }
++  operator int() const { return v; }
++  S& operator+=(int d) { v += d; return *this; }
++  static constexpr int later = 1;
++};
++int S::out_of_class(int k) { return v * k; }
++
++enum class Kind { ctor, dtor, conversion };
++consteval std::meta::info find(std::meta::info cls, Kind k) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked())) {
++    if (k == Kind::ctor && is_constructor(m) && is_user_provided(m)) return m;
++    if (k == Kind::dtor && is_destructor(m)) return m;
++    if (k == Kind::conversion && is_conversion_function(m)) return m;
++  }
++  throw "not found";
++}
++
++static_assert(body(^^S::get) == ^^{ { return v + later; } });
++static_assert(body(^^S::stat) == ^^{ { return 1; } });
++static_assert(body(^^S::out_of_class) == ^^{ { return v * k; } });
++static_assert(body(^^S::operator+=) == ^^{ { v += d; return *this; } });
++static_assert(body(find(^^S, Kind::ctor)) == ^^{ { v += 1; } });
++static_assert(body(find(^^S, Kind::dtor)) == ^^{ { v = 0; } });
++static_assert(body(find(^^S, Kind::conversion)) == ^^{ { return v; } });
++
++// The body goes straight after a declarator.
++static_assert(^^{ int g(int x) \(body_tokens_of(function_body_of(^^add_one))) }
++	      == ^^{ int g(int x) { return x + 1; } });
++
++consteval { __report_tokens (body (^^S::operator+=)); }  // { dg-message "token sequence: . v \\+= d; return \\*this; ." }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+new file mode 100755
+index 00000000000..c14fddd11f7
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+@@ -0,0 +1,33 @@
++// project extension X1 — text of an included header counts; lambdas; bodies that contain token sequence literals
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <utility>
++
++consteval std::meta::token_sequence body(std::meta::info f) { return body_tokens_of(function_body_of(f)); }
++consteval bool has_body(std::meta::info f) {
++  try { return body(f).size() >= 2; }
++  catch (const std::meta::exception&) { return false; }
++}
++
++// A function from a textually included header has a body in this TU.
++static_assert(has_body(^^std::exchange<int, int>));
++
++// DECIDED: the operator() of a closure type is a function like any other.
++constexpr auto lam = [](int x) { return x + 1; };
++static_assert(body(^^decltype(lam)::operator()) == ^^{ { return x + 1; } });
++
++// A lambda in a template: the instantiated closure gives the tokens as written.
++template <class T> constexpr auto tlam = [](T x) { return x + T(2); };
++static_assert(body(^^decltype(tlam<int>)::operator()) == ^^{ { return x + T(2); } });
++
++// A body containing a token sequence literal with an interpolation: the
++// tokens are returned as written, the interpolation has not happened.
++consteval std::meta::token_sequence gen(int n) { return ^^{ int v = \(n); }; }
++static_assert(has_body(^^gen));
++static_assert(body(^^gen).size() == 15);
++static_assert(body(^^gen)[2] == ^^{ ^^ });
++// The same body written as a nested literal: its inner interpolator is left
++// for the inner literal (M2, innermost rule), so the two are equal.
++static_assert(body(^^gen) == ^^{ { return ^^{ int v = \(n); }; } });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C
+new file mode 100755
+index 00000000000..63a26a6ac05
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C
+@@ -0,0 +1,54 @@
++// project extension X1 — member_initializers_of takes a function-body reflection: anything else throws, and constructors without a written definition have no body to pass
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++struct D {
++  int v = 0;
++  D() = default;
++  D(const D&) = delete;
++  D(int);                   // never defined in this TU
++  ~D() {}
++  void f() {}
++};
++struct Implicit { int v; };
++
++consteval bool throws(std::meta::info r) {
++  try { (void)member_initializers_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++consteval bool no_body(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++consteval bool all_ctors_throw(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && !(throws(m) && no_body(m))) return false;
++  return true;
++}
++
++static_assert(all_ctors_throw(^^D));          // defaulted, deleted, declared-only
++static_assert(all_ctors_throw(^^Implicit));   // implicitly declared
++static_assert(throws(^^D::f));                // a function, not its body
++static_assert(throws(^^D::~D));
++static_assert(throws(^^D));
++static_assert(throws(^^D::v));
++static_assert(throws(^^int));
++static_assert(throws(std::meta::info{}));
++
++// Bodies of non-constructors: no exception, no entries.
++static_assert(member_initializers_of(function_body_of(^^D::f)).empty());
++static_assert(member_initializers_of(function_body_of(^^D::~D)).empty());
++
++struct One { int v; One() : v(1) {} };
++consteval std::meta::info the_ctor() {
++  for (auto m : members_of(^^One, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(throws(the_ctor()));
++static_assert(!throws(function_body_of(the_ctor())));
++
++constexpr auto t = member_initializers_of(^^D::f);   // { dg-error "uncaught exception" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
+new file mode 100755
+index 00000000000..50b013c1855
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
+@@ -0,0 +1,123 @@
++// project extension X1 — member_initializers_of(body): one (what is initialized, initializer tokens) pair per mem-initializer, in source order
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <cstddef>
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++#include <vector>
++
++struct Base { constexpr Base(int) {} };
++template <class T> struct TBase { constexpr TBase(T) {} };
++
++struct S : Base, TBase<int> {
++  int a, b;
++  constexpr S() : Base(0), TBase<int>(0), a(1), b{2} {}
++  constexpr S(int v) : S() { a = v; }                 // delegating to S()
++  constexpr S(int x, int y) : Base{x}, TBase<int>{y}, a(x + y), b((x, y)) { int unused = 0; (void)unused; }
++  constexpr S(char c) : S(c, 1) { }                   // delegating to S(int, int)
++  constexpr S(long) noexcept(true) : Base(2), TBase(2), a(), b() {}
++  S(double);                                          // defined out of class below
++  constexpr S(float, int = 3) try : b(5), a(later), TBase<int>(3), Base(3) {} catch (...) {}
++  static constexpr int later = 3;
++};
++S::S(double d) : Base(9), TBase<int>(9), a(static_cast<int>(d)), b(0) {}
++
++consteval std::meta::info ctor(std::meta::info cls, std::meta::info first_param_type, std::size_t arity) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked())) {
++    if (!is_constructor(m) || !is_user_provided(m)) continue;
++    auto ps = parameters_of(m);
++    if (ps.size() != arity) continue;
++    if (arity == 0 || type_of(ps[0]) == first_param_type) return m;
++  }
++  throw "no such constructor";
++}
++consteval auto inits(std::meta::info c) { return member_initializers_of(function_body_of(c)); }
++
++static_assert(std::is_same_v<decltype(member_initializers_of(function_body_of(ctor(^^S, ^^void, 0)))),
++			     std::vector<std::pair<std::meta::info, std::meta::token_sequence>>>);
++
++// Bases give the type, members the member; the tokens keep ( ) or { }.
++static_assert(inits(ctor(^^S, ^^void, 0)).size() == 4);
++static_assert(inits(ctor(^^S, ^^void, 0))[0].first == ^^Base);
++static_assert(inits(ctor(^^S, ^^void, 0))[0].second == ^^{ (0) });
++static_assert(inits(ctor(^^S, ^^void, 0))[1].first == ^^TBase<int>);
++static_assert(inits(ctor(^^S, ^^void, 0))[1].second == ^^{ (0) });
++static_assert(inits(ctor(^^S, ^^void, 0))[2].first == ^^S::a);
++static_assert(inits(ctor(^^S, ^^void, 0))[2].second == ^^{ (1) });
++static_assert(inits(ctor(^^S, ^^void, 0))[3].first == ^^S::b);
++static_assert(inits(ctor(^^S, ^^void, 0))[3].second == ^^{ {2} });
++
++// A delegating constructor: the constructor that the delegation selects.
++static_assert(inits(ctor(^^S, ^^int, 1)).size() == 1);
++static_assert(inits(ctor(^^S, ^^int, 1))[0].first == ctor(^^S, ^^void, 0));
++static_assert(inits(ctor(^^S, ^^int, 1))[0].first != ^^S);
++static_assert(is_constructor(inits(ctor(^^S, ^^int, 1))[0].first));
++static_assert(inits(ctor(^^S, ^^int, 1))[0].second == ^^{ () });
++static_assert(inits(ctor(^^S, ^^char, 1))[0].first == ctor(^^S, ^^int, 2));
++static_assert(inits(ctor(^^S, ^^char, 1))[0].second == ^^{ (c, 1) });
++
++static_assert(inits(ctor(^^S, ^^int, 2))[0].second == ^^{ {x} });
++static_assert(inits(ctor(^^S, ^^int, 2))[1].second == ^^{ {y} });
++static_assert(inits(ctor(^^S, ^^int, 2))[2].second == ^^{ (x + y) });
++static_assert(inits(ctor(^^S, ^^int, 2))[3].second == ^^{ ((x, y)) });
++// A base named by its injected-class-name / with deduced arguments.
++static_assert(inits(ctor(^^S, ^^long, 1))[1].first == ^^TBase<int>);
++static_assert(inits(ctor(^^S, ^^long, 1))[2].second == ^^{ () });
++// Defined out of class.
++static_assert(inits(ctor(^^S, ^^double, 1)).size() == 4);
++static_assert(inits(ctor(^^S, ^^double, 1))[2].first == ^^S::a);
++static_assert(inits(ctor(^^S, ^^double, 1))[2].second == ^^{ (static_cast<int>(d)) });
++// function-try-block; source order, not initialization order.
++static_assert(inits(ctor(^^S, ^^float, 2))[0].first == ^^S::b);
++static_assert(inits(ctor(^^S, ^^float, 2))[1].first == ^^S::a);
++static_assert(inits(ctor(^^S, ^^float, 2))[1].second == ^^{ (later) });
++static_assert(inits(ctor(^^S, ^^float, 2))[3].first == ^^Base);
++
++// No ctor-initializer, and non-constructors: empty.
++struct Plain {
++  int v;
++  constexpr Plain() { v = 1; }
++  constexpr Plain(int) try { v = 2; } catch (...) {}
++  void f() { }
++};
++static_assert(inits(ctor(^^Plain, ^^void, 0)).empty());
++static_assert(inits(ctor(^^Plain, ^^int, 1)).empty());
++static_assert(inits(^^Plain::f).empty());
++
++// DECIDED: a pack expansion gives the null reflection and the whole
++// mem-initializer as written, `...' included.
++template <class... Bs>
++struct Many : Bs... {
++  int m;
++  constexpr Many() : Bs()..., m(1) {}
++};
++struct B1 {}; struct B2 {};
++static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0)).size() == 2);
++static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[0].first == std::meta::info{});
++static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[0].second == ^^{ Bs()... });
++static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[1].first == ^^Many<B1, B2>::m);
++static_assert(inits(ctor(^^Many<B1, B2>, ^^void, 0))[1].second == ^^{ (1) });
++
++// Templates: members are those of the class the constructor belongs to; a
++// non-dependent base is its type; a dependent base gives the null
++// reflection and the whole mem-initializer.
++template <class T>
++struct Box : Base, TBase<T> {
++  T value;
++  constexpr Box() : Base(1), TBase<T>(T()), value(T(2)) { }
++  constexpr Box(int) : Box() { }
++};
++static_assert(inits(ctor(^^Box<long>, ^^void, 0)).size() == 3);
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[0].first == ^^Base);
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].first == std::meta::info{});
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[1].second == ^^{ TBase<T>(T()) });
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[2].first == ^^Box<long>::value);
++static_assert(inits(ctor(^^Box<long>, ^^void, 0))[2].second == ^^{ (T(2)) });
++// DECIDED: a delegation in a class template gives the class until the
++// constructor's definition has been instantiated, the target after that.
++static_assert(inits(ctor(^^Box<long>, ^^int, 1))[0].first == ^^Box<long>);
++constexpr Box<short> used(1);
++static_assert(inits(ctor(^^Box<short>, ^^int, 1))[0].first == ctor(^^Box<short>, ^^void, 0));
+diff --git a/gcc/testsuite/g++.dg/token-reflections/misc.C b/gcc/testsuite/g++.dg/token-reflections/misc.C
+new file mode 100755
+index 00000000000..cfd4dba1bf9
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/misc.C
+@@ -0,0 +1,86 @@
++// project extension X1 — friends, nested and local classes, member templates, a function asking for its own body
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval std::meta::token_sequence body(std::meta::info f) { return body_tokens_of(function_body_of(f)); }
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++namespace N {
++  struct Outer {
++    int v = 1;
++    friend int befriended(Outer o, int k) { return o.v + k; }
++    struct Inner {
++      int w{4};
++      Inner() : w(5) { ++w; }
++      int get(int d = 6) const { return w + d; }
++    };
++    template <class U> Outer(U u) : v(static_cast<int>(u)) { v -= 1; }
++    template <class U> static U stat(U u = U{7}) { return u; }
++  };
++  int befriended(Outer o, int k = 2 * 3);
++}
++
++static_assert(body(^^N::befriended) == ^^{ { return o.v + k; } });
++static_assert(default_argument_of(parm(^^N::befriended, 1)) == ^^{ 2 * 3 });
++static_assert(default_initializer_of(^^N::Outer::Inner::w) == ^^{ {4} });
++static_assert(body(^^N::Outer::Inner::get) == ^^{ { return w + d; } });
++static_assert(default_argument_of(parm(^^N::Outer::Inner::get, 0)) == ^^{ 6 });
++static_assert(body(^^N::Outer::stat<int>) == ^^{ { return u; } });
++static_assert(default_argument_of(parm(^^N::Outer::stat<int>, 0)) == ^^{ U{7} });
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++consteval auto inits(std::meta::info c) { return member_initializers_of(function_body_of(c)); }
++static_assert(inits(ctor(^^N::Outer::Inner)).size() == 1);
++static_assert(inits(ctor(^^N::Outer::Inner))[0].first == ^^N::Outer::Inner::w);
++static_assert(inits(ctor(^^N::Outer::Inner))[0].second == ^^{ (5) });
++static_assert(body(ctor(^^N::Outer::Inner)) == ^^{ { ++w; } });
++
++consteval std::meta::info ctor_template(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor_template(m)) return m;
++  throw "no constructor template";
++}
++static_assert(inits(ctor_template(^^N::Outer))[0].first == ^^N::Outer::v);
++static_assert(inits(ctor_template(^^N::Outer))[0].second == ^^{ (static_cast<int>(u)) });
++static_assert(body(ctor_template(^^N::Outer)) == ^^{ { v -= 1; } });
++
++// A local class and a lambda inside a function.
++consteval bool local() {
++  struct L {
++    int m = 8;
++    int f(int a = 9) { return a + m; }
++  };
++  auto lam = [](int x) { return x * 2; };
++  return body(^^L::f) == ^^{ { return a + m; } }
++	 && default_argument_of(parameters_of(^^L::f)[0]) == ^^{ 9 }
++	 && default_initializer_of(^^L::m) == ^^{ 8 }
++	 && body(^^decltype(lam)::operator()) == ^^{ { return x * 2; } };
++}
++static_assert(local());
++
++// DECIDED: a function's body is recorded when its closing brace has been
++// parsed; inside the body it is not available yet.
++void self() { static_assert(throws(^^self)); }
++static_assert(!throws(^^self));
++
++// Operators and conversion functions defined out of class.
++struct Ops {
++  int v;
++  int operator()(int a, int b = -1) const;
++  explicit operator bool() const;
++};
++int Ops::operator()(int a, int b) const { return a + b + v; }
++Ops::operator bool() const { return v != 0; }
++static_assert(body(^^Ops::operator()) == ^^{ { return a + b + v; } });
++static_assert(default_argument_of(parm(^^Ops::operator(), 1)) == ^^{ -1 });
++static_assert(body(^^Ops::operator bool) == ^^{ { return v != 0; } });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/templates.C b/gcc/testsuite/g++.dg/token-reflections/templates.C
+new file mode 100755
+index 00000000000..fb356039ff5
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/templates.C
+@@ -0,0 +1,78 @@
++// project extension X1 — for a template specialization the tokens of the template definition are returned unsubstituted
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++template <class T>
++T twice(T v = T{1}) { T r = v + v; return r; }
++
++template <class T, int N = 3>
++struct Box {
++  T value = T(N);
++  T other{};
++  Box() : value(N), other() {}
++  T get(T fallback = T()) const { return value ? value : fallback; }
++  T out_of_class(T a = T{2});
++  template <class U> U conv(U u = U(N)) const { return u + value; }
++};
++template <class T, int N>
++T Box<T, N>::out_of_class(T a) { return a + value; }
++
++consteval std::meta::token_sequence body(std::meta::info f) { return body_tokens_of(function_body_of(f)); }
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++
++static_assert(body(^^twice<int>) == ^^{ { T r = v + v; return r; } });
++static_assert(body(^^twice<int>) == body(^^twice<double>));
++// DECIDED: a body reflection designates the body of one function; two
++// specializations are two functions even though their tokens are the same.
++static_assert(function_body_of(^^twice<int>) != function_body_of(^^twice<double>));
++static_assert(function_body_of(^^twice<int>) == function_body_of(^^twice<int>));
++static_assert(default_argument_of(parm(^^twice<int>, 0)) == ^^{ T{1} });
++
++static_assert(default_initializer_of(^^Box<int>::value) == ^^{ T(N) });       // not `int(3)'
++static_assert(default_initializer_of(^^Box<long, 5>::other) == ^^{ {} });
++static_assert(body(^^Box<int>::get) == ^^{ { return value ? value : fallback; } });
++static_assert(default_argument_of(parm(^^Box<int>::get, 0)) == ^^{ T() });
++static_assert(body(^^Box<int>::out_of_class) == ^^{ { return a + value; } });
++static_assert(default_argument_of(parm(^^Box<int>::out_of_class, 0)) == ^^{ T{2} });
++// A member template of a class template.
++static_assert(body(^^Box<int>::conv<long>) == ^^{ { return u + value; } });
++static_assert(default_argument_of(parm(^^Box<int>::conv<long>, 0)) == ^^{ U(N) });
++
++// The `T' in the returned tokens is the plain identifier.
++static_assert(token_kind_of(default_argument_of(parm(^^twice<int>, 0))[0])
++	      == std::meta::token_kind::identifier);
++
++consteval std::meta::info default_ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++consteval auto box_inits() { return member_initializers_of(function_body_of(default_ctor(^^Box<int>))); }
++static_assert(box_inits().size() == 2);
++static_assert(box_inits()[0].first == ^^Box<int>::value);     // the member of the specialization
++static_assert(box_inits()[0].second == ^^{ (N) });            // the tokens of the template
++static_assert(box_inits()[1].first == ^^Box<int>::other);
++static_assert(box_inits()[1].second == ^^{ () });
++
++// Querying a member does not need its definition to have been instantiated.
++template <class T> struct Lazy { void f() { T::does_not_exist(); } };
++static_assert(body(^^Lazy<int>::f) == ^^{ { T::does_not_exist(); } });
++
++// DECIDED: the template itself can be queried too and gives the same tokens.
++static_assert(body(^^twice) == body(^^twice<int>));
++static_assert(is_function_body(function_body_of(^^twice)));
++static_assert(function_body_of(^^twice) != function_body_of(^^twice<int>));
++
++// Explicit specializations have their own tokens.
++template <> char twice<char>(char v) { return v; }
++static_assert(body(^^twice<char>) == ^^{ { return v; } });
++
++// An explicit specialization that is only declared has no body.
++template <> short twice<short>(short v);
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++static_assert(throws(^^twice<short>));
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index 784245e6988..06a73e7ee06 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -1072,6 +1072,52 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+       operator token_sequence() const
+       { return _M_seq; }
+     };
++
++#ifdef __cpp_impl_token_reflections
++    // Token reflections (project extension, -ftoken-reflections): parts of
++    // a declaration as the tokens that were written.
++    consteval info __default_argument_tokens(info);
++    consteval info __default_initializer_tokens(info);
++    consteval info __body_tokens(info);
++    consteval vector<info> __member_initializers(info);
++
++    /// The default argument of a function parameter, without the =.
++    consteval token_sequence
++    default_argument_of(info __r)
++    { return token_sequence(__token_tag(), __default_argument_tokens(__r)); }
++
++    /// The default member initializer of a non-static data member: what
++    /// follows the =, or the braced-init-list with its braces.
++    consteval token_sequence
++    default_initializer_of(info __r)
++    { return token_sequence(__token_tag(), __default_initializer_tokens(__r)); }
++
++    /// A reflection of the function-body of a function.
++    consteval info function_body_of(info);
++
++    /// Whether a reflection represents a function-body.
++    consteval bool is_function_body(info);
++
++    /// The compound-statement of a function-body with its braces; for a
++    /// function-try-block, from try to the end of the last handler without
++    /// the ctor-initializer.
++    consteval token_sequence
++    body_tokens_of(info __body)
++    { return token_sequence(__token_tag(), __body_tokens(__body)); }
++
++    /// The mem-initializers of a function-body: what is initialized and
++    /// the initializer with its parentheses or braces.
++    consteval vector<pair<info, token_sequence>>
++    member_initializers_of(info __body)
++    {
++      vector<info> __v = __member_initializers(__body);
++      vector<pair<info, token_sequence>> __r;
++      for (size_t __i = 0; __i + 1 < __v.size(); __i += 2)
++	__r.emplace_back(__v[__i],
++			 token_sequence(__token_tag(), __v[__i + 1]));
++      return __r;
++    }
++#endif
+   } // namespace meta
+ 
+   // P2758 is not in this library; this is what P4380R1 prints and reports
