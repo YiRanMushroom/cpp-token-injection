@@ -1,0 +1,1337 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index cf3b829a827..e4761903f2f 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -662,3 +662,128 @@ Added on the M3 branch: `inject-entity-more.C`, `inject-diag-chain.C`,
+   `cp_parser_class_specifier` run after `finish_struct_1`
+   (`recon/spike-late-parse.md`). `injection_parser_frames` roots such
+   parsers.
++
++## X5: splicing constructors and destructors
++
++Written on branch `x5-splice-ctor-dtor` on top of the merged tip
++(`d4c4835dc4a`). Independent of token injection: P2996 makes a
++splice-expression that designates a constructor or destructor ill-formed
++([expr.prim.splice]/2) and leaves the feature to a later paper. There is no
++paper text to follow, so everything below is a decision of this
++implementation.
++
++Flag: `-fsplice-ctor-dtor`. It implies `-freflection` (so it needs
++`-std=c++26`). No feature-test macro. Without the flag nothing changes: the
++old diagnostic ("cannot use constructor or destructor ... in a splice
++expression") is issued from the same place with the same text.
++
++### What exists
++
++| Construct | Status |
++|---|---|
++| `[:ctor:](args)` | prvalue of the constructor's class, direct-initialized by a call to exactly that constructor |
++| `[:ctor:]{args}` | the same call, the elements being the arguments; only when the splice is not dependent |
++| `[:ctor_tmpl:](args)`, `template [:ctor_tmpl:]<targs>(args)` | constructor templates, with deduction or explicit template arguments |
++| `obj.[:dtor:]()`, `ptr->[:dtor:]()` | explicit destructor call, type `void` |
++| dependent `[:R:](args)`, `template [:R:]<targs>(args)`, `p->[:R:]()` | checked at instantiation; work when `R` turns out to be a constructor or destructor |
++
++```c++
++struct S { S(int, int = 7); explicit S(double); S(const S&) = delete; ~S(); };
++constexpr auto c = /* reflection of S(int, int), e.g. from members_of */;
++S a = [:c:](1, 2);          // guaranteed elision: no copy
++auto b = [:c:](1);          // default argument
++int n = [:c:](2.5).x;       // temporary; 2.5 is converted to int
++p->[:^^S::~S:]();           // same as p->~S()
++```
++
++### Decisions
++
++1. **The call is the unit.** A constructor or destructor splice is valid
++   only when the next token after the splice (after its template argument
++   list, if any) starts the argument list. `[:ctor:]`, `&[:ctor:]`,
++   `([:ctor:])(1)`, `(p->[:dtor:])()` and `obj.[:dtor:]` are errors. For a
++   dependent splice the parser records what it saw in `SPLICE_EXPR_CALL_P`
++   (`TREE_LANG_FLAG_5` of `SPLICE_EXPR`, new) and `tsubst_splice_expr`
++   passes it on; `check_splice_expr` got a trailing parameter
++   `call_p = false`, so every other caller (`constant_of` in reflect.cc)
++   keeps rejecting constructors and destructors.
++2. **No overload resolution among the constructors of the class**, in the
++   sense that the candidate set is that one constructor. The ordinary call
++   machinery (`build_new_method_call`) is still what builds the call, so
++   implicit conversions of the arguments, default arguments, an ellipsis,
++   template argument deduction, deleted functions, `consteval` and
++   `noexcept` behave as for any call. A mismatch reads "no matching function
++   for call to 'S::S(int, int)'" with the one candidate, or is a conversion
++   error. SFINAE-friendly (works in a requires-expression).
++3. **Direct-initialization**: `explicit` constructors are fine in every
++   context, also `S x = [:explicit_ctor:](1);` and `return [:c:](1);`.
++4. **A prvalue like `T(args)`.** The result is what `build_cplus_new` makes
++   of a call on a dummy object (`TARGET_EXPR` of an `AGGR_INIT_EXPR`), the
++   same tree a functional cast produces. Elision in initializers, return
++   statements, `new T([:c:](...))`, placement new, default member
++   initializers and constant evaluation come from that; nothing is special
++   in those places.
++5. **Access is not checked for constructors** (`dk_no_check` around the
++   call), like other splices.
++6. **`[:default_ctor:]()` value-initializes when the default constructor is
++   not user-provided** (implicit or defaulted on first declaration), like
++   `T()`. Calling a trivial constructor would leave the members
++   indeterminate; `build_value_init` zero-initializes first. With a
++   user-provided default constructor it is a plain call.
++7. **Abstract class**: error "cannot construct an object of abstract type".
++8. **Braces.** `[:ctor:]{a, b}` is `[:ctor:](a, b)`: the elements are the
++   arguments. It is not list-initialization: no narrowing check, an
++   `initializer_list` constructor receives N arguments, not a list (write
++   `[:c:]({1, 2, 3})`), designators are ignored. It is parsed inside
++   `cp_parser_splice_expression`, only when the splice is already known to
++   designate a constructor: after a dependent splice `{` cannot be taken,
++   because `requires [:R:] { ... }` (a requires-clause followed by a
++   function body) has the same shape.
++9. **Constructor templates** work with deduction and with explicit
++   arguments; a reflection of a specialization from `substitute` also
++   works. The template-id is not resolved to a specialization up front
++   (`resolve_nondeduced_context` is skipped for a constructor), because the
++   reflection holds the maybe-in-charge template and the call must go to its
++   complete-object variant.
++10. **Destructor: what `obj.~T()` does.** `finish_class_member_access_expr`
++    replaces the destructor from the reflection by its complete-object
++    variant; from there it is an ordinary member function splice. Trivial
++    destructors become the usual no-op that ends the lifetime; in constant
++    evaluation the lifetime ends as with `x.~T()`.
++11. **A virtual destructor is called virtually**, as `p->~B()` is and as
++    `p->[:^^B::f:]()` is for a virtual member function in this
++    implementation (a splice is not a qualified name, so
++    `BASELINK_QUALIFIED_P` is not set). `b_ptr->[:^^B::~B:]()` on a `D`
++    object runs `~D` then `~B`; so does `d_ptr->[:^^B::~B:]()`.
++12. **A base class destructor on a derived object** is accepted
++    (`d.[:^^B::~B:]()`, as `d.B::~B()`): with a non-virtual destructor it
++    destroys the base subobject only.
++13. **Wrong class** is the existing member-splice diagnostic: "'S::~S()' is
++    not a member of 'O'". A non-class object: "request for member ... which
++    is of non-class type". There is no pseudo-destructor form, since no
++    reflection designates the destructor of a scalar type.
++14. **`new`**: no new syntax. `new T([:c:](...))` and
++    `new (p) T([:c:](...))` construct in place through elision.
++
++### Where things happen
++
++- `gcc/c-family/c.opt`, `c-opts.cc`: the flag; it sets `flag_reflection`.
++- `reflect.cc`: `check_splice_expr` (the gate and the new diagnostics),
++  `spliced_ctor_p`, `complete_cdtor_clone`, `build_spliced_ctor_call`.
++- `parser.cc`, `cp_parser_splice_expression`: computes `call_p`, leaves a
++  constructor as the callee for the postfix-expression loop, parses the
++  braced form.
++- `semantics.cc`, `finish_call_expr`: a callee that is a spliced
++  constructor goes to `build_spliced_ctor_call`. This is the one place that
++  serves the parser, non-dependent calls in templates (the `CALL_EXPR` keeps
++  the constructor as its function and is rebuilt at instantiation) and
++  dependent splices (`tsubst_splice_expr` returns the constructor, the
++  `CALL_EXPR` case calls `finish_call_expr`).
++- `typeck.cc`, `finish_class_member_access_expr`: destructor to its
++  complete-object variant, also when `splice` wrapped it in a `BASELINK`.
++- `pt.cc`, `tsubst_splice_expr`: carries `SPLICE_EXPR_CALL_P`.
++
++Tests: `gcc/testsuite/g++.dg/splice-ctor-dtor/` (`ctor1.C` forms and
++elision, `ctor2.C` constant expressions and special cases, `ctor3.C`
++templates, `dtor1.C`, `dtor2.C` constant evaluation, `template1.C`
++dependent splices, `error1.C`, `noflag1.C`).
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index 24d855f42cb..45cf3a0b84b 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -326,3 +326,44 @@ above.
+ 45. **`queue_injection(token)` does not compile**; write
+     `queue_injection(token_sequence{t})`. The paper has only the
+     `token_sequence` overloads and `token` has no implicit conversion here.
++
++## X5 (`-fsplice-ctor-dtor`)
++
++Commands for these items use `-std=c++26 -fsplice-ctor-dtor`.
++
++46. **`[:R:]{args}` with a dependent splice is not parsed** ("expected ';'
++    before '{' token", then "a splice of constructor ... must be followed by
++    an argument list" at instantiation). Braces are taken only after a
++    splice already known to designate a constructor; see X5 decision 8.
++    Use parentheses in templates.
++
++47. **The braced form is not list-initialization.** No narrowing check, no
++    `initializer_list` constructor selection (`[:il_ctor:]{1, 2, 3}` is "no
++    matching function for call to 'L::L(int, int, int)'"), designators are
++    silently dropped.
++
++48. **Access is checked for a destructor splice.** `p->[:private_dtor:]()`
++    is "is private within this context", although a constructor splice does
++    not check access. This is what member function splices in a class member
++    access do in this implementation (`p->[:private_memfn:]()` is rejected
++    the same way, with or without the flag), and the destructor follows
++    them. P2996 says a splice does not check access, so the existing
++    behaviour may itself be a bug; unresolved which way to go.
++
++49. **A parenthesized callee is rejected**: `([:ctor:])(1)` and
++    `(p->[:dtor:])()`. The check is "the token after the splice is `(`".
++
++50. **Not tried**: modules and PCH (a `SPLICE_EXPR` with the new flag bit
++    is streamed like any other lang flag, unverified), coroutines, inherited
++    constructors (`using B::B;` and a reflection of the inherited
++    candidate), constructors of classes with virtual bases called from
++    inside another constructor, `-fno-elide-constructors`, GC stress.
++
++51. **Found while testing, not caused by X5** (same with `-freflection`
++    alone): `^^T::~T` with a dependent `T` inside a template is an ICE in
++    `tsubst_expr` (pt.cc, `BIT_NOT_EXPR` case, `gcc_checking_assert
++    (no_name_lookup_flag)`); use a consteval function that finds the
++    destructor with `members_of`. And reading an object allocated with
++    `std::allocator` after `p->~T()` for a trivial `T` in a constant
++    expression is an ICE in `cxx_eval_constant_expression` instead of an
++    error (also with the plain `p->~T()`).
+diff --git a/gcc/c-family/c-opts.cc b/gcc/c-family/c-opts.cc
+index 3ef7f1f6e3e..86c109970a9 100644
+--- a/gcc/c-family/c-opts.cc
++++ b/gcc/c-family/c-opts.cc
+@@ -1285,6 +1285,10 @@ c_common_post_options (const char **pfilename)
+   if (flag_token_injection)
+     flag_reflection = 1;
+ 
++  /* So is -fsplice-ctor-dtor (X5).  */
++  if (flag_splice_ctor_dtor)
++    flag_reflection = 1;
++
+   if (flag_reflection && cxx_dialect < cxx26)
+     error ("%<-freflection%> only supported with %<-std=c++26%> or "
+ 	   "%<-std=gnu++26%>");
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+index 0eb2c127a31..8a1d4e01939 100644
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -2377,6 +2377,10 @@ ftoken-injection
+ C++ ObjC++ Var(flag_token_injection) Init(0)
+ Enable experimental P3294 token sequences and token injection.  Implies -freflection.
+ 
++fsplice-ctor-dtor
++C++ ObjC++ Var(flag_splice_ctor_dtor) Init(0)
++Allow reflections of constructors and destructors to be spliced in calls (extension X5).  Implies -freflection.
++
+ freplace-objc-classes
+ ObjC ObjC++ LTO Var(flag_replace_objc_classes)
+ Used in Fix-and-Continue mode to indicate that object files may be swapped in at runtime.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 0c938c74147..3b0cfbaf52e 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -542,6 +542,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
+       CONSTRUCTOR_PLACEHOLDER_BOUNDARY (in CONSTRUCTOR)
+       OVL_EXPORT_P (in OVERLOAD)
+       DECL_NTTP_OBJECT_P (in VAR_DECL)
++      SPLICE_EXPR_CALL_P (in SPLICE_EXPR)
+    6: TYPE_MARKED_P (in _TYPE)
+       DECL_NONTRIVIALLY_INITIALIZED_P (in VAR_DECL)
+       RANGE_FOR_IVDEP (in RANGE_FOR_STMT)
+@@ -2046,6 +2047,16 @@ enum reflect_kind : addr_space_t {
+   (SPLICE_EXPR_TARGS_P (TREE_CODE (NODE) == SPLICE_EXPR \
+ 			? NODE : TREE_OPERAND (NODE, 0)) = (VAL))
+ 
++/* True if this SPLICE_EXPR is followed by an argument list (X5: only then
++   may it turn out to designate a constructor or destructor).  */
++#define SPLICE_EXPR_CALL_P(NODE) \
++   TREE_LANG_FLAG_5 (SPLICE_EXPR_CHECK (NODE))
++
++/* Helper macro to set SPLICE_EXPR_CALL_P.  */
++#define SET_SPLICE_EXPR_CALL_P(NODE, VAL) \
++  (SPLICE_EXPR_CALL_P (TREE_CODE (NODE) == SPLICE_EXPR \
++		       ? NODE : TREE_OPERAND (NODE, 0)) = (VAL))
++
+ /* The expression in question for a SPLICE_SCOPE.  */
+ #define SPLICE_SCOPE_EXPR(NODE) \
+   (TYPE_VALUES_RAW (SPLICE_SCOPE_CHECK (NODE)))
+@@ -9634,7 +9645,11 @@ extern bool valid_splice_scope_p (const_tree) ATTRIBUTE_PURE;
+ extern bool valid_splice_for_member_access_p (const_tree, bool = true)
+   ATTRIBUTE_PURE;
+ extern bool check_splice_expr (location_t, location_t, tree, bool, bool, bool,
+-			       bool, bool) ATTRIBUTE_PURE;
++			       bool, bool, bool = false) ATTRIBUTE_PURE;
++extern bool spliced_ctor_p (tree);
++extern tree complete_cdtor_clone (tree);
++extern tree build_spliced_ctor_call (tree, vec<tree, va_gc> **,
++				     tsubst_flags_t);
+ extern tree make_splice_scope (tree, bool);
+ extern bool dependent_splice_p (const_tree) ATTRIBUTE_PURE;
+ extern tree reflection_mangle_prefix (tree, char [3]);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index d7c0e799ed6..1825ba3ced4 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -6796,7 +6796,18 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
+   tree t = expr.get_value ();
+   STRIP_ANY_LOCATION_WRAPPER (t);
+   tree unresolved = t;
+-  t = resolve_nondeduced_context (t, tf_warning_or_error);
++  /* X5: a constructor (template) is called as designated; do not let a
++     template-id with all its arguments be resolved to a specialization of
++     the maybe-in-charge template.  */
++  const bool ctor_p = spliced_ctor_p (t);
++  if (!ctor_p)
++    t = resolve_nondeduced_context (t, tf_warning_or_error);
++  /* X5: a constructor or destructor may only be designated when an argument
++     list follows.  A braced list counts only for a splice known to be a
++     constructor.  */
++  const bool call_p
++    = (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_PAREN)
++       || (ctor_p && cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE)));
+ 
+   if (dependent_splice_p (t))
+     {
+@@ -6805,6 +6816,7 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
+       SET_SPLICE_EXPR_ADDRESS_P (t, address_p);
+       SET_SPLICE_EXPR_TEMPLATE_P (t, template_p);
+       SET_SPLICE_EXPR_TARGS_P (t, targs_p);
++      SET_SPLICE_EXPR_CALL_P (t, call_p);
+       return t;
+     }
+ 
+@@ -6818,9 +6830,27 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
+   /* Make sure this splice-expression produces an expression.  */
+   if (!check_splice_expr (loc, expr.get_start (), t, address_p,
+ 			  member_access_p, template_p, targs_p,
+-			  /*complain=*/true))
++			  /*complain=*/true, call_p))
+     return error_mark_node;
+ 
++  if (ctor_p)
++    {
++      /* [:ctor:](args): the postfix-expression loop sees the constructor
++	 as the callee and finish_call_expr does the rest.  [:ctor:]{args}
++	 is the same call with the elements as the arguments.  */
++      if (cp_lexer_next_token_is_not (parser->lexer, CPP_OPEN_BRACE))
++	return t;
++      bool non_constant_p;
++      tree init = cp_parser_braced_list (parser, &non_constant_p);
++      if (init == error_mark_node)
++	return error_mark_node;
++      releasing_vec args;
++      for (constructor_elt &e : CONSTRUCTOR_ELTS (init))
++	vec_safe_push (args, e.value);
++      return finish_call_expr (t, &args, /*disallow_virtual=*/false,
++			       /*koenig_p=*/false, tf_warning_or_error);
++    }
++
+   cp_unevaluated u;
+ 
+   /* When doing foo.[: bar :], cp_parser_postfix_dot_deref_expression wants
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 6f2579b2565..64f88901be6 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -17150,6 +17150,8 @@ tsubst_splice_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	SET_SPLICE_EXPR_TEMPLATE_P (op, true);
+       if (SPLICE_EXPR_TARGS_P (t))
+ 	SET_SPLICE_EXPR_TARGS_P (op, true);
++      if (SPLICE_EXPR_CALL_P (t))
++	SET_SPLICE_EXPR_CALL_P (op, true);
+       return apply_template (op);
+     }
+ 
+@@ -17162,7 +17164,8 @@ tsubst_splice_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 			     SPLICE_EXPR_MEMBER_ACCESS_P (t),
+ 			     SPLICE_EXPR_TEMPLATE_P (t),
+ 			     SPLICE_EXPR_TARGS_P (t),
+-			     (complain & tf_error)))
++			     (complain & tf_error),
++			     SPLICE_EXPR_CALL_P (t)))
+     return error_mark_node;
+ 
+   /* For the template-id case, we have to substitute only after checking, to
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index da6472f5fd8..586afdecf3d 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -9319,6 +9319,87 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
+ 	  || TREE_CODE (t) == TREE_BINFO);
+ }
+ 
++/* X5 (-fsplice-ctor-dtor).  Return true if T, the result of a splice
++   (possibly a TEMPLATE_ID_EXPR or an overload set of one), designates a
++   constructor or a constructor template.  */
++
++bool
++spliced_ctor_p (tree t)
++{
++  if (!flag_splice_ctor_dtor)
++    return false;
++  t = MAYBE_BASELINK_FUNCTIONS (t);
++  if (TREE_CODE (t) == TEMPLATE_ID_EXPR)
++    t = TREE_OPERAND (t, 0);
++  if (TREE_CODE (t) == OVERLOAD)
++    t = OVL_FIRST (t);
++  return ((TREE_CODE (t) == FUNCTION_DECL || DECL_FUNCTION_TEMPLATE_P (t))
++	  && DECL_CONSTRUCTOR_P (t));
++}
++
++/* FN is a constructor or destructor (or a template of one) as held by a
++   reflection, that is the maybe-in-charge function.  Return its
++   complete-object variant, which is what calls are made to.  */
++
++tree
++complete_cdtor_clone (tree fn)
++{
++  tree decl = STRIP_TEMPLATE (fn);
++  if (!DECL_MAYBE_IN_CHARGE_CDTOR_P (decl))
++    return fn;
++  tree name = (DECL_CONSTRUCTOR_P (decl)
++	       ? complete_ctor_identifier : complete_dtor_identifier);
++  tree clone;
++  FOR_EACH_CLONE (clone, decl)
++    if (DECL_NAME (clone) == name)
++      return TREE_CODE (fn) == TEMPLATE_DECL ? DECL_TI_TEMPLATE (clone) : clone;
++  gcc_unreachable ();
++}
++
++/* Build [:ctor:](ARGS): a prvalue of the class of the constructor FN,
++   direct-initialized by a call to FN and no other constructor.  FN is as
++   for spliced_ctor_p.  */
++
++tree
++build_spliced_ctor_call (tree fn, vec<tree, va_gc> **args,
++			 tsubst_flags_t complain)
++{
++  fn = MAYBE_BASELINK_FUNCTIONS (fn);
++  tree targs = NULL_TREE;
++  if (TREE_CODE (fn) == TEMPLATE_ID_EXPR)
++    {
++      targs = TREE_OPERAND (fn, 1);
++      fn = TREE_OPERAND (fn, 0);
++    }
++  fn = OVL_FIRST (fn);
++  tree type = DECL_CONTEXT (fn);
++  if (abstract_virtuals_error (NULL_TREE, type, complain))
++    return error_mark_node;
++  /* As for T(), an implicit or defaulted default constructor
++     value-initializes; calling a trivial one would leave nothing to read.  */
++  if (vec_safe_is_empty (*args)
++      && TREE_CODE (fn) == FUNCTION_DECL
++      && !user_provided_p (fn)
++      && !processing_template_decl)
++    return get_target_expr (build_value_init (type, complain), complain);
++  fn = complete_cdtor_clone (fn);
++  if (TREE_CODE (fn) == TEMPLATE_DECL)
++    fn = ovl_make (fn);
++  tree fns = build_baselink (TYPE_BINFO (type), TYPE_BINFO (type), fn,
++			     NULL_TREE);
++  if (targs)
++    fns = lookup_template_function (fns, targs);
++  /* Like other splices, no access checking.  */
++  push_deferring_access_checks (dk_no_check);
++  tree call = build_new_method_call (build_dummy_object (type), fns, args,
++				     NULL_TREE, LOOKUP_NORMAL, /*fn_p=*/NULL,
++				     complain);
++  pop_deferring_access_checks ();
++  if (call == error_mark_node)
++    return error_mark_node;
++  return build_cplus_new (type, call, complain);
++}
++
+ /* Check if T is a valid result of splice-expression.  ADDRESS_P is true if
+    we are taking the address of the splice.  MEMBER_ACCESS_P is true if this
+    splice is used in foo.[: bar :] or foo->[: bar :] context.  TEMPLATE_P is
+@@ -9329,7 +9410,7 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
+ bool
+ check_splice_expr (location_t loc, location_t start_loc, tree t,
+ 		   bool address_p, bool member_access_p, bool template_p,
+-		   bool targs_p, bool complain_p)
++		   bool targs_p, bool complain_p, bool call_p/*=false*/)
+ {
+   t = MAYBE_BASELINK_FUNCTIONS (t);
+   tree expr = t;
+@@ -9375,10 +9456,33 @@ check_splice_expr (location_t loc, location_t start_loc, tree t,
+   if (TREE_CODE (STRIP_TEMPLATE (t)) == FUNCTION_DECL
+       && (DECL_CONSTRUCTOR_P (t) || DECL_DESTRUCTOR_P (t)))
+     {
+-      if (complain_p)
+-	error_at (loc, "cannot use constructor or destructor %qD in a splice "
+-		  "expression", t);
+-      return false;
++      if (!flag_splice_ctor_dtor)
++	{
++	  if (complain_p)
++	    error_at (loc, "cannot use constructor or destructor %qD in a "
++		      "splice expression", t);
++	  return false;
++	}
++      /* X5 (-fsplice-ctor-dtor): [:ctor:](args) and obj.[:dtor:]() only.  */
++      const char *msg = NULL;
++      if (DECL_CONSTRUCTOR_P (t))
++	{
++	  if (member_access_p)
++	    msg = G_("cannot use constructor %qD in a class member access");
++	  else if (address_p)
++	    msg = G_("cannot take the address of constructor %qD");
++	  else if (!call_p)
++	    msg = G_("a splice of constructor %qD must be followed by an "
++		     "argument list");
++	}
++      else if (!member_access_p)
++	msg = G_("a splice of destructor %qD must be the member name of a "
++		 "class member access call");
++      else if (!call_p)
++	msg = G_("a splice of destructor %qD must be followed by %<()%>");
++      if (msg && complain_p)
++	error_at (loc, msg, t);
++      return !msg;
+     }
+   /* -- an unnamed bit-field  */
+   if (TREE_CODE (t) == FIELD_DECL && DECL_UNNAMED_BIT_FIELD (t))
+diff --git a/gcc/cp/semantics.cc b/gcc/cp/semantics.cc
+index d900cf42ca6..f1c447712d4 100644
+--- a/gcc/cp/semantics.cc
++++ b/gcc/cp/semantics.cc
+@@ -3461,6 +3461,14 @@ finish_call_expr (tree fn, vec<tree, va_gc> **args, bool disallow_virtual,
+       orig_args = make_tree_vector_copy (*args);
+     }
+ 
++  /* X5: [:ctor:](args) constructs a prvalue with exactly that
++     constructor.  */
++  if (spliced_ctor_p (fn))
++    {
++      result = build_spliced_ctor_call (fn, args, complain);
++      goto finish;
++    }
++
+   if (TREE_CODE (fn) == COMPONENT_REF)
+     {
+       tree member = TREE_OPERAND (fn, 1);
+@@ -3630,6 +3638,7 @@ finish_call_expr (tree fn, vec<tree, va_gc> **args, bool disallow_virtual,
+     /* A call where the function is unknown.  */
+     result = cp_build_function_call_vec (fn, args, complain);
+ 
++ finish:
+   if (processing_template_decl && result != error_mark_node)
+     {
+       if (INDIRECT_REF_P (result))
+diff --git a/gcc/cp/typeck.cc b/gcc/cp/typeck.cc
+index 67efc00eb8f..5e468081dbc 100644
+--- a/gcc/cp/typeck.cc
++++ b/gcc/cp/typeck.cc
+@@ -3565,6 +3565,25 @@ finish_class_member_access_expr (cp_expr object, tree name, bool template_p,
+       return error_mark_node;
+     }
+ 
++  /* X5: obj.[:dtor:]() calls the complete-object destructor, as obj.~T()
++     does; a reflection holds the maybe-in-charge one.  */
++  if (flag_splice_ctor_dtor && splice_p)
++    {
++      tree fn = MAYBE_BASELINK_FUNCTIONS (name);
++      if (TREE_CODE (fn) == FUNCTION_DECL
++	  && DECL_MAYBE_IN_CHARGE_DESTRUCTOR_P (fn))
++	{
++	  fn = complete_cdtor_clone (fn);
++	  if (BASELINK_P (name))
++	    {
++	      name = copy_node (name);
++	      BASELINK_FUNCTIONS (name) = fn;
++	    }
++	  else
++	    name = fn;
++	}
++    }
++
+   if (BASELINK_P (name))
+     /* A member function that has already been looked up.  */
+     member = name;
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C
+new file mode 100755
+index 00000000000..69a04d40110
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C
+@@ -0,0 +1,126 @@
++// X5: [:ctor:](args) is a prvalue made by exactly that constructor.
++// { dg-do run }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++using namespace std::meta;
++
++struct S
++{
++  int a, b, which;
++  S () : a (0), b (0), which (0) {}
++  S (int a, int b = 7) : a (a), b (b), which (1) {}
++  S (double d) : a (d * 2), b (0), which (2) {}
++  explicit S (int a, int b, int c) : a (a), b (b + c), which (3) {}
++  S (const S &) = delete;
++private:
++  S (const char *) : a (-1), b (-1), which (4) {}
++};
++
++// The non-template constructor of CLS whose parameter types are TYPES.
++consteval info
++ctor (info cls, std::initializer_list<info> types)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor (m) && !is_template (m))
++      {
++	auto ps = parameters_of (m);
++	if (ps.size () != types.size ())
++	  continue;
++	bool ok = true;
++	for (std::size_t i = 0; i < ps.size (); ++i)
++	  if (type_of (ps[i]) != types.begin ()[i])
++	    ok = false;
++	if (ok)
++	  return m;
++      }
++  return info ();
++}
++
++constexpr info c0 = ctor (^^S, {});
++constexpr info c_ii = ctor (^^S, {^^int, ^^int});
++constexpr info c_d = ctor (^^S, {^^double});
++constexpr info c_iii = ctor (^^S, {^^int, ^^int, ^^int});
++constexpr info c_str = ctor (^^S, {^^const char *});
++
++int take (S s) { return s.a + s.b; }
++S ret () { return [:c_ii:](10, 20); }
++S ret_explicit () { return [:c_iii:](1, 2, 3); }
++
++int
++main ()
++{
++  // Initializer forms; the copy constructor is deleted, so these rely on
++  // guaranteed elision.
++  S x = [:c_ii:](1, 2);
++  if (x.a != 1 || x.b != 2 || x.which != 1)
++    __builtin_abort ();
++  auto y = [:c_ii:](3, 4);
++  if (y.a != 3 || y.b != 4)
++    __builtin_abort ();
++  S z ([:c_ii:](5, 6));
++  if (z.a != 5 || z.b != 6)
++    __builtin_abort ();
++  S w { [:c_ii:](5, 6) };
++  if (w.a != 5)
++    __builtin_abort ();
++  S *p = new S ([:c_ii:](8, 9));
++  if (p->a != 8 || p->b != 9)
++    __builtin_abort ();
++  delete p;
++  static_assert (std::same_as<decltype ([:c_ii:](1, 2)), S>);
++  static_assert (std::same_as<decltype (([:c_ii:](1, 2))), S>);
++
++  // Default constructor, default argument.
++  S d = [:c0:]();
++  if (d.which != 0)
++    __builtin_abort ();
++  S e = [:c_ii:](42);
++  if (e.a != 42 || e.b != 7 || e.which != 1)
++    __builtin_abort ();
++
++  // No overload resolution: the int argument is converted to double.
++  S f = [:c_d:](3);
++  if (f.which != 2 || f.a != 6)
++    __builtin_abort ();
++  // ... and the double ones to int.
++  S g = [:c_ii:](2.5, 3.5);
++  if (g.which != 1 || g.a != 2 || g.b != 3)
++    __builtin_abort ();
++
++  // Explicit constructor, also in copy-initialization and return.
++  S h = [:c_iii:](1, 2, 3);
++  if (h.which != 3 || h.b != 5)
++    __builtin_abort ();
++  if (ret_explicit ().which != 3)
++    __builtin_abort ();
++
++  // Access is not checked.
++  S i = [:c_str:]("");
++  if (i.which != 4)
++    __builtin_abort ();
++
++  // Temporaries, arguments, return.
++  if ([:c_ii:](1, 2).b != 2)
++    __builtin_abort ();
++  if (take ([:c_ii:](20, 22)) != 42)
++    __builtin_abort ();
++  if (ret ().a != 10)
++    __builtin_abort ();
++  const S &r = [:c_ii:](11, 12);
++  if (r.b != 12)
++    __builtin_abort ();
++  int n = ([:c_ii:](1, 2).a + [:c_d:](1.5).a) * 2;
++  if (n != 8)
++    __builtin_abort ();
++
++  // Braces: the elements are the arguments.
++  S j = [:c_ii:]{1, 2};
++  if (j.a != 1 || j.b != 2 || j.which != 1)
++    __builtin_abort ();
++  S k = [:c0:]{};
++  if (k.which != 0)
++    __builtin_abort ();
++  if ([:c_ii:]{4}.b != 7)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C
+new file mode 100755
+index 00000000000..c31d6e8eced
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C
+@@ -0,0 +1,106 @@
++// X5: constructor splices in constant expressions.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++using namespace std::meta;
++
++struct P
++{
++  int x, y;
++  constexpr P (int x, int y = 5) : x (x), y (y) {}
++  constexpr explicit P (int x, int y, int z) : x (x + y + z), y (0) {}
++  P (const P &) = delete;
++};
++
++consteval info
++ctor (info cls, std::size_t n)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor (m) && parameters_of (m).size () == n
++	&& is_user_provided (m))
++      return m;
++  return info ();
++}
++
++constexpr P p = [:ctor (^^P, 2):](1, 2);
++static_assert (p.x == 1 && p.y == 2);
++constexpr auto q = [:ctor (^^P, 2):](3);
++static_assert (q.x == 3 && q.y == 5);
++static_assert ([:ctor (^^P, 3):](1, 2, 3).x == 6);
++static_assert ([:ctor (^^P, 2):]{4, 6}.y == 6);
++
++constexpr P make (int i) { return [:ctor (^^P, 2):](i, i + 1); }
++static_assert (make (4).y == 5);
++
++constexpr int
++sum ()
++{
++  P a = [:ctor (^^P, 2):](1, 2);
++  auto b = [:ctor (^^P, 3):](1, 2, 3);
++  return a.x + a.y + b.x;
++}
++static_assert (sum () == 9);
++
++template <int N> struct A { };
++A<[:ctor (^^P, 2):](7, 8).x> a7;
++A<7> *pa = &a7;
++
++// As T(), an implicit or defaulted default constructor value-initializes.
++struct Agg { int a, b; };
++struct Dfl { int a; Dfl () = default; constexpr Dfl (int a) : a (a) {} };
++consteval info
++special (info cls, bool (*pred) (info))
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (pred (m))
++      return m;
++  return info ();
++}
++static_assert ([:special (^^Agg, is_default_constructor):]().b == 0);
++static_assert ([:special (^^Dfl, is_default_constructor):]().a == 0);
++static_assert ([:special (^^Dfl, is_default_constructor):]{}.a == 0);
++constexpr Agg agg = { 1, 2 };
++static_assert ([:special (^^Agg, is_copy_constructor):](agg).b == 2);
++static_assert ([:special (^^Agg, is_move_constructor):](Agg { 3, 4 }).a == 3);
++
++// Class templates, initializer_list and consteval constructors.
++template <typename T>
++struct W
++{
++  T t;
++  constexpr W (T t) : t (t) {}
++};
++static_assert ([:ctor (^^W<int>, 1):](3).t == 3);
++template <typename T>
++constexpr T
++unwrap (T t)
++{
++  return [:ctor (^^W<T>, 1):](t).t;
++}
++static_assert (unwrap (5L) == 5);
++
++struct L
++{
++  int n;
++  constexpr L (std::initializer_list<int> l) : n (l.size ()) {}
++};
++static_assert ([:ctor (^^L, 1):]({1, 2, 3}).n == 3);
++// The elements of a braced list are the arguments, not an initializer_list.
++auto l3 = [:ctor (^^L, 1):]{1, 2, 3};	// { dg-error "no matching function for call to .L::L.int, int, int." }
++
++struct I
++{
++  int n;
++  consteval I (int n) : n (n) {}
++};
++int in = [:ctor (^^I, 1):](3).n;
++static_assert ([:ctor (^^I, 1):](4).n == 4);
++
++struct NC
++{
++  int v;
++  constexpr NC () : v (0) {}
++  NC (int v) : v (v) {}
++};
++constexpr NC nc = [:ctor (^^NC, 1):](1);	// { dg-error "call to non-.constexpr. function .NC::NC\\(int\\)." }
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor3.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor3.C
+new file mode 100755
+index 00000000000..73b4c65ed57
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor3.C
+@@ -0,0 +1,51 @@
++// X5: constructor templates: deduction and explicit template arguments.
++// { dg-do run }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++using namespace std::meta;
++
++struct T
++{
++  int size, n;
++  template <typename U>
++  constexpr T (U, int n = 1) : size (sizeof (U)), n (n) {}
++  template <typename U, typename V>
++  constexpr T (U, V, V) : size (sizeof (U) + sizeof (V)), n (3) {}
++  constexpr T (long) : size (-1), n (-1) {}
++};
++
++consteval info
++ctor_template (info cls, std::size_t nparms)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor_template (m) && !--nparms)
++      return m;
++  return info ();
++}
++
++constexpr info t1 = ctor_template (^^T, 1);
++constexpr info t2 = ctor_template (^^T, 2);
++
++static_assert ([:t1:]('a').size == 1);
++static_assert ([:t1:](1L).size == sizeof (long));
++static_assert (template [:t1:]<char>(65).size == 1);
++static_assert (template [:t1:]<char>(65, 4).n == 4);
++static_assert (template [:t2:]<char>('a', 1, 2).size == 1 + sizeof (int));
++static_assert (template [:t2:]<char, short>('a', 1, 2).size == 1 + sizeof (short));
++static_assert ([:t2:]('a', 1, 2).n == 3);
++static_assert ([:t1:]{'a'}.size == 1);
++
++int
++main ()
++{
++  T a = [:t1:]('a', 9);
++  if (a.size != 1 || a.n != 9)
++    __builtin_abort ();
++  auto b = template [:t1:]<short>(1);
++  if (b.size != sizeof (short))
++    __builtin_abort ();
++  T c = [:t2:](1.0, 'a', 'b');
++  if (c.size != sizeof (double) + 1)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor1.C
+new file mode 100755
+index 00000000000..e4414fab193
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor1.C
+@@ -0,0 +1,131 @@
++// X5: obj.[:dtor:]() and ptr->[:dtor:]() are explicit destructor calls.
++// { dg-do run }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++#include <new>
++using namespace std::meta;
++
++int log_[8], nlog;
++
++struct B
++{
++  int id;
++  B (int id) : id (id) {}
++  ~B () { log_[nlog++] = id; }
++};
++struct D : B
++{
++  D (int id) : B (id) {}
++  ~D () { log_[nlog++] = 100 + id; }
++};
++
++struct VB
++{
++  virtual ~VB () { log_[nlog++] = 1; }
++};
++struct VD : VB
++{
++  ~VD () override { log_[nlog++] = 2; }
++};
++
++struct Triv { int i; };
++struct Self
++{
++  ~Self () { log_[nlog++] = 9; }
++  void kill () { this->[:^^Self::~Self:](); }
++};
++struct V { virtual ~V () {} };
++struct M : virtual V
++{
++  int m;
++  M (int m) : m (m) {}
++  ~M () { log_[nlog++] = m; }
++};
++
++consteval info
++dtor (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_destructor (m))
++      return m;
++  return info ();
++}
++
++constexpr info db = ^^B::~B;
++constexpr info dd = dtor (^^D);
++
++int
++main ()
++{
++  alignas (D) unsigned char buf[sizeof (D)];
++
++  // obj.[:dtor:]()
++  B *b = new (buf) B (5);
++  (*b).[:db:]();
++  if (nlog != 1 || log_[0] != 5)
++    __builtin_abort ();
++
++  // ptr->[:dtor:]()
++  nlog = 0;
++  b = new (buf) B (6);
++  b->[:db:]();
++  if (nlog != 1 || log_[0] != 6)
++    __builtin_abort ();
++  static_assert (std::same_as<decltype (b->[:db:]()), void>);
++
++  // The destructor of the class itself runs the base one too.
++  nlog = 0;
++  D *d = new (buf) D (7);
++  d->[:dd:]();
++  if (nlog != 2 || log_[0] != 107 || log_[1] != 7)
++    __builtin_abort ();
++
++  // A base class destructor on a derived object destroys the base
++  // subobject only.
++  nlog = 0;
++  d = new (buf) D (8);
++  d->[:db:]();
++  if (nlog != 1 || log_[0] != 8)
++    __builtin_abort ();
++  nlog = 0;
++  (*d).[:db:]();
++  if (nlog != 1 || log_[0] != 8)
++    __builtin_abort ();
++
++  // A virtual destructor is called virtually, like vb->~VB () and like
++  // vb->[:^^VB::f:]() for a virtual member function.
++  alignas (VD) unsigned char vbuf[sizeof (VD)];
++  nlog = 0;
++  VB *vb = new (vbuf) VD;
++  vb->[:^^VB::~VB:]();
++  if (nlog != 2 || log_[0] != 2 || log_[1] != 1)
++    __builtin_abort ();
++  nlog = 0;
++  VD *vd = new (vbuf) VD;
++  vd->[:dtor (^^VB):]();
++  if (nlog != 2 || log_[0] != 2 || log_[1] != 1)
++    __builtin_abort ();
++
++  // this->, a const object, a class with virtual bases, a lambda.
++  nlog = 0;
++  alignas (Self) unsigned char sbuf[sizeof (Self)];
++  Self *sp = new (sbuf) Self;
++  sp->kill ();
++  const Self *csp = new (sbuf) Self;
++  csp->[:^^Self::~Self:]();
++  if (nlog != 2 || log_[1] != 9)
++    __builtin_abort ();
++  nlog = 0;
++  alignas (M) unsigned char mbuf[sizeof (M)];
++  M *mp = new (mbuf) M (4);
++  [mp] { mp->[:^^M::~M:](); } ();
++  if (nlog != 1 || log_[0] != 4)
++    __builtin_abort ();
++
++  // Trivial destructor.
++  Triv t = { 3 };
++  t.[:dtor (^^Triv):]();
++  Triv *tp = &t;
++  tp->[:^^Triv::~Triv:]();
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor2.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor2.C
+new file mode 100755
+index 00000000000..063a9888f62
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/dtor2.C
+@@ -0,0 +1,54 @@
++// X5: destructor splices in constant expressions end the lifetime, as
++// x.~T() does.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++#include <memory>
++using namespace std::meta;
++
++struct S
++{
++  int *p;
++  constexpr S (int *p) : p (p) {}
++  constexpr ~S () { ++*p; }	// { dg-error "accessing .s. outside its lifetime" }
++};
++struct Triv { int i; };
++
++constexpr int
++f ()
++{
++  int n = 0;
++  union U { S s; constexpr U (int *p) : s (p) {} constexpr ~U () {} } u (&n);
++  u.s.[:^^S::~S:]();
++  std::construct_at (&u.s, &n);
++  S *q = &u.s;
++  q->[:^^S::~S:]();
++  return n;
++}
++static_assert (f () == 2);
++
++constexpr int
++g ()
++{
++  std::allocator<Triv> a;
++  Triv *t = a.allocate (1);
++  std::construct_at (t, 4);
++  int r = t->i;
++  t->[:^^Triv::~Triv:]();
++  a.deallocate (t, 1);
++  return r;
++}
++static_assert (g () == 4);
++
++constexpr int
++h ()
++{
++  int n = 0;
++  {
++    S s (&n);
++    s.[:^^S::~S:]();
++  }
++  return n;
++}
++constexpr int hh = h ();	// { dg-message "in .constexpr. expansion" }
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/error1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/error1.C
+new file mode 100755
+index 00000000000..973e797d354
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/error1.C
+@@ -0,0 +1,96 @@
++// X5: what a constructor or destructor splice cannot be used for.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++using namespace std::meta;
++
++struct S
++{
++  S (int);
++  template <typename T> S (T, T);
++  ~S ();
++  void f ();
++};
++struct D : S { D (); ~D (); };
++struct O { ~O (); };
++struct Abs { Abs (); virtual void f () = 0; };
++
++consteval info
++first (info cls, bool (*pred) (info))
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (pred (m))
++      return m;
++  return info ();
++}
++constexpr info ctor = first (^^S, [] (info m) { return is_constructor (m) && !is_template (m) && is_user_provided (m); });
++constexpr info ctmpl = first (^^S, is_constructor_template);
++constexpr info dtor = ^^S::~S;
++constexpr info actor = first (^^Abs, [] (info m) { return is_constructor (m) && is_user_provided (m); });
++
++void
++g (S &s, S *p, D &d, O &o, int i)
++{
++  [:ctor:];			// { dg-error "splice of constructor .S::S\\(int\\). must be followed by an argument list" }
++  auto a = [:ctor:];		// { dg-error "must be followed by an argument list" }
++  auto b = &[:ctor:];		// { dg-error "cannot take the address of constructor" }
++  auto c = ([:ctor:]) (1);	// { dg-error "must be followed by an argument list" }
++  template [:ctmpl:]<int>;	// { dg-error "must be followed by an argument list" }
++  s.[:ctor:](1);		// { dg-error "cannot use constructor .S::S\\(int\\). in a class member access" }
++  p->[:ctor:](1);		// { dg-error "cannot use constructor" }
++
++  [:dtor:]();			// { dg-error "splice of destructor .S::~S\\(\\). must be the member name of a class member access call" }
++  [:dtor:];			// { dg-error "must be the member name of a class member access call" }
++  auto e = &[:dtor:];		// { dg-error "must be the member name of a class member access call" }
++  s.[:dtor:];			// { dg-error "splice of destructor .S::~S\\(\\). must be followed by .\\(\\)." }
++  auto h = &(p->[:dtor:]);	// { dg-error "must be followed by .\\(\\)." }
++
++  // Wrong class.
++  o.[:dtor:]();			// { dg-error ".S::~S\\(\\). is not a member of .O." }
++  s.[:^^D::~D:]();		// { dg-error ".D::~D\\(\\). is not a member of .S." }
++  i.[:dtor:]();			// { dg-error "request for member .S::~S\\(\\). in .i., which is of non-class type .int." }
++  d.[:dtor:]();			// OK, base class.
++
++  // The usual rules of a call still apply.
++  s.[:dtor:](1);		// { dg-error "no matching function" }
++  S x = [:ctor:]();		// { dg-error "no matching function" }
++  S y = [:ctor:](1, 2);		// { dg-error "no matching function" }
++  S z = [:ctor:]("");		// { dg-error "invalid conversion from .const char\\*. to .int." }
++  S w = [:ctmpl:](1, 2.0);	// { dg-error "no matching function" }
++  auto v = [:actor:]();		// { dg-error "abstract" }
++}
++
++template <info R>
++void
++t1 ()
++{
++  [:R:];			// { dg-error "must be followed by an argument list" }
++}
++template <info R>
++void
++t2 (S *p)
++{
++  [:R:]();			// { dg-error "must be the member name of a class member access call" }
++}
++template <info R>
++void
++t3 (S *p)
++{
++  p->[:R:];			// { dg-error "must be followed by .\\(\\)." }
++}
++template <info R>
++void
++t4 (O *p)
++{
++  p->[:R:]();			// { dg-error ".S::~S\\(\\). is not a member of .O." }
++}
++
++void
++inst (S *p, O *o)
++{
++  t1<ctor> ();
++  t2<dtor> (p);
++  t3<dtor> (p);
++  t4<dtor> (o);
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/noflag1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/noflag1.C
+new file mode 100755
+index 00000000000..3b1e751d46a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/noflag1.C
+@@ -0,0 +1,50 @@
++// X5: without -fsplice-ctor-dtor nothing changes.
++// { dg-do compile }
++// { dg-options "-std=c++26 -freflection" }
++
++#include <meta>
++using namespace std::meta;
++
++struct S
++{
++  S (int);
++  ~S ();
++};
++
++consteval info
++ctor (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor (m) && is_user_provided (m))
++      return m;
++  return info ();
++}
++
++void
++g (S *p)
++{
++  S x = [:ctor (^^S):](1);	// { dg-error "cannot use constructor or destructor .S::S\\(int\\). in a splice expression" }
++  [:ctor (^^S):];		// { dg-error "cannot use constructor or destructor" }
++  p->[:^^S::~S:]();		// { dg-error "cannot use constructor or destructor .S::~S\\(\\). in a splice expression" }
++  [:^^S::~S:]();		// { dg-error "cannot use constructor or destructor" }
++}
++
++template <info R>
++void
++t (S *p)
++{
++  p->[:R:]();			// { dg-error "cannot use constructor or destructor" }
++}
++template <info R>
++auto
++u ()
++{
++  return [:R:](1);		// { dg-error "cannot use constructor or destructor" }
++}
++
++void
++inst (S *p)
++{
++  t<^^S::~S> (p);
++  u<ctor (^^S)> ();
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C
+new file mode 100755
+index 00000000000..e0cbc9535be
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C
+@@ -0,0 +1,141 @@
++// X5: dependent splices that turn out to be constructors or destructors.
++// { dg-do run }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++#include <new>
++using namespace std::meta;
++
++int dtors;
++
++struct S
++{
++  int a, b;
++  constexpr S (int a, int b = 3) : a (a), b (b) {}
++  template <typename U> constexpr S (U, U, U) : a (sizeof (U)), b (0) {}
++  S (const S &) = delete;
++  constexpr ~S () { if (!std::is_constant_evaluated ()) ++dtors; }
++};
++int plain (int a, int b) { return a - b; }
++
++consteval info
++ctor (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor (m) && !is_template (m) && !is_deleted (m))
++      return m;
++  return info ();
++}
++consteval info
++ctor_template (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor_template (m))
++      return m;
++  return info ();
++}
++
++consteval info
++dtor (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_destructor (m))
++      return m;
++  return info ();
++}
++
++// Splice depending on a constant template parameter.
++template <info R, typename... Ts>
++constexpr auto
++call (Ts... ts)
++{
++  return [:R:](ts...);
++}
++
++// Splice depending on a type parameter; non-dependent arguments.
++template <typename T>
++constexpr T
++make ()
++{
++  T t = [:ctor (^^T):](1, 2);
++  return [:ctor (^^T):](t.a + [:ctor (^^T):](10).b);
++}
++
++// Non-dependent splice, dependent arguments.
++template <typename T>
++constexpr int
++nondep (T t)
++{
++  return [:ctor (^^S):](t, t).b + [:ctor (^^S):]{t}.b;
++}
++
++// Non-dependent everything, inside a template.
++template <typename T>
++constexpr int
++nondep2 ()
++{
++  S s = [:ctor (^^S):](5);
++  return s.a + [:ctor (^^S):](1, 2).b;
++}
++
++// Constructor templates.
++template <info R, typename T>
++constexpr int
++tmpl (T t)
++{
++  return [:R:](t, t, t).a + template [:R:]<char>(t, t, t).a;
++}
++
++// Destructors.
++template <info R, typename T>
++void
++destroy (T *p)
++{
++  p->[:R:]();
++  (*p).[:R:]();
++}
++template <typename T>
++void
++destroy2 (T *p)
++{
++  p->[:dtor (^^T):]();
++}
++template <typename T>
++void
++destroy3 (S *p, T)
++{
++  p->[:^^S::~S:]();
++}
++
++static_assert (call<ctor (^^S), int, int> (1, 2).b == 2);
++static_assert (call<ctor (^^S), int> (1).b == 3);
++static_assert (make<S> ().a == 4);
++static_assert (nondep (6) == 9);
++static_assert (nondep2<int> () == 7);
++static_assert (tmpl<ctor_template (^^S)> (1L) == sizeof (long) + 1);
++
++int
++main ()
++{
++  // The same template serves functions and constructors.
++  if (call<^^plain> (5, 3) != 2)
++    __builtin_abort ();
++  S s = call<ctor (^^S)> (4, 5);
++  if (s.a != 4 || s.b != 5)
++    __builtin_abort ();
++  if (make<S> ().b != 3 || nondep (1.5) != 4 || nondep2<char> () != 7)
++    __builtin_abort ();
++  if (tmpl<ctor_template (^^S)> (short (1)) != sizeof (short) + 1)
++    __builtin_abort ();
++
++  alignas (S) unsigned char buf[sizeof (S)];
++  S *p = new (buf) S (1);
++  dtors = 0;
++  destroy<^^S::~S> (p);
++  if (dtors != 2)
++    __builtin_abort ();
++  destroy2 (p);
++  destroy3 (p, 0);
++  if (dtors != 4)
++    __builtin_abort ();
++}
