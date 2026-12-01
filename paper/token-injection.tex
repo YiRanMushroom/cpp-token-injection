@@ -832,20 +832,43 @@ needs a second parsing mechanism.
 
 Besides the receiver chains of Section~\ref{sec:reparse}, every macro runs in
 the constant evaluator, which is an interpreter. Rust compiles its macros.
-We have discussed a facility of the form
+
+\subsection{What constant evaluation cannot do}
+\label{sec:native}
+
+Some generation tasks are not slow in constant evaluation; they are
+impossible there. A constant expression cannot read a file, run a shader
+compiler, query a schema or call an existing C library. The motivating case
+is compiling a shader at build time and embedding the result. No amount of
+token machinery helps, because the missing capability is access to the
+outside world.
+
+We are experimenting with a facility for exactly these cases:
 
 \begin{lstlisting}
-std::meta::native_call(^^make_getters, ^^{ ... })
+std::string_view embed_shader(std::string_view text);   // declared, defined elsewhere
+
+constexpr auto ts = std::meta::native_call(^^embed_shader, ^^{ "blur.glsl" });
 \end{lstlisting}
 
-\noindent in which the named function is compiled for the host and loaded by
-the compiler, with ordinary run-time semantics inside and a token sequence
-at the boundary. The motivating use is work that is hopeless in an
-interpreter, such as compiling a shader at build time and embedding the
-result. Rust's experience applies directly: such functions are built for the
-host and not for the target, which separates a project into two compilation
-worlds, and they can do anything the compiler process can do. This is an idea
-only.
+\noindent The named function is ordinary run-time code. Its definition lives
+in another translation unit that the build system compiles into a shared
+library for the host and names on the compiler's command line; the compiler
+loads the library and calls the function. Inside, the semantics are those of
+run time; at the call site the call is a constant expression. The boundary is
+text: the argument tokens are passed as their spelling and the returned text
+is lexed into a token sequence. Entity tokens therefore do not cross, and the
+native side cannot reflect. A build-system helper (we use CMake) declares
+which translation units are native metafunctions and passes the library to
+the compilations that use them.
+
+Rust's experience applies directly: such functions are built for the host
+and not for the target, which separates a project into two compilation
+worlds; they can do anything the compiler process can do; and their results
+depend on things the compiler cannot track, so incremental builds rely on
+the build system. We think this is a separate proposal from token injection,
+not a part of it. It needs token sequences only as its result type. Its
+implementation here is in progress.
 
 \subsection{What stands between this and a proposal}
 
@@ -891,7 +914,7 @@ Constructor and destructor splices & On a branch, verified \\
 \code{class(metafn)} & Designed, not started \\
 Annotation hooks & On hold \\
 Template queries & On hold; experiment done \\
-Natively compiled metafunctions & Idea \\
+Natively compiled metafunctions (\code{native\_call}) & In progress \\
 \bottomrule
 \end{longtable}
 

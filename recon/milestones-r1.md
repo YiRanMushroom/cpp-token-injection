@@ -74,3 +74,12 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 | 旧 M7 `expr.func!(...)` | M7，接收者作为第一个实参，括号内容整体作为第二个实参 |
 | 旧 M8 token 反射 | X1 |
 | 旧 M9 `class(metafn)` | X2 |
+
+
+## 2026-12-01 追加决定
+
+- **X4 `native_call` 开始做**（用户）：签名 `std::string_view fn(std::string_view)`，定义在另一个翻译单元，由构建系统编成宿主动态库，用 `-fnative-macro-lib=` 传给编译器；配套 CMake 函数 `target_native_macros`，之后随发布一起提供。用户强调：动机不只是速度，而是有些事情在常量求值里根本做不到（读文件、调外部工具）；这应当是一份独立的提案。分支 `x4-native-call`（gcc-b）。
+- **接收者形式的查找顺序改为成员优先**（用户同意）：对象的类里有这个名字就走成员，否则才是非限定查找到的 raw-token 宏，再否则是带标注的自由函数。此前全局 raw-token 宏会抢在成员前面。
+- **`obj.ns::name!(...)`**（用户同意）：点号后的限定名后跟 `!` 时按普通限定查找找宏。
+- **token sequence 常量的 `name!`**（用户提出）：`name` 是 `token_sequence` 类型的常量时，`name!` 就地展开为它的 token。
+- **仓库**：`.agent-toolkit` 不进仓库（用户），已从历史中清除。论文作者写用户和 Claude。
