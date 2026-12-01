@@ -17,5 +17,6 @@ Base: `gcc-mirror/gcc` commit `871ec62eab32d9d079279b95aa308c837b3a3c95` (snapsh
 | `x5-splice-ctor-dtor.diff` | the merged tree at `d4c4835dc4a` (`merged-m1-m2-m3.diff`) | X5: splicing constructors and destructors, `-fsplice-ctor-dtor`; not yet merged into the mainline |
 | `m10-declaration-cloning.diff` | the mainline at `c082a3d789d` (`merged-m1-m4.diff`) | M10 declaration cloning at `12efeeebd79`; not yet merged into the mainline |
 | `merged-m1-m8.diff` | the base commit | One combined diff of the mainline at `ff7136df37f` (adds M7 receiver form and M8 expression macros). The current state of the mainline |
+| `m6-templates.diff` | the mainline at `c082a3d789d` (`merged-m1-m4.diff`) | M6 at `133e63d22bb`: injection in class and function templates, parsed at instantiation; not yet merged into the mainline |
 
 Apply a series with `git am <directory>/*.patch`.

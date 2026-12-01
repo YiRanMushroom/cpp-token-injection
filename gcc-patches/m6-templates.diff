@@ -1,0 +1,2585 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index 66be25af053..1bf10eeef6d 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -450,7 +450,7 @@ merge with M2" below lists what the merge changed and decided.
+ | entity tokens | `\(r)` with a reflection is the entity when the sequence is parsed |
+ | note "in token sequence injected here" | on every diagnostic issued while injected tokens are parsed, one per nesting level |
+ | `members_of(^^C, ctx)` with `C` being defined | returns the members declared so far (P4380R1 §2.4) |
+-| consteval block in a template that queues | `sorry` at instantiation (M6) |
++| consteval block in a template that queues | parsed at instantiation (M6, below) |
+ 
+ The two `queue_injection` functions in `<meta>` have the paper's signatures,
+ `queue_injection(token_sequence)` and `queue_injection(info ns,
+@@ -550,7 +550,7 @@ also accept a `token_sequence` object if one ever reaches them.
+   `parent` links.
+ - **Templates.** `tsubst_stmt`, `case STATIC_ASSERT` (`pt.cc`): if a
+   consteval block evaluated at instantiation queued something, the queue is
+-  taken and a `sorry` is issued.
++  taken and a `sorry` was issued (M6: it is parsed, see the M6 section).
+ 
+ ### Entity tokens
+ 
+@@ -611,7 +611,7 @@ Consequences:
+ | Name lookup | Plain identifiers are looked up where the tokens are parsed (not hygienic); entity tokens are not looked up |
+ | A token for the class being defined | Is the class name, so it can also name a constructor |
+ | `members_of` on a class being defined | Returns what is declared so far, members injected by earlier blocks included; friends are not members. Only `members_of` was relaxed (and `is_accessible` for its members) |
+-| consteval block lexically inside a template | GCC defers it to instantiation; a queue there is `sorry` (M6). A template that is never instantiated queues nothing |
++| consteval block lexically inside a template | GCC defers it to instantiation; a queue there is parsed at instantiation (M6). A template that is never instantiated queues nothing |
+ 
+ ### Adaptation of the draft tests
+ 
+@@ -861,3 +861,113 @@ All three are compiler builtins behind `<meta>` functions.
+   independent of how the macro was found.
+ - `cur_consteval_block` tells any builtin whether it runs inside a
+   `consteval` block that is being parsed, and with which parser.
++
++## M6: injection during template instantiation
++
++Branch `m6-templates`, on top of M4/M5 (`c082a3d789d`). An initial
++investigation plus the basic cases; the report for the user is
++`recon/m6-templates.md` in the project folder.
++
++### What exists
++
++| Construct | Status |
++|---|---|
++| `queue_injection(seq)` in a consteval block that is a member of a class template | the tokens are parsed as member declarations of each specialization when it is instantiated |
++| the same in a block in a function template body (member functions of class templates, member templates, generic lambdas included) | the tokens are parsed as statements of the block being instantiated |
++| `queue_injection(ns, seq)` from either | parsed at namespace scope of `ns` when the instantiation happens |
++| `immediate_injection(seq)` from either | parsed during the evaluation, as outside templates |
++| template parameter names in the tokens (type, non-type, template template; every enclosing level; the parameters of a partial specialization) | mean the arguments of the instantiation |
++| template parameter packs, function parameter packs by name | not visible (KNOWN_ISSUES 61) |
++| literals, `\(e)` with a dependent `e`, raw-token macros written in templates | worked before M6 (the literal is an ordinary expression that is substituted; a macro call expands when the template is parsed); tests added |
++
++### Design
++
++GCC defers every consteval block that is lexically inside a template to
++instantiation (`finish_static_assert` builds a `STATIC_ASSERT` because the
++call of the block's lambda is instantiation-dependent), and `tsubst_stmt`
++evaluates it there. The queue and the hand-over of M3 do not involve the
++parser, so `tsubst_stmt` receives the queue exactly as
++`cp_parser_consteval_block` does. What M6 adds is the parsing: the main
++parser is somewhere else (or gone, at end of TU), so the tokens get a
++parser of their own, as `cp_inject_into_namespace` already did (the
++approach of `recon/spike-late-parse.md`, "bind" scheme).
++
++- **Class templates** (`pt.cc:instantiate_class_template`,
++  `parser.cc:cp_begin_class_instantiation_injection`,
++  `cp_inject_into_class_instantiation`,
++  `cp_end_class_instantiation_injection`). If the pattern has a consteval
++  block (a scan of `CLASSTYPE_DECL_LIST`, only with `-ftoken-injection`):
++  1. before `pushclass (type)`: open a block scope and bind each template
++     parameter name to its argument in it (`cp_bind_template_parms`); make
++     one `cp_parser` for this instantiation, with
++     `num_classes_being_defined = 1`, on `injection_parser_frames`;
++  2. each time a member consteval block has been evaluated: push a lexer
++     over the materialized copy on that parser and run
++     `cp_parser_member_specification_opt`. Member function bodies, default
++     arguments, noexcept-specifiers and default member initializers are
++     queued in the parser as for any class;
++  3. after `finish_struct_1` and `popclass`: run the late passes
++     (`cp_parser_late_parse_class_members`, split out of
++     `cp_parser_class_specifier`), then drop the parser and the scope.
++  The scope chain during 2 and 3 is `... enclosing scope > block with the
++  parameter names > class`, the shape GCC has for a class template being
++  parsed, so the names are also found from late-parsed member function
++  bodies (they re-enter the class from the block scope).
++- **Function templates** (`cp_inject_into_function_instantiation`). A new
++  parser per injection, `in_function_body` set; the parameter names are
++  bound in the block being instantiated (once per block); then
++  `cp_parser_statement_seq_opt`. The statements are added to the statement
++  list `tsubst_stmt` is building. Locals, parameters and `this` are found
++  because instantiation re-creates them by name.
++- **Which form**: `instantiate_class_template` sets
++  `consteval_block_member_p` around its call of `tsubst_stmt`; everything
++  else reaching `case STATIC_ASSERT` is a statement.
++- **`immediate_injection`**: `tsubst_stmt` records the block being
++  evaluated (`cp_inst_block_kind`, `cp_inst_block_closure`,
++  `cp_inst_block_args`); `cp_immediate_injection` uses the two functions
++  above when the evaluating block is that one.
++- **No garbage collection** during any of these parses and the late pass
++  (`function_depth` raised), as for the namespace form.
++
++### Decisions
++
++| Point | Choice |
++|---|---|
++| What the injected declarations are | Plain members (or locals) of the specialization, like members of an explicit specialization. They have no template pattern and no `DECL_TEMPLATE_INFO`; nothing is instantiated lazily for them: an injected member function body is parsed and checked when the class is instantiated, whether it is used or not |
++| A member template in injected tokens | A new template of that specialization. `check_explicit_specialization` took any template declared in a class that is an implicit instantiation for a specialization of a member template and silently dropped it; it now does that only when the class is not being defined |
++| How template parameter names are found | Bound to the arguments (a `TYPE_DECL` for a type, the template for a template template parameter, a `CONST_DECL` holding the value for a non-type parameter). The tokens are parsed as non-dependent code: no `typename` / `template` disambiguators are needed, and none of the tokens is ever a template pattern |
++| Partial specializations | The block of the partial specialization runs, with the partial specialization's own parameter names bound to the deduced arguments |
++| Explicit specializations | Not templates: the M3 path at the definition |
++| Access of injected members | The access in effect where the block was written (recorded on the `STATIC_ASSERT` with `TREE_PRIVATE` / `TREE_PROTECTED`; GCC kept no access for it). An access specifier inside injected tokens lasts until the next member of the pattern |
++| When a block that depends on no template parameter runs | Per instantiation, like every block in a template (GCC's deferral; not changed). Its declarations are therefore never visible to the template's own code, which is checked at the definition (`template-function-template-nondependent-block.C`) |
++| Name lookup in the tokens | At the point where GCC instantiates: the scope of the specialization, then the enclosing namespace as it is then. For a function template that is usually the end of the translation unit, so names declared after the template are found, and a namespace-form injection from a function template body happens only then |
++| Errors in the tokens | Hard errors, with the "In instantiation of" chain and the "in token sequence injected here" note. Not a substitution failure in any context |
++| Return type deduction | Works: the injected `return` statements are in the body before the instantiated function is finished (`template-variant-switch-template.C`, `decltype(auto)`), and `-Wreturn-type` is not given for the template whose body has only the block |
++
++### Tests
++
++`template-*.C`: 15 adapted from `tests-draft/m6` (three changed: the
++macro tests expect the error at the literal with a note at the call;
++`template-function-template-nondependent-block.C` asserts the decision
++above instead of the draft's assumption), plus `template-basic.C`
++(replaces `inject-template-sorry.C`), `template-member-templates.C`,
++`template-contexts.C`, `template-immediate.C`, `template-neg.C`,
++`template-variant-switch-concrete.C`, `template-variant-switch-template.C`.
++The paper's §2.1 type erasure example is `template-exit-type-erasure.C`.
++
++### What X2 `class(metafn) Name { }` on class templates can reuse
++
++- `cp_begin_class_instantiation_injection` /
++  `cp_inject_into_class_instantiation` /
++  `cp_end_class_instantiation_injection` are exactly "parse these tokens as
++  the members of this specialization, then the late passes". A transform
++  that runs once per instantiation needs only a place in
++  `instantiate_class_template` that evaluates `metafn` on the reflection of
++  the prototype (instantiated or the pattern, to be decided) and passes the
++  result to the middle function, instead of walking the pattern's members.
++- `cp_bind_template_parms` for the parameter names; the access recording;
++  the `check_explicit_specialization` change for member templates.
++- Open for X2: the prototype's members would be instantiated by the normal
++  walk and the generated members parsed from tokens; if the real class is
++  to have only the generated ones, the walk has to target a hidden
++  prototype specialization.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index e0285345b67..d1817f4276d 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -170,14 +170,8 @@ by construction, see 19.
+ 
+ ## M3
+ 
+-26. **A consteval block in a template cannot inject** (planned: M6). GCC
+-    defers every consteval block lexically inside a template to
+-    instantiation, non-dependent ones and those in non-template members of
+-    class templates included. If such a block queues anything:
+-    `sorry, unimplemented: token injection from a 'consteval' block in a
+-    template`, and the queue is discarded.
+-    `template <class T> struct M { consteval { queue_injection (^^{ int m; }); } }; M<int> m;`
+-    Test: `inject-template-sorry.C`.
++26. **A consteval block in a template cannot inject**: done in M6 (see
++    "M6: templates" below for what remains).
+ 
+ 27. **A type token is a `decltype`.** `\(^^int)` is parsed as a
+     `CPP_DECLTYPE` token. Visible effects:
+@@ -353,9 +347,7 @@ above.
+     cannot supply two function arguments, and an expansion cannot be a
+     partial expression (`a +`). No way to opt out.
+ 
+-50. **`immediate_injection` in a template** is `sorry, unimplemented`
+-    ("during template instantiation"): at instantiation there is no parser
+-    position to inject at.
++50. **`immediate_injection` in a template**: done in M6.
+ 
+ 51. **`immediate_injection` is not transactional.** When the tokens fail
+     to parse, what was declared before the error stays, and the block goes
+@@ -397,3 +389,69 @@ above.
+     lookup**: with `-fproc-macro`, `x !(y)` where `x` is a variable is now
+     the error "'x' is not a macro" (it was never valid C++ in statement
+     or expression start, but the message is new).
++
++## M6: templates
++
++61. **Packs are not visible by name in tokens injected at instantiation.**
++    A template parameter pack (`sizeof...(Ts)`, `Ts...`) is "not
++    declared"; a function parameter pack (`ts`) likewise (GCC names the
++    instantiated parameters `ts#0`, ...). Everything else is bound by
++    name. Work around by interpolating: build the tokens from reflections
++    or values in the block (`template-tuple.C` does). Binding packs needs
++    the spike's "retemplate" scheme (parse as a template, substitute at
++    once), which costs `typename`/`template` in the tokens.
++    Test: `template-neg.C`.
++
++62. **Injected members are checked eagerly.** A member function injected
++    into `Box<int>` is an ordinary member of that class: its body is parsed
++    when `Box<int>` is instantiated, used or not, and an error in it is an
++    error of the class instantiation. A member written in the template is
++    only instantiated when used. The tokens are also parsed again for
++    every specialization.
++
++63. **Never a substitution failure.** Errors in injected tokens are hard
++    errors, also when the instantiation was triggered from a SFINAE
++    context or a requires-expression (the parser has no `complain`).
++
++64. **The template's own code cannot name what a block injects**, in
++    class and function templates alike (two-phase lookup; P4380R1 §2.1
++    notes the problem and leaves it). Inject the using code as well.
++    Declarations injected into a function body are visible to later
++    injected tokens of the same block scope only.
++    Tests: `template-template-late-name-lookup.C`,
++    `template-function-template-nondependent-block.C`.
++
++65. **`break`, `continue`, `case` in statements injected at instantiation**
++    are rejected ("break statement not within loop or switch"): the new
++    parser does not know that the block stands in a loop or switch
++    (`tsubst_stmt` does not track it; the spike copied `in_statement` at
++    capture, which a STATIC_ASSERT has no room for). A whole loop or
++    switch inside the tokens is fine. Test: `template-neg.C`.
++
++66. **Where lookup happens is GCC's point of instantiation.** For function
++    templates usually the end of the translation unit: later declarations
++    are found, and `queue_injection(ns, ...)` from a function template
++    body takes effect only then (a `static_assert` right after the first
++    use does not see it). `constexpr` functions needed in a constant
++    expression are instantiated earlier. Same program, different result
++    depending on how the function is first used.
++
++67. **Parameter names are bound, not hygienic.** Any `T` in the tokens
++    that is not a member of the class means the template argument, also in
++    tokens made by a library function that meant some other `T`. A
++    non-type parameter is bound as a constant of the argument's value (a
++    prvalue; for a class-type parameter the template parameter object's
++    identity is lost).
++
++68. **An access specifier in injected tokens** lasts until the next member
++    of the pattern (instantiation sets the access for each member), not to
++    the next access specifier as outside templates.
++
++69. **Not tested**: modules and PCH; `#pragma` in the tokens (segfaulted
++    in the spike); blocks in local classes of function templates; friend
++    declarations and deduction guides in injected tokens; a generic lambda
++    whose block names an enclosing local it captures only implicitly (the
++    spike found that impossible); explicit instantiation definitions were
++    only compiled, not linked across translation units; unions; constraint
++    checking order when an injected member is needed while the class is
++    still being instantiated.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index ccbc963a69f..5c38b8dc451 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -9631,6 +9631,13 @@ extern void print_token_seq (cxx_pretty_printer *, tree);
+ extern tree cxx_take_pending_injections (void);
+ extern bool next_token_injection_site (int *, location_t *, tree *);
+ extern bool cp_immediate_injection (tree, tree, location_t);
++/* M6: injection during template instantiation.  */
++extern void cp_begin_class_instantiation_injection (tree, tree);
++extern void cp_end_class_instantiation_injection (void);
++extern void cp_inject_at_instantiation (tree, bool, tree);
++extern int cp_inst_block_kind;
++extern tree cp_inst_block_closure;
++extern tree cp_inst_block_args;
+ extern tree cp_macro_expansion_context (location_t);
+ /* In error.cc.  */
+ extern void dump_token_value (cxx_pretty_printer *, tree);
+diff --git a/gcc/cp/name-lookup.cc b/gcc/cp/name-lookup.cc
+index 9fd20c0cfd7..56a753bcd82 100644
+--- a/gcc/cp/name-lookup.cc
++++ b/gcc/cp/name-lookup.cc
+@@ -4746,7 +4746,7 @@ maybe_push_decl (tree decl)
+    binding level.  If IS_USING is true, DECL got here through a
+    using-declaration.  */
+ 
+-static void
++void
+ push_local_binding (tree id, tree decl, bool is_using)
+ {
+   /* Skip over any local classes.  This makes sense if we call
+diff --git a/gcc/cp/name-lookup.h b/gcc/cp/name-lookup.h
+index 48b4a363cf5..9820d91b4df 100644
+--- a/gcc/cp/name-lookup.h
++++ b/gcc/cp/name-lookup.h
+@@ -385,6 +385,7 @@ extern bool local_bindings_p (void);
+ extern bool template_parm_scope_p (void);
+ extern scope_kind innermost_scope_kind (void);
+ extern cp_binding_level *begin_scope (scope_kind, tree);
++extern void push_local_binding (tree, tree, bool);
+ extern void print_binding_stack	(void);
+ extern void pop_everything (void);
+ extern void keep_next_level (bool);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 1d47e2ecbd1..0d0789b4dac 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -5203,6 +5203,7 @@ cp_parser_require_end_of_injection (cp_parser *parser)
+ 
+ static void cp_parser_push_lexer_for_tokens (cp_parser *, cp_token_cache *);
+ static void cp_parser_pop_lexer (cp_parser *);
++static void cp_parser_late_parse_class_members (cp_parser *);
+ 
+ /* Parse the injected tokens in CACHE as declarations at namespace scope
+    of NS, whatever the current scope is, with a parser of their own.  */
+@@ -5334,9 +5335,34 @@ static consteval_block_frame cur_consteval_block;
+    Returns false if FN is not a block the parser is waiting for (it is
+    evaluated by template instantiation).  */
+ 
++/* M6: the consteval block that tsubst_stmt is evaluating: 0 none, 1 a
++   statement of a function, 2 a member of a class; the closure type of the
++   block and the template arguments of the instantiation.  */
++int cp_inst_block_kind;
++tree cp_inst_block_closure;
++tree cp_inst_block_args;
++
++static void cp_inject_into_class_instantiation (cp_token_cache *);
++static void cp_inject_into_function_instantiation (cp_token_cache *, tree);
++
+ bool
+ cp_immediate_injection (tree fn, tree seq, location_t site)
+ {
++  if (cp_inst_block_kind && cp_inst_block_closure == DECL_CONTEXT (fn))
++    {
++      /* M6: the block is being evaluated by template instantiation.  */
++      bool member_p = cp_inst_block_kind == 2;
++      if (cp_token_cache *cache
++	  = cp_materialize_injection (seq, site, member_p))
++	{
++	  if (member_p)
++	    cp_inject_into_class_instantiation (cache);
++	  else
++	    cp_inject_into_function_instantiation (cache,
++						   cp_inst_block_args);
++	}
++      return true;
++    }
+   if (!cur_consteval_block.parser
+       || cur_consteval_block.closure != DECL_CONTEXT (fn))
+     return false;
+@@ -5366,6 +5392,228 @@ cp_immediate_injection (tree fn, tree seq, location_t site)
+   return true;
+ }
+ 
++/* M6: injection during template instantiation.
++
++   A consteval block in a template is evaluated by tsubst_stmt when the
++   template is instantiated.  The main parser is somewhere else then, or
++   gone, so what the block queued is parsed by a parser of its own:
++   - in a class template, one parser per instantiation of the class, which
++     parses each sequence as member declarations of the specialization and,
++     when the class is complete, the member function bodies, default
++     arguments and so on that they queued;
++   - in a function template, one parser per injection, which parses
++     statements into the block being instantiated.
++   The injected declarations have no template pattern: they are plain
++   members or locals of the specialization.  */
++
++/* Make the names of the template parameters PARMS mean the arguments ARGS
++   in the current (block) scope: the injected tokens are parsed as
++   non-dependent code.  Packs are not bound.  */
++
++static void
++cp_bind_template_parms (tree parms, tree args)
++{
++  int adepth = TMPL_ARGS_DEPTH (args);
++  for (tree p = parms; p; p = TREE_CHAIN (p))
++    {
++      int level = TMPL_PARMS_DEPTH (p);
++      if (level > adepth)
++	continue;
++      tree v = TREE_VALUE (p);
++      tree largs = TMPL_ARGS_LEVEL (args, level);
++      for (int i = 0; i < TREE_VEC_LENGTH (v); i++)
++	{
++	  if (i >= TREE_VEC_LENGTH (largs))
++	    break;
++	  tree parm = TREE_VALUE (TREE_VEC_ELT (v, i));
++	  tree name = DECL_NAME (parm);
++	  tree arg = TREE_VEC_ELT (largs, i);
++	  if (!name || !arg || arg == error_mark_node)
++	    continue;
++	  tree decl;
++	  if (ARGUMENT_PACK_P (arg))
++	    continue;
++	  else if (TYPE_P (arg))
++	    {
++	      if (uses_template_parms (arg))
++		continue;
++	      decl = build_decl (DECL_SOURCE_LOCATION (parm), TYPE_DECL,
++				 name, arg);
++	      DECL_ARTIFICIAL (decl) = 1;
++	    }
++	  else if (TREE_CODE (arg) == TEMPLATE_DECL)
++	    decl = arg;
++	  else
++	    {
++	      if (uses_template_parms (arg))
++		continue;
++	      decl = build_decl (DECL_SOURCE_LOCATION (parm), CONST_DECL,
++				 name, TREE_TYPE (arg));
++	      DECL_INITIAL (decl) = arg;
++	      TREE_CONSTANT (decl) = 1;
++	      TREE_READONLY (decl) = 1;
++	      retrofit_lang_decl (decl);
++	      SET_DECL_TEMPLATE_PARM_P (decl);
++	    }
++	  /* Already bound to the same thing in an enclosing block?  */
++	  tree old = lookup_name (name);
++	  if (old && TREE_CODE (old) == TREE_CODE (decl)
++	      && (TREE_CODE (decl) == TEMPLATE_DECL
++		  ? old == decl
++		  : TREE_CODE (decl) == TYPE_DECL
++		  ? (DECL_ARTIFICIAL (old) && TREE_TYPE (old) == arg
++		     && (DECL_SOURCE_LOCATION (old)
++			 == DECL_SOURCE_LOCATION (parm)))
++		  : (DECL_TEMPLATE_PARM_P (old) && DECL_INITIAL (old) == arg)))
++	    continue;
++	  push_local_binding (name, decl, /*is_using=*/true);
++	}
++    }
++}
++
++/* instantiate_class_template is about to enter the scope of a
++   specialization whose pattern has a consteval block.  PARMS are the
++   template parameters of the pattern and ARGS the arguments.  Open a scope
++   around the class in which the parameter names are bound, and make the
++   parser for the injections.  */
++
++void
++cp_begin_class_instantiation_injection (tree parms, tree args)
++{
++  begin_scope (sk_block, NULL_TREE);
++  cp_bind_template_parms (parms, args);
++
++  injection_parser_frame *f = ggc_cleared_alloc<injection_parser_frame> ();
++  vec_safe_grow_cleared (f->base, 1);
++  cp_token *eof = &(*f->base)[0];
++  eof->type = CPP_EOF;
++  eof->keyword = RID_MAX;
++  eof->location = input_location;
++  cp_lexer *lexer = cp_lexer_new_from_tokens (cp_token_cache_new (eof, eof));
++  f->parser = cp_parser_new (lexer);
++  /* The class of the instantiation: member function bodies wait.  */
++  f->parser->num_classes_being_defined = 1;
++  f->prev = injection_parser_frames;
++  injection_parser_frames = f;
++}
++
++/* The class is complete and its scope has been left: parse what the
++   injected member declarations queued, then drop the parser and the scope
++   of the template parameter names.  */
++
++void
++cp_end_class_instantiation_injection (void)
++{
++  injection_parser_frame *f = injection_parser_frames;
++  cp_parser *p = f->parser;
++  location_t saved_loc = input_location;
++  tree saved_ccp = current_class_ptr;
++  tree saved_ccr = current_class_ref;
++
++  /* No garbage collection under our callers.  */
++  ++function_depth;
++  p->num_classes_being_defined = 0;
++  cp_parser_late_parse_class_members (p);
++  --function_depth;
++
++  pop_unparsed_function_queues (p);
++  cp_lexer *lexer = p->lexer;
++  p->lexer = NULL;
++  cp_lexer_destroy (lexer);
++  injection_parser_frames = f->prev;
++
++  poplevel (0, 0, 0);
++  current_class_ptr = saved_ccp;
++  current_class_ref = saved_ccr;
++  input_location = saved_loc;
++}
++
++/* Parse the injected tokens in CACHE as member declarations of the class
++   template specialization being instantiated.  */
++
++static void
++cp_inject_into_class_instantiation (cp_token_cache *cache)
++{
++  cp_parser *p = injection_parser_frames->parser;
++  location_t saved_loc = input_location;
++  ++function_depth;
++  cp_parser_push_lexer_for_tokens (p, cache);
++  cp_parser_member_specification_opt (p);
++  cp_parser_require_end_of_injection (p);
++  cp_parser_pop_lexer (p);
++  --function_depth;
++  input_location = saved_loc;
++}
++
++/* Parse the injected tokens in CACHE as statements of the block of the
++   function template specialization being instantiated with ARGS.  */
++
++static void
++cp_inject_into_function_instantiation (cp_token_cache *cache, tree args)
++{
++  location_t saved_loc = input_location;
++  ++function_depth;
++
++  /* The template whose parameters ARGS are for.  */
++  tree fn = current_function_decl;
++  while (fn && !DECL_TEMPLATE_INFO (fn))
++    fn = decl_function_context (fn);
++  if (fn)
++    cp_bind_template_parms
++      (DECL_TEMPLATE_PARMS (most_general_template (DECL_TI_TEMPLATE (fn))),
++       args);
++
++  cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
++  cp_lexer_note_injection (lexer);
++  cp_parser *p = cp_parser_new (lexer);
++  p->in_function_body = true;
++  injection_parser_frame *f = ggc_cleared_alloc<injection_parser_frame> ();
++  f->parser = p;
++  f->prev = injection_parser_frames;
++  injection_parser_frames = f;
++
++  cp_lexer_set_source_position_from_token (lexer->next_token);
++  cp_parser_statement_seq_opt (p, NULL_TREE);
++  cp_parser_require_end_of_injection (p);
++
++  pop_unparsed_function_queues (p);
++  cp_lexer_forget_injection (lexer);
++  p->lexer = NULL;
++  cp_lexer_destroy (lexer);
++  injection_parser_frames = f->prev;
++
++  --function_depth;
++  input_location = saved_loc;
++}
++
++/* Parse the token sequences in QUEUE, which a consteval block evaluated
++   by template instantiation queued.  MEMBER_P is true if the block is a
++   member of the class being instantiated; otherwise it is a statement of
++   the function being instantiated.  ARGS are the template arguments.  */
++
++void
++cp_inject_at_instantiation (tree queue, bool member_p, tree args)
++{
++  draining_injections = tree_cons (NULL_TREE, queue, draining_injections);
++  for (tree q = queue; q; q = TREE_CHAIN (q))
++    {
++      tree e = TREE_VALUE (q);
++      tree ns = TREE_OPERAND (e, 0);
++      tree seq = TREE_OPERAND (e, 1);
++      if (vec_safe_is_empty (TOKEN_SEQ_TOKENS (seq)))
++	continue;
++      cp_token_cache *cache
++	= cp_materialize_injection (seq, EXPR_LOCATION (e), !ns && member_p);
++      if (ns)
++	cp_inject_into_namespace (ns, cache);
++      else if (member_p)
++	cp_inject_into_class_instantiation (cache);
++      else
++	cp_inject_into_function_instantiation (cache, args);
++    }
++  draining_injections = TREE_CHAIN (draining_injections);
++}
++
+ /* M4: raw-token macros (-fproc-macro).
+ 
+    A macro is an ordinary consteval function callable as
+@@ -32442,13 +32690,6 @@ cp_parser_class_specifier (cp_parser* parser)
+      there is no need to delay the parsing of `A::B::f'.  */
+   if (--parser->num_classes_being_defined == 0)
+     {
+-      tree decl;
+-      tree class_type = NULL_TREE;
+-      tree class_type_fields = NULL_TREE;
+-      tree pushed_scope = NULL_TREE;
+-      unsigned ix;
+-      cp_default_arg_entry *e;
+-
+       if (!type_definition_ok_p || any_erroneous_template_args_p (type))
+ 	{
+ 	  /* Skip default arguments, NSDMIs, etc, in order to improve
+@@ -32457,208 +32698,226 @@ cp_parser_class_specifier (cp_parser* parser)
+ 	  vec_safe_truncate (unparsed_nsdmis, 0);
+ 	  vec_safe_truncate (unparsed_funs_with_definitions, 0);
+ 	}
++      cp_parser_late_parse_class_members (parser);
++    }
+ 
+-      auto switch_to_class = [&] (tree t)
+-	{
+-	  if (class_type != t)
+-	    {
+-	      /* cp_parser_late_parsing_default_args etc. could have changed
+-		 TYPE_FIELDS (class_type), propagate that to all variants.  */
+-	      if (class_type
+-		  && RECORD_OR_UNION_TYPE_P (class_type)
+-		  && TYPE_FIELDS (class_type) != class_type_fields)
+-		for (tree variant = TYPE_NEXT_VARIANT (class_type);
+-		     variant; variant = TYPE_NEXT_VARIANT (variant))
+-		  TYPE_FIELDS (variant) = TYPE_FIELDS (class_type);
+-	      if (pushed_scope)
+-		pop_scope (pushed_scope);
+-	      class_type = t;
+-	      class_type_fields = NULL_TREE;
+-	      if (t)
+-		{
+-		  if (RECORD_OR_UNION_TYPE_P (class_type))
+-		    class_type_fields = TYPE_FIELDS (class_type);
+-		  pushed_scope = push_scope (class_type);
+-		}
+-	      else
+-		pushed_scope = NULL_TREE;
+-	    }
+-	};
++  /* Put back any saved access checks.  */
++  pop_deferring_access_checks ();
+ 
+-      /* In a first pass, parse default arguments to the functions.
+-	 Then, in a second pass, parse the bodies of the functions.
+-	 This two-phased approach handles cases like:
++  /* Restore saved state.  */
++  parser->in_switch_statement_p = in_switch_statement_p;
++  parser->in_statement = in_statement;
++  parser->in_function_body = saved_in_function_body;
++  parser->num_template_parameter_lists
++    = saved_num_template_parameter_lists;
++  parser->in_unbraced_linkage_specification_p
++    = saved_in_unbraced_linkage_specification_p;
++  parser->in_unbraced_export_declaration_p
++    = saved_in_unbraced_export_declaration_p;
++  parser->auto_is_implicit_function_template_parm_p
++    = saved_auto_is_implicit_function_template_parm_p;
++  current_class_ptr = saved_ccp;
++  current_class_ref = saved_ccr;
++
++  return type;
++}
++
++/* Parse what PARSER has queued while classes were being defined: default
++   arguments, noexcept-specifiers, default member initializers, contracts
++   and the bodies of member functions.  Split out of
++   cp_parser_class_specifier for M6, which runs it when the instantiation
++   of a class template into which tokens were injected is complete.  */
+ 
+-	    struct S {
+-	      void f() { g(); }
+-	      void g(int i = 3);
+-	    };
++static void
++cp_parser_late_parse_class_members (cp_parser *parser)
++{
++  tree decl;
++  tree class_type = NULL_TREE;
++  tree class_type_fields = NULL_TREE;
++  tree pushed_scope = NULL_TREE;
++  unsigned ix;
++  cp_default_arg_entry *e;
+ 
+-	 */
+-      FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_default_args, ix, e)
++  auto switch_to_class = [&] (tree t)
++    {
++      if (class_type != t)
+ 	{
+-	  decl = e->decl;
+-	  /* If there are default arguments that have not yet been processed,
+-	     take care of them now.  */
+-	  switch_to_class (e->class_type);
+-	  /* Make sure that any template parameters are in scope.  */
+-	  maybe_begin_member_template_processing (decl);
+-	  /* Parse the default argument expressions.  */
+-	  cp_parser_late_parsing_default_args (parser, decl);
+-	  /* Remove any template parameters from the symbol table.  */
+-	  maybe_end_member_template_processing ();
++	  /* cp_parser_late_parsing_default_args etc. could have changed
++	     TYPE_FIELDS (class_type), propagate that to all variants.  */
++	  if (class_type
++	      && RECORD_OR_UNION_TYPE_P (class_type)
++	      && TYPE_FIELDS (class_type) != class_type_fields)
++	    for (tree variant = TYPE_NEXT_VARIANT (class_type);
++		 variant; variant = TYPE_NEXT_VARIANT (variant))
++	      TYPE_FIELDS (variant) = TYPE_FIELDS (class_type);
++	  if (pushed_scope)
++	    pop_scope (pushed_scope);
++	  class_type = t;
++	  class_type_fields = NULL_TREE;
++	  if (t)
++	    {
++	      if (RECORD_OR_UNION_TYPE_P (class_type))
++		class_type_fields = TYPE_FIELDS (class_type);
++	      pushed_scope = push_scope (class_type);
++	    }
++	  else
++	    pushed_scope = NULL_TREE;
+ 	}
+-      vec_safe_truncate (unparsed_funs_with_default_args, 0);
++    };
+ 
+-      /* If there are noexcept-specifiers that have not yet been processed,
+-	 take care of them now.  Do this before processing NSDMIs as they
+-	 may depend on noexcept-specifiers already having been processed.  */
+-      FOR_EACH_VEC_SAFE_ELT (unparsed_noexcepts, ix, e)
+-	{
+-	  decl = e->decl;
+-	  tree ctx = e->class_type;
+-	  switch_to_class (ctx);
++  /* In a first pass, parse default arguments to the functions.
++     Then, in a second pass, parse the bodies of the functions.
++     This two-phased approach handles cases like:
+ 
+-	  tree def_parse = TYPE_RAISES_EXCEPTIONS (TREE_TYPE (decl));
+-	  def_parse = TREE_PURPOSE (def_parse);
++	struct S {
++	  void f() { g(); }
++	  void g(int i = 3);
++	};
+ 
+-	  /* Make sure that any template parameters are in scope.  */
+-	  maybe_begin_member_template_processing (decl);
++     */
++  FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_default_args, ix, e)
++    {
++      decl = e->decl;
++      /* If there are default arguments that have not yet been processed,
++	 take care of them now.  */
++      switch_to_class (e->class_type);
++      /* Make sure that any template parameters are in scope.  */
++      maybe_begin_member_template_processing (decl);
++      /* Parse the default argument expressions.  */
++      cp_parser_late_parsing_default_args (parser, decl);
++      /* Remove any template parameters from the symbol table.  */
++      maybe_end_member_template_processing ();
++    }
++  vec_safe_truncate (unparsed_funs_with_default_args, 0);
+ 
+-	  /* Make sure that any member-function parameters are in scope.
+-	     This function doesn't expect ccp to be set.  */
+-	  current_class_ptr = current_class_ref = NULL_TREE;
+-	  inject_parm_decls (decl);
++  /* If there are noexcept-specifiers that have not yet been processed,
++     take care of them now.  Do this before processing NSDMIs as they
++     may depend on noexcept-specifiers already having been processed.  */
++  FOR_EACH_VEC_SAFE_ELT (unparsed_noexcepts, ix, e)
++    {
++      decl = e->decl;
++      tree ctx = e->class_type;
++      switch_to_class (ctx);
+ 
+-	  /* 'this' is not allowed in static member functions.  */
+-	  unsigned char local_variables_forbidden_p
+-	    = parser->local_variables_forbidden_p;
+-	  if (DECL_THIS_STATIC (decl))
+-	    parser->local_variables_forbidden_p |= THIS_FORBIDDEN;
++      tree def_parse = TYPE_RAISES_EXCEPTIONS (TREE_TYPE (decl));
++      def_parse = TREE_PURPOSE (def_parse);
+ 
+-	  /* Now we can parse the noexcept-specifier.  */
+-	  tree spec = cp_parser_late_noexcept_specifier (parser, def_parse);
++      /* Make sure that any template parameters are in scope.  */
++      maybe_begin_member_template_processing (decl);
+ 
+-	  if (spec == error_mark_node)
+-	    spec = NULL_TREE;
++      /* Make sure that any member-function parameters are in scope.
++	 This function doesn't expect ccp to be set.  */
++      current_class_ptr = current_class_ref = NULL_TREE;
++      inject_parm_decls (decl);
+ 
+-	  /* Update the fn's type directly -- it might have escaped
+-	     beyond this decl :(  */
+-	  fixup_deferred_exception_variants (TREE_TYPE (decl), spec);
+-	  /* Update any instantiations we've already created.  We must
+-	     keep the new noexcept-specifier wrapped in a DEFERRED_NOEXCEPT
+-	     so that maybe_instantiate_noexcept can tsubst the NOEXCEPT_EXPR
+-	     in the pattern.  */
+-	  for (tree i : DEFPARSE_INSTANTIATIONS (def_parse))
+-	    DEFERRED_NOEXCEPT_PATTERN (TREE_PURPOSE (i))
+-	      = spec ? TREE_PURPOSE (spec) : error_mark_node;
++      /* 'this' is not allowed in static member functions.  */
++      unsigned char local_variables_forbidden_p
++	= parser->local_variables_forbidden_p;
++      if (DECL_THIS_STATIC (decl))
++	parser->local_variables_forbidden_p |= THIS_FORBIDDEN;
+ 
+-	  /* Restore the state of local_variables_forbidden_p.  */
+-	  parser->local_variables_forbidden_p = local_variables_forbidden_p;
++      /* Now we can parse the noexcept-specifier.  */
++      tree spec = cp_parser_late_noexcept_specifier (parser, def_parse);
+ 
+-	  /* The finish_struct call above performed various override checking,
+-	     but it skipped unparsed noexcept-specifier operands.  Now that we
+-	     have resolved them, check again.  */
+-	  noexcept_override_late_checks (decl, ctx);
++      if (spec == error_mark_node)
++	spec = NULL_TREE;
+ 
+-	  /* Remove any member-function parameters from the symbol table.  */
+-	  pop_injected_parms ();
++      /* Update the fn's type directly -- it might have escaped
++	 beyond this decl :(  */
++      fixup_deferred_exception_variants (TREE_TYPE (decl), spec);
++      /* Update any instantiations we've already created.  We must
++	 keep the new noexcept-specifier wrapped in a DEFERRED_NOEXCEPT
++	 so that maybe_instantiate_noexcept can tsubst the NOEXCEPT_EXPR
++	 in the pattern.  */
++      for (tree i : DEFPARSE_INSTANTIATIONS (def_parse))
++	DEFERRED_NOEXCEPT_PATTERN (TREE_PURPOSE (i))
++	  = spec ? TREE_PURPOSE (spec) : error_mark_node;
+ 
+-	  /* Remove any template parameters from the symbol table.  */
+-	  maybe_end_member_template_processing ();
++      /* Restore the state of local_variables_forbidden_p.  */
++      parser->local_variables_forbidden_p = local_variables_forbidden_p;
+ 
+-	  /* [basic.stc.dynamic.deallocation]/3 - A deallocation function
+-	     shall not have a potentially throwing exception specification.  */
+-	  maybe_diagnose_deallocation_noexcept_false (decl);
+-	}
+-      vec_safe_truncate (unparsed_noexcepts, 0);
++      /* The finish_struct call above performed various override checking,
++	 but it skipped unparsed noexcept-specifier operands.  Now that we
++	 have resolved them, check again.  */
++      noexcept_override_late_checks (decl, ctx);
+ 
+-      /* Now parse any NSDMIs.  */
+-      FOR_EACH_VEC_SAFE_ELT (unparsed_nsdmis, ix, decl)
+-	{
+-	  tree ctx = type_context_for_name_lookup (decl);
+-	  switch_to_class (ctx);
+-	  inject_this_parameter (class_type, TYPE_UNQUALIFIED);
+-	  cp_parser_late_parsing_nsdmi (parser, decl);
+-	}
+-      vec_safe_truncate (unparsed_nsdmis, 0);
++      /* Remove any member-function parameters from the symbol table.  */
++      pop_injected_parms ();
+ 
+-      /* Now contract specifiers.  */
+-      FOR_EACH_VEC_SAFE_ELT (unparsed_contracts, ix, decl)
+-	{
+-	  tree ctx = DECL_CONTEXT (decl);
+-	  switch_to_class (ctx);
++      /* Remove any template parameters from the symbol table.  */
++      maybe_end_member_template_processing ();
+ 
+-	  temp_override<tree> cfd (current_function_decl, decl);
++      /* [basic.stc.dynamic.deallocation]/3 - A deallocation function
++	 shall not have a potentially throwing exception specification.  */
++      maybe_diagnose_deallocation_noexcept_false (decl);
++    }
++  vec_safe_truncate (unparsed_noexcepts, 0);
+ 
+-	  /* Make sure that any template parameters are in scope.  */
+-	  maybe_begin_member_template_processing (decl);
++  /* Now parse any NSDMIs.  */
++  FOR_EACH_VEC_SAFE_ELT (unparsed_nsdmis, ix, decl)
++    {
++      tree ctx = type_context_for_name_lookup (decl);
++      switch_to_class (ctx);
++      inject_this_parameter (class_type, TYPE_UNQUALIFIED);
++      cp_parser_late_parsing_nsdmi (parser, decl);
++    }
++  vec_safe_truncate (unparsed_nsdmis, 0);
+ 
+-	  /* Make sure that any member-function parameters are in scope.
+-	     This function doesn't expect ccp to be set.  */
+-	  current_class_ptr = current_class_ref = NULL_TREE;
+-	  inject_parm_decls (decl);
++  /* Now contract specifiers.  */
++  FOR_EACH_VEC_SAFE_ELT (unparsed_contracts, ix, decl)
++    {
++      tree ctx = DECL_CONTEXT (decl);
++      switch_to_class (ctx);
+ 
+-	  /* 'this' is not allowed in static member functions.  */
+-	  unsigned char local_variables_forbidden_p
+-	    = parser->local_variables_forbidden_p;
+-	  if (DECL_THIS_STATIC (decl))
+-	    parser->local_variables_forbidden_p |= THIS_FORBIDDEN;
++      temp_override<tree> cfd (current_function_decl, decl);
+ 
+-	  /* Now we can parse contract conditions.  */
+-	  cp_parser_late_contracts (parser, decl);
++      /* Make sure that any template parameters are in scope.  */
++      maybe_begin_member_template_processing (decl);
+ 
+-	  /* Restore the state of local_variables_forbidden_p.  */
+-	  parser->local_variables_forbidden_p = local_variables_forbidden_p;
++      /* Make sure that any member-function parameters are in scope.
++	 This function doesn't expect ccp to be set.  */
++      current_class_ptr = current_class_ref = NULL_TREE;
++      inject_parm_decls (decl);
+ 
+-	  /* Remove any member-function parameters from the symbol table.  */
+-	  pop_injected_parms ();
++      /* 'this' is not allowed in static member functions.  */
++      unsigned char local_variables_forbidden_p
++	= parser->local_variables_forbidden_p;
++      if (DECL_THIS_STATIC (decl))
++	parser->local_variables_forbidden_p |= THIS_FORBIDDEN;
+ 
+-	  /* Remove any template parameters from the symbol table.  */
+-	  maybe_end_member_template_processing ();
+-	}
+-      vec_safe_truncate (unparsed_contracts, 0);
++      /* Now we can parse contract conditions.  */
++      cp_parser_late_contracts (parser, decl);
+ 
+-      current_class_ptr = NULL_TREE;
+-      current_class_ref = NULL_TREE;
+-      switch_to_class (NULL_TREE);
++      /* Restore the state of local_variables_forbidden_p.  */
++      parser->local_variables_forbidden_p = local_variables_forbidden_p;
+ 
+-      /* Now parse the body of the functions.  */
+-      if (flag_openmp)
+-	{
+-	  /* OpenMP UDRs need to be parsed before all other functions.  */
+-	  FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
+-	    if (DECL_OMP_DECLARE_REDUCTION_P (decl))
+-	      cp_parser_late_parsing_for_member (parser, decl);
+-	  FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
+-	    if (!DECL_OMP_DECLARE_REDUCTION_P (decl))
+-	      cp_parser_late_parsing_for_member (parser, decl);
+-	}
+-      else
+-	FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
+-	  cp_parser_late_parsing_for_member (parser, decl);
+-      vec_safe_truncate (unparsed_funs_with_definitions, 0);
+-    }
++      /* Remove any member-function parameters from the symbol table.  */
++      pop_injected_parms ();
+ 
+-  /* Put back any saved access checks.  */
+-  pop_deferring_access_checks ();
++      /* Remove any template parameters from the symbol table.  */
++      maybe_end_member_template_processing ();
++    }
++  vec_safe_truncate (unparsed_contracts, 0);
+ 
+-  /* Restore saved state.  */
+-  parser->in_switch_statement_p = in_switch_statement_p;
+-  parser->in_statement = in_statement;
+-  parser->in_function_body = saved_in_function_body;
+-  parser->num_template_parameter_lists
+-    = saved_num_template_parameter_lists;
+-  parser->in_unbraced_linkage_specification_p
+-    = saved_in_unbraced_linkage_specification_p;
+-  parser->in_unbraced_export_declaration_p
+-    = saved_in_unbraced_export_declaration_p;
+-  parser->auto_is_implicit_function_template_parm_p
+-    = saved_auto_is_implicit_function_template_parm_p;
+-  current_class_ptr = saved_ccp;
+-  current_class_ref = saved_ccr;
++  current_class_ptr = NULL_TREE;
++  current_class_ref = NULL_TREE;
++  switch_to_class (NULL_TREE);
+ 
+-  return type;
++  /* Now parse the body of the functions.  */
++  if (flag_openmp)
++    {
++      /* OpenMP UDRs need to be parsed before all other functions.  */
++      FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
++	if (DECL_OMP_DECLARE_REDUCTION_P (decl))
++	  cp_parser_late_parsing_for_member (parser, decl);
++      FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
++	if (!DECL_OMP_DECLARE_REDUCTION_P (decl))
++	  cp_parser_late_parsing_for_member (parser, decl);
++    }
++  else
++    FOR_EACH_VEC_SAFE_ELT (unparsed_funs_with_definitions, ix, decl)
++      cp_parser_late_parsing_for_member (parser, decl);
++  vec_safe_truncate (unparsed_funs_with_definitions, 0);
+ }
+ 
+ /* Parse an (optional) class-property-specifier-seq.
+diff --git a/gcc/cp/parser.h b/gcc/cp/parser.h
+index 6954591c7fe..b5a1c8aeb8b 100644
+--- a/gcc/cp/parser.h
++++ b/gcc/cp/parser.h
+@@ -256,9 +256,13 @@ struct GTY(()) omp_begin_declare_variant_map_entry {
+ /* The cp_parser structure represents the C++ parser.  */
+ 
+ struct cp_parser;
+-/* M3: GC root chain for the parsers made for namespace injections.  */
++/* M3: GC root chain for the parsers made for namespace injections and
++   (M6) for injections during template instantiation.  */
+ struct GTY(()) injection_parser_frame {
+   struct cp_parser *parser;
++  /* M6: for the parser of a class template instantiation, the one-token
++     buffer its bottom lexer reads.  */
++  vec<cp_token, va_gc> *base;
+   struct injection_parser_frame *prev;
+ };
+ 
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 6f2579b2565..d6e0555b540 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -3114,7 +3114,10 @@ check_explicit_specialization (tree declarator,
+ 	ok:;
+ 	}
+ 
+-      if (ctype && CLASSTYPE_TEMPLATE_INSTANTIATION (ctype))
++      if (ctype && CLASSTYPE_TEMPLATE_INSTANTIATION (ctype)
++	  /* M6: a member template declared by tokens injected into the
++	     instantiation is a new template.  */
++	  && !TYPE_BEING_DEFINED (ctype))
+ 	/* This is a specialization of a member template, without
+ 	   specialization the containing class.  Something like:
+ 
+@@ -12888,6 +12891,10 @@ perform_instantiation_time_access_checks (tree tmpl, tree targs)
+       }
+ }
+ 
++/* M6: true while instantiate_class_template hands a member consteval
++   block to tsubst_stmt.  */
++static bool consteval_block_member_p;
++
+ /* If the template T that we're about to instantiate contained errors at
+    parse time that we downgraded into warnings or suppressed, diagnose the
+    error now to render the TU ill-formed (if the TU has not already been
+@@ -13109,6 +13116,19 @@ instantiate_class_template (tree type)
+      correctly.  This is precisely analogous to what we do in
+      begin_class_definition when defining an ordinary non-template
+      class.  */
++  /* M6: a consteval block of the pattern may inject tokens, which are
++     parsed in the scope of TYPE and name the template parameters.  */
++  bool inject_p = false;
++  if (flag_token_injection)
++    for (member = CLASSTYPE_DECL_LIST (pattern); member;
++	 member = TREE_CHAIN (member))
++      if (TREE_CODE (TREE_VALUE (member)) == STATIC_ASSERT
++	  && CONSTEVAL_BLOCK_P (TREE_VALUE (member)))
++	inject_p = true;
++  if (inject_p)
++    cp_begin_class_instantiation_injection
++      (DECL_TEMPLATE_PARMS (t ? TI_TEMPLATE (t) : templ), args);
++
+   pushclass (type);
+ 
+   /* Now check accessibility of the types named in its base-clause,
+@@ -13183,7 +13203,15 @@ instantiate_class_template (tree type)
+ 	    {
+ 	      /* Build new TYPE_FIELDS.  */
+               if (TREE_CODE (t) == STATIC_ASSERT)
+-		tsubst_stmt (t, args, tf_warning_or_error, NULL_TREE);
++		{
++		  if (CONSTEVAL_BLOCK_P (t))
++		    current_access_specifier
++		      = (TREE_PRIVATE (t) ? access_private_node
++			 : TREE_PROTECTED (t) ? access_protected_node
++			 : access_public_node);
++		  temp_override<bool> ovr (consteval_block_member_p, true);
++		  tsubst_stmt (t, args, tf_warning_or_error, NULL_TREE);
++		}
+ 	      else if (TREE_CODE (t) != CONST_DECL)
+ 		{
+ 		  tree r;
+@@ -13424,6 +13452,8 @@ instantiate_class_template (tree type)
+     mark_used (x);
+ 
+   popclass ();
++  if (inject_p)
++    cp_end_class_instantiation_injection ();
+   pop_scope (pushed_scope);
+   maximum_field_alignment = saved_maximum_field_alignment;
+   maybe_pop_from_top_level (push_to_top);
+@@ -20486,6 +20516,8 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+     case STATIC_ASSERT:
+       {
+ 	tree condition, message;
++	bool member_p = consteval_block_member_p;
++	consteval_block_member_p = false;
+ 
+ 	++c_inhibit_evaluation_warnings;
+ 	condition = tsubst_expr (STATIC_ASSERT_CONDITION (t), args,
+@@ -20498,15 +20530,27 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 				PAREN_EXPR, TREE_TYPE (message), message);
+ 	--c_inhibit_evaluation_warnings;
+ 
+-	finish_static_assert (condition, message,
+-                              STATIC_ASSERT_SOURCE_LOCATION (t),
+-			      /*member_p=*/false, /*show_expr_p=*/true,
+-			      CONSTEVAL_BLOCK_P (t));
+-	/* M3: injection from a consteval block in a template is M6.  */
+-	if (CONSTEVAL_BLOCK_P (t) && cxx_take_pending_injections ())
+-	  sorry_at (STATIC_ASSERT_SOURCE_LOCATION (t),
+-		    "token injection from a %<consteval%> block in a "
+-		    "template");
++	{
++	  /* M6: immediate_injection parses during the evaluation.  */
++	  tree fn = NULL_TREE;
++	  if (CONSTEVAL_BLOCK_P (t))
++	    if (tree call = extract_call_expr (condition))
++	      if (call != error_mark_node)
++		fn = cp_get_callee_fndecl_nofold (call);
++	  temp_override<int> ovk (cp_inst_block_kind,
++				  fn ? 1 + member_p : 0);
++	  temp_override<tree> ovc (cp_inst_block_closure,
++				   fn ? DECL_CONTEXT (fn) : NULL_TREE);
++	  temp_override<tree> ova (cp_inst_block_args, args);
++	  finish_static_assert (condition, message,
++				STATIC_ASSERT_SOURCE_LOCATION (t),
++				/*member_p=*/false, /*show_expr_p=*/true,
++				CONSTEVAL_BLOCK_P (t));
++	}
++	/* M6: parse what the block queued, here in the instantiation.  */
++	if (CONSTEVAL_BLOCK_P (t))
++	  if (tree queue = cxx_take_pending_injections ())
++	    cp_inject_at_instantiation (queue, member_p, args);
+       }
+       break;
+ 
+diff --git a/gcc/cp/semantics.cc b/gcc/cp/semantics.cc
+index d900cf42ca6..693e06a162e 100644
+--- a/gcc/cp/semantics.cc
++++ b/gcc/cp/semantics.cc
+@@ -13780,9 +13780,17 @@ finish_static_assert (tree condition, tree message, location_t location,
+       CONSTEVAL_BLOCK_P (assertion) = consteval_block_p;
+ 
+       if (member_p)
+-        maybe_add_class_template_decl_list (current_class_type,
+-                                            assertion,
+-                                            /*friend_p=*/0);
++	{
++	  /* M6: tokens injected by the block at instantiation get the
++	     access in effect here.  */
++	  TREE_PRIVATE (assertion)
++	    = current_access_specifier == access_private_node;
++	  TREE_PROTECTED (assertion)
++	    = current_access_specifier == access_protected_node;
++	  maybe_add_class_template_decl_list (current_class_type,
++					      assertion,
++					      /*friend_p=*/0);
++	}
+       else
+         add_stmt (assertion);
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
+index af399eb718f..8bdd6c76179 100644
+--- a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
+@@ -33,4 +33,4 @@ int f() {
+ }
+ 
+ // From a class template (the block runs at instantiation, §2.1): milestone
+-// M6; see inject-template-sorry.C.
++// M6; see template-immediate.C.
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C b/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C
+deleted file mode 100644
+index 4b2041534ed..00000000000
+--- a/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C
++++ /dev/null
+@@ -1,38 +0,0 @@
+-// P4380R1 §2.1 — a consteval block in a template queues at instantiation: not implemented before milestone M6
+-// { dg-do compile { target c++26 } }
+-// { dg-additional-options "-freflection -ftoken-injection" }
+-
+-#include <meta>
+-
+-namespace N {}
+-
+-template <int I>
+-struct T {
+-  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
+-    queue_injection(^^N, ^^{ constexpr int \(std::meta::id("inst", I)) = \(I); });
+-  }
+-};
+-T<1> t1;
+-
+-template <class U>
+-struct M {
+-  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
+-    queue_injection(^^{ int member; });
+-  }
+-};
+-M<int> m;
+-
+-template <class U>
+-int f() {
+-  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
+-    queue_injection(^^{ int local = 1; });
+-  }
+-  return 0;
+-}
+-int i = f<int>();
+-
+-// A template that is never instantiated queues nothing.
+-template <class U>
+-struct Unused {
+-  consteval { queue_injection(^^{ this is never parsed }); }
+-};
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-basic.C b/gcc/testsuite/g++.dg/token-injection/template-basic.C
+new file mode 100644
+index 00000000000..b1ab1a8e71b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-basic.C
+@@ -0,0 +1,33 @@
++// M6 — a consteval block in a class template queues tokens: parsed as members of each specialization when it is instantiated
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++namespace lib { inline int twice(int x) { return 2 * x; } }
++template <class T> struct Box {
++  T value;
++  consteval {
++    std::meta::queue_injection(^^{
++      T get() const { return value; }
++      void set(T v) { value = v; }
++      int tw() const { return lib::twice(sz()); }
++      static constexpr int sz() { return sizeof(T); }
++    });
++  }
++};
++template <class T> struct Rec {
++  T a; T b;
++  consteval {
++    for (auto m : nonstatic_data_members_of(^^Rec, std::meta::access_context::unchecked()))
++      std::meta::queue_injection(^^{
++        auto \(std::meta::id("get_", identifier_of(m)))() const { return this->\(m); }
++      });
++  }
++};
++int main() {
++  Box<int> b; b.set(3);
++  Box<double> d; d.set(1.5);
++  Rec<long> r{4, 5};
++  if (d.get() != 1.5 || b.tw() != 8 || d.tw() != 16 || r.get_a() != 4 || r.get_b() != 5) __builtin_abort();
++  return b.get() != 3;
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-contexts.C b/gcc/testsuite/g++.dg/token-injection/template-contexts.C
+new file mode 100644
+index 00000000000..847b8d3a764
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-contexts.C
+@@ -0,0 +1,53 @@
++// M6 — injection at instantiation: access, nested classes, partial specializations, parameter kinds, member and lambda templates, late parsed parts
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <utility>
++// access: the block's position decides
++template <class T> class Acc {
++  T x = 1;
++public:
++  consteval { queue_injection(^^{ T pub() const { return x + priv(); } }); }
++private:
++  consteval { queue_injection(^^{ T priv() const { return 1; } }); }
++};
++int a1 = Acc<int>().pub();
++// nested class of a class template, member class template, both parameter levels by name
++template <class T> struct Out {
++  struct In { consteval { queue_injection(^^{ static constexpr int s = sizeof(T); }); } };
++  template <class U> struct Tm { consteval { queue_injection(^^{ static constexpr int s = sizeof(T) * 100 + sizeof(U); T t; U u; }); } };
++};
++static_assert(Out<char>::In::s == 1 && Out<short>::Tm<char>::s == 201);
++// partial specialization: its own parameters
++template <class T, int N> struct P { consteval { queue_injection(^^{ static constexpr int v = N; }); } };
++template <class Q, int M> struct P<Q*, M> { consteval { queue_injection(^^{ static constexpr int v = -M; using pointee = Q; }); } };
++static_assert(P<int, 3>::v == 3 && P<int*, 3>::v == -3);
++P<long*, 1>::pointee pl = 1L;
++// non-type and template template parameters
++template <auto V, template <class> class TT> struct NT { consteval { queue_injection(^^{ static constexpr auto v = V; using type = TT<int>; }); } };
++template <class> struct Id {};
++static_assert(NT<5, Id>::v == 5);
++NT<5, Id>::type idv;
++// member function template of a class template with a block
++template <class T> struct MF {
++  template <class U> static int f(U u) { consteval { queue_injection(^^{ T t = 1; U w = u; return t + w; }); } }
++};
++int mf = MF<int>::f(2L);
++// generic lambda in a function template
++template <class T> int gl(T t) {
++  auto l = [](auto u) { consteval { queue_injection(^^{ return u + 1; }); } };
++  return l(t);
++}
++int glv = gl(1);
++// dependent base, injected constructor, NSDMI, default argument, noexcept
++template <class B> struct D : B {
++  consteval { queue_injection(^^{
++    int extra = this->base_v + 1;
++    D() : B() {}
++    int h(int k = sizeof(B)) noexcept(noexcept(B())) { return k + extra + base_v; }
++  }); }
++};
++struct Base { int base_v = 5; };
++int dv = D<Base>().h();
++int main() {}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-enable-if-entity-token.C b/gcc/testsuite/g++.dg/token-injection/template-enable-if-entity-token.C
+new file mode 100644
+index 00000000000..7d1ae57d5b6
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-enable-if-entity-token.C
+@@ -0,0 +1,31 @@
++// P4380R1 §2 — enable_if with the type carried into the tokens as an interpolated reflection (example from P3294R2 §4.7)
++// `\(^^T)` is one token that IS the type, so nothing depends on template
++// parameters being in scope when the tokens are parsed.  This is the idiom
++// every P4380R1 example uses (§2.1 `\(r)`, §2.2 `formatter<\(ty)>`).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++template <bool B, class T = void>
++struct enable_if {
++  consteval {
++    if (B) {
++      queue_injection(^^{ using type = \(^^T); });
++    }
++  }
++};
++
++template <class T> concept has_type = requires { typename T::type; };
++
++static_assert(has_type<enable_if<true>>);
++static_assert(!has_type<enable_if<false, int>>);
++static_assert(std::is_same_v<enable_if<true>::type, void>);
++static_assert(std::is_same_v<enable_if<true, const int*>::type, const int*>);
++static_assert(std::is_same_v<enable_if<true, int&>::type, int&>);
++
++// SFINAE use.
++template <class T> constexpr typename enable_if<std::is_integral_v<T>, int>::type pick(T) { return 1; }
++template <class T> constexpr typename enable_if<!std::is_integral_v<T>, int>::type pick(T) { return 2; }
++static_assert(pick(1) == 1 && pick(1.0) == 2);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-enable-if.C b/gcc/testsuite/g++.dg/token-injection/template-enable-if.C
+new file mode 100644
+index 00000000000..efc60922a12
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-enable-if.C
+@@ -0,0 +1,37 @@
++// P4380R1 §2.1 — enable_if whose injected tokens name the template parameter directly (example from P3294R2 §4.7)
++// DECISION NEEDED: template parameters named by injected tokens.
++// P4380R1 has no example in which injected tokens name an enclosing template
++// parameter (types always travel as `\(info)` tokens, see
++// enable-if-entity-token.C) and states no rule.  Assumed here: tokens injected
++// while a specialization is instantiated are parsed in the scope of that
++// specialization, so `T` is found and denotes the template argument.  If this
++// cannot be made to work, mark the test xfail and keep the entity-token form
++// as the supported one.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++template <bool B, class T = void>
++struct enable_if {
++  consteval {
++    if (B) {
++      queue_injection(^^{ using type = T; });
++    }
++  }
++};
++
++template <class T> concept has_type = requires { typename T::type; };
++
++static_assert(has_type<enable_if<true>>);
++static_assert(has_type<enable_if<true, int>>);
++static_assert(!has_type<enable_if<false>>);
++static_assert(!has_type<enable_if<false, int>>);
++static_assert(std::is_same_v<enable_if<true>::type, void>);
++static_assert(std::is_same_v<enable_if<true, int&>::type, int&>);
++
++// SFINAE use.
++template <class T> constexpr typename enable_if<std::is_integral_v<T>, int>::type pick(T) { return 1; }
++template <class T> constexpr typename enable_if<!std::is_integral_v<T>, int>::type pick(T) { return 2; }
++static_assert(pick(1) == 1 && pick(1.0) == 2);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-exit-fwd-in-template.C b/gcc/testsuite/g++.dg/token-injection/template-exit-fwd-in-template.C
+new file mode 100644
+index 00000000000..e20fe4b773b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-exit-fwd-in-template.C
+@@ -0,0 +1,104 @@
++// P4380R1 §3.1, project form (raw-token macro) — M6 exit: `fwd!(x)` used inside templates; the expansion happens at the template definition and yields dependent code
++// PROJECT DESIGN (milestones-r1.md M4/M6): `fwd` is an ordinary consteval
++// function over std::meta::token_sequence (the paper's "untyped" fwd, §3.1).
++// Its argument is raw tokens, which never depend on template parameters, so
++// the invocation is expanded once, where the template is defined; the
++// resulting `static_cast<decltype(u)&&>(u)` is dependent and instantiates
++// like hand-written code.  The paper's typed form
++// (`template <class T> __macro fwd(T&& t)`, needing instantiation-time
++// expansion) is in not-planned/paper-macro-forms.C.  Outside templates:
++// m4/exit-fwd.C.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection -fproc-macro" }
++
++#include <meta>
++#include <type_traits>
++#include <utility>
++
++consteval auto fwd(std::meta::token_sequence, std::meta::token_sequence t) -> std::meta::token_sequence {
++    return ^^{ static_cast<decltype(\(t))&&>(\(t)) };
++}
++
++struct Probe {
++  constexpr int operator()(int&) const { return 1; }
++  constexpr int operator()(int&&) const { return 2; }
++  constexpr int operator()(const int&) const { return 3; }
++};
++
++// Function template: `u` has a dependent type.
++template <class U>
++constexpr int relay(U&& u) { return Probe()(fwd!(u)); }
++
++constexpr int probe_lvalue() { int v = 0; return relay(v); }
++constexpr int probe_const() { const int v = 0; return relay(v); }
++static_assert(probe_lvalue() == 1);
++static_assert(relay(0) == 2);
++static_assert(probe_const() == 3);
++
++// Generic lambda (an abbreviated function template).
++constexpr auto relay_lambda = [](auto&& u) { return Probe()(fwd!(u)); };
++constexpr int lambda_lvalue() { int v = 0; return relay_lambda(v); }
++static_assert(lambda_lvalue() == 1);
++static_assert(relay_lambda(0) == 2);
++
++// Member template of a class template: both levels are dependent.
++template <class Tag>
++struct Relay {
++  template <class U>
++  constexpr int operator()(U&& u) const { return Probe()(fwd!(u)); }
++};
++constexpr int member_lvalue() { int v = 0; return Relay<void>()(v); }
++static_assert(member_lvalue() == 1);
++static_assert(Relay<void>()(0) == 2);
++
++// Pack expansion over an invocation: the expansion
++// `static_cast<decltype(us)&&>(us)` contains the unexpanded pack and the
++// `...` that follows the invocation expands it.
++constexpr int count_rvalues() { return 0; }
++template <class U, class... Us>
++constexpr int count_rvalues(U&& u, Us&&... us) {
++  return (Probe()(fwd!(u)) == 2) + count_rvalues(fwd!(us)...);
++}
++constexpr int mixed() { int v = 0; return count_rvalues(v, 1, v, 2); }
++static_assert(mixed() == 2);
++
++// Move-only types go through.
++struct MoveOnly {
++  int v;
++  constexpr MoveOnly(int v) : v(v) {}
++  constexpr MoveOnly(MoveOnly&& o) : v(o.v) { o.v = -1; }
++};
++constexpr int take(MoveOnly m) { return m.v; }
++template <class U>
++constexpr int pass(U&& u) { return take(fwd!(u)); }
++static_assert(pass(MoveOnly(7)) == 7);
++
++// The result type, per specialization, from one expansion.
++template <class U>
++constexpr bool yields_rvalue(U&& u) {
++  return std::is_rvalue_reference_v<decltype(fwd!(u))>;
++}
++constexpr bool lvalue_case() { int v = 0; return yields_rvalue(v); }
++static_assert(!lvalue_case());
++static_assert(yields_rvalue(0));
++
++// The argument is tokens, so anything may be written, and it is pasted
++// twice: an argument with side effects inside decltype is fine (unevaluated)
++// but this is the author's care, not a language guarantee
++// (m5/raw-args-pitfalls.C).
++template <class U>
++constexpr int once(U u) { return Probe()(fwd!(++u)) + u; }   // ++u evaluated once: the other copy is in decltype
++static_assert(once(0) == 1 + 1);
++
++// §3.1's warning in this form: a macro that writes `T&&` by hand gets
++// whatever `T` means where the expansion lands — in a template that is the
++// template's own parameter if it happens to be called T, and an error or an
++// unrelated type otherwise.
++consteval auto wrong_fwd(std::meta::token_sequence, std::meta::token_sequence t) -> std::meta::token_sequence {
++    return ^^{ static_cast<T&&>(\(t)) };   // { dg-error "" }
++}
++template <class T>
++constexpr int lucky(T&& u) { return Probe()(wrong_fwd!(u)); }
++static_assert(lucky(0) == 2);
++template <class U>
++constexpr int unlucky(U&& u) { return Probe()(wrong_fwd!(u)); }   // { dg-message "in expansion of macro" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-exit-type-erasure.C b/gcc/testsuite/g++.dg/token-injection/template-exit-type-erasure.C
+new file mode 100644
+index 00000000000..45893c5c234
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-exit-type-erasure.C
+@@ -0,0 +1,246 @@
++// P4380R1 §2.1 — M6 exit: type erasure, DynRef<Interface> generated by consteval blocks in a class template
++// The paper's example as written.  Changes: `[[clang::lifetimebound]]`
++// dropped; output goes to a std::ostringstream that the test inspects instead
++// of std::cout.  Uses std::meta::list_builder and std::meta::id (M2).
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <concepts>
++#include <meta>
++#include <ostream>
++#include <sstream>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++#include <vector>
++
++using std::meta::id;
++
++consteval auto interface_functions_of(std::meta::info ty) -> std::vector<std::meta::info> {
++    auto v = members_of(ty, std::meta::access_context::current());
++    std::erase_if(v, [](std::meta::info m){
++        return not is_function(m) or is_special_member_function(m) or is_static_member(m);
++    });
++    return v;
++}
++
++consteval auto param_tokens(std::vector<std::meta::info> params,
++                            std::string_view  name_prefix = "")
++    -> std::meta::token_sequence
++{
++    auto result = std::meta::list_builder(^^{ , });
++    for (int k = 0; std::meta::info p : params) {
++        if (is_function_parameter(p)) p = type_of(p);
++        if (not name_prefix.empty()) {
++            result += ^^{ \(p) \(id(name_prefix, k++)) };
++        } else {
++            result += ^^{ \(p) };
++        }
++    }
++    return result;
++}
++
++consteval auto inject_Vtable(std::meta::info interface) -> void {
++    /// Injects e.g.
++    ///   struct VTable {
++    ///     auto (*f0)(void const*, std::ostream&);
++    ///   } const *vtable;
++    /// The function is named f0, not draw, in order to handle overloads
++    auto vtable_members = std::meta::list_builder();
++    for (int k = 0; std::meta::info mem : interface_functions_of(interface)) {
++        std::meta::info  r = return_type_of(mem);
++
++        auto params = std::meta::list_builder(^^{ , });
++        params += is_const(type_of(mem)) ? ^^{ void const* } : ^^{ void* };
++        params += param_tokens(parameters_of(mem));
++
++        vtable_members += ^^{
++            \(r) (*\(id("f", k++)))(\(params));
++        };
++    }
++
++    queue_injection(^^{
++        struct VTable {
++            \(vtable_members)
++        } const *vtable;
++    });
++}
++
++consteval auto inject_vtable_for(std::meta::info interface) -> void {
++    /// Injects e.g.
++    ///   template <class T>
++    ///   static inline constexpr VTable vtable_for = {
++    ///     +[](void const* obj, std::ostream& p0) {
++    ///       return static_cast<T const*>(obj)->draw(static_cast<std::ostream&>(p0));
++    ///     }
++    ///   };
++    auto inits = std::meta::list_builder(^^{ , });
++    for (std::meta::info mem : interface_functions_of(interface)) {
++        std::meta::info r = return_type_of(mem);
++        auto name = identifier_of(mem);
++
++        std::meta::list_builder params(^^{ , }), args(^^{ , });
++        params += is_const(type_of(mem)) ? ^^{ void const* obj } : ^^{ void* obj };
++        params += param_tokens(parameters_of(mem), "p");
++        std::meta::token_sequence cast_type = is_const(type_of(mem)) ? ^^{ T const* } : ^^{ T* };
++
++        for (int k = 0; std::meta::info _ : parameters_of(mem)) {
++            auto pN = id("p", k++);
++            args += ^^{ static_cast<decltype(\(pN))&&>(\(pN)) };
++        }
++
++        inits += ^^{
++            +[](\(params))-> \(r) {
++                return static_cast<\(cast_type)>(obj)->\(id(name))( \(args) );
++            }
++        };
++    }
++
++    queue_injection(^^{
++        template <class T>
++        static inline constexpr VTable vtable_for = {
++            \(inits)
++        };
++    });
++}
++
++consteval auto inject_interface(std::meta::info interface) -> void {
++    /// Injects e.g.
++    ///   auto draw(std::ostream& p0) const -> void {
++    ///       return vtable->f0(data, static_cast<std::ostream&>(p0));
++    ///   }
++    auto forwarders = std::meta::list_builder();
++    for (int idx = 0; std::meta::info mem : interface_functions_of(interface)) {
++        std::meta::info r = return_type_of(mem);
++        auto name = id(identifier_of(mem));
++        auto vtable_func = id("f", idx++);
++        auto param_list = parameters_of(mem);
++
++        std::meta::list_builder params(^^{ , }), args(^^{ , });
++        params += param_tokens(param_list, "p");
++        args += ^^{ data };
++        for (int k = 0; k < param_list.size(); ++k) {
++            auto pN = id("p", k);
++            args += ^^{ static_cast<decltype(\(pN))&&>(\(pN)) };
++        }
++        auto suffix = is_const(type_of(mem)) ? ^^{ const } : ^^{ };
++
++        forwarders += ^^{
++            auto \(name)(\(params)) \(suffix) -> \(r) {
++                return vtable->\(vtable_func)(\(args));
++            }
++        };
++    }
++
++    queue_injection(forwarders);
++}
++
++consteval auto inject_satisfies_for(std::meta::info interface) -> void {
++    /// Injects e.g.
++    ///   template <class T>
++    ///   static consteval auto satisfies_interface() -> bool {
++    ///       return requires {
++    ///           { std::declval<T const&>().draw(std::declval<std::ostream&>()) }
++    ///               -> std::convertible_to<void>;
++    ///       };
++    ///   }
++    auto constraints = std::meta::list_builder();
++    for (std::meta::info mem : interface_functions_of(interface)) {
++        auto obj_type = is_const(type_of(mem)) ? ^^{ T const } : ^^{ T };
++        auto args = std::meta::list_builder(^^{ , });
++        for (std::meta::info param : parameters_of(mem)) {
++            args += ^^{ std::declval<\(type_of(param))>() };
++        }
++
++        constraints += ^^{
++            { std::declval<\(obj_type)&>().\(id(identifier_of(mem)))(\(args)) }
++                -> std::convertible_to<\(return_type_of(mem))>;
++        };
++    }
++
++    queue_injection(^^{
++        template <class T>
++        static consteval auto satisfies_interface() -> bool {
++            return requires {
++                \(constraints)
++            };
++        }
++    });
++}
++
++// Fixed tokens, no interpolation.  They are injected rather than written in
++// the class because `vtable_for` and `satisfies_interface` do not exist when
++// the template is parsed (see template-late-name-lookup.C).
++consteval auto inject_erasing_ctor() -> void {
++    queue_injection(^^{
++        template <class T>
++            requires (!std::same_as<std::remove_cvref_t<T>, DynRef>)
++                 and (satisfies_interface<std::remove_reference_t<T>>())
++        DynRef(T&& t)
++            : data((void*)(&t))
++            , vtable(&vtable_for<std::remove_cvref_t<T>>)
++        {}
++    });
++}
++
++template<class Iface> class DynRef {
++    void *data;
++
++    consteval {
++        inject_Vtable(^^Iface);
++        inject_vtable_for(^^Iface);
++        inject_satisfies_for(^^Iface);
++    }
++
++public:
++    consteval {
++        inject_interface(^^Iface);
++        inject_erasing_ctor();
++    }
++
++    DynRef(DynRef&) = default;
++    DynRef(DynRef const&) = default;
++};
++
++// ------------------------- usage -------------------------
++
++struct Interface {
++    auto draw(std::ostream&) const -> void;
++};
++
++// We actually do validate that the types conform to the interface:
++// int isn't even a class type, Wrong::draw is non-const.
++struct Wrong { auto draw(std::ostream&) -> void; };
++static_assert(!std::constructible_from<DynRef<Interface>, int>);
++static_assert(!std::constructible_from<DynRef<Interface>, Wrong>);
++
++struct Constant {
++    auto draw(std::ostream& out) const -> void {
++        out << "Constant(" << 1 << ')';
++    }
++};
++
++struct Variable {
++    int i;
++    auto draw(std::ostream& out) const -> void {
++        out << "Variable(" << i << ')';
++    }
++};
++
++static_assert(std::constructible_from<DynRef<Interface>, Constant&>);
++static_assert(std::constructible_from<DynRef<Interface>, Variable const&>);
++
++int main() {
++    auto c = Constant();
++    auto v1 = Variable{10};
++    auto v2 = Variable{20};
++
++    auto stuff = std::vector<DynRef<Interface>>{c, v1, v2};
++    std::ostringstream out;
++    for (auto& d : stuff) {
++        out << "* ";
++        d.draw(out);
++        out << '\n';
++    }
++    if (out.str() != "* Constant(1)\n* Variable(10)\n* Variable(20)\n") __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-explicit-and-partial-spec.C b/gcc/testsuite/g++.dg/token-injection/template-explicit-and-partial-spec.C
+new file mode 100644
+index 00000000000..151434c1221
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-explicit-and-partial-spec.C
+@@ -0,0 +1,33 @@
++// P4380R1 §2.1 — each specialization runs its own consteval blocks: primary, partial and explicit
++// §2.1 says the injecting calls of a class template are not run until
++// instantiation and shows the injected members in the specialization only.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval void tag(int v) {
++  queue_injection(^^{ static constexpr int which = \(v); });
++}
++
++template <class T> struct X { consteval { tag(0); } };
++template <class T> struct X<T*> { consteval { tag(1); } };
++template <> struct X<void> { consteval { tag(2); } };     // not a template: M3 path
++
++static_assert(X<int>::which == 0);
++static_assert(X<int*>::which == 1);
++static_assert(X<void>::which == 2);
++
++// Instantiating twice (same arguments, different spelling) injects once.
++using A = X<long>;
++using B = X<signed long>;
++static_assert(&A::which == &B::which);
++
++// A template that is never instantiated never evaluates its block.
++template <class T> struct Never {
++  consteval { queue_injection(^^{ this would not parse }); }
++};
++
++// The primary template itself has no injected member: only specializations do.
++template <class T> concept has_which = requires { T::which; };
++static_assert(has_which<X<char>>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-function-template-block-inject.C b/gcc/testsuite/g++.dg/token-injection/template-function-template-block-inject.C
+new file mode 100644
+index 00000000000..ff7055aa341
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-function-template-block-inject.C
+@@ -0,0 +1,42 @@
++// P4380R1 §2.3 — block-scope injection when a function template is instantiated
++// DECISION NEEDED: block-scope injection inside a function template.
++// P4380R1 shows block-scope injection only in a non-template `main` (§2.3)
++// and says nothing about function templates.  Assumed here: a consteval block
++// that depends on a template parameter is evaluated, and its queue drained,
++// during instantiation, into the instantiated function body.  Names declared
++// by such an injection cannot be used by the template's own non-dependent
++// code, which was looked up at the definition (the same problem §2.1 notes for
++// class templates), so this test uses them only from other injected tokens
++// and through objects declared before the block.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++template <class T>
++int size_sum() {
++  int total = 0;
++  consteval {
++    queue_injection(^^{ \(^^T) injected{}; });
++    queue_injection(^^{ total += sizeof(injected); });
++    queue_injection(^^{ static_assert(sizeof(injected) == \(sizeof(T))); });
++  }
++  return total;
++}
++
++template <int N>
++int unrolled(int x) {
++  int acc = 0;
++  consteval {
++    for (int i = 0; i < N; ++i)
++      queue_injection(^^{ acc += x * \(i + 1); });
++  }
++  return acc;
++}
++
++int main() {
++  if (size_sum<char>() != 1) __builtin_abort();
++  if (size_sum<long long>() != sizeof(long long)) __builtin_abort();
++  if (unrolled<0>(5) != 0) __builtin_abort();
++  if (unrolled<3>(5) != 30) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-function-template-nondependent-block.C b/gcc/testsuite/g++.dg/token-injection/template-function-template-nondependent-block.C
+new file mode 100644
+index 00000000000..ebb8de0ef43
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-function-template-nondependent-block.C
+@@ -0,0 +1,24 @@
++// P4380R1 §2.3 — a consteval block inside a function template that depends on no template parameter
++// DECIDED (follows GCC): every consteval block written in a template is
++// evaluated once per instantiation, also when it depends on no template
++// parameter.  What it injects exists only in the instantiation, so the
++// template's own code cannot name it; code that needs the injected names
++// has to be injected too.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++template <class T>
++T scaled(T v) {
++  consteval { queue_injection(^^{ int factor = 3; }); }
++  consteval { queue_injection(^^{ return v * factor; }); }
++}
++int i = scaled(2);
++double d = scaled(1.5);
++
++template <class T>
++T scaled2(T v) {
++  consteval { queue_injection(^^{ int factor = 3; }); }
++  return v * factor;       // { dg-error "'factor' was not declared" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-immediate.C b/gcc/testsuite/g++.dg/token-injection/template-immediate.C
+new file mode 100644
+index 00000000000..411ae9d24f0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-immediate.C
+@@ -0,0 +1,35 @@
++// M6 — immediate_injection and the namespace form of queue_injection from consteval blocks in templates
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++namespace N {}
++template <class T> struct S {
++  T a;
++  consteval {
++    std::meta::immediate_injection(^^{ T twice() const { return a + a; } static constexpr int k = sizeof(T); });
++    // visible at once
++    for (auto m : members_of(^^S, std::meta::access_context::unchecked()))
++      if (has_identifier(m) && identifier_of(m) == "k")
++        std::meta::queue_injection(^^{ static constexpr int k2 = k * 2; });
++  }
++};
++template <class T> T f(T v) {
++  consteval { std::meta::immediate_injection(^^{ T w = v * 3; }); }
++  consteval { std::meta::immediate_injection(^^{ return w + 1; }); }
++}
++template <int I> struct NS {
++  consteval { queue_injection(^^N, ^^{ constexpr int \(std::meta::id("inst", I)) = \(I); }); }
++};
++NS<1> n1; NS<7> n7;
++template <class T> int g() {
++  consteval { queue_injection(^^N, ^^{ constexpr int \(std::meta::id("sz", sizeof(T))) = 1; }); }
++  return 0;
++}
++int gi = g<char>();
++static_assert(N::inst1 == 1 && N::inst7 == 7);
++int main() {
++  S<int> s{4};
++  if (s.twice() != 8 || S<char>::k != 1 || S<int>::k2 != 8) __builtin_abort();
++  if (f(2) != 7 || f(1.5) != 5.5) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-interp-dependent.C b/gcc/testsuite/g++.dg/token-injection/template-interp-dependent.C
+new file mode 100644
+index 00000000000..618aaa14c8d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-interp-dependent.C
+@@ -0,0 +1,38 @@
++// P4380R1 §2 — inside a template, interpolated expressions take part in substitution; plain tokens do not
++// P4380R1 does not say when a dependent interpolated expression is evaluated
++// (diff report §6 item 6).  The examples (§2.1 `inject_Vtable(^^Iface)`, §2.7
++// `members_of(^^std::vector<T>, ...)`) need "after substitution", which is
++// what this test checks.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++// Token sequence as a value, produced by a function template.
++template <int N>
++consteval std::meta::token_sequence numbered() { return ^^{ \(std::meta::id("v", N)) N }; }
++static_assert(numbered<1>() == ^^{ v1 N });      // the bare `N` stays the identifier N
++static_assert(numbered<7>() == ^^{ v7 N });
++static_assert(numbered<1>() != numbered<2>());
++
++template <class T>
++consteval std::meta::token_sequence type_tokens() { return ^^{ \(^^T) T }; }
++static_assert(type_tokens<int>() == type_tokens<int>());
++static_assert(type_tokens<int>() != type_tokens<long>());
++static_assert(type_tokens<int>().size() == 2);   // one entity token, one identifier
++
++// Injection driven by dependent values.
++template <class T, int N>
++struct Sized {
++  consteval {
++    queue_injection(^^{ static constexpr int size = \(static_cast<int>(sizeof(T))); });
++    queue_injection(^^{ using type = \(^^T); });
++    queue_injection(^^{ \(^^T) \(std::meta::id("arr", N))[\(N)]; });
++  }
++};
++static_assert(Sized<char, 3>::size == 1);
++static_assert(Sized<long, 3>::size == sizeof(long));
++static_assert(std::is_same_v<Sized<char, 3>::type, char>);
++static_assert(std::is_same_v<decltype(Sized<char, 3>::arr3), char[3]>);
++static_assert(std::is_same_v<decltype(Sized<int, 5>::arr5), int[5]>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-literal-in-template.C b/gcc/testsuite/g++.dg/token-injection/template-literal-in-template.C
+new file mode 100644
+index 00000000000..1953a123abe
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-literal-in-template.C
+@@ -0,0 +1,64 @@
++// P4380R1 §2 — token sequence literals written inside templates
++// The contents of a literal are only lexed, so nothing in them is dependent;
++// only interpolated expressions see template parameters.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <concepts>
++#include <meta>
++#include <string_view>
++
++// A literal in a template has the same type as anywhere else.
++template <class T>
++consteval auto plain() { return ^^{ T t = T(); }; }
++static_assert(std::same_as<decltype(plain<int>()), std::meta::token_sequence>);
++static_assert(plain<int>() == plain<long>());           // `T` is just an identifier
++static_assert(plain<int>() == ^^{ T t = T(); });
++static_assert(plain<int>().size() == 7);
++
++// Template parameters reach the tokens only through interpolation.
++template <class T, int N>
++consteval auto decl() { return ^^{ \(^^T) arr[\(N)]; }; }
++static_assert(decl<int, 3>() == decl<int, 3>());
++static_assert(decl<int, 3>() != decl<long, 3>());
++static_assert(decl<int, 3>() != decl<int, 4>());
++static_assert(decl<int, 3>().size() == 6);              // type, arr, [, value, ], ;
++
++// A variable template whose value is a token sequence.
++template <class T>
++constexpr auto member_decl = ^^{ \(^^T) value; };
++static_assert(member_decl<int> == member_decl<int>);
++static_assert(member_decl<int> != member_decl<char>);
++
++// Pack expansion inside an interpolation (§2: `\(e...)`, comma-delimited).
++template <class... Ts>
++consteval auto type_list() { return ^^{ \(^^Ts...) }; }
++static_assert(type_list<>() == ^^{ });
++static_assert(type_list<int>() == ^^{ \(^^int) });
++static_assert(type_list<int, char>() == ^^{ \(^^int), \(^^char) });
++static_assert(type_list<int, char, long>().size() == 5);
++
++template <class... Ts>
++consteval auto count_tokens() { return ^^{ \(sizeof...(Ts)) }; }
++static_assert(count_tokens<int, int>() == count_tokens<char, long>());
++
++// A literal in a template that is never instantiated is never looked at beyond lexing.
++template <class T>
++consteval auto garbage() { return ^^{ ) ] this is not C++ \(T::no_such_member) ( [ }; }
++
++// A literal in a member of a class template; injection from a function template.
++template <class T>
++struct Maker {
++  static consteval auto var(std::string_view name) {
++    return ^^{ inline constexpr \(^^T) \(std::meta::id(name)) = \(static_cast<int>(sizeof(T))); };
++  }
++};
++template <class T>
++consteval void add_var(std::string_view name) { queue_injection(Maker<T>::var(name)); }
++
++consteval {
++  add_var<char>("size_c");
++  add_var<long>("size_l");
++}
++static_assert(size_c == 1 && size_l == sizeof(long));
++static_assert(std::same_as<decltype(size_c), const char>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-macro-in-template.C b/gcc/testsuite/g++.dg/token-injection/template-macro-in-template.C
+new file mode 100644
+index 00000000000..5aa8bd20d7c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-macro-in-template.C
+@@ -0,0 +1,137 @@
++// P4380R1 §3, project form (raw-token macro) — a macro invocation inside a template is expanded once, at the template definition
++// PROJECT DESIGN (milestones-r1.md M6): arguments are raw tokens and do
++// not depend on template parameters, so `name!(...)` in a template is
++// expanded when the template is parsed.  (P4380R1 states no rule.)  The same
++// holds for the receiver form `t.name!(...)` even when `t` is type-dependent
++// (m7/receiver-in-template.C).  Only `macro_expr` calls (M8) wait for
++// instantiation (m8/dependent.C).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection -fproc-macro" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <vector>
++
++using seq = std::meta::token_sequence;
++
++// The expansion may produce dependent code; it is instantiated like
++// hand-written code.
++consteval auto size_of_type(seq, seq t) -> seq {
++    return ^^{ sizeof(\(t)) };
++}
++template <class T>
++constexpr auto size = size_of_type!(T);
++static_assert(size<char> == 1);
++static_assert(size<int> == sizeof(int));
++
++// Statement and declaration positions inside templates.
++consteval auto declare(seq, seq args) -> seq {
++    auto parts = std::meta::split_commas(args);
++    seq type = parts[0], name = parts[1];
++    return ^^{ \(type) \(name) {}; };
++}
++template <class T>
++struct Holder {
++    declare!(T, value);
++    constexpr T get() const {
++        declare!(T, local);
++        return value + local;
++    }
++};
++static_assert(Holder<int>{41}.value == 41);
++static_assert(Holder<int>{41}.get() == 41);
++static_assert(std::is_same_v<decltype(Holder<long>::value), long>);
++
++// The macro function runs once per invocation in the source, not once per
++// specialization: its result cannot differ between specializations.  The
++// name `T` it receives is one identifier token, whatever T is later.
++consteval auto count_tokens(seq, seq t) -> seq {
++    return ^^{ \(t.size()) };
++}
++template <class T>
++constexpr auto ntok = count_tokens!(T);
++static_assert(ntok<int> == 1);
++static_assert(ntok<unsigned long long> == 1);     // not 3: the macro saw `T`
++static_assert(count_tokens!(unsigned long long) == 3);
++
++// The macro cannot see template arguments.  Asking a question about T has
++// to be left in the expansion as dependent code.
++consteval auto is_int_wrong(seq, seq t) -> seq {
++    // Decides during expansion, from the spelling.
++    return t == ^^{ int } ? ^^{ true } : ^^{ false };
++}
++consteval auto is_int_right(seq, seq t) -> seq {
++    // Leaves the question to instantiation.
++    return ^^{ std::is_same_v<\(t), int> };
++}
++template <class T> constexpr bool wrong = is_int_wrong!(T);
++template <class T> constexpr bool right = is_int_right!(T);
++static_assert(!wrong<int>);                       // the token was `T`
++static_assert(right<int>);
++static_assert(!right<long>);
++
++// macro_expansion_context() sees the template, not a specialization.
++consteval auto in_function(seq, seq) -> seq {
++    return is_function(std::meta::macro_expansion_context()) ? ^^{ 1 } : ^^{ 0 };
++}
++template <class T>
++constexpr int ctx(T) { return in_function!(); }
++static_assert(ctx(0) == 1);
++
++// An error in the expansion is reported at the definition, even if the
++// template is never instantiated ...
++consteval auto broken(seq, seq) -> seq {
++    return ^^{ int int };   // { dg-error "" }
++}
++template <class T>
++void never_instantiated() {
++    broken!();                                    // { dg-message "in expansion of macro" }
++}
++
++// ... and so is an invocation that names no macro (ordinary lookup, done at
++// the definition because the arguments are tokens, never dependent).
++template <class T>
++void also_never() {
++    no_such_macro!(T);                            // { dg-error "" }
++}
++
++// But errors in the dependent code the expansion produced wait for
++// instantiation, as usual.
++consteval auto member_x(seq, seq obj) -> seq {
++    return ^^{ (\(obj)).x };   // { dg-error "request for member" }
++}
++template <class T>
++constexpr int get_x(T t) { return member_x!(t); }
++struct HasX { int x; };
++static_assert(get_x(HasX{7}) == 7);
++constexpr int bad = get_x(0);                     // { dg-message "required from here" }
++
++// Names in the expansion that are not dependent are looked up at the
++// definition, like any non-dependent name in a template (two-phase lookup).
++constexpr int helper(long) { return 1; }
++consteval auto call_helper(seq, seq) -> seq {
++    return ^^{ helper(0) };
++}
++template <class T>
++constexpr int uses_helper() { return call_helper!(); }
++constexpr int helper(int) { return 2; }           // declared after the template
++static_assert(uses_helper<void>() == 1);
++
++// Generic lambdas and member templates are templates too.
++constexpr auto lam = [](auto v) { return size_of_type!(decltype(v)); };
++static_assert(lam('c') == 1);
++
++// DECISION NEEDED: a macro whose callee is dependent — `T::m!(x)` in a template
++// A raw-token macro is found by ordinary name lookup at the definition;
++// `T::one` cannot be looked up there.  Assumed: an error at the definition
++// (it cannot be a `macro_expr` call either: those are selected from
++// declarations that lookup found, and none was found).
++struct Lib {
++    static consteval auto one(seq, seq) -> seq { return ^^{ 1 }; }
++};
++template <class T>
++constexpr int dependent_callee() { return T::one!(); }        // { dg-error "" }
++template <class T>
++constexpr int nondependent_callee() { return Lib::one!(); }
++static_assert(nondependent_callee<void>() == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-member-functions.C b/gcc/testsuite/g++.dg/token-injection/template-member-functions.C
+new file mode 100644
+index 00000000000..d96b06e3bdb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-member-functions.C
+@@ -0,0 +1,41 @@
++// P4380R1 §2.1 — member function definitions, nested classes and member templates injected into a class template
++// §2.1 injects a nested struct, a static variable template, a member template
++// and a constructor template into `DynRef<Iface>`.  A run test, so that
++// missing definitions are caught at link time.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval std::meta::token_sequence make_getter(std::string_view name, std::meta::info type) {
++  return ^^{
++    auto \(std::meta::id("get_", name))() const -> \(type) const& {
++      return \(std::meta::id("m_", name));
++    }
++  };
++}
++
++template <class T>
++struct Box {
++  T m_v;
++  consteval {
++    queue_injection(make_getter("v", ^^T));
++    queue_injection(^^{ struct Node { \(^^T) value; Node* next; }; });
++    queue_injection(^^{ static int count() { return \(static_cast<int>(sizeof(T))); } });
++    queue_injection(^^{ template <class U> auto plus(U u) const { return m_v + u; } });
++    queue_injection(^^{ template <class U> static constexpr int pair_size = sizeof(U) + \(static_cast<int>(sizeof(T))); });
++  }
++};
++
++int main() {
++  Box<int> bi{3};
++  Box<double> bd{1.5};
++  if (bi.get_v() != 3 || bd.get_v() != 1.5) __builtin_abort();
++  if (Box<int>::count() != sizeof(int)) __builtin_abort();
++  if (Box<char>::count() != 1) __builtin_abort();
++  Box<int>::Node n{7, nullptr};
++  if (n.value != 7) __builtin_abort();
++  if (bi.plus(0.5) != 3.5) __builtin_abort();
++  if (Box<char>::pair_size<char> != 2) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-member-templates.C b/gcc/testsuite/g++.dg/token-injection/template-member-templates.C
+new file mode 100644
+index 00000000000..b224ebfa1c8
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-member-templates.C
+@@ -0,0 +1,23 @@
++// M6 — member templates, nested classes and nested class templates injected into a class template specialization
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++template <class T>
++struct Box {
++  T m_v;
++  consteval {
++    queue_injection(^^{ template <class U> auto plus(U u) const { return m_v + u; } });
++    queue_injection(^^{ template <class U> static constexpr int pair_size = sizeof(U) + sizeof(T); });
++    queue_injection(^^{ struct Node { T value; Node* next; int f() { return sizeof(Box) + sizeof(T); } }; });
++    queue_injection(^^{ template <class U> struct In { U u; T t; int g() { return sizeof(U) + sizeof(T); } }; });
++  }
++};
++int main() {
++  Box<int> bi{3};
++  Box<int>::Node n{7, nullptr};
++  Box<int>::In<char> in;
++  if (in.g() != 5 || n.f() != 8) __builtin_abort();
++  if (Box<char>::pair_size<char> != 2) __builtin_abort();
++  if (bi.plus(0.5) != 3.5) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-neg.C b/gcc/testsuite/g++.dg/token-injection/template-neg.C
+new file mode 100644
+index 00000000000..b772803484c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-neg.C
+@@ -0,0 +1,51 @@
++// M6 — injection at instantiation: what does not work, and that errors carry both the instantiation and the injection context
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// The block's access applies to what it injects.
++template <class T> class Acc {
++  consteval { queue_injection(^^{ T priv() const { return 1; } }); }	// { dg-message "declared private here" }
++public:
++  consteval { queue_injection(^^{ T pub() const { return priv(); } }); }
++};
++int a1 = Acc<int>().pub();
++int a2 = Acc<int>().priv();	// { dg-error "is private within this context" }
++
++// Template parameter packs and function parameter packs are not visible by
++// name in injected tokens.
++template <class... Ts> struct Pk {
++  consteval { queue_injection(^^{ static constexpr int n = sizeof...(Ts); }); }	// { dg-error "'Ts' has not been declared" }
++  // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++};
++int pk = Pk<int, char>::n;	// { dg-message "required from here" }
++
++template <class... Ts> int fp(Ts... ts) {
++  consteval { queue_injection(^^{ return (ts + ...); }); }	// { dg-error "" }
++  // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++}
++int fpv = fp(1, 2);
++
++// An injected statement does not know that the block is in a loop.
++template <class T> int lp(T n) {
++  for (;;) { consteval { queue_injection(^^{ break; }); } }	// { dg-error "break statement not within loop or switch" }
++  // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++  return 0;
++}
++int lpv = lp(1);
++
++// Ill-formed tokens are a hard error of the instantiation.
++template <class T> struct Bad {
++  consteval { queue_injection(^^{ typename T::type m; }); }	// { dg-error "is not a class, namespace, or enumeration" }
++  // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++};
++Bad<int> bad;
++struct HasType { using type = int; };
++Bad<HasType> good;
++
++// A template that is never instantiated queues nothing.
++template <class U>
++struct Unused {
++  consteval { queue_injection(^^{ this is never parsed }); }
++};
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-property-template.C b/gcc/testsuite/g++.dg/token-injection/template-property-template.C
+new file mode 100644
+index 00000000000..3e0a0675a6f
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-property-template.C
+@@ -0,0 +1,44 @@
++// P4380R1 §2.1 — a property helper (member, getter, setter) used from a class template (example from P3294R2 §4.7)
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval auto property(std::meta::info type, std::string_view name) -> void {
++  auto member = std::meta::id("m_", name);
++
++  queue_injection(^^{ \(type) \(member); });
++
++  queue_injection(^^{
++    auto \(std::meta::id("get_", name))() -> \(type) const& {
++      return \(member);
++    }
++  });
++
++  queue_injection(^^{
++    auto \(std::meta::id("set_", name))(\(type) const& x) -> void {
++      \(member) = x;
++    }
++  });
++}
++
++template <class K, class V>
++struct Entry {
++  consteval {
++    property(^^K, "key");
++    property(^^V, "value");
++  }
++};
++
++int main() {
++  Entry<int, double> e;
++  e.set_key(1);
++  e.set_value(2.5);
++  if (e.get_key() != 1 || e.get_value() != 2.5) __builtin_abort();
++
++  Entry<char, Entry<int, int>> nested;
++  nested.set_key('k');
++  nested.m_value.set_value(9);
++  if (nested.get_value().m_value != 9) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-template-late-name-lookup.C b/gcc/testsuite/g++.dg/token-injection/template-template-late-name-lookup.C
+new file mode 100644
+index 00000000000..cbcedb6153b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-template-late-name-lookup.C
+@@ -0,0 +1,43 @@
++// P4380R1 §2.1 — names injected at instantiation are invisible to the template's own non-dependent code
++// §2.1 describes this and leaves it open ("For now, we simply note this
++// problem"): lookup during the initial parse of the template cannot find a
++// member that a consteval block will only inject at instantiation.  The
++// paper's workaround is to inject the using code too, as fixed tokens.
++// Nothing here is a project decision: both halves follow from two-phase lookup.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval void inject_helpers(std::meta::info t) {
++  queue_injection(^^{ static constexpr int helper() { return \(static_cast<int>(size_of(t))); } });
++  queue_injection(^^{ template <class U> static constexpr int vt = sizeof(U) + helper(); });
++}
++
++// The workaround: the code that names the injected members is injected as well.
++consteval void inject_user() {
++  queue_injection(^^{ constexpr int use() const { return helper() + vt<char>; } });
++}
++
++template <class T>
++struct Late {
++  consteval { inject_helpers(^^T); }      // depends on T: runs at instantiation
++  consteval { inject_user(); }
++
++  // Not tested: `this->helper()` / `Late::helper()`.  They name a member of
++  // the current instantiation that does not exist at the definition and the
++  // class has no dependent base, which [temp.dep.type] makes ill-formed, no
++  // diagnostic required.
++};
++
++static_assert(Late<char>().use() == 1 + 2);
++static_assert(Late<int>().use() == sizeof(int) + 1 + sizeof(int));
++
++// Written directly, the same names are not found when the template is parsed.
++template <class T>
++struct Direct {
++  consteval { inject_helpers(^^T); }
++
++  constexpr int a() const { return helper(); }     // { dg-error "" }
++  constexpr int b() const { return vt<char>; }     // { dg-error "" }
++};
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-tuple-late-instantiation.C b/gcc/testsuite/g++.dg/token-injection/template-tuple-late-instantiation.C
+new file mode 100644
+index 00000000000..7462b0caac1
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-tuple-late-instantiation.C
+@@ -0,0 +1,30 @@
++// P4380R1 §2.1 — a class template first instantiated after the translation unit has been parsed still gets its injection
++// No parser is active when `Tuple<short, long>` is instantiated: injection
++// must not depend on one.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <cstddef>
++#include <meta>
++
++template <class... Ts>
++struct Tuple {
++  consteval {
++    std::meta::info types[] = {^^Ts...};
++    for (std::size_t i = 0; i != sizeof...(Ts); ++i) {
++      queue_injection(^^{ \(types[i]) \(std::meta::id("_", i)); });
++    }
++  }
++};
++
++// Tuple<T, long> is only named in a dependent context; the body of use<short>
++// is instantiated at the end of the translation unit.
++template <class T>
++long use(T v) {
++  Tuple<T, long> t{v, 40};
++  return t._0 + t._1;
++}
++
++int main() {
++  if (use<short>(2) != 42) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-tuple.C b/gcc/testsuite/g++.dg/token-injection/template-tuple.C
+new file mode 100644
+index 00000000000..a97faf0bdcc
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-tuple.C
+@@ -0,0 +1,44 @@
++// P4380R1 §2.1 — Tuple<Ts...>: storage injected into a class template (example from P3294R2 §4.7)
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <cstddef>
++#include <meta>
++#include <type_traits>
++#include <vector>
++
++template <class... Ts>
++struct Tuple {
++  consteval {
++    // A vector, not the P3294R2 array: `info types[] = {^^Ts...}` has zero
++    // length for Tuple<>.
++    std::vector<std::meta::info> types = {^^Ts...};
++    for (std::size_t i = 0; i != types.size(); ++i) {
++      queue_injection(^^{ [[no_unique_address]] \(types[i]) \(std::meta::id("_", i)); });
++    }
++  }
++};
++
++struct Empty {};
++
++static_assert(std::is_same_v<decltype(Tuple<int, char>::_0), int>);
++static_assert(std::is_same_v<decltype(Tuple<int, char>::_1), char>);
++static_assert(std::is_same_v<decltype(Tuple<double>::_0), double>);
++static_assert(std::is_same_v<decltype(Tuple<int&, const char*>::_0), int&>);
++static_assert(sizeof(Tuple<int, Empty>) == sizeof(int));
++static_assert(nonstatic_data_members_of(^^Tuple<int, char, long>,
++                                        std::meta::access_context::unchecked()).size() == 3);
++static_assert(nonstatic_data_members_of(^^Tuple<>,
++                                        std::meta::access_context::unchecked()).empty());
++
++constexpr Tuple<int, char, double> ct{1, 'x', 2.5};
++static_assert(ct._0 == 1 && ct._1 == 'x' && ct._2 == 2.5);
++
++// Nested: an injected member whose type is itself an injected-into specialization.
++static_assert(std::is_same_v<decltype(Tuple<Tuple<int>, int>::_0), Tuple<int>>);
++
++int main() {
++  Tuple<int, long> t{1, 2};
++  t._0 += 41;
++  if (t._0 != 42 || t._1 != 2) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-variant-switch-concrete.C b/gcc/testsuite/g++.dg/token-injection/template-variant-switch-concrete.C
+new file mode 100755
+index 00000000000..9ac3450e8c1
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-variant-switch-concrete.C
+@@ -0,0 +1,32 @@
++// A switch over the alternatives of a concrete std::variant, generated by a
++// consteval block in a non-template function.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string>
++#include <variant>
++
++using V = std::variant<int, double, std::string>;
++
++struct F {
++  std::string operator()(int i) const { return "int:" + std::to_string(i); }
++  std::string operator()(double d) const { return d == 1.5 ? "double:1.5" : "double"; }
++  std::string operator()(const std::string& s) const { return "string:" + s; }
++};
++
++auto visit_v(F f, V& v) -> std::string {
++  consteval {
++    std::meta::token_sequence cases = ^^{ };
++    for (std::size_t i = 0; i < std::variant_size_v<V>; ++i)
++      cases += ^^{ case \(i): return f(std::get<\(i)>(v)); };
++    std::meta::queue_injection(^^{ switch (v.index()) { \(cases) default: __builtin_unreachable(); } });
++  }
++}
++
++int main() {
++  V a = 7, b = 1.5, c = std::string("x");
++  if (visit_v(F(), a) != "int:7") __builtin_abort();
++  if (visit_v(F(), b) != "double:1.5") __builtin_abort();
++  if (visit_v(F(), c) != "string:x") __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/template-variant-switch-template.C b/gcc/testsuite/g++.dg/token-injection/template-variant-switch-template.C
+new file mode 100755
+index 00000000000..f3b456147dd
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/template-variant-switch-template.C
+@@ -0,0 +1,76 @@
++// A switch over the alternatives of any std::variant, generated when the
++// function template is instantiated: block-scope injection at instantiation.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string>
++#include <utility>
++#include <variant>
++
++template<class F, class V>
++constexpr decltype(auto) visit1(F&& f, V&& v) {
++  consteval {
++    std::meta::token_sequence cases = ^^{ };
++    for (std::size_t i = 0; i < std::variant_size_v<std::remove_cvref_t<V>>; ++i)
++      cases += ^^{ case \(i): return std::forward<F>(f)(std::get<\(i)>(std::forward<V>(v))); };
++    std::meta::queue_injection(^^{ switch (v.index()) { \(cases) default: std::unreachable(); } });
++  }
++}
++
++struct Name {
++  constexpr int operator()(int) const { return 1; }
++  constexpr int operator()(double) const { return 2; }
++  constexpr int operator()(const char*) const { return 3; }
++};
++
++// Which value category reaches the functor.
++struct Cat {
++  constexpr int operator()(int&) const { return 10; }
++  constexpr int operator()(const int&) const { return 20; }
++  constexpr int operator()(int&&) const { return 30; }
++};
++
++using V1 = std::variant<int>;
++using V3 = std::variant<int, double, const char*>;
++
++static_assert(visit1(Name(), V3(1)) == 1);
++static_assert(visit1(Name(), V3(1.0)) == 2);
++static_assert(visit1(Name(), V3("s")) == 3);
++static_assert(visit1(Cat(), V1(1)) == 30);
++constexpr V1 cv1 = 5;
++static_assert(visit1(Cat(), cv1) == 20);
++static_assert(visit1([](int i) { return i + 1; }, cv1) == 6);
++
++// decltype(auto): a reference comes back as a reference.
++struct Ref { constexpr int& operator()(int& i) const { return i; } };
++V1 gv = 3;
++static_assert(std::same_as<decltype(visit1(Ref(), gv)), int&>);
++static_assert(std::same_as<decltype(visit1(Name(), gv)), int>);
++
++template <int N> struct Alt { int v = N; };
++template <class... Ts> struct Sum : Ts... { using Ts::operator()...; };
++#define A4(n) Alt<n>, Alt<n + 1>, Alt<n + 2>, Alt<n + 3>
++#define A20(n) A4(n), A4(n + 4), A4(n + 8), A4(n + 12), A4(n + 16)
++using V40 = std::variant<A20(0), A20(20)>;
++struct Get { template <int N> constexpr int operator()(const Alt<N>& a) const { return a.v * 2; } };
++static_assert(visit1(Get(), V40(Alt<39>())) == 78);
++static_assert(visit1(Get(), V40(Alt<0>())) == 0);
++
++int main() {
++  V3 a = 7, b = 1.5, c = "x";
++  if (visit1(Name(), a) != 1 || visit1(Name(), b) != 2 || visit1(Name(), c) != 3)
++    __builtin_abort();
++  V1 m = 1;
++  const V1 k = 1;
++  if (visit1(Cat(), m) != 10 || visit1(Cat(), k) != 20 || visit1(Cat(), std::move(m)) != 30)
++    __builtin_abort();
++  visit1(Ref(), m) = 9;
++  if (std::get<0>(m) != 9) __builtin_abort();
++  for (int i = 0; i < 40; i += 13) {
++    V40 v = i == 0 ? V40(Alt<0>()) : i == 13 ? V40(Alt<13>()) : i == 26 ? V40(Alt<26>()) : V40(Alt<39>());
++    if (visit1(Get(), v) != 2 * i) __builtin_abort();
++  }
++  std::string s = visit1([](auto&& x) { return std::string(sizeof(x), 'a'); }, V3(1.0));
++  if (s.size() != sizeof(double)) __builtin_abort();
++}

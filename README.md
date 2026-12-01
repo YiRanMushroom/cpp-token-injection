@@ -46,7 +46,7 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 | M5 | Builtin helpers `split_commas`, `source_text_of`, `macro_expansion_context` | `-fproc-macro` | merged, verified |
 | M7 | Receiver form `expr.name!(...)` | `-fproc-macro` | merged, verified; lookup order being reworked (members first, `expr.ns::name!()`) |
 | M8 | Expression macros selected by overload resolution (`macro_expr`), operator form, `name<targs>!(...)` | `-fproc-macro` | merged, verified |
-| M6 | Injection inside templates, parsed at instantiation | `-ftoken-injection` | on a branch; basic cases pass in the implementer's run, not yet rerun |
+| M6 | Injection inside templates, parsed at instantiation | `-ftoken-injection` | on a branch, verified (basic cases; packs, SFINAE and visibility rules open) |
 | M10 | Declaration cloning (`declaration_of`, `forwarding_call_for`, ...) | `-ftoken-injection` | on a branch, verified |
 | X1 | Token reflections: default arguments, default member initializers, function bodies, class definitions | `-ftoken-reflections` | on a branch, verified |
 | X5 | Splicing constructors and destructors: `[:ctor:](args)`, `obj.[:dtor:]()` | `-fsplice-ctor-dtor` | on a branch, verified |
