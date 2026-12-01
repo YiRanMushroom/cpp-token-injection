@@ -131,5 +131,6 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 用户：`expr.macro!` 视为 `expr.macro!()`，先按 `expr.macro!()` 匹配，找不到再是 `expr.macro!`。动机：模仿 Rust，`auto r = result.await!.unwrap_or_ret!();`。
 - 实现解释（主会话）：`expr.name!` 后面不是 `(`/`[`/`{` 时，按空参数的接收者调用查找（只匹配宏、宏成员优先、依赖时推迟、拼接）；找不到任何宏时，若对象的类有名为 `name` 的静态 constexpr `token_sequence` 成员，就把它的 token 拼在 `name!` 的位置（`obj.getter!` → `obj.get()`）。不带接收者的 `name!`：找到宏函数就是 `name!()`，找到 token sequence 变量就是原来的拼接。
-- `x.name! != y`：词法分析得到 `!=`，仍是普通比较。
+- `!` 与 `=` 的空格：`x.name! != y`（`!` 后有空格）是不带括号的宏调用再比较；`x.name!= y`（`!` 紧贴 `=`）词法分析为 `!=`，是普通比较；`x.name! = y` 是宏调用再赋值。
+- 协程示例用两个宏（用户：宏不可能知道该 return 还是 co_return）：`unwrap_or_ret!()` 与 `unwrap_or_co_return!()`；`auto r = result.await!.unwrap_or_co_return!();`。
 - `1.plus!(2)` 不支持（`1.plus` 被词法分析成一个 pp-number），用户接受：写 `(1).plus!(2)` 或 `1 .plus!(2)`。
