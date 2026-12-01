@@ -134,3 +134,8 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - `!` 与 `=` 的空格：`x.name! != y`（`!` 后有空格）是不带括号的宏调用再比较；`x.name!= y`（`!` 紧贴 `=`）词法分析为 `!=`，是普通比较；`x.name! = y` 是宏调用再赋值。
 - 协程示例用两个宏（用户：宏不可能知道该 return 还是 co_return）：`unwrap_or_return!()` 与 `unwrap_or_co_return!()`；`auto r = result.await!.unwrap_or_co_return!();`。
 - `1.plus!(2)` 不支持（`1.plus` 被词法分析成一个 pp-number），用户接受：写 `(1).plus!(2)` 或 `1 .plus!(2)`。
+
+## 2026-12-02 X2 完成后的决定
+
+- X2 `class(metafn)` 非模板与模板版本已实现（分支 x2-metaclass）。类模板的原型是每次实例化时带着绑定的模板参数把类体重新解析一遍（与 M6 相同），不是隐藏模板的真正实例化；原型类体到实例化才检查，`template_of(proto)` 报错。
+- 原型放进保留的隐藏作用域（用户提议）：命名空间作用域的类放在 `ns::__details_metafunction_generated::__N::Name`（内部链接，每个原型一个编号子命名空间）；类内的类用保留名字的隐藏嵌套类作外壳。原型的标识符不变（元函数靠 `identifier_of(proto)` 写构造函数等）。名字查找和 `members_of` 都看不到这些作用域。解决原型与真实类名字修饰相同的问题。
