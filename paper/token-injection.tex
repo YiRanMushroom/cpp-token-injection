@@ -202,10 +202,22 @@ constexpr auto ts = ^^{ int \(name)() const { return x << \(width); } };
   that denotes that entity wherever the sequence is later parsed.
 \end{itemize}
 
-The last two are the important design point of the model: they are tokens
-that cannot be written in source. An entity token for a type is that type
-regardless of what its name would find at the injection point. This is the
-only hygiene mechanism the model has (Section~\ref{sec:hygiene}).
+The last two are the important design point of the model: they cannot be
+written in source. An entity token for a type is that type regardless of what
+its name would find at the injection point. This is the only hygiene
+mechanism the model has (Section~\ref{sec:hygiene}).
+
+Strictly, then, a token sequence is not a sequence of tokens but of tokens
+and \emph{bound elements}: entity tokens, value tokens, and (since the parse
+cache of Section~\ref{sec:cache}) whole parsed expressions. A bound element
+carries a meaning instead of, or in addition to, a spelling. It can only be
+produced by interpolation, never from text; queries report entity and value
+tokens with their own token kinds, and a cached expression behaves like the
+tokens it was parsed from until it is pasted whole. This is not unusual:
+Rust's tokens carry spans that decide in which context a name resolves, and
+Racket's macros operate on syntax objects that carry their lexical context.
+Our sequences sit between the two: ordinary tokens have only a spelling,
+interpolated ones carry a complete binding.
 
 We also accept \lstinline|${e}| and \lstinline|$name| as alternative
 spellings of interpolation, and interpolation of a pack of sequences.
@@ -223,7 +235,19 @@ std::meta::id("get_", name)     // one identifier token from concatenated parts
 std::meta::str_lit("text")      // one string literal token
 std::meta::tokenize("a + b")    // lex a string at compile time
 std::meta::stringize(ts)        // back to text, for diagnostics
+std::meta::source_text_of(ts)   // the source text as written
 \end{lstlisting}
+
+\noindent Turning a sequence back into text is lossy, because a bound element
+has no spelling that means the same thing in every context. A fully qualified
+name does not work for a local class or a closure type, cannot follow a
+member access (\code{obj.::ns::C::x} is ill-formed), is not enough in a
+dependent context, and does not exist for reflections such as base
+relationships. We therefore make the result of \code{stringize}
+implementation-defined: it is text for humans and diagnostics. Our
+implementation prints entity tokens as fully qualified names. When the text as
+written is wanted, \code{source\_text\_of} returns it for a sequence that is one
+piece of source text, such as the arguments of a macro.
 
 \code{tokenize} answers a question that came up in discussion: a single
 unbalanced bracket cannot be written in a literal, because literals are
@@ -1112,6 +1136,21 @@ expression more than once, or speculatively, must not repeat the effect. We
 found GCC evaluating some calls three times (for warnings and folding) and had
 to suppress speculative evaluation where effects occur. A specification would
 need to say when such effects happen and how often.
+
+\subsection{Sequences that are not only tokens}
+
+The model is called token sequences, but entity tokens, value tokens and
+cached expressions are not tokens in the lexical sense. They are what makes
+the model work: without entity tokens a generated type would be inserted by
+name and could be captured by whatever that name finds at the injection
+point. But they make the model harder to explain, they cannot round-trip
+through text (\code{tokenize(stringize(ts))} turns every bound element back
+into a name), and a macro author has to know which parts of a sequence are
+which. Going further in the same direction, as Racket does, would give every
+identifier written in a macro's literal the context of the macro's
+definition, and with it complete hygiene. That would move our macros away
+from the C model the first author wants to imitate, and we have not tried it;
+we record it as the direction a standardized facility might need to take.
 
 \subsection{Native calls}
 
