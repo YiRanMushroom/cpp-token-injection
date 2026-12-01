@@ -234,8 +234,8 @@ build single tokens:
 std::meta::id("get_", name)     // one identifier token from concatenated parts
 std::meta::str_lit("text")      // one string literal token
 std::meta::tokenize("a + b")    // lex a string at compile time
-std::meta::stringize(ts)        // back to text, for diagnostics
 std::meta::source_text_of(ts)   // the source text as written
+std::meta::display_string_of(ts) // a description, for debugging
 \end{lstlisting}
 
 \noindent Turning a sequence back into text is lossy, because a bound element
@@ -243,13 +243,16 @@ has no spelling that means the same thing in every context. A fully qualified
 name does not work for a local class or a closure type, cannot follow a
 member access (\code{obj.::ns::C::x} is ill-formed), is not enough in a
 dependent context, and does not exist for reflections such as base
-relationships. We therefore make the result of \code{stringize}
-implementation-defined: it is text for humans and diagnostics. Our
-implementation prints entity tokens as fully qualified names. When the text as
-written is wanted, \code{source\_text\_of} returns it for a sequence that is one
-piece of source text, such as the arguments of a macro, and throws for a
-sequence that was assembled. Since the main use of the facility is to
-transform code the user wrote, we expect the second case to be rare.
+relationships. We found no rule that would make a general conversion safe to
+parse again, so there is none. \code{source\_text\_of} returns the text as
+written for a sequence that is one piece of source text, such as the
+arguments of a macro, and throws for a sequence that was assembled; since the
+main use of the facility is to transform code the user wrote, we expect the
+second case to be rare. \code{display\_string\_of}, P2996's function for
+human-readable descriptions, gets an overload for token sequences: it writes
+entity tokens as \lstinline|^^| followed by a name and value tokens as
+literals, and makes no promise that the result can be parsed again. An
+earlier \code{stringize} that tried to be both was removed.
 
 \code{tokenize} answers a question that came up in discussion: a single
 unbalanced bracket cannot be written in a literal, because literals are
@@ -1146,9 +1149,9 @@ cached expressions are not tokens in the lexical sense. They are what makes
 the model work: without entity tokens a generated type would be inserted by
 name and could be captured by whatever that name finds at the injection
 point. But they make the model harder to explain, they cannot round-trip
-through text (\code{tokenize(stringize(ts))} turns every bound element back
-into a name), and a macro author has to know which parts of a sequence are
-which. Going further in the same direction, as Racket does, would give every
+through text (which is why the library offers no general conversion to text
+that could be parsed again), and a macro author has to know which parts of a
+sequence are which. Going further in the same direction, as Racket does, would give every
 identifier written in a macro's literal the context of the macro's
 definition, and with it complete hygiene. That would move our macros away
 from the C model the first author wants to imitate, and we have not tried it;
