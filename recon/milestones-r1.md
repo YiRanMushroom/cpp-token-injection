@@ -154,4 +154,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - `stringize` 打印实体 token 用完全限定名（`::geo::Point`），去掉 `^^`（用户）。实现决定：内置类型照写（`int`），别名保留别名，浮点数用最短可读回写法；`native_call` 的参数文本随之改变。
 - token sequence 中的实体 token、值 token、解析缓存不是普通 token（用户指出）。主会话建议：在模型与论文中正式称为“token 与绑定元素的序列”；绑定元素只能经插值产生，转文本有损；参照 Rust span 与 Racket 语法对象；完整卫生作为方向写进论文，不现在做。
 - 用户补充（12-02）：`stringize` 的结果由实现定义（完全限定名在局部类、闭包类型、成员访问之后、依赖语境等处不适用）；要原样写法用 `source_text_of`。本实现打印完全限定名。`source_text_of` 对拼出来的序列抛 `std::meta::exception`（用户：主要是对用户代码做转换，这种情况不多）。论文按“token 与绑定元素的序列”改写（用户同意）。
-- 用户最终决定（12-02）：去掉 `stringize`；`source_text_of` 只对源码连续一段返回原样文本，拼出来的抛异常；新增 `display_string_of(token_sequence)` / `display_string_of(token)` 作调试信息，沿用原来带 `^^` 的写法，不保证可重新解析。理由：没有办法让通用的转文本结果安全地重新解析。实现决定（主会话）：`native_call` 的参数文本用 `display_string_of` 的格式（与改动前行为相同）。取代本节前面关于 stringize 用完全限定名、由实现定义的决定。
+- 用户最终决定（12-02）：去掉 `stringize`；`source_text_of` 只对源码连续一段返回原样文本，拼出来的抛异常；新增 `display_string_of(token_sequence)` / `display_string_of(token)` 作调试信息，沿用原来带 `^^` 的写法，不保证可重新解析。理由：没有办法让通用的转文本结果安全地重新解析。`native_call` 的参数用 `source_text_of`（用户）：必须是源码连续一段，不允许插值或拼接，否则报错；CMake 示例要改，不能再用预处理宏传路径。取代本节前面关于 stringize 用完全限定名、由实现定义的决定。

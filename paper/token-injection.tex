@@ -818,10 +818,10 @@ in another translation unit that the build system compiles into a shared
 library for the host and names on the compiler's command line
 (\code{-fnative-macro-lib=}); the compiler loads the library and calls the
 function. Inside, the semantics are those of run time; at the call site the
-call is a constant expression. The boundary is text: the argument tokens are
-passed as their spelling and the returned text is lexed into a token
-sequence. Entity tokens therefore do not cross, and the native side cannot
-reflect. A CMake helper, \code{target\_native\_macros}, builds the library
+call is a constant expression. The boundary is text: the argument must be one
+piece of source text, passed as written (no interpolation), and the returned
+text is lexed into a token sequence. Nothing bound crosses the boundary, and
+the native side cannot reflect. A CMake helper, \code{target\_native\_macros}, builds the library
 and passes it to the compilations that use it. It works on Linux and Windows
 hosts; on Windows the macro DLL must be built by MinGW, because lookup uses
 the Itanium mangled name and the libstdc++ layout of \code{string\_view}.
