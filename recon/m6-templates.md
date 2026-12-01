@@ -62,3 +62,10 @@ Explicit specializations are not templates and take the M3 path. Not tested: mod
 ## 5. Numbers
 
 See the final report of the session for the test counts of the run that verified this state. Compile time, `-O0` checking compiler, a 40-alternative variant visited from three functions (machine was busy with other builds; ±20%): baseline with headers only 4.2 s; injected `visit1` 9.6 s; `std::visit` 10–12 s. The injected switch is not slower to compile than `std::visit` here; no claim beyond that.
+
+## 6. Follow-up after the user's decisions (2026-12-01)
+
+- Decided, unchanged: template parameters by name; hard errors, never substitution failures; non-dependent blocks run per instantiation. A cache of the queued sequences for such blocks was not built: GCC has no notion of a non-dependent block (the block is a lambda in a template), and the evaluation would have to prove it asked nothing about the specialization (KNOWN_ISSUES 70).
+- Fixed: `break` / `continue` / `case` / `default` in statements injected at instantiation are valid where the block stands (`template-loop-context.C`).
+- Fixed: an access-specifier left by injected tokens lasts until the next one written in the template (`template-access-specifier.C`).
+- New: bodies of member functions injected into a class template specialization are parsed lazily, on first need (`template-lazy-bodies*.C`). This removes row 5 of the table in section 3 and decision 6 of section 4. What still differs from a hand-written member is in KNOWN_ISSUES 62: `constexpr` members are parsed at any first use, the parse happens at the first odr-use instead of the end of the translation unit, member function templates and default arguments stay eager.

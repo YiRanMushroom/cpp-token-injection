@@ -499,8 +499,12 @@ made:
   will create, because of two-phase lookup. P4380 notes this and offers the
   workaround of injecting the users as well.
 \item An ill-formed injection is a hard error, never a substitution failure.
-\item Injected member function bodies are checked for every specialization,
-  whereas a member written in the template is instantiated only when used.
+\item Injected member function bodies were at first checked for every
+  specialization, whereas a member written in the template is instantiated
+  only when used. The implementation now keeps the body tokens of an injected
+  member function unparsed until the function is needed, which matches
+  hand-written members except that a body that is never needed is never
+  parsed at all, so even a syntax error in it goes unreported.
 \item A block that depends on no template parameter still runs once per
   instantiation and not once at the definition.
 \end{itemize}
