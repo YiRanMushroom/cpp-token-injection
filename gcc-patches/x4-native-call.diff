@@ -1,8 +1,8 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
-index 4cdc814478c..f8c94f983e0 100644
+index 4cdc814478c..8c5b0992776 100644
 --- a/IMPLEMENTATION_NOTES.md
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -1145,3 +1145,112 @@ per added stage.
+@@ -1145,3 +1145,174 @@ per added stage.
    body, `cp_macro_evaluate` to call a function with token sequences and
    get a sequence back, `cp_materialize_injection` + push lexer to parse
    the result.
@@ -115,11 +115,73 @@ index 4cdc814478c..f8c94f983e0 100644
 +no library, library that cannot be loaded, wrong signature, not a
 +function). The positive path needs a prebuilt shared library, which dg
 +does not make; it is covered by the CMake example (CTest) only.
++
++### Windows hosts (x86_64-w64-mingw32)
++
++Verified on Windows 11 with the package from `/opt/p3294/win/build-win.sh`
++(cc1plus.exe built by the Canadian cross, UCRT).
++
++- Loading: `native_lib_open`/`native_lib_sym` in `parser.cc` have a
++  `_WIN32` branch: `LoadLibraryExA` and `GetProcAddress`. The five kernel32
++  functions are declared by hand in `parser.cc` instead of including
++  `<windows.h>` (its macros would collide with names in the parser). It does
++  not depend on `ENABLE_PLUGIN`: the Windows package is configured with
++  `--disable-lto`, which disables plugins, and native_call works anyway
++  (the Linux branch needs only `<dlfcn.h>`, not plugin support, either).
++- Paths: `/` is turned into `\`. A path with a directory part (or a drive)
++  is made absolute (`GetFullPathNameA`) and loaded with
++  `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs it depends on are searched in
++  its own directory first; a bare name (`macros.dll`) uses the normal DLL
++  search (which includes the current directory). `C:\x\m.dll`, `C:/x/m.dll`,
++  `.\m.dll`, `./m.dll` and `m.dll` all work; from Git Bash, MSYS rewrites
++  `-fnative-macro-lib=/c/x/m.dll` to `C:/x/m.dll` before g++ sees it. An
++  error prints the path and the system message ("error 126: The specified
++  module could not be found.").
++- Exports: `GetProcAddress` finds the Itanium-mangled name only if the DLL
++  exports it. GNU ld exports every global symbol of a DLL when no symbol is
++  `__declspec(dllexport)` and no `.def` file is given, so a plain
++  `g++ -shared` DLL works with no annotations (checked with `objdump -p`:
++  `_Z10embed_fileSt17basic_string_viewIcSt11char_traitsIcEE` and friends
++  are in the export table; libstdc++ symbols are filtered out by the
++  auto-export exclusions of ld, a few libgcc unwinder symbols leak,
++  harmless). If a library marks anything `dllexport`, auto-export is off
++  and the native metafunctions must be marked too;
++  `-Wl,--export-all-symbols` forces it. CMake's `WINDOWS_EXPORT_ALL_SYMBOLS`
++  is not needed with MinGW.
++- C++ runtime: there is no `RTLD_DEEPBIND`, and none is needed: the imports
++  of a DLL are bound to the DLLs it names, so it never resolves against the
++  libstdc++ linked statically into cc1plus.exe. What matters is that its
++  own `libstdc++-6.dll` is found when it is loaded (the `bin/` of the
++  compiler is not the directory of cc1plus.exe, and another MinGW on PATH
++  may come first). Simplest: link the macro DLL with `-static`
++  (`g++ -shared -static`): it then imports only kernel32 and the UCRT, and
++  carries its own libstdc++, libgcc and winpthread. `target_native_macros`
++  adds `-static` to the link of each macro library on `WIN32`.
++- ABI: unchanged code. On Win64 a 16-byte struct is passed by reference to
++  a caller-made copy (RDX) and returned through a hidden pointer (RCX), not
++  in registers; GCC applies that rule to `sv_abi` and to the
++  `std::string_view` of libstdc++ alike (both 16-byte trivially copyable
++  classes), and cc1plus.exe is compiled by mingw g++ for the same ABI.
++  Checked in the disassembly: the function in the DLL reads the argument
++  through `(%rdx)` and keeps `%rcx` as the result address; the
++  `sv_abi (*)(sv_abi)` call site passes exactly that. cc1plus is C++14, so
++  it cannot name `std::string_view` itself. A DLL built by MSVC is not
++  supported (MSVC mangling and string_view layout differ).
++- Manual use (Windows, compiler not on PATH):
++
++      g++ -std=c++26 -O2 -shared -static -o macros.dll macros.cpp
++      g++ -std=c++26 -fnative-macro-lib=C:/work/macros.dll -DDATA_PATH="\"C:/work/data.txt\"" main.cpp
++
++  `contrib/token-injection/example` builds with
++  `cmake -G Ninja -DCMAKE_CXX_COMPILER=<pkg>/bin/g++.exe` and its CTest
++  passes; touching `macros.cpp` relinks the DLL and recompiles `main.cpp`.
++  build-win.sh ships `contrib/token-injection/{cmake,example}` in
++  `<pkg>/share/token-injection/`.
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
-index d7b09232473..4ba5dc8c70b 100644
+index d7b09232473..93f1b6e1859 100644
 --- a/KNOWN_ISSUES.md
 +++ b/KNOWN_ISSUES.md
-@@ -529,3 +529,53 @@ above.
+@@ -529,3 +529,68 @@ above.
      before the function.
  83. **`obj.template name!(...)` on a raw-token macro** is accepted (the
      keyword is skipped) since the template-id work; M7 rejected it.
@@ -173,12 +235,27 @@ index d7b09232473..4ba5dc8c70b 100644
 +    where that is the only evaluation, but if there is one the diagnostic
 +    will be "call to consteval function is not a constant expression".
 +95. **Modules and PCH**: untested. No `invoke.texi` entry for the flags.
++96. **Windows: MinGW-built macro DLLs only.** The lookup uses the Itanium
++    mangled name and the call assumes the `std::string_view` of libstdc++;
++    a DLL built by MSVC (or clang-cl) has neither. Item 88
++    (`RTLD_DEEPBIND`) does not apply on Windows; instead the DLL must find
++    its own C++ runtime, hence `-static` (IMPLEMENTATION_NOTES, Windows
++    hosts).
++97. **Windows: ANSI paths.** `LoadLibraryExA` takes the path in the ANSI
++    code page; a path with characters outside it fails to load.
++98. **Windows: the package must be unpacked to a short directory.** Not
++    specific to native_call: the driver reaches the target libstdc++
++    headers as `<pkg>/bin/../lib/gcc/x86_64-w64-mingw32/17.0.0/../../../../include/c++/17.0.0/x86_64-w64-mingw32/bits/...`,
++    which passes MAX_PATH (260) when `<pkg>` is longer than about 145
++    characters ("bits/error_constants.h: No such file or directory").
++    Workaround: unpack higher up, or add
++    `-isystem <8.3 short path of pkg>/include/c++/17.0.0/x86_64-w64-mingw32`.
 diff --git a/contrib/token-injection/cmake/NativeMacros.cmake b/contrib/token-injection/cmake/NativeMacros.cmake
 new file mode 100644
-index 00000000000..e65905609f9
+index 00000000000..ac92309bcd2
 --- /dev/null
 +++ b/contrib/token-injection/cmake/NativeMacros.cmake
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,56 @@
 +# Native metafunctions (std::meta::native_call) for CMake.
 +#
 +#   include(NativeMacros)
@@ -195,12 +272,24 @@ index 00000000000..e65905609f9
 +#   - makes the objects of <target> recompile when a library file changes
 +#     (not for INTERFACE; consumers of a PUBLIC use get the option but not
 +#     the dependency).
++#
++# Windows (MinGW g++): the compiler finds the functions with GetProcAddress,
++# so their mangled names must be exported from the DLL.  GNU ld exports all
++# global symbols of a DLL when none is marked __declspec(dllexport) (and no
++# .def file is given), which is the default here; if a library marks some
++# symbols dllexport, it must mark its native metafunctions too.  The
++# libraries are linked with -static so that they carry their own
++# libstdc++/libgcc/winpthread and do not depend on which libstdc++-6.dll
++# the compiler process would find on PATH.
 +
 +function(target_native_macros target scope)
 +  set(libs ${ARGN})
 +  foreach(lib IN LISTS libs)
 +    target_compile_options(${target} ${scope}
 +      "-fnative-macro-lib=$<TARGET_FILE:${lib}>")
++    if(WIN32)
++      target_link_options(${lib} PRIVATE -static)
++    endif()
 +  endforeach()
 +  if(scope STREQUAL "INTERFACE")
 +    return()
@@ -488,7 +577,7 @@ index 5cea530d9dd..0c018f59c4a 100644
  extern tree cxx_constexpr_consteval_block	(const constexpr_ctx *);
  extern bool cxx_constexpr_in_eval_lifetime_p	(const constexpr_ctx *, tree);
 diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
-index 16e148b4479..680a6d55cb0 100644
+index 16e148b4479..b33df624b38 100644
 --- a/gcc/cp/parser.cc
 +++ b/gcc/cp/parser.cc
 @@ -21,6 +21,7 @@ along with GCC; see the file COPYING3.  If not see
@@ -499,10 +588,96 @@ index 16e148b4479..680a6d55cb0 100644
  #include "system.h"
  #include "coretypes.h"
  #include "cp-tree.h"
-@@ -13061,6 +13062,91 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+@@ -13061,6 +13062,174 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
    return 2;
  }
  
++/* Load the native macro library PATH for native_call; NULL after an error
++   at LOC.  native_lib_sym: the address of SYM in library H, or NULL.  */
++
++#ifdef _WIN32
++/* The few kernel32 functions needed, declared here rather than including
++   <windows.h> (and its macros) into this file.  */
++extern "C" {
++__declspec(dllimport) void *__stdcall LoadLibraryExA (const char *, void *,
++						      unsigned long);
++__declspec(dllimport) void *__stdcall GetProcAddress (void *, const char *);
++__declspec(dllimport) unsigned long __stdcall GetFullPathNameA (const char *,
++								unsigned long,
++								char *,
++								char **);
++__declspec(dllimport) unsigned long __stdcall GetLastError (void);
++__declspec(dllimport) unsigned long __stdcall FormatMessageA (unsigned long,
++							      const void *,
++							      unsigned long,
++							      unsigned long,
++							      char *,
++							      unsigned long,
++							      void *);
++}
++
++/* PATH may use / or \.  A path with a directory part is made absolute and
++   loaded with LOAD_WITH_ALTERED_SEARCH_PATH, so that the DLLs it depends
++   on are searched in its own directory first; a bare name is searched like
++   any DLL.  DLL imports are bound per module, so the library uses the C++
++   runtime it was linked with (there is no RTLD_DEEPBIND to ask for).  */
++
++static void *
++native_lib_open (location_t loc, const char *path)
++{
++  std::string p (path);
++  for (char &c : p)
++    if (c == '/')
++      c = '\\';
++  unsigned long flags = 0;
++  if (p.find_first_of ("\\:") != std::string::npos)
++    {
++      char full[32768];
++      unsigned long n = GetFullPathNameA (p.c_str (), sizeof full, full,
++					  NULL);
++      if (n && n < sizeof full)
++	p = full;
++      flags = 0x00000008; /* LOAD_WITH_ALTERED_SEARCH_PATH */
++    }
++  if (void *h = LoadLibraryExA (p.c_str (), NULL, flags))
++    return h;
++  unsigned long e = GetLastError ();
++  char msg[512];
++  /* FORMAT_MESSAGE_FROM_SYSTEM | IGNORE_INSERTS | MAX_WIDTH_MASK  */
++  unsigned long n = FormatMessageA (0x1000 | 0x200 | 0xff, NULL, e, 0, msg,
++				    sizeof msg, NULL);
++  while (n && (msg[n - 1] == ' ' || msg[n - 1] == '\r' || msg[n - 1] == '\n'))
++    n--;
++  msg[n] = '\0';
++  error_at (loc, "cannot load native macro library: %s: error %lu: %s",
++	    p.c_str (), e, msg);
++  return NULL;
++}
++
++static void *
++native_lib_sym (void *h, const char *sym)
++{
++  return GetProcAddress (h, sym);
++}
++#else
++static void *
++native_lib_open (location_t loc, const char *path)
++{
++  /* RTLD_DEEPBIND: the library uses its own libstdc++, not the symbols of
++     the one linked into the compiler.  */
++  void *h = dlopen (path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
++  if (!h)
++    error_at (loc, "cannot load native macro library: %s", dlerror ());
++  return h;
++}
++
++static void *
++native_lib_sym (void *h, const char *sym)
++{
++  return dlsym (h, sym);
++}
++#endif
++
 +/* std::meta::native_call: call the native function that the reflection FN
 +   represents, std::string_view FN (std::string_view), with TEXT and store
 +   the text it returns in RESULT.  The function is looked up by its
@@ -552,24 +727,21 @@ index 16e148b4479..680a6d55cb0 100644
 +    {
 +      loaded = true;
 +      for (const char *path : native_macro_libs)
-+	{
-+	  /* RTLD_DEEPBIND: the library uses its own libstdc++, not the
-+	     symbols of the one linked into the compiler.  */
-+	  void *h = dlopen (path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
-+	  if (h)
-+	    handles.safe_push (h);
-+	  else
-+	    error_at (loc, "cannot load native macro library: %s",
-+		      dlerror ());
-+	}
++	if (void *h = native_lib_open (loc, path))
++	  handles.safe_push (h);
 +    }
 +
 +  const char *sym = IDENTIFIER_POINTER (DECL_ASSEMBLER_NAME (fn));
-+  /* A std::string_view as the psABI passes and returns it.  */
++  /* A std::string_view as the psABI passes and returns it: in two
++     registers on x86-64 SysV and AArch64; on Win64 the argument by
++     reference to a copy and the result through a hidden pointer.  GCC
++     classifies this struct exactly like libstdc++'s string_view (16 bytes,
++     trivially copyable) under either ABI, so the same code is right for
++     the ABI of the host cc1plus is built for.  */
 +  struct sv_abi { size_t len; const char *str; };
 +  union { void *p; sv_abi (*f) (sv_abi); } u = { NULL };
 +  for (void *h : handles)
-+    if ((u.p = dlsym (h, sym)))
++    if ((u.p = native_lib_sym (h, sym)))
 +      break;
 +  if (!u.p)
 +    {
@@ -591,7 +763,7 @@ index 16e148b4479..680a6d55cb0 100644
  /* Constant-evaluate the call T to one of the token builtins, CODE.  A
     token sequence argument or result is a reflection of kind
     REFLECT_TOKENS; a token is a sequence of one.  <meta> wraps them in
-@@ -13084,6 +13170,9 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+@@ -13084,6 +13253,9 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
         3, pieces...: the pieces concatenated and lexed
         4, int: the token(s) of that std::meta::operators
         5, int: the token of that std::meta::punctuator
@@ -601,7 +773,7 @@ index 16e148b4479..680a6d55cb0 100644
       long __builtin_token_query (int op, info)
         0: the number of tokens
         1: the std::meta::token_kind of the first token
-@@ -13289,6 +13378,38 @@ cxx_eval_token_builtin (const constexpr_ctx *ctx, tree t, int code,
+@@ -13289,6 +13461,38 @@ cxx_eval_token_builtin (const constexpr_ctx *ctx, tree t, int code,
        return build_token_seq_reflection (loc, dst);
      }
  

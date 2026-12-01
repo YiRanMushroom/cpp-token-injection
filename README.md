@@ -54,7 +54,7 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 | X2 | `class(metafn) Name { }` | `-fmetaclass` | designed, not started |
 | M9 | Annotation hooks (`on_complete`, `inject_members`, ...) | | on hold |
 | X3 | Template queries (template parameters, requires-clauses) | | on hold; feasibility experiment done |
-| X4 | Natively compiled metafunctions: `native_call(^^fn, ts)`, library named with `-fnative-macro-lib=`, CMake helper | `-fnative-call` | on a branch, verified (CMake example builds and runs; host only) |
+| X4 | Natively compiled metafunctions: `native_call(^^fn, ts)`, library named with `-fnative-macro-lib=`, CMake helper | `-fnative-call` | merged into the integration branch, verified on Linux and Windows hosts (CMake helper in `scripts/NativeMacros.cmake`) |
 
 Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test files, 1484 passes, 0 failures. The `g++.dg/reflect` subset is unchanged from the baseline.
 
@@ -63,7 +63,7 @@ Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test fil
 The release [snapshot-2026-12-01](https://github.com/YiRanMushroom/gcc-token-injection/releases/tag/snapshot-2026-12-01) has two builds of mainline commit `ff7136df37f` (M1 to M5, M7, M8; not the branch features):
 
 - `gcc-token-injection-ff7136df37f-x86_64-linux.tar.xz`: Linux x86_64, built on Ubuntu 24.04 (glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
-- `gcc-token-injection-ff7136df37f-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Unzip anywhere; link with `-static`, or put `bin/` on `PATH` so programs find `libstdc++-6.dll` and friends. No LTO, OpenMP or gdb.
+- `gcc-token-injection-ff7136df37f-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Unzip anywhere; link with `-static`, or put `bin/` on `PATH` so programs find `libstdc++-6.dll` and friends. No LTO, OpenMP or gdb. Unpack to a short directory such as `C:\gcc`: deep paths exceed the Windows 260-character path limit when the driver looks up the libstdc++ headers.
 
 Flags: `-std=c++26 -freflection -ftoken-injection -fproc-macro`.
 

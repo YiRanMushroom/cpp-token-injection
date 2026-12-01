@@ -1,9 +1,9 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
 new file mode 100644
-index 00000000000..b405b3a2484
+index 00000000000..e43cf339b6d
 --- /dev/null
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -0,0 +1,2327 @@
+@@ -0,0 +1,2390 @@
 +# Token injection: implementation notes
 +
 +Experimental implementation of token sequences on GCC trunk. The target was
@@ -2331,12 +2331,75 @@ index 00000000000..b405b3a2484
 +  `native_call(^^f, ^^{ 2 * 21 })` in a consteval block, compiled, linked
 +  and run with the build-int compiler; `declaration_of` (operation 7) in the
 +  same file.
++
++
++### Windows hosts (x86_64-w64-mingw32)
++
++Verified on Windows 11 with the package from `/opt/p3294/win/build-win.sh`
++(cc1plus.exe built by the Canadian cross, UCRT).
++
++- Loading: `native_lib_open`/`native_lib_sym` in `parser.cc` have a
++  `_WIN32` branch: `LoadLibraryExA` and `GetProcAddress`. The five kernel32
++  functions are declared by hand in `parser.cc` instead of including
++  `<windows.h>` (its macros would collide with names in the parser). It does
++  not depend on `ENABLE_PLUGIN`: the Windows package is configured with
++  `--disable-lto`, which disables plugins, and native_call works anyway
++  (the Linux branch needs only `<dlfcn.h>`, not plugin support, either).
++- Paths: `/` is turned into `\`. A path with a directory part (or a drive)
++  is made absolute (`GetFullPathNameA`) and loaded with
++  `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs it depends on are searched in
++  its own directory first; a bare name (`macros.dll`) uses the normal DLL
++  search (which includes the current directory). `C:\x\m.dll`, `C:/x/m.dll`,
++  `.\m.dll`, `./m.dll` and `m.dll` all work; from Git Bash, MSYS rewrites
++  `-fnative-macro-lib=/c/x/m.dll` to `C:/x/m.dll` before g++ sees it. An
++  error prints the path and the system message ("error 126: The specified
++  module could not be found.").
++- Exports: `GetProcAddress` finds the Itanium-mangled name only if the DLL
++  exports it. GNU ld exports every global symbol of a DLL when no symbol is
++  `__declspec(dllexport)` and no `.def` file is given, so a plain
++  `g++ -shared` DLL works with no annotations (checked with `objdump -p`:
++  `_Z10embed_fileSt17basic_string_viewIcSt11char_traitsIcEE` and friends
++  are in the export table; libstdc++ symbols are filtered out by the
++  auto-export exclusions of ld, a few libgcc unwinder symbols leak,
++  harmless). If a library marks anything `dllexport`, auto-export is off
++  and the native metafunctions must be marked too;
++  `-Wl,--export-all-symbols` forces it. CMake's `WINDOWS_EXPORT_ALL_SYMBOLS`
++  is not needed with MinGW.
++- C++ runtime: there is no `RTLD_DEEPBIND`, and none is needed: the imports
++  of a DLL are bound to the DLLs it names, so it never resolves against the
++  libstdc++ linked statically into cc1plus.exe. What matters is that its
++  own `libstdc++-6.dll` is found when it is loaded (the `bin/` of the
++  compiler is not the directory of cc1plus.exe, and another MinGW on PATH
++  may come first). Simplest: link the macro DLL with `-static`
++  (`g++ -shared -static`): it then imports only kernel32 and the UCRT, and
++  carries its own libstdc++, libgcc and winpthread. `target_native_macros`
++  adds `-static` to the link of each macro library on `WIN32`.
++- ABI: unchanged code. On Win64 a 16-byte struct is passed by reference to
++  a caller-made copy (RDX) and returned through a hidden pointer (RCX), not
++  in registers; GCC applies that rule to `sv_abi` and to the
++  `std::string_view` of libstdc++ alike (both 16-byte trivially copyable
++  classes), and cc1plus.exe is compiled by mingw g++ for the same ABI.
++  Checked in the disassembly: the function in the DLL reads the argument
++  through `(%rdx)` and keeps `%rcx` as the result address; the
++  `sv_abi (*)(sv_abi)` call site passes exactly that. cc1plus is C++14, so
++  it cannot name `std::string_view` itself. A DLL built by MSVC is not
++  supported (MSVC mangling and string_view layout differ).
++- Manual use (Windows, compiler not on PATH):
++
++      g++ -std=c++26 -O2 -shared -static -o macros.dll macros.cpp
++      g++ -std=c++26 -fnative-macro-lib=C:/work/macros.dll -DDATA_PATH="\"C:/work/data.txt\"" main.cpp
++
++  `contrib/token-injection/example` builds with
++  `cmake -G Ninja -DCMAKE_CXX_COMPILER=<pkg>/bin/g++.exe` and its CTest
++  passes; touching `macros.cpp` relinks the DLL and recompiles `main.cpp`.
++  build-win.sh ships `contrib/token-injection/{cmake,example}` in
++  `<pkg>/share/token-injection/`.
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
 new file mode 100644
-index 00000000000..40e4a8ff110
+index 00000000000..b018d2ab868
 --- /dev/null
 +++ b/KNOWN_ISSUES.md
-@@ -0,0 +1,1040 @@
+@@ -0,0 +1,1056 @@
 +# Token injection: known issues
 +
 +Problems noticed and not fixed. Each entry names the milestone in which it
@@ -3377,12 +3440,28 @@ index 00000000000..40e4a8ff110
 +    macro when the template is parsed (item 84). So moving code from a
 +    template into injected tokens can change which macro a call means.
 +    `integration-template-macros.C` uses a macro name that is no member.
++
++157. **Windows: MinGW-built macro DLLs only.** The lookup uses the Itanium
++    mangled name and the call assumes the `std::string_view` of libstdc++;
++    a DLL built by MSVC (or clang-cl) has neither. Item 148
++    (`RTLD_DEEPBIND`) does not apply on Windows; instead the DLL must find
++    its own C++ runtime, hence `-static` (IMPLEMENTATION_NOTES, Windows
++    hosts).
++158. **Windows: ANSI paths.** `LoadLibraryExA` takes the path in the ANSI
++    code page; a path with characters outside it fails to load.
++159. **Windows: the package must be unpacked to a short directory.** Not
++    specific to native_call: the driver reaches the target libstdc++
++    headers as `<pkg>/bin/../lib/gcc/x86_64-w64-mingw32/17.0.0/../../../../include/c++/17.0.0/x86_64-w64-mingw32/bits/...`,
++    which passes MAX_PATH (260) when `<pkg>` is longer than about 145
++    characters ("bits/error_constants.h: No such file or directory").
++    Workaround: unpack higher up, or add
++    `-isystem <8.3 short path of pkg>/include/c++/17.0.0/x86_64-w64-mingw32`.
 diff --git a/contrib/token-injection/cmake/NativeMacros.cmake b/contrib/token-injection/cmake/NativeMacros.cmake
 new file mode 100644
-index 00000000000..e65905609f9
+index 00000000000..ac92309bcd2
 --- /dev/null
 +++ b/contrib/token-injection/cmake/NativeMacros.cmake
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,56 @@
 +# Native metafunctions (std::meta::native_call) for CMake.
 +#
 +#   include(NativeMacros)
@@ -3399,12 +3478,24 @@ index 00000000000..e65905609f9
 +#   - makes the objects of <target> recompile when a library file changes
 +#     (not for INTERFACE; consumers of a PUBLIC use get the option but not
 +#     the dependency).
++#
++# Windows (MinGW g++): the compiler finds the functions with GetProcAddress,
++# so their mangled names must be exported from the DLL.  GNU ld exports all
++# global symbols of a DLL when none is marked __declspec(dllexport) (and no
++# .def file is given), which is the default here; if a library marks some
++# symbols dllexport, it must mark its native metafunctions too.  The
++# libraries are linked with -static so that they carry their own
++# libstdc++/libgcc/winpthread and do not depend on which libstdc++-6.dll
++# the compiler process would find on PATH.
 +
 +function(target_native_macros target scope)
 +  set(libs ${ARGN})
 +  foreach(lib IN LISTS libs)
 +    target_compile_options(${target} ${scope}
 +      "-fnative-macro-lib=$<TARGET_FILE:${lib}>")
++    if(WIN32)
++      target_link_options(${lib} PRIVATE -static)
++    endif()
 +  endforeach()
 +  if(scope STREQUAL "INTERFACE")
 +    return()
@@ -6278,7 +6369,7 @@ index 48b4a363cf5..0bd47244c1d 100644
  extern void pop_everything (void);
  extern void keep_next_level (bool);
 diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
-index f1e2207d8bd..46e1b170b30 100644
+index f1e2207d8bd..9f1c11d0e0a 100644
 --- a/gcc/cp/parser.cc
 +++ b/gcc/cp/parser.cc
 @@ -21,6 +21,7 @@ along with GCC; see the file COPYING3.  If not see
@@ -6864,7 +6955,7 @@ index f1e2207d8bd..46e1b170b30 100644
    cp_lexer_destroy (lexer);
  
    /* Put the current source position back where it was before this
-@@ -4911,5344 +5412,10001 @@ cp_parser_pop_lexer (cp_parser *parser)
+@@ -4911,5344 +5412,10084 @@ cp_parser_pop_lexer (cp_parser *parser)
    cp_lexer_set_source_position_from_token (parser->lexer->next_token);
  }
  
@@ -16777,51 +16868,35 @@ index f1e2207d8bd..46e1b170b30 100644
 -
 -   postfix-expression:
 -     ( type-id ) { initializer-list , [opt] }
- 
+-
 -   This extension is a GNU version of the C99 compound-literal
 -   construct.  (The C99 grammar uses `type-name' instead of `type-id',
 -   but they are essentially the same concept.)
--
+ 
 -   If ADDRESS_P is true, the postfix expression is the operand of the
 -   `&' operator.  CAST_P is true if this expression is the target of a
 -   cast.
--
--   If MEMBER_ACCESS_ONLY_P, we only allow postfix expressions that are
--   class member access expressions [expr.ref].
--
--   Returns a representation of the expression.  */
 +   FOR_OFFSETOF is set if we're being called in that context.  That sorta
 +   limits what of the above we'll actually accept, but nevermind.
 +   TOKEN_TYPE is the "." or "->" token, which will already have been
 +   removed from the stream.  */
  
--static cp_expr
--cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
--                              bool member_access_only_p, bool decltype_p,
--			      cp_id_kind * pidk_return)
+-   If MEMBER_ACCESS_ONLY_P, we only allow postfix expressions that are
+-   class member access expressions [expr.ref].
 +static tree
 +cp_parser_postfix_dot_deref_expression (cp_parser *parser,
 +					enum cpp_ttype token_type,
 +					cp_expr postfix_expression,
 +					bool for_offsetof, cp_id_kind *idk,
 +					location_t location)
- {
--  cp_token *token;
--  location_t loc;
--  enum rid keyword;
--  cp_id_kind idk = CP_ID_KIND_NONE;
--  cp_expr postfix_expression = NULL_TREE;
--  bool is_member_access = false;
++{
 +  tree name;
 +  bool dependent_p;
 +  bool pseudo_destructor_p;
 +  tree scope = NULL_TREE;
 +  location_t start_loc = postfix_expression.get_start ();
  
--  /* Peek at the next token.  */
--  token = cp_lexer_peek_token (parser->lexer);
--  loc = token->location;
--  location_t start_loc = get_range_from_loc (line_table, loc).m_start;
+-   Returns a representation of the expression.  */
 +  /* If this is a `->' operator, dereference the pointer.  */
 +  if (token_type == CPP_DEREF)
 +    postfix_expression = build_x_arrow (location, postfix_expression,
@@ -16835,31 +16910,21 @@ index f1e2207d8bd..46e1b170b30 100644
 +  parser->object_scope = NULL_TREE;
 +  *idk = CP_ID_KIND_NONE;
  
--  /* Some of the productions are determined by keywords.  */
--  keyword = token->keyword;
--  switch (keyword)
+-static cp_expr
+-cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
+-                              bool member_access_only_p, bool decltype_p,
+-			      cp_id_kind * pidk_return)
+-{
+-  cp_token *token;
+-  location_t loc;
+-  enum rid keyword;
+-  cp_id_kind idk = CP_ID_KIND_NONE;
+-  cp_expr postfix_expression = NULL_TREE;
+-  bool is_member_access = false;
 +  /* Enter the scope corresponding to the type of the object
 +     given by the POSTFIX_EXPRESSION.  */
 +  if (!dependent_p)
-     {
--    case RID_DYNCAST:
--    case RID_STATCAST:
--    case RID_REINTCAST:
--    case RID_CONSTCAST:
--      {
--	tree type;
--	cp_expr expression;
--	const char *saved_message;
--
--	/* All of these can be handled in the same way from the point
--	   of view of parsing.  Begin by consuming the token
--	   identifying the cast.  */
--	cp_lexer_consume_token (parser->lexer);
--
--	/* New types cannot be defined in the cast.  */
--	saved_message = parser->type_definition_forbidden_message;
--	parser->type_definition_forbidden_message
--	  = G_("types may not be defined in casts");
++    {
 +      scope = TREE_TYPE (postfix_expression);
 +      /* According to the standard, no expression should ever have
 +	 reference type.  Unfortunately, we do not currently match
@@ -16883,14 +16948,12 @@ index f1e2207d8bd..46e1b170b30 100644
 +	    return error_mark_node;
 +	}
  
--	/* Look for the opening `<'.  */
--	cp_parser_require (parser, CPP_LESS, RT_LESS);
--	/* Parse the type to which we are casting.  */
+-  /* Peek at the next token.  */
+-  token = cp_lexer_peek_token (parser->lexer);
+-  loc = token->location;
+-  location_t start_loc = get_range_from_loc (line_table, loc).m_start;
 +      if (!dependent_p)
- 	{
--	  type_id_in_expr_sentinel s (parser);
--	  type = cp_parser_type_id (parser, CP_PARSER_FLAGS_TYPENAME_OPTIONAL,
--				    NULL);
++	{
 +	  /* Let the name lookup machinery know that we are processing a
 +	     class member access expression.  */
 +	  parser->context->object_type = scope;
@@ -16904,18 +16967,22 @@ index f1e2207d8bd..46e1b170b30 100644
 +	     messages.  */
 +	  if (scope == error_mark_node)
 +	    postfix_expression = error_mark_node;
- 	}
--	/* Look for the closing `>'.  */
--	cp_parser_require_end_of_template_parameter_list (parser);
--	/* Restore the old message.  */
--	parser->type_definition_forbidden_message = saved_message;
++	}
 +    }
  
--	bool saved_greater_than_is_operator_p
--	  = parser->greater_than_is_operator_p;
--	parser->greater_than_is_operator_p = true;
+-  /* Some of the productions are determined by keywords.  */
+-  keyword = token->keyword;
+-  switch (keyword)
 +  if (dependent_p)
-+    {
+     {
+-    case RID_DYNCAST:
+-    case RID_STATCAST:
+-    case RID_REINTCAST:
+-    case RID_CONSTCAST:
+-      {
+-	tree type;
+-	cp_expr expression;
+-	const char *saved_message;
 +      tree type = TREE_TYPE (postfix_expression);
 +      /* If we don't have a (type-dependent) object of class type, use
 +	 typeof to figure out the type of the object.  */
@@ -16924,19 +16991,17 @@ index f1e2207d8bd..46e1b170b30 100644
 +      parser->context->object_type = type;
 +    }
  
--	/* And the expression which is being cast.  */
--	matching_parens parens;
--	parens.require_open (parser);
--	expression = cp_parser_expression (parser, & idk, /*cast_p=*/true);
--	cp_token *close_paren = cp_parser_require (parser, CPP_CLOSE_PAREN,
--						   RT_CLOSE_PAREN);
--	location_t end_loc = close_paren ?
--	  close_paren->location : UNKNOWN_LOCATION;
+-	/* All of these can be handled in the same way from the point
+-	   of view of parsing.  Begin by consuming the token
+-	   identifying the cast.  */
+-	cp_lexer_consume_token (parser->lexer);
 +  /* Assume this expression is not a pseudo-destructor access.  */
 +  pseudo_destructor_p = false;
  
--	parser->greater_than_is_operator_p
--	  = saved_greater_than_is_operator_p;
+-	/* New types cannot be defined in the cast.  */
+-	saved_message = parser->type_definition_forbidden_message;
+-	parser->type_definition_forbidden_message
+-	  = G_("types may not be defined in casts");
 +  /* If the SCOPE is a scalar type, then, if this is a valid program,
 +     we must be looking at a pseudo-destructor-name.  If POSTFIX_EXPRESSION
 +     is type dependent, it can be pseudo-destructor-name or something else.
@@ -16946,14 +17011,9 @@ index f1e2207d8bd..46e1b170b30 100644
 +      tree s;
 +      tree type;
  
--	/* Only type conversions to integral or enumeration types
--	   can be used in constant-expressions.  */
--	if (!cast_valid_in_integral_constant_expression_p (type)
--	    && cp_parser_non_integral_constant_expression (parser, NIC_CAST))
--	  {
--	    postfix_expression = error_mark_node;
--	    break;
--	  }
+-	/* Look for the opening `<'.  */
+-	cp_parser_require (parser, CPP_LESS, RT_LESS);
+-	/* Parse the type to which we are casting.  */
 +      cp_parser_parse_tentatively (parser);
 +      /* Parse the pseudo-destructor-name.  */
 +      s = NULL_TREE;
@@ -16964,21 +17024,34 @@ index f1e2207d8bd..46e1b170b30 100644
 +	      || !SCALAR_TYPE_P (type)))
 +	cp_parser_abort_tentative_parse (parser);
 +      else if (cp_parser_parse_definitely (parser))
-+	{
+ 	{
+-	  type_id_in_expr_sentinel s (parser);
+-	  type = cp_parser_type_id (parser, CP_PARSER_FLAGS_TYPENAME_OPTIONAL,
+-				    NULL);
 +	  pseudo_destructor_p = true;
 +	  postfix_expression
 +	    = finish_pseudo_destructor_expr (postfix_expression,
 +					     s, type, location,
 +					     tf_warning_or_error);
-+	}
+ 	}
+-	/* Look for the closing `>'.  */
+-	cp_parser_require_end_of_template_parameter_list (parser);
+-	/* Restore the old message.  */
+-	parser->type_definition_forbidden_message = saved_message;
+-
+-	bool saved_greater_than_is_operator_p
+-	  = parser->greater_than_is_operator_p;
+-	parser->greater_than_is_operator_p = true;
 +    }
  
--	/* Construct a location e.g. :
--	     reinterpret_cast <int *> (expr)
--	     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
--	   ranging from the start of the "*_cast" token to the final closing
--	   paren, with the caret at the start.  */
--	location_t cp_cast_loc = make_location (start_loc, start_loc, end_loc);
+-	/* And the expression which is being cast.  */
+-	matching_parens parens;
+-	parens.require_open (parser);
+-	expression = cp_parser_expression (parser, & idk, /*cast_p=*/true);
+-	cp_token *close_paren = cp_parser_require (parser, CPP_CLOSE_PAREN,
+-						   RT_CLOSE_PAREN);
+-	location_t end_loc = close_paren ?
+-	  close_paren->location : UNKNOWN_LOCATION;
 +  if (!pseudo_destructor_p)
 +    {
 +      /* If the SCOPE is not a scalar type, we are looking at an
@@ -17011,6 +17084,32 @@ index f1e2207d8bd..46e1b170b30 100644
 +		 /*declarator_p=*/false,
 +		 /*optional_p=*/false));
  
+-	parser->greater_than_is_operator_p
+-	  = saved_greater_than_is_operator_p;
++      /* In general, build a SCOPE_REF if the member name is qualified.
++	 However, if the name was not dependent and has already been
++	 resolved; there is no need to build the SCOPE_REF.  For example;
+ 
+-	/* Only type conversions to integral or enumeration types
+-	   can be used in constant-expressions.  */
+-	if (!cast_valid_in_integral_constant_expression_p (type)
+-	    && cp_parser_non_integral_constant_expression (parser, NIC_CAST))
+-	  {
+-	    postfix_expression = error_mark_node;
+-	    break;
+-	  }
++	     struct X { void f(); };
++	     template <typename T> void f(T* t) { t->X::f(); }
+ 
+-	/* Construct a location e.g. :
+-	     reinterpret_cast <int *> (expr)
+-	     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+-	   ranging from the start of the "*_cast" token to the final closing
+-	   paren, with the caret at the start.  */
+-	location_t cp_cast_loc = make_location (start_loc, start_loc, end_loc);
++	 Even though "t" is dependent, "X::f" is not and has been resolved
++	 to a BASELINK; there is no need to include scope information.
+ 
 -	switch (keyword)
 -	  {
 -	  case RID_DYNCAST:
@@ -17038,16 +17137,16 @@ index f1e2207d8bd..46e1b170b30 100644
 -	  }
 -      }
 -      break;
-+      /* In general, build a SCOPE_REF if the member name is qualified.
-+	 However, if the name was not dependent and has already been
-+	 resolved; there is no need to build the SCOPE_REF.  For example;
++	 But we do need to remember that there was an explicit scope for
++	 virtual function calls.  If the name was represented by
++	 a splice-expression, behave like this:
  
 -    case RID_TYPEID:
 -      {
 -	tree type;
 -	const char *saved_message;
-+	     struct X { void f(); };
-+	     template <typename T> void f(T* t) { t->X::f(); }
++	   [:^^B::fn:]()  // do not disable virtual dispatch
++	   [:^^B:]::fn()  // disable virtual dispatch
  
 -	/* Consume the `typeid' token.  */
 -	cp_lexer_consume_token (parser->lexer);
@@ -17062,16 +17161,6 @@ index f1e2207d8bd..46e1b170b30 100644
 -	   expression.  */
 -	cp_parser_parse_tentatively (parser);
 -	/* Try a type-id first.  */
-+	 Even though "t" is dependent, "X::f" is not and has been resolved
-+	 to a BASELINK; there is no need to include scope information.
-+
-+	 But we do need to remember that there was an explicit scope for
-+	 virtual function calls.  If the name was represented by
-+	 a splice-expression, behave like this:
-+
-+	   [:^^B::fn:]()  // do not disable virtual dispatch
-+	   [:^^B:]::fn()  // disable virtual dispatch
-+
 +	 In the former, parser->scope has been cleared when we get here.  */
 +      if (parser->scope)
 +	*idk = CP_ID_KIND_QUALIFIED;
@@ -17437,28 +17526,6 @@ index f1e2207d8bd..46e1b170b30 100644
 -	tree expression;
 -	tree type;
 -	/* Consume the `__builtin_convertvector' token.  */
--	cp_lexer_consume_token (parser->lexer);
--	/* Look for the opening `('.  */
--	matching_parens parens;
--	parens.require_open (parser);
--	/* Now, parse the assignment-expression.  */
--	expression = cp_parser_assignment_expression (parser);
--	/* Look for the `,'.  */
--	cp_parser_require (parser, CPP_COMMA, RT_COMMA);
--	location_t type_location
--	  = cp_lexer_peek_token (parser->lexer)->location;
--	/* Parse the type-id.  */
--	{
--	  type_id_in_expr_sentinel s (parser);
--	  type = cp_parser_type_id (parser);
--	}
--	/* Look for the closing `)'.  */
--	parens.require_close (parser);
--	postfix_expression
--	  = cp_build_vec_convert (expression, type_location, type,
--				  tf_warning_or_error);
--	break;
--      }
 +	/* At the beginning of attribute lists, check to see if the
 +	   next token is an identifier.  */
 +	if (is_attribute_list == id_attr
@@ -17499,12 +17566,7 @@ index f1e2207d8bd..46e1b170b30 100644
 +	    = cp_parser_parenthesized_expression_list_elt (parser, cast_p,
 +							   allow_expansion_p,
 +							   non_constant_p);
- 
--    case RID_BUILTIN_BIT_CAST:
--      {
--	tree expression;
--	tree type;
--	/* Consume the `__builtin_bit_cast' token.  */
++
 +	if (wrap_locations_p)
 +	  expr.maybe_add_location_wrapper ();
 +
@@ -17531,6 +17593,10 @@ index f1e2207d8bd..46e1b170b30 100644
 -	/* Look for the opening `('.  */
 -	matching_parens parens;
 -	parens.require_open (parser);
+-	/* Now, parse the assignment-expression.  */
+-	expression = cp_parser_assignment_expression (parser);
+-	/* Look for the `,'.  */
+-	cp_parser_require (parser, CPP_COMMA, RT_COMMA);
 -	location_t type_location
 -	  = cp_lexer_peek_token (parser->lexer)->location;
 -	/* Parse the type-id.  */
@@ -17538,6 +17604,51 @@ index f1e2207d8bd..46e1b170b30 100644
 -	  type_id_in_expr_sentinel s (parser);
 -	  type = cp_parser_type_id (parser);
 -	}
+-	/* Look for the closing `)'.  */
+-	parens.require_close (parser);
+-	postfix_expression
+-	  = cp_build_vec_convert (expression, type_location, type,
+-				  tf_warning_or_error);
+-	break;
+       }
+ 
+-    case RID_BUILTIN_BIT_CAST:
+-      {
+-	tree expression;
+-	tree type;
+-	/* Consume the `__builtin_bit_cast' token.  */
+-	cp_lexer_consume_token (parser->lexer);
+-	/* Look for the opening `('.  */
+-	matching_parens parens;
+-	parens.require_open (parser);
+-	location_t type_location
+-	  = cp_lexer_peek_token (parser->lexer)->location;
+-	/* Parse the type-id.  */
++  if (close_paren_loc)
++    *close_paren_loc = cp_lexer_peek_token (parser->lexer)->location;
++
++  if (!parens.require_close (parser))
++    {
++      int ending;
++
++    skip_comma:;
++      /* We try and resync to an unnested comma, as that will give the
++	 user better diagnostics.  */
++      ending = cp_parser_skip_to_closing_parenthesis (parser,
++						      /*recovering=*/true,
++						      /*or_comma=*/true,
++						      /*consume_paren=*/true);
++      if (ending < 0)
++	goto get_comma;
++      if (!ending)
+ 	{
+-	  type_id_in_expr_sentinel s (parser);
+-	  type = cp_parser_type_id (parser);
++	  parser->greater_than_is_operator_p
++	    = saved_greater_than_is_operator_p;
++	  parser->omp_array_section_p = saved_omp_array_section_p;
++	  return NULL;
+ 	}
 -	/* Look for the `,'.  */
 -	cp_parser_require (parser, CPP_COMMA, RT_COMMA);
 -	/* Now, parse the assignment-expression.  */
@@ -17548,14 +17659,16 @@ index f1e2207d8bd..46e1b170b30 100644
 -	  = cp_build_bit_cast (type_location, type, expression,
 -			       tf_warning_or_error);
 -	break;
-       }
+-      }
++    }
  
 -    default:
 -    default_:
 -      {
 -	tree type;
-+  if (close_paren_loc)
-+    *close_paren_loc = cp_lexer_peek_token (parser->lexer)->location;
++  parser->greater_than_is_operator_p
++    = saved_greater_than_is_operator_p;
++  parser->omp_array_section_p = saved_omp_array_section_p;
  
 -	/* If the next thing is a simple-type-specifier, we may be
 -	   looking at a functional cast.  We could also be looking at
@@ -17580,9 +17693,20 @@ index f1e2207d8bd..46e1b170b30 100644
 -	/* If that worked, we're done.  */
 -	if (cp_parser_parse_definitely (parser))
 -	  break;
-+  if (!parens.require_close (parser))
-+    {
-+      int ending;
++  return expression_list;
++}
++
++/* Parse a pseudo-destructor-name.
++
++   pseudo-destructor-name:
++     :: [opt] nested-name-specifier [opt] type-name :: ~ type-name
++     :: [opt] nested-name-specifier template template-id :: ~ type-name
++     :: [opt] nested-name-specifier [opt] ~ type-name
++
++   If either of the first two productions is used, sets *SCOPE to the
++   TYPE specified before the final `::'.  Otherwise, *SCOPE is set to
++   NULL_TREE.  *TYPE is set to the TYPE_DECL for the final type-name,
++   or ERROR_MARK_NODE if the parse fails.  */
  
 -	/* If the functional-cast didn't work out, try a
 -	   compound-literal.  */
@@ -17590,33 +17714,35 @@ index f1e2207d8bd..46e1b170b30 100644
 -	    && cp_lexer_next_token_is (parser->lexer, CPP_OPEN_PAREN))
 -	  {
 -	    cp_expr initializer = NULL_TREE;
-+    skip_comma:;
-+      /* We try and resync to an unnested comma, as that will give the
-+	 user better diagnostics.  */
-+      ending = cp_parser_skip_to_closing_parenthesis (parser,
-+						      /*recovering=*/true,
-+						      /*or_comma=*/true,
-+						      /*consume_paren=*/true);
-+      if (ending < 0)
-+	goto get_comma;
-+      if (!ending)
-+	{
-+	  parser->greater_than_is_operator_p
-+	    = saved_greater_than_is_operator_p;
-+	  parser->omp_array_section_p = saved_omp_array_section_p;
-+	  return NULL;
-+	}
-+    }
++static void
++cp_parser_pseudo_destructor_name (cp_parser* parser,
++				  tree object,
++				  tree* scope,
++				  tree* type)
++{
++  bool nested_name_specifier_p;
  
 -	    cp_parser_parse_tentatively (parser);
-+  parser->greater_than_is_operator_p
-+    = saved_greater_than_is_operator_p;
-+  parser->omp_array_section_p = saved_omp_array_section_p;
++  /* Handle ~auto.  */
++  if (cp_lexer_next_token_is (parser->lexer, CPP_COMPL)
++      && cp_lexer_nth_token_is_keyword (parser->lexer, 2, RID_AUTO)
++      && !type_dependent_expression_p (object))
++    {
++      if (cxx_dialect < cxx14)
++	pedwarn (input_location, OPT_Wc__14_extensions,
++		 "%<~auto%> only available with "
++		 "%<-std=c++14%> or %<-std=gnu++14%>");
++      cp_lexer_consume_token (parser->lexer);
++      cp_lexer_consume_token (parser->lexer);
++      *scope = NULL_TREE;
++      *type = TREE_TYPE (object);
++      return;
++    }
  
 -	    matching_parens parens;
 -	    parens.consume_open (parser);
-+  return expression_list;
-+}
++  /* Assume that things will not work out.  */
++  *type = error_mark_node;
  
 -	    /* Avoid calling cp_parser_type_id pointlessly, see comment
 -	       in cp_parser_cast_expression about c++/29234.  */
@@ -17629,105 +17755,6 @@ index f1e2207d8bd..46e1b170b30 100644
 -		type = cp_parser_type_id (parser);
 -		parens.require_close (parser);
 -	      }
-+/* Parse a pseudo-destructor-name.
- 
--	    /* If things aren't going well, there's no need to
--	       keep going.  */
--	    if (!cp_parser_error_occurred (parser))
--	      /* Parse the brace-enclosed initializer list.  */
--	      initializer = cp_parser_braced_list (parser);
--	    /* If that worked, we're definitely looking at a
--	       compound-literal expression.  */
--	    if (cp_parser_parse_definitely (parser))
--	      {
--		/* Warn the user that a compound literal is not
--		   allowed in standard C++.  */
--		pedwarn (input_location, OPT_Wpedantic,
--			 "ISO C++ forbids compound-literals");
--		/* For simplicity, we disallow compound literals in
--		   constant-expressions.  We could
--		   allow compound literals of integer type, whose
--		   initializer was a constant, in constant
--		   expressions.  Permitting that usage, as a further
--		   extension, would not change the meaning of any
--		   currently accepted programs.  (Of course, as
--		   compound literals are not part of ISO C++, the
--		   standard has nothing to say.)  */
--		if (cp_parser_non_integral_constant_expression (parser,
--								NIC_NCC))
--		  {
--		    postfix_expression = error_mark_node;
--		    break;
--		  }
--		/* Form the representation of the compound-literal.  */
--		postfix_expression
--		  = finish_compound_literal (type, initializer,
--					     tf_warning_or_error, fcl_c99);
--		postfix_expression.set_location (initializer.get_location ());
--		break;
--	      }
--	  }
-+   pseudo-destructor-name:
-+     :: [opt] nested-name-specifier [opt] type-name :: ~ type-name
-+     :: [opt] nested-name-specifier template template-id :: ~ type-name
-+     :: [opt] nested-name-specifier [opt] ~ type-name
- 
--	/* It must be a primary-expression.  */
--	postfix_expression
--	  = cp_parser_primary_expression (parser, address_p, cast_p,
--					  /*template_arg_p=*/false,
--					  decltype_p,
--					  &idk);
--      }
--      break;
--    }
-+   If either of the first two productions is used, sets *SCOPE to the
-+   TYPE specified before the final `::'.  Otherwise, *SCOPE is set to
-+   NULL_TREE.  *TYPE is set to the TYPE_DECL for the final type-name,
-+   or ERROR_MARK_NODE if the parse fails.  */
- 
--  /* Note that we don't need to worry about calling build_cplus_new on a
--     class-valued CALL_EXPR in decltype when it isn't the end of the
--     postfix-expression; unary_complex_lvalue will take care of that for
--     all these cases.  */
-+static void
-+cp_parser_pseudo_destructor_name (cp_parser* parser,
-+				  tree object,
-+				  tree* scope,
-+				  tree* type)
-+{
-+  bool nested_name_specifier_p;
- 
--  /* Keep looping until the postfix-expression is complete.  */
--  while (true)
-+  /* Handle ~auto.  */
-+  if (cp_lexer_next_token_is (parser->lexer, CPP_COMPL)
-+      && cp_lexer_nth_token_is_keyword (parser->lexer, 2, RID_AUTO)
-+      && !type_dependent_expression_p (object))
-     {
--      if (idk == CP_ID_KIND_UNQUALIFIED
--	  && identifier_p (postfix_expression)
--	  && cp_lexer_next_token_is_not (parser->lexer, CPP_OPEN_PAREN))
--	/* It is not a Koenig lookup function call.  */
--	postfix_expression
--	  = unqualified_name_lookup_error (postfix_expression);
-+      if (cxx_dialect < cxx14)
-+	pedwarn (input_location, OPT_Wc__14_extensions,
-+		 "%<~auto%> only available with "
-+		 "%<-std=c++14%> or %<-std=gnu++14%>");
-+      cp_lexer_consume_token (parser->lexer);
-+      cp_lexer_consume_token (parser->lexer);
-+      *scope = NULL_TREE;
-+      *type = TREE_TYPE (object);
-+      return;
-+    }
- 
--      /* Peek at the next token.  */
--      token = cp_lexer_peek_token (parser->lexer);
-+  /* Assume that things will not work out.  */
-+  *type = error_mark_node;
- 
--      switch (token->type)
 +  /* Look for the optional `::' operator.  */
 +  cp_parser_global_scope_opt (parser, /*current_scope_valid_p=*/true);
 +  /* Look for the optional nested-name-specifier.  */
@@ -17767,7 +17794,95 @@ index f1e2207d8bd..46e1b170b30 100644
 +      if (cp_lexer_peek_token (parser->lexer)->type != CPP_NAME
 +	  || cp_lexer_peek_nth_token (parser->lexer, 2)->type != CPP_SCOPE
 +	  || cp_lexer_peek_nth_token (parser->lexer, 3)->type != CPP_COMPL)
- 	{
++	{
++	  cp_parser_error (parser, "non-scalar type");
++	  return;
++	}
+ 
+-	    /* If things aren't going well, there's no need to
+-	       keep going.  */
+-	    if (!cp_parser_error_occurred (parser))
+-	      /* Parse the brace-enclosed initializer list.  */
+-	      initializer = cp_parser_braced_list (parser);
+-	    /* If that worked, we're definitely looking at a
+-	       compound-literal expression.  */
+-	    if (cp_parser_parse_definitely (parser))
+-	      {
+-		/* Warn the user that a compound literal is not
+-		   allowed in standard C++.  */
+-		pedwarn (input_location, OPT_Wpedantic,
+-			 "ISO C++ forbids compound-literals");
+-		/* For simplicity, we disallow compound literals in
+-		   constant-expressions.  We could
+-		   allow compound literals of integer type, whose
+-		   initializer was a constant, in constant
+-		   expressions.  Permitting that usage, as a further
+-		   extension, would not change the meaning of any
+-		   currently accepted programs.  (Of course, as
+-		   compound literals are not part of ISO C++, the
+-		   standard has nothing to say.)  */
+-		if (cp_parser_non_integral_constant_expression (parser,
+-								NIC_NCC))
+-		  {
+-		    postfix_expression = error_mark_node;
+-		    break;
+-		  }
+-		/* Form the representation of the compound-literal.  */
+-		postfix_expression
+-		  = finish_compound_literal (type, initializer,
+-					     tf_warning_or_error, fcl_c99);
+-		postfix_expression.set_location (initializer.get_location ());
+-		break;
+-	      }
+-	  }
++      /* Look for the type-name.  */
++      *scope = TREE_TYPE (cp_parser_nonclass_name (parser));
++      if (*scope == error_mark_node)
++	return;
+ 
+-	/* It must be a primary-expression.  */
+-	postfix_expression
+-	  = cp_parser_primary_expression (parser, address_p, cast_p,
+-					  /*template_arg_p=*/false,
+-					  decltype_p,
+-					  &idk);
+-      }
+-      break;
++      /* Look for the `::' token.  */
++      cp_parser_require (parser, CPP_SCOPE, RT_SCOPE);
+     }
++  else
++    *scope = NULL_TREE;
+ 
+-  /* Note that we don't need to worry about calling build_cplus_new on a
+-     class-valued CALL_EXPR in decltype when it isn't the end of the
+-     postfix-expression; unary_complex_lvalue will take care of that for
+-     all these cases.  */
++  /* Look for the `~'.  */
++  cp_parser_require (parser, CPP_COMPL, RT_COMPL);
+ 
+-  /* Keep looping until the postfix-expression is complete.  */
+-  while (true)
+-    {
+-      if (idk == CP_ID_KIND_UNQUALIFIED
+-	  && identifier_p (postfix_expression)
+-	  && cp_lexer_next_token_is_not (parser->lexer, CPP_OPEN_PAREN))
+-	/* It is not a Koenig lookup function call.  */
+-	postfix_expression
+-	  = unqualified_name_lookup_error (postfix_expression);
++  /* Once we see the ~, this has to be a pseudo-destructor.  */
++  if (!processing_template_decl && !cp_parser_error_occurred (parser))
++    cp_parser_commit_to_topmost_tentative_parse (parser);
+ 
+-      /* Peek at the next token.  */
+-      token = cp_lexer_peek_token (parser->lexer);
++  /* Look for the type-name again.  We are not responsible for
++     checking that it matches the first type-name.  */
++  *type = TREE_TYPE (cp_parser_nonclass_name (parser));
++}
+ 
+-      switch (token->type)
+-	{
 -	case CPP_OPEN_SPLICE:
 -	  if (!parser->omp_array_section_p)
 -	    goto default_case;
@@ -17779,17 +17894,14 @@ index f1e2207d8bd..46e1b170b30 100644
 -							decltype_p);
 -	  postfix_expression.set_range (start_loc,
 -					postfix_expression.get_location ());
-+	  cp_parser_error (parser, "non-scalar type");
-+	  return;
-+	}
++/* Parse a reflection-name.
  
 -	  idk = CP_ID_KIND_NONE;
 -	  is_member_access = false;
 -	  break;
-+      /* Look for the type-name.  */
-+      *scope = TREE_TYPE (cp_parser_nonclass_name (parser));
-+      if (*scope == error_mark_node)
-+	return;
++   reflection-name:
++    nested-name-specifier[opt] identifier
++    nested-name-specifier template identifier
  
 -	case CPP_OPEN_SQUARE:
 -	  if (cp_next_tokens_can_be_std_attribute_p (parser))
@@ -17806,17 +17918,14 @@ index f1e2207d8bd..46e1b170b30 100644
 -							decltype_p);
 -	  postfix_expression.set_range (start_loc,
 -					postfix_expression.get_location ());
-+      /* Look for the `::' token.  */
-+      cp_parser_require (parser, CPP_SCOPE, RT_SCOPE);
-+    }
-+  else
-+    *scope = NULL_TREE;
++ */
  
 -	  idk = CP_ID_KIND_NONE;
 -          is_member_access = false;
 -	  break;
-+  /* Look for the `~'.  */
-+  cp_parser_require (parser, CPP_COMPL, RT_COMPL);
++static tree
++cp_parser_reflection_name (cp_parser *parser)
++{
  
 -	case CPP_OPEN_PAREN:
 -	  /* postfix-expression ( expression-list [opt] ) */
@@ -17829,15 +17938,36 @@ index f1e2207d8bd..46e1b170b30 100644
 -	    vec<tree, va_gc> *args;
 -	    location_t close_paren_loc = UNKNOWN_LOCATION;
 -	    location_t combined_loc = UNKNOWN_LOCATION;
-+  /* Once we see the ~, this has to be a pseudo-destructor.  */
-+  if (!processing_template_decl && !cp_parser_error_occurred (parser))
-+    cp_parser_commit_to_topmost_tentative_parse (parser);
++  /* Look for the optional `::' operator.  */
++  bool global_scope_p
++    = (cp_parser_global_scope_opt (parser,
++				   /*current_scope_valid_p=*/false)
++       != NULL_TREE);
++  /* And the optional nested-name-specifier.  */
++  bool nested_name_specifier_p
++    = (cp_parser_nested_name_specifier_opt (parser,
++					    /*typename_keyword_p=*/false,
++					    /*check_dependency_p=*/true,
++					    /*type_p=*/false,
++					    /*is_declaration=*/false,
++					    /*template_keyword_p=*/false,
++					    global_scope_p)
++       != NULL_TREE);
++  /* Look for the optional `template' keyword.  */
++  if (cp_parser_optional_template_keyword (parser)
++      && !global_scope_p
++      && !nested_name_specifier_p)
++    cp_parser_error (parser, "%<template%> must follow a nested-name-"
++		     "specifier");
  
 -            is_member_access = false;
-+  /* Look for the type-name again.  We are not responsible for
-+     checking that it matches the first type-name.  */
-+  *type = TREE_TYPE (cp_parser_nonclass_name (parser));
-+}
++  auto s = make_temp_override (cp_preserve_using_decl, true);
++  /* Look for the identifier.  */
++  location_t loc = cp_lexer_peek_token (parser->lexer)->location;
++  tree name = cp_parser_identifier (parser);
++  tree decl = cp_parser_lookup_name_simple (parser, name, loc);
++  if (name != error_mark_node && decl == error_mark_node)
++    cp_parser_name_lookup_error (parser, name, decl, NLE_NULL, loc);
  
 -	    tree stripped_expression
 -	      = tree_strip_any_location_wrapper (postfix_expression);
@@ -17907,16 +18037,22 @@ index f1e2207d8bd..46e1b170b30 100644
 -		parser->non_integral_constant_expression_p
 -		  = saved_non_integral_constant_expression_p;
 -	      }
-+/* Parse a reflection-name.
++  /* If lookup finds a class member of an anonymous union, R represents
++     that class member.  */
++  if (VAR_P (decl) && DECL_ANON_UNION_VAR_P (decl))
++    {
++      tree v = DECL_VALUE_EXPR (decl);
++      if (v != error_mark_node && TREE_CODE (v) == COMPONENT_REF)
++	decl = TREE_OPERAND (v, 1);
++    }
  
 -	    if (args == NULL)
 -	      {
 -		postfix_expression = error_mark_node;
 -		break;
 -	      }
-+   reflection-name:
-+    nested-name-specifier[opt] identifier
-+    nested-name-specifier template identifier
++  return decl;
++}
  
 -	    /* Function calls are not permitted in
 -	       constant-expressions.  */
@@ -17928,7 +18064,7 @@ index f1e2207d8bd..46e1b170b30 100644
 -		release_tree_vector (args);
 -		break;
 -	      }
-+ */
++/* P3294R2 / P4380R1 token sequences.
  
 -	    koenig_p = false;
 -	    if (idk == CP_ID_KIND_UNQUALIFIED
@@ -17975,9 +18111,11 @@ index f1e2207d8bd..46e1b170b30 100644
 -			    break;
 -			  }
 -		      }
-+static tree
-+cp_parser_reflection_name (cp_parser *parser)
-+{
++   A token sequence value is a REFLECT_EXPR of kind REFLECT_TOKENS whose
++   handle is a TOKEN_SEQ node owning a copy of the tokens.  A literal
++   without interpolators is such a constant.  A literal with interpolators
++   is a TOKEN_SEQ_EXPR that produces a new TOKEN_SEQ each time it is
++   constant-evaluated.  */
  
 -		    if (do_adl_p)
 -		      {
@@ -17989,27 +18127,7 @@ index f1e2207d8bd..46e1b170b30 100644
 -		      }
 -		  }
 -	      }
-+  /* Look for the optional `::' operator.  */
-+  bool global_scope_p
-+    = (cp_parser_global_scope_opt (parser,
-+				   /*current_scope_valid_p=*/false)
-+       != NULL_TREE);
-+  /* And the optional nested-name-specifier.  */
-+  bool nested_name_specifier_p
-+    = (cp_parser_nested_name_specifier_opt (parser,
-+					    /*typename_keyword_p=*/false,
-+					    /*check_dependency_p=*/true,
-+					    /*type_p=*/false,
-+					    /*is_declaration=*/false,
-+					    /*template_keyword_p=*/false,
-+					    global_scope_p)
-+       != NULL_TREE);
-+  /* Look for the optional `template' keyword.  */
-+  if (cp_parser_optional_template_keyword (parser)
-+      && !global_scope_p
-+      && !nested_name_specifier_p)
-+    cp_parser_error (parser, "%<template%> must follow a nested-name-"
-+		     "specifier");
++/* Build the token sequence reflection for TOKS, which the result owns.  */
  
 -	    /* Temporarily set input_location to the combined location
 -	       with call expression range, as e.g. build_out_target_exprs
@@ -18021,13 +18139,18 @@ index f1e2207d8bd..46e1b170b30 100644
 -	      combined_loc = make_location (token->location, start_loc,
 -					    close_paren_loc);
 -	    iloc_sentinel ils (combined_loc);
-+  auto s = make_temp_override (cp_preserve_using_decl, true);
-+  /* Look for the identifier.  */
-+  location_t loc = cp_lexer_peek_token (parser->lexer)->location;
-+  tree name = cp_parser_identifier (parser);
-+  tree decl = cp_parser_lookup_name_simple (parser, name, loc);
-+  if (name != error_mark_node && decl == error_mark_node)
-+    cp_parser_name_lookup_error (parser, name, decl, NLE_NULL, loc);
++tree
++build_token_seq_reflection (location_t loc, vec<cp_token, va_gc> *toks)
++{
++  tree seq = make_node (TOKEN_SEQ);
++  TOKEN_SEQ_TOKENS (seq) = toks;
++  tree r = build1_loc (loc, REFLECT_EXPR, meta_info_type_node, seq);
++  SET_REFLECT_EXPR_KIND (r, REFLECT_TOKENS);
++  TREE_CONSTANT (r) = true;
++  TREE_READONLY (r) = true;
++  TREE_SIDE_EFFECTS (r) = false;
++  return r;
++}
  
 -	    if (TREE_CODE (postfix_expression) == OFFSET_REF
 -		|| TREE_CODE (postfix_expression) == MEMBER_REF
@@ -18054,66 +18177,11 @@ index f1e2207d8bd..46e1b170b30 100644
 -				      koenig_p,
 -				      complain);
 -	      }
-+  /* If lookup finds a class member of an anonymous union, R represents
-+     that class member.  */
-+  if (VAR_P (decl) && DECL_ANON_UNION_VAR_P (decl))
-+    {
-+      tree v = DECL_VALUE_EXPR (decl);
-+      if (v != error_mark_node && TREE_CODE (v) == COMPONENT_REF)
-+	decl = TREE_OPERAND (v, 1);
-+    }
- 
--	    if (close_paren_loc != UNKNOWN_LOCATION)
--	      postfix_expression.set_location (combined_loc);
-+  return decl;
-+}
- 
--	    /* The POSTFIX_EXPRESSION is certainly no longer an id.  */
--	    idk = CP_ID_KIND_NONE;
-+/* P3294R2 / P4380R1 token sequences.
- 
--	    release_tree_vector (args);
--	  }
--	  break;
-+   A token sequence value is a REFLECT_EXPR of kind REFLECT_TOKENS whose
-+   handle is a TOKEN_SEQ node owning a copy of the tokens.  A literal
-+   without interpolators is such a constant.  A literal with interpolators
-+   is a TOKEN_SEQ_EXPR that produces a new TOKEN_SEQ each time it is
-+   constant-evaluated.  */
- 
--	case CPP_DOT:
--	case CPP_DEREF:
--	  /* postfix-expression . template [opt] id-expression
--	     postfix-expression . pseudo-destructor-name
--	     postfix-expression -> template [opt] id-expression
--	     postfix-expression -> pseudo-destructor-name
--	     postfix-expression . splice-expression
--	     postfix-expression -> splice-expression  */
-+/* Build the token sequence reflection for TOKS, which the result owns.  */
- 
--	  /* Consume the `.' or `->' operator.  */
--	  cp_lexer_consume_token (parser->lexer);
-+tree
-+build_token_seq_reflection (location_t loc, vec<cp_token, va_gc> *toks)
-+{
-+  tree seq = make_node (TOKEN_SEQ);
-+  TOKEN_SEQ_TOKENS (seq) = toks;
-+  tree r = build1_loc (loc, REFLECT_EXPR, meta_info_type_node, seq);
-+  SET_REFLECT_EXPR_KIND (r, REFLECT_TOKENS);
-+  TREE_CONSTANT (r) = true;
-+  TREE_READONLY (r) = true;
-+  TREE_SIDE_EFFECTS (r) = false;
-+  return r;
-+}
- 
--	  postfix_expression
--	    = cp_parser_postfix_dot_deref_expression (parser, token->type,
--						      postfix_expression,
--						      false, &idk, loc);
 +/* Return true if X and Y, the values of two tokens of the same kind, are
 +   equal.  */
  
--          is_member_access = true;
+-	    if (close_paren_loc != UNKNOWN_LOCATION)
+-	      postfix_expression.set_location (combined_loc);
 +static bool
 +token_values_equal_p (tree x, tree y)
 +{
@@ -18125,27 +18193,46 @@ index f1e2207d8bd..46e1b170b30 100644
 +    {
 +    case IDENTIFIER_NODE:
 +      return false;
-+
+ 
+-	    /* The POSTFIX_EXPRESSION is certainly no longer an id.  */
+-	    idk = CP_ID_KIND_NONE;
 +    case STRING_CST:
 +      /* The source spelling of a string token; it has no type.  */
 +      return (TREE_STRING_LENGTH (x) == TREE_STRING_LENGTH (y)
 +	      && memcmp (TREE_STRING_POINTER (x), TREE_STRING_POINTER (y),
 +			 TREE_STRING_LENGTH (x)) == 0);
-+
+ 
+-	    release_tree_vector (args);
+-	  }
+-	  break;
 +    case USERDEF_LITERAL:
 +      return (USERDEF_LITERAL_SUFFIX_ID (x) == USERDEF_LITERAL_SUFFIX_ID (y)
 +	      && token_values_equal_p (USERDEF_LITERAL_VALUE (x),
 +				       USERDEF_LITERAL_VALUE (y)));
-+
+ 
+-	case CPP_DOT:
+-	case CPP_DEREF:
+-	  /* postfix-expression . template [opt] id-expression
+-	     postfix-expression . pseudo-destructor-name
+-	     postfix-expression -> template [opt] id-expression
+-	     postfix-expression -> pseudo-destructor-name
+-	     postfix-expression . splice-expression
+-	     postfix-expression -> splice-expression  */
 +    default:
 +      return (same_type_p (TREE_TYPE (x), TREE_TYPE (y))
 +	      && cp_tree_equal (x, y));
 +    }
 +}
-+
+ 
+-	  /* Consume the `.' or `->' operator.  */
+-	  cp_lexer_consume_token (parser->lexer);
 +/* Return true if the TOKEN_SEQs A and B hold the same tokens: same kinds
 +   and same values, in order.  Locations and whitespace are ignored.  */
-+
+ 
+-	  postfix_expression
+-	    = cp_parser_postfix_dot_deref_expression (parser, token->type,
+-						      postfix_expression,
+-						      false, &idk, loc);
 +bool
 +token_seqs_equal_p (tree a, tree b)
 +{
@@ -18167,11 +18254,26 @@ index f1e2207d8bd..46e1b170b30 100644
 +    }
 +  return true;
 +}
-+
+ 
+-          is_member_access = true;
+-	  break;
 +/* Return true if a space is needed between the tokens PREV and CUR when
 +   they are printed: where the source had one, and where the text would
 +   otherwise lex differently.  */
-+
+ 
+-	case CPP_PLUS_PLUS:
+-	  /* postfix-expression ++  */
+-	  /* Consume the `++' token.  */
+-	  cp_lexer_consume_token (parser->lexer);
+-	  /* Generate a representation for the complete expression.  */
+-	  postfix_expression
+-	    = finish_increment_expr (postfix_expression,
+-				     POSTINCREMENT_EXPR);
+-	  /* Increments may not appear in constant-expressions.  */
+-	  if (cp_parser_non_integral_constant_expression (parser, NIC_INC))
+-	    postfix_expression = error_mark_node;
+-	  idk = CP_ID_KIND_NONE;
+-          is_member_access = false;
 +static bool
 +token_needs_space_p (const cp_token &prev, const cp_token &cur)
 +{
@@ -18227,25 +18329,6 @@ index f1e2207d8bd..46e1b170b30 100644
 +	  pp_string (pp, IDENTIFIER_POINTER (tok->u.value));
  	  break;
  
--	case CPP_PLUS_PLUS:
--	  /* postfix-expression ++  */
--	  /* Consume the `++' token.  */
--	  cp_lexer_consume_token (parser->lexer);
--	  /* Generate a representation for the complete expression.  */
--	  postfix_expression
--	    = finish_increment_expr (postfix_expression,
--				     POSTINCREMENT_EXPR);
--	  /* Increments may not appear in constant-expressions.  */
--	  if (cp_parser_non_integral_constant_expression (parser, NIC_INC))
--	    postfix_expression = error_mark_node;
--	  idk = CP_ID_KIND_NONE;
--          is_member_access = false;
-+	case CPP_OTHER:
-+	  /* An interpolator in the operand of a TOKEN_SEQ_EXPR, or the
-+	     backslash of one in a nested literal.  */
-+	  pp_string (pp, tok->u.value ? "\\(...)" : "\\");
- 	  break;
- 
 -	case CPP_MINUS_MINUS:
 -	  /* postfix-expression -- */
 -	  /* Consume the `--' token.  */
@@ -18259,6 +18342,12 @@ index f1e2207d8bd..46e1b170b30 100644
 -	    postfix_expression = error_mark_node;
 -	  idk = CP_ID_KIND_NONE;
 -          is_member_access = false;
++	case CPP_OTHER:
++	  /* An interpolator in the operand of a TOKEN_SEQ_EXPR, or the
++	     backslash of one in a nested literal.  */
++	  pp_string (pp, tok->u.value ? "\\(...)" : "\\");
++	  break;
++
 +	case CPP_EOF:
 +	case CPP_PRAGMA:
 +	case CPP_PRAGMA_EOL:
@@ -20035,7 +20124,12 @@ index f1e2207d8bd..46e1b170b30 100644
 +    if (q & TYPE_QUAL_VOLATILE)
 +      kw (RID_VOLATILE);
 +  }
-+
+ 
+-  /* Within a parenthesized expression, a `>' token is always
+-     the greater-than operator.  */
+-  saved_greater_than_is_operator_p
+-    = parser->greater_than_is_operator_p;
+-  parser->greater_than_is_operator_p = true;
 +  /* The nested-name-specifier (without the ::) that names the type T.  */
 +  void scope (tree t)
 +  {
@@ -20049,7 +20143,9 @@ index f1e2207d8bd..46e1b170b30 100644
 +    else
 +      type (t);
 +  }
-+
+ 
+-  saved_omp_array_section_p = parser->omp_array_section_p;
+-  parser->omp_array_section_p = false;
 +  /* The type T.  A type that does not depend on a template parameter is
 +     one entity token.  A dependent type is spelled with the names of the
 +     clone's template parameters where its structure is simple; otherwise
@@ -20347,12 +20443,7 @@ index f1e2207d8bd..46e1b170b30 100644
 +      }
 +    return unshare_expr (c);
 +  }
- 
--  /* Within a parenthesized expression, a `>' token is always
--     the greater-than operator.  */
--  saved_greater_than_is_operator_p
--    = parser->greater_than_is_operator_p;
--  parser->greater_than_is_operator_p = true;
++
 +  /* requires (C)  */
 +  void requires_clause (tree c)
 +  {
@@ -20362,8 +20453,7 @@ index f1e2207d8bd..46e1b170b30 100644
 +    punct (CPP_CLOSE_PAREN);
 +  }
  
--  saved_omp_array_section_p = parser->omp_array_section_p;
--  parser->omp_array_section_p = false;
+-  cp_expr expr (NULL_TREE);
 +  /* The name the source function is declared with.  */
 +  void source_name ()
 +  {
@@ -20378,7 +20468,9 @@ index f1e2207d8bd..46e1b170b30 100644
 +      ident (DECL_NAME (fn));
 +  }
  
--  cp_expr expr (NULL_TREE);
+-  /* Consume expressions until there are no more.  */
+-  if (cp_lexer_next_token_is_not (parser->lexer, CPP_CLOSE_PAREN))
+-    while (true)
 +  /* The declaration head.  Returns a message if there is none.  */
 +  const char *head ()
 +  {
@@ -20392,7 +20484,17 @@ index f1e2207d8bd..46e1b170b30 100644
 +      return "the clone of a constructor needs a name";
 +
 +    if (tmpl)
-+      {
+       {
+-	/* At the beginning of attribute lists, check to see if the
+-	   next token is an identifier.  */
+-	if (is_attribute_list == id_attr
+-	    && cp_lexer_next_token_is (parser->lexer, CPP_NAME))
+-	  expr = cp_lexer_consume_token (parser->lexer)->u.value;
+-	else if (is_attribute_list == assume_attr)
+-	  expr = cp_parser_conditional_expression (parser);
+-	else if (is_attribute_list == uneval_string_attr)
+-	  expr = cp_parser_unevaluated_string_literal (parser);
+-	else if (cp_lexer_next_token_is (parser->lexer, CPP_EMBED))
 +	kw (RID_TEMPLATE);
 +	punct (CPP_LESS);
 +	tparm_list (tparms, true, true);
@@ -20416,25 +20518,12 @@ index f1e2207d8bd..46e1b170b30 100644
 +      vec_safe_splice (dst, TOKEN_SEQ_TOKENS (name));
 +    else
 +      source_name ();
- 
--  /* Consume expressions until there are no more.  */
--  if (cp_lexer_next_token_is_not (parser->lexer, CPP_CLOSE_PAREN))
--    while (true)
++
 +    punct (CPP_OPEN_PAREN);
 +    tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
 +    int i = 0;
 +    for (; args && args != void_list_node; args = TREE_CHAIN (args), ++i)
-       {
--	/* At the beginning of attribute lists, check to see if the
--	   next token is an identifier.  */
--	if (is_attribute_list == id_attr
--	    && cp_lexer_next_token_is (parser->lexer, CPP_NAME))
--	  expr = cp_lexer_consume_token (parser->lexer)->u.value;
--	else if (is_attribute_list == assume_attr)
--	  expr = cp_parser_conditional_expression (parser);
--	else if (is_attribute_list == uneval_string_attr)
--	  expr = cp_parser_unevaluated_string_literal (parser);
--	else if (cp_lexer_next_token_is (parser->lexer, CPP_EMBED))
++      {
 +	if (i)
 +	  punct (CPP_COMMA);
 +	if (i == 0 && DECL_XOBJ_MEMBER_FUNCTION_P (fn))
@@ -20484,22 +20573,6 @@ index f1e2207d8bd..46e1b170b30 100644
 -	    = cp_parser_parenthesized_expression_list_elt (parser, cast_p,
 -							   allow_expansion_p,
 -							   non_constant_p);
--
--	if (wrap_locations_p)
--	  expr.maybe_add_location_wrapper ();
--
--	/* Add it to the list.  We add error_mark_node
--	   expressions to the list, so that we can still tell if
--	   the correct form for a parenthesized expression-list
--	   is found. That gives better errors.  */
--	vec_safe_push (expression_list, expr.get_value ());
--
--	if (expr == error_mark_node)
--	  goto skip_comma;
--
--	/* After the first item, attribute lists look the same as
--	   expression lists.  */
--	is_attribute_list = non_attr;
 +      }
 +    if (!args)
 +      {
@@ -20526,10 +20599,8 @@ index f1e2207d8bd..46e1b170b30 100644
 +    return NULL;
 +  }
  
--      get_comma:;
--	/* If the next token isn't a `,', then we are done.  */
--	if (cp_lexer_next_token_is_not (parser->lexer, CPP_COMMA))
--	  break;
+-	if (wrap_locations_p)
+-	  expr.maybe_add_location_wrapper ();
 +  /* The clone's parameters as arguments of a call.  */
 +  void arg_list (bool forward)
 +  {
@@ -20565,8 +20636,11 @@ index f1e2207d8bd..46e1b170b30 100644
 +      }
 +  }
  
--	/* Otherwise, consume the `,' and keep going.  */
--	cp_lexer_consume_token (parser->lexer);
+-	/* Add it to the list.  We add error_mark_node
+-	   expressions to the list, so that we can still tell if
+-	   the correct form for a parenthesized expression-list
+-	   is found. That gives better errors.  */
+-	vec_safe_push (expression_list, expr.get_value ());
 +  /* The call of the source function with the clone's parameters, on the
 +     object RECEIVER if it is a member function.  */
 +  void forwarding_call (vec<cp_token, va_gc> *receiver, bool forward)
@@ -20612,50 +20686,138 @@ index f1e2207d8bd..46e1b170b30 100644
 +	punct (CPP_LESS);
 +	targ_list (n_explicit);
 +	punct (CPP_GREATER);
-       }
++      }
 +    punct (CPP_OPEN_PAREN);
 +    arg_list (forward);
 +    punct (CPP_CLOSE_PAREN);
 +  }
 +};
  
--  if (close_paren_loc)
--    *close_paren_loc = cp_lexer_peek_token (parser->lexer)->location;
+-	if (expr == error_mark_node)
+-	  goto skip_comma;
++/* Load the native macro library PATH for native_call; NULL after an error
++   at LOC.  native_lib_sym: the address of SYM in library H, or NULL.  */
++
++#ifdef _WIN32
++/* The few kernel32 functions needed, declared here rather than including
++   <windows.h> (and its macros) into this file.  */
++extern "C" {
++__declspec(dllimport) void *__stdcall LoadLibraryExA (const char *, void *,
++						      unsigned long);
++__declspec(dllimport) void *__stdcall GetProcAddress (void *, const char *);
++__declspec(dllimport) unsigned long __stdcall GetFullPathNameA (const char *,
++								unsigned long,
++								char *,
++								char **);
++__declspec(dllimport) unsigned long __stdcall GetLastError (void);
++__declspec(dllimport) unsigned long __stdcall FormatMessageA (unsigned long,
++							      const void *,
++							      unsigned long,
++							      unsigned long,
++							      char *,
++							      unsigned long,
++							      void *);
++}
++
++/* PATH may use / or \.  A path with a directory part is made absolute and
++   loaded with LOAD_WITH_ALTERED_SEARCH_PATH, so that the DLLs it depends
++   on are searched in its own directory first; a bare name is searched like
++   any DLL.  DLL imports are bound per module, so the library uses the C++
++   runtime it was linked with (there is no RTLD_DEEPBIND to ask for).  */
++
++static void *
++native_lib_open (location_t loc, const char *path)
++{
++  std::string p (path);
++  for (char &c : p)
++    if (c == '/')
++      c = '\\';
++  unsigned long flags = 0;
++  if (p.find_first_of ("\\:") != std::string::npos)
++    {
++      char full[32768];
++      unsigned long n = GetFullPathNameA (p.c_str (), sizeof full, full,
++					  NULL);
++      if (n && n < sizeof full)
++	p = full;
++      flags = 0x00000008; /* LOAD_WITH_ALTERED_SEARCH_PATH */
++    }
++  if (void *h = LoadLibraryExA (p.c_str (), NULL, flags))
++    return h;
++  unsigned long e = GetLastError ();
++  char msg[512];
++  /* FORMAT_MESSAGE_FROM_SYSTEM | IGNORE_INSERTS | MAX_WIDTH_MASK  */
++  unsigned long n = FormatMessageA (0x1000 | 0x200 | 0xff, NULL, e, 0, msg,
++				    sizeof msg, NULL);
++  while (n && (msg[n - 1] == ' ' || msg[n - 1] == '\r' || msg[n - 1] == '\n'))
++    n--;
++  msg[n] = '\0';
++  error_at (loc, "cannot load native macro library: %s: error %lu: %s",
++	    p.c_str (), e, msg);
++  return NULL;
++}
+ 
+-	/* After the first item, attribute lists look the same as
+-	   expression lists.  */
+-	is_attribute_list = non_attr;
++static void *
++native_lib_sym (void *h, const char *sym)
++{
++  return GetProcAddress (h, sym);
++}
++#else
++static void *
++native_lib_open (location_t loc, const char *path)
++{
++  /* RTLD_DEEPBIND: the library uses its own libstdc++, not the symbols of
++     the one linked into the compiler.  */
++  void *h = dlopen (path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
++  if (!h)
++    error_at (loc, "cannot load native macro library: %s", dlerror ());
++  return h;
++}
+ 
+-      get_comma:;
+-	/* If the next token isn't a `,', then we are done.  */
+-	if (cp_lexer_next_token_is_not (parser->lexer, CPP_COMMA))
+-	  break;
++static void *
++native_lib_sym (void *h, const char *sym)
++{
++  return dlsym (h, sym);
++}
++#endif
+ 
+-	/* Otherwise, consume the `,' and keep going.  */
+-	cp_lexer_consume_token (parser->lexer);
+-      }
 +/* std::meta::native_call: call the native function that the reflection FN
 +   represents, std::string_view FN (std::string_view), with TEXT and store
 +   the text it returns in RESULT.  The function is looked up by its
 +   mangled name in the libraries given with -fnative-macro-lib=, which are
 +   loaded at the first call.  Return false after an error.  */
  
--  if (!parens.require_close (parser))
+-  if (close_paren_loc)
+-    *close_paren_loc = cp_lexer_peek_token (parser->lexer)->location;
 +static bool
 +native_call (location_t loc, tree fn, const std::string &text,
 +	     std::string &result)
 +{
 +  if (!flag_native_call)
-     {
--      int ending;
++    {
 +      error_at (loc, "%<std::meta::native_call%> is only available with "
 +		"%<-fnative-call%> or %<-fnative-macro-lib=%>");
 +      return false;
 +    }
  
--    skip_comma:;
--      /* We try and resync to an unnested comma, as that will give the
--	 user better diagnostics.  */
--      ending = cp_parser_skip_to_closing_parenthesis (parser,
--						      /*recovering=*/true,
--						      /*or_comma=*/true,
--						      /*consume_paren=*/true);
--      if (ending < 0)
--	goto get_comma;
--      if (!ending)
+-  if (!parens.require_close (parser))
 +  if (REFLECT_EXPR_P (fn))
 +    fn = MAYBE_BASELINK_FUNCTIONS (REFLECT_EXPR_HANDLE (fn));
 +  if (TREE_CODE (fn) == OVERLOAD && OVL_SINGLE_P (fn))
 +    fn = OVL_FIRST (fn);
 +  if (TREE_CODE (fn) != FUNCTION_DECL)
-+    {
+     {
+-      int ending;
 +      error_at (loc, "%<native_call%>: %qE is not a function", fn);
 +      return false;
 +    }
@@ -20675,38 +20837,47 @@ index f1e2207d8bd..46e1b170b30 100644
 +		"%<std::string_view(std::string_view)%>", fn);
 +      return false;
 +    }
-+
+ 
+-    skip_comma:;
+-      /* We try and resync to an unnested comma, as that will give the
+-	 user better diagnostics.  */
+-      ending = cp_parser_skip_to_closing_parenthesis (parser,
+-						      /*recovering=*/true,
+-						      /*or_comma=*/true,
+-						      /*consume_paren=*/true);
+-      if (ending < 0)
+-	goto get_comma;
+-      if (!ending)
+-	{
+-	  parser->greater_than_is_operator_p
+-	    = saved_greater_than_is_operator_p;
+-	  parser->omp_array_section_p = saved_omp_array_section_p;
+-	  return NULL;
+-	}
 +  static vec<void *> handles;
 +  static bool loaded;
 +  if (!loaded)
 +    {
 +      loaded = true;
 +      for (const char *path : native_macro_libs)
- 	{
--	  parser->greater_than_is_operator_p
--	    = saved_greater_than_is_operator_p;
--	  parser->omp_array_section_p = saved_omp_array_section_p;
--	  return NULL;
-+	  /* RTLD_DEEPBIND: the library uses its own libstdc++, not the
-+	     symbols of the one linked into the compiler.  */
-+	  void *h = dlopen (path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
-+	  if (h)
-+	    handles.safe_push (h);
-+	  else
-+	    error_at (loc, "cannot load native macro library: %s",
-+		      dlerror ());
- 	}
++	if (void *h = native_lib_open (loc, path))
++	  handles.safe_push (h);
      }
  
 -  parser->greater_than_is_operator_p
 -    = saved_greater_than_is_operator_p;
 -  parser->omp_array_section_p = saved_omp_array_section_p;
 +  const char *sym = IDENTIFIER_POINTER (DECL_ASSEMBLER_NAME (fn));
-+  /* A std::string_view as the psABI passes and returns it.  */
++  /* A std::string_view as the psABI passes and returns it: in two
++     registers on x86-64 SysV and AArch64; on Win64 the argument by
++     reference to a copy and the result through a hidden pointer.  GCC
++     classifies this struct exactly like libstdc++'s string_view (16 bytes,
++     trivially copyable) under either ABI, so the same code is right for
++     the ABI of the host cc1plus is built for.  */
 +  struct sv_abi { size_t len; const char *str; };
 +  union { void *p; sv_abi (*f) (sv_abi); } u = { NULL };
 +  for (void *h : handles)
-+    if ((u.p = dlsym (h, sym)))
++    if ((u.p = native_lib_sym (h, sym)))
 +      break;
 +  if (!u.p)
 +    {
@@ -21401,7 +21572,7 @@ index f1e2207d8bd..46e1b170b30 100644
  }
  
  /* Parse a reflect-expression.
-@@ -10277,6 +15435,11 @@ cp_parser_reflect_expression (cp_parser *parser)
+@@ -10277,6 +15518,11 @@ cp_parser_reflect_expression (cp_parser *parser)
    /* Get the location of the operand.  */
    const location_t loc = cp_lexer_peek_token (parser->lexer)->location;
  
@@ -21413,7 +21584,7 @@ index f1e2207d8bd..46e1b170b30 100644
    /* We don't know what this might be.  Try and see what works.  */
    cp_parser_parse_tentatively (parser);
    tree t = cp_parser_reflection_name (parser);
-@@ -10652,7 +15815,10 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
+@@ -10652,7 +15898,10 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
        else if (keyword == RID_DELETE)
  	return cp_parser_delete_expression (parser);
      }
@@ -21425,7 +21596,7 @@ index f1e2207d8bd..46e1b170b30 100644
      return cp_parser_reflect_expression (parser);
  
    /* Look for a unary operator.  */
-@@ -10721,6 +15887,9 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
+@@ -10721,6 +15970,9 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
        loc = make_location (loc, loc, cast_expression.get_finish ());
  
        /* Now, build an appropriate representation.  */
@@ -21435,7 +21606,7 @@ index f1e2207d8bd..46e1b170b30 100644
        switch (unary_operator)
  	{
  	case INDIRECT_REF:
-@@ -10781,6 +15950,13 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
+@@ -10781,6 +16033,13 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
  	default:
  	  gcc_unreachable ();
  	}
@@ -21449,7 +21620,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
        if (non_constant_p != NIC_NONE
  	  && cp_parser_non_integral_constant_expression (parser,
-@@ -11808,6 +16984,9 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
+@@ -11808,6 +17067,9 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
    /* Parse the first expression.  */
    current.lhs_type = (cp_lexer_next_token_is (parser->lexer, CPP_NOT)
  		      ? TRUTH_NOT_EXPR : ERROR_MARK);
@@ -21459,7 +21630,7 @@ index f1e2207d8bd..46e1b170b30 100644
    current.lhs = cp_parser_cast_expression (parser, /*address_p=*/false,
  					   cast_p, decltype_p, pidk);
    current.prec = prec;
-@@ -11865,9 +17044,10 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
+@@ -11865,9 +17127,10 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
        current.tree_type = binops_by_token[token->type].tree_type;
        current.loc = token->location;
        current.flags = token->flags;
@@ -21471,7 +21642,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
        /* For "false && x" or "true || x", x will never be executed;
  	 disable warnings while evaluating it.  */
-@@ -11904,6 +17084,7 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
+@@ -11904,6 +17167,7 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
  	  ++sp;
  	  current.lhs = rhs;
  	  current.lhs_type = rhs_type;
@@ -21479,7 +21650,7 @@ index f1e2207d8bd..46e1b170b30 100644
  	  current.prec = new_prec;
  	  new_prec = lookahead_prec;
  	  goto get_rhs;
-@@ -11919,6 +17100,7 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
+@@ -11919,6 +17183,7 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
  	     which will be used to actually build the additive expression.  */
  	  rhs = current.lhs;
  	  rhs_type = current.lhs_type;
@@ -21487,7 +21658,7 @@ index f1e2207d8bd..46e1b170b30 100644
  	  --sp;
  	  current = *sp;
  	}
-@@ -12000,10 +17182,25 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
+@@ -12000,10 +17265,25 @@ cp_parser_binary_expression (cp_parser* parser, bool cast_p,
        else
          {
  	  op_location_t op_loc (current.loc, combined_loc);
@@ -21513,7 +21684,7 @@ index f1e2207d8bd..46e1b170b30 100644
            /* TODO: build_x_binary_op doesn't always honor the location.  */
            current.lhs.set_location (combined_loc);
          }
-@@ -12161,6 +17358,7 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
+@@ -12161,6 +17441,7 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
    else
      {
        /* Parse the binary expressions (logical-or-expression).  */
@@ -21521,7 +21692,7 @@ index f1e2207d8bd..46e1b170b30 100644
        expr = cp_parser_binary_expression (parser, cast_p, false,
  					  decltype_p,
  					  PREC_NOT_OPERATOR, pidk);
-@@ -12170,7 +17368,8 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
+@@ -12170,7 +17451,8 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
  	return cp_parser_question_colon_clause (parser, expr);
        else
  	{
@@ -21531,7 +21702,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
  	  /* If it's an assignment-operator, we're using the second
  	     production.  */
-@@ -12199,10 +17398,21 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
+@@ -12199,10 +17481,21 @@ cp_parser_assignment_expression (cp_parser* parser, cp_id_kind * pidk,
  	      loc = make_location (loc,
  				   expr.get_start (),
  				   rhs.get_finish ());
@@ -21553,7 +21724,7 @@ index f1e2207d8bd..46e1b170b30 100644
                /* TODO: build_x_modify_expr doesn't honor the location,
                   so we must set it here.  */
                expr.set_location (loc);
-@@ -13905,7 +19115,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
+@@ -13905,7 +19198,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
      /* Originally C++11 required us to peek for 'return expr'; and
         process it specially here to deduce the return type.  N3638
         removed the need for that.  */
@@ -21564,7 +21735,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
      /* We need to parse deferred contract conditions before we try to call
         finish_function (which will try to emit the contracts).  */
-@@ -14374,6 +19587,31 @@ cp_parser_statement (cp_parser* parser, tree in_statement_expr,
+@@ -14374,6 +19670,31 @@ cp_parser_statement (cp_parser* parser, tree in_statement_expr,
    /* Peek at the next token.  */
    token = cp_lexer_peek_token (parser->lexer);
  
@@ -21596,7 +21767,7 @@ index f1e2207d8bd..46e1b170b30 100644
    bool omp_attrs_forbidden_p;
    omp_attrs_forbidden_p = parser->omp_attrs_forbidden_p;
  
-@@ -17687,6 +22925,21 @@ cp_parser_declaration (cp_parser* parser, tree prefix_attrs)
+@@ -17687,6 +23008,21 @@ cp_parser_declaration (cp_parser* parser, tree prefix_attrs)
    cp_token *token2 = (token1->type == CPP_EOF
  		      ? token1 : cp_lexer_peek_nth_token (parser->lexer, 2));
  
@@ -21618,7 +21789,7 @@ index f1e2207d8bd..46e1b170b30 100644
    if (token1->type == CPP_SEMICOLON)
      {
        location_t semicolon_loc
-@@ -17963,8 +23216,23 @@ cp_parser_consteval_block (cp_parser *parser, bool member_p)
+@@ -17963,8 +23299,23 @@ cp_parser_consteval_block (cp_parser *parser, bool member_p)
  				    /*disallow_virtual=*/false,
  				    /*koenig_p=*/false,
  				    tf_warning_or_error);
@@ -21644,7 +21815,7 @@ index f1e2207d8bd..46e1b170b30 100644
      }
  }
  
-@@ -19952,8 +25220,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
+@@ -19952,8 +25303,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
  
    /* Consume the `:' token.  */
    cp_lexer_consume_token (parser->lexer);
@@ -21657,7 +21828,7 @@ index f1e2207d8bd..46e1b170b30 100644
  }
  
  /* Parse a mem-initializer-list.
-@@ -19967,6 +25239,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -19967,6 +25322,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
  {
    tree mem_initializer_list = NULL_TREE;
    tree target_ctor = error_mark_node;
@@ -21665,7 +21836,7 @@ index f1e2207d8bd..46e1b170b30 100644
    cp_token *token = cp_lexer_peek_token (parser->lexer);
  
    /* Let the semantic analysis code know that we are starting the
-@@ -19985,6 +25258,39 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -19985,6 +25341,39 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        mem_initializer = cp_parser_mem_initializer (parser);
        /* If the next token is a `...', we're expanding member initializers. */
        bool ellipsis = cp_lexer_next_token_is (parser->lexer, CPP_ELLIPSIS);
@@ -21705,7 +21876,7 @@ index f1e2207d8bd..46e1b170b30 100644
        if (ellipsis
  	  || (mem_initializer != error_mark_node
  	      && check_for_bare_parameter_packs (TREE_PURPOSE
-@@ -20043,6 +25349,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -20043,6 +25432,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        cp_lexer_consume_token (parser->lexer);
      }
  
@@ -21720,7 +21891,7 @@ index f1e2207d8bd..46e1b170b30 100644
    /* Perform semantic analysis.  */
    if (DECL_CONSTRUCTOR_P (current_function_decl))
      finish_mem_initializers (mem_initializer_list);
-@@ -20088,6 +25402,7 @@ cp_parser_mem_initializer (cp_parser* parser)
+@@ -20088,6 +25485,7 @@ cp_parser_mem_initializer (cp_parser* parser)
    member = expand_member_init (mem_initializer_id);
    if (member && !DECL_P (member))
      in_base_initializer = 1;
@@ -21728,7 +21899,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
    if (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
      {
-@@ -21994,6 +27309,30 @@ cp_parser_template_argument (cp_parser* parser)
+@@ -21994,6 +27392,30 @@ cp_parser_template_argument (cp_parser* parser)
    location_t loc = 0;
    cp_id_kind idk;
  
@@ -21759,7 +21930,7 @@ index f1e2207d8bd..46e1b170b30 100644
    /* There's really no way to know what we're looking at, so we just
       try each alternative in order.
  
-@@ -28543,6 +33882,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
+@@ -28543,6 +33965,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
  	  break;
  	}
  
@@ -21771,7 +21942,7 @@ index f1e2207d8bd..46e1b170b30 100644
        if (parameter->decl_specifiers.attributes)
  	cplus_decl_attributes (&decl,
  			       parameter->decl_specifiers.attributes,
-@@ -28942,6 +34286,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -28942,6 +34369,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
       of the parameter, not to the default argument.  */
    parser->type_definition_forbidden_message = saved_message;
    cp_token *eq_token = nullptr;
@@ -21779,7 +21950,7 @@ index f1e2207d8bd..46e1b170b30 100644
    /* If the next token is `=', then process a default argument.  */
    if (has_defarg_p)
      {
-@@ -28977,6 +34322,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -28977,6 +34405,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
  	default_argument
  	  = cp_parser_default_argument (parser, template_parm_p);
  
@@ -21788,7 +21959,7 @@ index f1e2207d8bd..46e1b170b30 100644
        if (!parser->default_arg_ok_p)
  	{
  	  permerror (token->location,
-@@ -29063,11 +34410,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -29063,11 +34493,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
    if (declp && *declp != error_mark_node && param_loc != UNKNOWN_LOCATION)
      DECL_SOURCE_LOCATION (*declp) = param_loc;
  
@@ -21817,7 +21988,7 @@ index f1e2207d8bd..46e1b170b30 100644
  }
  
  /* Parse a default argument and return it.
-@@ -30066,8 +35425,14 @@ cp_parser_class_specifier (cp_parser* parser)
+@@ -30066,8 +35508,14 @@ cp_parser_class_specifier (cp_parser* parser)
      /* If the type is erroneous, skip the entire body of the class.  */
      cp_parser_skip_to_closing_brace (parser);
    else
@@ -21834,7 +22005,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
    /* Register any "begin declare variant" functions in this class, since
       references to the base function can only be resolved after the
-@@ -30233,13 +35598,6 @@ cp_parser_class_specifier (cp_parser* parser)
+@@ -30233,13 +35681,6 @@ cp_parser_class_specifier (cp_parser* parser)
       there is no need to delay the parsing of `A::B::f'.  */
    if (--parser->num_classes_being_defined == 0)
      {
@@ -21848,7 +22019,7 @@ index f1e2207d8bd..46e1b170b30 100644
        if (!type_definition_ok_p || any_erroneous_template_args_p (type))
  	{
  	  /* Skip default arguments, NSDMIs, etc, in order to improve
-@@ -30248,208 +35606,226 @@ cp_parser_class_specifier (cp_parser* parser)
+@@ -30248,208 +35689,226 @@ cp_parser_class_specifier (cp_parser* parser)
  	  vec_safe_truncate (unparsed_nsdmis, 0);
  	  vec_safe_truncate (unparsed_funs_with_definitions, 0);
  	}
@@ -22243,7 +22414,7 @@ index f1e2207d8bd..46e1b170b30 100644
  }
  
  /* Parse an (optional) class-property-specifier-seq.
-@@ -31036,7 +36412,12 @@ cp_parser_class_head (cp_parser* parser,
+@@ -31036,7 +36495,12 @@ cp_parser_class_head (cp_parser* parser,
      {
        if (type)
  	pushclass (type);
@@ -22256,7 +22427,7 @@ index f1e2207d8bd..46e1b170b30 100644
        if (type)
  	popclass ();
      }
-@@ -31175,6 +36556,12 @@ cp_parser_member_specification_opt (cp_parser* parser)
+@@ -31175,6 +36639,12 @@ cp_parser_member_specification_opt (cp_parser* parser)
  	  cp_lexer_consume_token (parser->lexer);
  	  /* Remember which access-specifier is active.  */
  	  current_access_specifier = token->u.value;
@@ -22269,7 +22440,7 @@ index f1e2207d8bd..46e1b170b30 100644
  	  /* Look for the `:'.  */
  	  cp_parser_require (parser, CPP_COLON, RT_COLON);
  	  break;
-@@ -31335,6 +36722,19 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -31335,6 +36805,19 @@ cp_parser_member_declaration (cp_parser* parser)
        return;
      }
  
@@ -22289,7 +22460,7 @@ index f1e2207d8bd..46e1b170b30 100644
    parser->colon_corrects_to_scope_p = false;
  
    cp_omp_declare_simd_data odsd;
-@@ -31650,6 +37050,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -31650,6 +37133,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				   &decl_specifiers,
  				   width, initializer,
  				   attributes);
@@ -22306,7 +22477,7 @@ index f1e2207d8bd..46e1b170b30 100644
  	    }
  	  else
  	    {
-@@ -31906,6 +37316,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -31906,6 +37399,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				    initializer, /*init_const_expr_p=*/true,
  				    asm_specification, attributes);
  
@@ -22323,7 +22494,7 @@ index f1e2207d8bd..46e1b170b30 100644
  		  if (parser->fully_implicit_function_template_p)
  		    {
  		      if (friend_p)
-@@ -36495,6 +41915,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -36495,6 +41998,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
       `__transaction_relaxed`, then we are looking at either function-try-block
       or function-transaction-block.  Note that all of these include the
       function-body.  */
@@ -22331,7 +22502,7 @@ index f1e2207d8bd..46e1b170b30 100644
    if (cp_lexer_next_token_is_keyword (parser->lexer, RID_TRANSACTION_ATOMIC))
      cp_parser_function_transaction (parser, RID_TRANSACTION_ATOMIC);
    else if (cp_lexer_next_token_is_keyword (parser->lexer,
-@@ -36505,6 +41926,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -36505,6 +42009,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
    else
      cp_parser_ctor_initializer_opt_and_function_body
        (parser, /*in_function_try_block=*/false);
@@ -22341,7 +22512,7 @@ index f1e2207d8bd..46e1b170b30 100644
  
    /* Finish the function.  */
    fn = finish_function (inline_p);
-@@ -39216,6 +44640,11 @@ cp_parser_cache_group (cp_parser *parser,
+@@ -39216,6 +44723,11 @@ cp_parser_cache_group (cp_parser *parser,
  	}
        else if (token->type == CPP_PRAGMA)
  	cp_parser_cache_group (parser, CPP_PRAGMA_EOL, depth + 1);
@@ -22353,7 +22524,7 @@ index f1e2207d8bd..46e1b170b30 100644
        else if (token->type == end)
  	return false;
      }
-@@ -39391,6 +44820,17 @@ cp_parser_cache_defarg (cp_parser *parser, bool nsdmi)
+@@ -39391,6 +44903,17 @@ cp_parser_cache_defarg (cp_parser *parser, bool nsdmi)
  	  error_at (token->location, "file ends in default argument");
  	  return error_mark_node;
  
