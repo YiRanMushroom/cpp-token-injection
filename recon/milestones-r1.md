@@ -162,3 +162,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - `native_call` 是字符串到字符串的变换，相当于一次我们这一层的宏展开（用户）：传入前不展开我们的宏，返回后在原上下文继续解析并展开我们的宏。
 - 预处理在我们所有东西之前，返回之后不再预处理（用户）：`tokenize` 与 `native_call` 返回的文本只做纯词法分析，不展开预处理宏（原实现会展开，且用的是文件末尾的宏状态——`LIMIT` 在两处分别为 1、2，结果都是 3）。
 - `native_call` 返回值（用户，12-02）：原生函数返回 bool 和 C 字符串；true 则把文本拼回，false 则 throw，异常信息为该文本。实现决定（主会话）：`<meta>` 中 `struct native_result { bool ok; const char* text; };`，签名 `std::meta::native_result fn(std::string_view)`；文本以 NUL 结尾、归库所有、编译器立即复制。
+- 原生函数参数也用 C 字符串（用户）：签名 `std::meta::native_result fn(const char* arg)`。实现决定（主会话）：声明为 `extern "C"` 时按不带修饰的名字查找符号，使 MSVC 或其它语言编出的库也能用；C++ 链接的声明仍按修饰名查找。
