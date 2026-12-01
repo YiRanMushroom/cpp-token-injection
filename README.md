@@ -60,12 +60,12 @@ Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test fil
 
 ## Prebuilt compilers
 
-The release [snapshot-2026-12-01](https://github.com/YiRanMushroom/gcc-token-injection/releases/tag/snapshot-2026-12-01) has two builds of mainline commit `ff7136df37f` (M1 to M5, M7, M8; not the branch features):
+The latest release is [snapshot-2026-12-02b](https://github.com/YiRanMushroom/gcc-token-injection/releases/tag/snapshot-2026-12-02b) (mainline `15b3dd23247`, all features including `class(metafn)` and splicing):
 
-- `gcc-token-injection-ff7136df37f-x86_64-linux.tar.xz`: Linux x86_64, built on Ubuntu 24.04 (glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
-- `gcc-token-injection-ff7136df37f-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Link with `-static`, or put `bin/` on `PATH` so programs find `libstdc++-6.dll` and friends. No LTO, OpenMP or gdb. Unpack to a short directory such as `C:\gcc`: deep paths exceed the Windows 260-character path limit when the driver looks up the libstdc++ headers.
+- `gcc-token-injection-15b3dd23247-x86_64-linux.tar.xz`: Linux x86_64, built on Ubuntu 24.04 (glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
+- `gcc-token-injection-15b3dd23247-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Unpack to a short directory such as `C:\gcc`: deep paths exceed the Windows 260-character path limit when the driver looks up the libstdc++ headers. Link with `-static`, or put `bin/` on `PATH`. No LTO, OpenMP or gdb.
 
-Flags: `-std=c++26 -freflection -ftoken-injection -fproc-macro`.
+Flags: `-std=c++26 -freflection -ftoken-injection -fproc-macro`, plus `-fmetaclass`, `-ftoken-reflections`, `-fsplice-ctor-dtor`, `-fnative-macro-lib=PATH` as needed.
 
 `scripts/build-win.sh <gcc-source-dir>` rebuilds the Windows package on Linux (Canadian cross with binutils 2.47 and mingw-w64 v14.0.0, which needs `scripts/mingw-w64-stack_chk_guard-uintptr.patch` with this GCC).
 
