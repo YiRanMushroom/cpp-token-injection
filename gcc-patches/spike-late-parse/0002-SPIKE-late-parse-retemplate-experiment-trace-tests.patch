@@ -1,0 +1,718 @@
+From 0102671e60ad4b68ecec758fde762ae881cb58a3 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Mon, 30 Nov 2026 21:25:06 -0800
+Subject: [PATCH 2/2] SPIKE: late parse: retemplate experiment, trace, tests
+
+---
+ gcc/cp/cp-tree.h                              |  2 +
+ gcc/cp/parser.cc                              | 23 ++++++++--
+ gcc/cp/pt.cc                                  | 36 +++++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/README  | 14 ++++++
+ .../g++.dg/spike-late-parse/gen14.py          | 24 ++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t.sh    | 13 ++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t01.C   | 10 +++++
+ gcc/testsuite/g++.dg/spike-late-parse/t02.C   | 21 +++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t03.C   | 28 ++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t04.C   | 27 +++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t04b.C  | 17 +++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t05.C   | 32 +++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t06.C   | 25 +++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t07.C   | 18 ++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t08.C   | 12 +++++
+ gcc/testsuite/g++.dg/spike-late-parse/t09.C   | 32 +++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t10.C   | 37 +++++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t11.C   | 24 ++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t13.C   | 45 +++++++++++++++++++
+ gcc/testsuite/g++.dg/spike-late-parse/t15.C   |  8 ++++
+ gcc/testsuite/g++.dg/spike-late-parse/tgc.C   | 25 +++++++++++
+ .../g++.dg/spike-late-parse/tpragma.C         | 23 ++++++++++
+ 22 files changed, 493 insertions(+), 3 deletions(-)
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/README
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/gen14.py
+ create mode 100755 gcc/testsuite/g++.dg/spike-late-parse/t.sh
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t01.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t02.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t03.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t04.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t04b.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t05.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t06.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t07.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t08.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t09.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t10.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t11.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t13.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/t15.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/tgc.C
+ create mode 100644 gcc/testsuite/g++.dg/spike-late-parse/tpragma.C
+
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 5b758403b7e..3c7f5a27b52 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -8181,6 +8181,8 @@ extern location_t defparse_location (tree);
+ extern void maybe_show_extern_c_location (void);
+ extern tree cp_late_parse_instantiate (tree, tree, tsubst_flags_t);
+ extern int late_parse_depth;
++extern void late_retemplate_begin (tree);
++extern tree late_retemplate_end (tree, tree, tree, tsubst_flags_t);
+ extern bool literal_integer_zerop (const_tree);
+ extern tree attr_chainon (tree, tree);
+ extern tree maybe_add_dummy_lambda_op (tree);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index acb95ff4cf7..7993e6aefb7 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -4961,7 +4961,7 @@ late_bind_template_parms (tree parms, tree args)
+    template arguments of the instantiation, or NULL_TREE.  */
+ 
+ tree
+-cp_late_parse_instantiate (tree node, tree args, tsubst_flags_t)
++cp_late_parse_instantiate (tree node, tree args, tsubst_flags_t complain)
+ {
+   late_parse_entry *e
+     = &(*late_parse_table)[tree_to_uhwi (TREE_OPERAND (node, 0))];
+@@ -4997,9 +4997,24 @@ cp_late_parse_instantiate (tree node, tree args, tsubst_flags_t)
+   f->prev = late_frames;
+   late_frames = f;
+ 
++  if (getenv ("LATE_TRACE"))
++    fprintf (stderr, "late-parse line %d: main parser %s, tentative %d, "
++	     "uncommitted %d, pushed lexer %d, function_depth %d, at_eof %d\n",
++	     LOCATION_LINE (EXPR_LOCATION (node)),
++	     the_parser ? "alive" : "gone",
++	     the_parser && the_parser->context->next != NULL,
++	     the_parser && the_parser->context->next != NULL
++	     && the_parser->context->status != CP_PARSER_STATUS_KIND_COMMITTED,
++	     the_parser && the_parser->lexer && the_parser->lexer->next != NULL,
++	     function_depth, at_eof);
++
+   location_t saved_loc = input_location;
+   bool own_scope = false;
+-  if (args && parms && !getenv ("LATE_NO_TPARMS"))
++  bool retemplate = (kind == 0 && args && parms && getenv ("LATE_RETEMPLATE")
++		     && !current_template_parms && !processing_template_decl);
++  if (retemplate)
++    late_retemplate_begin (parms);
++  else if (args && parms && !getenv ("LATE_NO_TPARMS"))
+     {
+       if (!at_function_scope_p ()
+ 	  || current_binding_level->kind == sk_class)
+@@ -5024,6 +5039,8 @@ cp_late_parse_instantiate (tree node, tree args, tsubst_flags_t)
+       if (kind == 0)
+ 	result = error_mark_node;
+     }
++  if (retemplate)
++    result = late_retemplate_end (parms, result, args, complain);
+   if (own_scope)
+     poplevel (0, 0, 0);
+   pop_unparsed_function_queues (p);
+@@ -5047,7 +5064,7 @@ cp_parser_late_capture (cp_parser *parser, int kind)
+   for (int depth = 0;;)
+     {
+       cp_token *t = cp_lexer_peek_token (parser->lexer);
+-      if (t->type == CPP_EOF || t->type == CPP_PRAGMA_EOL)
++      if (t->type == CPP_EOF)
+ 	break;
+       if (t->type == CPP_OPEN_PAREN)
+ 	depth++;
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index e82ccc1333f..d55c1bb0790 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -547,6 +547,42 @@ push_inline_template_parms_recursive (tree parmlist, int levels)
+     }
+ }
+ 
++/* SPIKE (experiment, LATE_RETEMPLATE=1): parse late tokens in a
++   re-created template context, then substitute the result.  */
++
++void
++late_retemplate_begin (tree parms)
++{
++  push_inline_template_parms_recursive (parms, TMPL_PARMS_DEPTH (parms));
++}
++
++static tree
++late_register_locals_r (tree *tp, int *walk_subtrees, void *)
++{
++  tree t = *tp;
++  if (TYPE_P (t))
++    *walk_subtrees = 0;
++  else if ((TREE_CODE (t) == PARM_DECL
++	    || (VAR_P (t) && DECL_FUNCTION_SCOPE_P (t)))
++	   && !retrieve_local_specialization (t))
++    local_specializations->put (t, t);
++  return NULL_TREE;
++}
++
++tree
++late_retemplate_end (tree parms, tree expr, tree args, tsubst_flags_t complain)
++{
++  for (int i = TMPL_PARMS_DEPTH (parms); i > 0; --i)
++    {
++      --processing_template_decl;
++      current_template_parms = TREE_CHAIN (current_template_parms);
++      poplevel (0, 0, 0);
++    }
++  if (local_specializations)
++    cp_walk_tree_without_duplicates (&expr, late_register_locals_r, NULL);
++  return tsubst_expr (expr, args, complain, NULL_TREE);
++}
++
+ /* Restore the template parameter context for a member template, a
+    friend template defined in a class definition, or a non-template
+    member of template class.  */
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/README b/gcc/testsuite/g++.dg/spike-late-parse/README
+new file mode 100644
+index 00000000000..63b5378317b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/README
+@@ -0,0 +1,14 @@
++SPIKE tests for __late_expr / __late_stmt (token ranges parsed at template
++instantiation).  Not dg tests: no dg directives, run by hand with t.sh
++(t.sh -r FILE compiles, links with the system gcc and runs; exit 0 = pass).
++Report: recon/spike-late-parse.md in the project directory.
++
++Run tests that must exit 0: t01 t02 t03 t04 t05 t06 t07 t10 t11 t13 t15 tgc.
++t04b: passes only with LATE_RETEMPLATE=1 in the environment.
++Expected-failure variants: t05 -DSIG (mangling sorry), t07 -DEARLY,
++t08 (diagnostics), t09 -DV=1..6, t10 -DBAD/-DBAD4, t11 -DBAD,
++t04b -DFNPACK, tpragma (ICE).
++Environment switches read by cc1plus: LATE_NO_TPARMS (no template parameter
++name binding), LATE_NO_PROXY (no capture proxy lookup), LATE_RETEMPLATE
++(parse in a re-created template context, then tsubst), LATE_TRACE.
++gen14.py N generates the cost tests (item 14).
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/gen14.py b/gcc/testsuite/g++.dg/spike-late-parse/gen14.py
+new file mode 100644
+index 00000000000..afb82bac351
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/gen14.py
+@@ -0,0 +1,24 @@
++# item 14: generate perf tests. usage: gen14.py N -> t14_late.C t14_plain.C t14_big.C
++import sys
++n = int(sys.argv[1])
++body = "(t + i) * 2 + sizeof (t) - x.v"
++for name, wrap in (("late", "__late_expr (%s)"), ("plain", "(%s)")):
++    with open("t14_%s.C" % name, "w") as f:
++        f.write("template<int> struct X { int v = 1; };\n")
++        f.write("template<int I, class T> int f (T t) { int i = I; X<I> x; return %s; }\n" % (wrap % body))
++        f.write("int main () { int s = 0;\n")
++        for i in range(n):
++            f.write("s += f<%d> (%d);\n" % (i, i))
++        f.write("return s != 0 ? 0 : 1; }\n")
++# one template with 100 late expressions, n/100 instantiations
++for name, wrap in (("late", "__late_expr (%s)"), ("plain", "(%s)")):
++    with open("t14b_%s.C" % name, "w") as f:
++        f.write("template<int> struct X { int v = 1; };\n")
++        f.write("template<int I, class T> int f (T t) { int i = I; X<I> x; int s = 0;\n")
++        for k in range(100):
++            f.write("s += %s;\n" % (wrap % (body + " + %d" % k)))
++        f.write("return s; }\n")
++        f.write("int main () { int s = 0;\n")
++        for i in range(n // 100):
++            f.write("s += f<%d> (%d);\n" % (i, i))
++        f.write("return s != 0 ? 0 : 1; }\n")
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t.sh b/gcc/testsuite/g++.dg/spike-late-parse/t.sh
+new file mode 100755
+index 00000000000..946b7bbcd15
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t.sh
+@@ -0,0 +1,13 @@
++# usage: t.sh [-r] file [extra flags]; -r = compile to asm, link with system gcc, run.
++D=/opt/p3294/scratch/spike-late-parse
++X="/opt/p3294/build-b/gcc/xg++ -B/opt/p3294/build-b/gcc -std=c++26"
++run=
++if [ "$1" = "-r" ]; then run=1; shift; fi
++f=$1; shift
++echo "=== $f $@"
++if [ -n "$run" ]; then
++  $X "$@" -S $D/$f -o $D/a.s 2>&1 | head -${MAXL:-24}
++  if [ ${PIPESTATUS[0]} = 0 ]; then gcc -no-pie $D/a.s -o $D/a.out && { $D/a.out; echo "exit=$?"; }; else echo "COMPILE FAILED"; fi
++else
++  $X -fsyntax-only "$@" $D/$f 2>&1 | head -${MAXL:-24}; echo "rc=${PIPESTATUS[0]}"
++fi
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t01.C b/gcc/testsuite/g++.dg/spike-late-parse/t01.C
+new file mode 100644
+index 00000000000..1933f5b8c0e
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t01.C
+@@ -0,0 +1,10 @@
++// item 1: non-template use parses and evaluates immediately.
++int f (int a) { return __late_expr (a + 1); }
++struct S { int m; int g () { return __late_expr (m * 2); } };
++constexpr int c = __late_expr (40 + 2);
++static_assert (c == 42);
++int main ()
++{
++  S s{4};
++  return (f (41) == 42 && s.g () == 8) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t02.C b/gcc/testsuite/g++.dg/spike-late-parse/t02.C
+new file mode 100644
+index 00000000000..ba441f7e420
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t02.C
+@@ -0,0 +1,21 @@
++// items 2 and 12: function template; parameter + local of a nested block;
++// the same node instantiated for three argument sets.
++template<class T>
++int f (T p)
++{
++  int r = 0;
++  {
++    int loc = 10;
++    if (p)
++      {
++	T twice = p + p;
++	r = __late_expr (p + loc * 2 + twice);
++      }
++  }
++  return r;
++}
++
++int main ()
++{
++  return (f (1) == 23 && f (2L) == 26 && f ('\3') == 29) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t03.C b/gcc/testsuite/g++.dg/spike-late-parse/t03.C
+new file mode 100644
+index 00000000000..50cc65e675c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t03.C
+@@ -0,0 +1,28 @@
++// item 3: members of the enclosing class template.
++template<class T>
++struct S
++{
++  T x;
++  int m () const { return 5; }
++  static int sm () { return 100; }
++  int a () { return __late_expr (this->x + 1); }
++  int b () { return __late_expr (x + 2); }
++  int c () const { return __late_expr (m () + x + sm ()); }
++  template<class U> int d (U u) { return __late_expr (x + u + this->m ()); }
++};
++
++template<class T>
++struct D : S<T>
++{
++  // dependent base: plain `x' is not found at definition; found late.
++  int e () { return __late_expr (x + this->m () + S<int>::sm ()); }
++};
++
++int main ()
++{
++  S<int> s{10};
++  S<long> l{20};
++  D<int> d{{30}};
++  return (s.a () == 11 && s.b () == 12 && s.c () == 115 && s.d (1) == 16
++	  && l.d ('\1') == 26 && d.e () == 135) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t04.C b/gcc/testsuite/g++.dg/spike-late-parse/t04.C
+new file mode 100644
+index 00000000000..4cdfa4fbd16
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t04.C
+@@ -0,0 +1,27 @@
++// item 4: template parameters used by name inside the late tokens.
++// Fails with LATE_NO_TPARMS=1 in the environment (no name binding).
++template<class T, int N> int f () { return __late_expr (sizeof (T) + N); }
++template<class T> T g () { return __late_expr (T{}); }
++template<class T> int h (T t) { T u = t; return __late_expr ((T) u + static_cast<T> (1)); }
++struct P { int v; };
++template<P p> int cn () { return __late_expr (p.v); }
++template<class T>
++struct W
++{
++  template<class U, int M> int f ()
++  { return __late_expr (sizeof (T) * 100 + sizeof (U) * 10 + M); }
++  int arr () { return __late_expr (sizeof (T[2])); }
++};
++template<class T> int ptr () { return __late_expr (sizeof (T) + sizeof (T *)); }
++template<class T> struct V { T t; };
++template<template<class> class TT> int tt () { return __late_expr (sizeof (TT<char>) + sizeof (TT<int>)); }
++template<auto X> auto ax () { return __late_expr (X); }
++
++int main ()
++{
++  W<char> w;
++  return (f<int, 3> () == 7 && g<long> () == 0 && h (4) == 5
++	  && cn<P{9}> () == 9 && w.f<short, 7> () == 127 && w.arr () == 2
++	  && ptr<int *> () == 16 && ptr<void (*) ()> () == 16
++	  && tt<V> () == 5 && ax<5> () == 5 && ax<'c'> () == 'c') ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t04b.C b/gcc/testsuite/g++.dg/spike-late-parse/t04b.C
+new file mode 100644
+index 00000000000..e266f866a10
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t04b.C
+@@ -0,0 +1,17 @@
++// item 4, packs.  Fails with the name-binding scheme; the template
++// parameter packs work with LATE_RETEMPLATE=1 in the environment.
++template<class... Ts> int cnt () { return __late_expr (sizeof... (Ts)); }
++template<class... Ts> int szs () { return __late_expr ((sizeof (Ts) + ... + 0)); }
++template<class... Ts> int fwd (Ts... ts) { return __late_expr (cnt<Ts...> ()); }
++template<int... Ns> int nsum () { return __late_expr ((Ns + ...)); }
++#ifdef FNPACK
++// function parameter pack: instantiated as ts#0, ts#1...; fails in both.
++template<class... Ts> int sum (Ts... ts) { return __late_expr ((ts + ... + 0)); }
++int x = sum (1, 2, 3);
++#endif
++
++int main ()
++{
++  return (cnt<int, long> () == 2 && szs<int, char> () == 5 && fwd (1, 2) == 2
++	  && nsum<1, 2> () == 3) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t05.C b/gcc/testsuite/g++.dg/spike-late-parse/t05.C
+new file mode 100644
+index 00000000000..d8b2e93149d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t05.C
+@@ -0,0 +1,32 @@
++// item 5: the result type depends on the instantiation.
++struct A { int size () const { return 3; } };
++struct B { long size () const { return 7; } };
++
++template<class T> auto g (T t) { return __late_expr (t.size ()); }
++
++template<class T>
++void g3 (T t)
++{
++  decltype (__late_expr (t.size ())) v = 0;
++  static_assert (__is_same (decltype (v), decltype (t.size ())));
++}
++
++// decltype in the signature: parameters are not in scope by name at
++// substitution, so only the template parameter binding can help.
++#ifdef SIG
++template<class T> decltype (__late_expr (T ().size ())) g2 (T t) { return t.size (); }
++#else
++template<class T> auto g2 (T t) { return t.size (); }
++#endif
++
++static_assert (__is_same (decltype (g (A ())), int));
++static_assert (__is_same (decltype (g (B ())), long));
++static_assert (__is_same (decltype (g2 (A ())), int));
++static_assert (__is_same (decltype (g2 (B ())), long));
++
++int main ()
++{
++  g3 (A ());
++  g3 (B ());
++  return (g (A ()) == 3 && g (B ()) == 7 && g2 (B ()) == 7) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t06.C b/gcc/testsuite/g++.dg/spike-late-parse/t06.C
+new file mode 100644
+index 00000000000..6ccd638e12b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t06.C
+@@ -0,0 +1,25 @@
++// item 6: instantiation in the middle of the TU, while the main parser
++// is inside a declaration / a tentative parse.  (End-of-TU instantiation
++// is what every other test does.)
++template<class T> constexpr int cf (T t) { return __late_expr (t * 2); }
++
++static_assert (cf (21) == 42);
++int arr[cf (3L)];
++struct Q { int b : cf (2u); };
++template<int> struct X { static const int v = 1; };
++int z = X<cf ((short) 4)>::v;				// inside a template-id parse
++int w = (X<cf ((char) 5)>::v) + (int (cf (6ll)));	// cast-expression pre-scan
++enum E { e0 = cf (1ull) };
++
++template<class T> struct C { static constexpr int k = cf (sizeof (T)); int a[k]; };
++
++void fn ()
++{
++  int (cf ((unsigned char) 7));			// declaration vs expression: tentative
++  X<cf ((unsigned short) 8)> x; (void) x;	// tentative declaration-statement
++  C<int> c;
++  static_assert (sizeof (c) == 8 * sizeof (int));
++  switch (0) { case cf ((signed char) 0): ; }
++}
++
++int main () { return (sizeof (arr) == 6 * sizeof (int) && e0 == 2) ? 0 : 1; }
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t07.C b/gcc/testsuite/g++.dg/spike-late-parse/t07.C
+new file mode 100644
+index 00000000000..8a545d10bc0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t07.C
+@@ -0,0 +1,18 @@
++// item 7: names declared after the template definition are found
++// (lookup happens at the point where the instantiation is performed).
++template<class T> int f (T t) { return __late_expr (later (t) + glob + Late::k); }
++template<class T> constexpr int cf (T t) { return __late_expr (later2 (t)); }
++
++#ifdef EARLY
++// instantiated here, before later2 is declared
++static_assert (cf (1) == 1);
++#endif
++
++int later (int) { return 1; }
++constexpr int later2 (int) { return 1; }
++int glob = 2;
++struct Late { static const int k = 4; };
++
++static_assert (cf (1) == 1);
++
++int main () { return f (0) == 7 ? 0 : 1; }
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t08.C b/gcc/testsuite/g++.dg/spike-late-parse/t08.C
+new file mode 100644
+index 00000000000..f259528f54b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t08.C
+@@ -0,0 +1,12 @@
++// item 8: errors inside the late-parsed tokens.
++template<class T> int f (T t) { return __late_expr (t.nope + ); }	// syntax
++template<class T> int g (T t) { return __late_expr (t.nope); }		// semantic
++template<class T> int h (T t) { return __late_expr (t + 1 2); }		// leftover
++template<class T> int k (T t) { return __late_expr (undeclared_name + t); }
++template<class T> int e (T t) { return __late_expr (); }		// empty
++
++int main ()
++{
++  f (1); g (1); h (1); k (1); e (1);
++  g (2L);
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t09.C b/gcc/testsuite/g++.dg/spike-late-parse/t09.C
+new file mode 100644
+index 00000000000..c1e5ee21bce
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t09.C
+@@ -0,0 +1,32 @@
++// item 9: SFINAE.  Is an ill-formed late expression a substitution
++// failure or a hard error?
++struct A { int size (); };
++
++#if V == 1
++template<class T> auto f (T t) -> decltype (__late_expr (T ().size ())) { return 1; }
++long f (...) { return 2; }
++static_assert (__is_same (decltype (f (A ())), int));
++static_assert (__is_same (decltype (f (1)), long));	// needs SFINAE
++#elif V == 2
++template<class T> concept HasSize = requires { __late_expr (T ().size ()); };
++static_assert (HasSize<A>);
++static_assert (!HasSize<int>);				// needs SFINAE
++#elif V == 3
++// function parameter / requires-parameter by name
++template<class T> auto f (T t) -> decltype (__late_expr (t.size ())) { return 1; }
++int x = f (A ());
++#elif V == 4
++template<class T> concept HasSize = requires (T t) { __late_expr (t.size ()); };
++static_assert (HasSize<A>);
++#elif V == 5
++// well-formed case only, in a signature: does it mangle?
++template<class T> auto f (T t) -> decltype (__late_expr (T ().size ())) { return 1; }
++int x = f (A ());
++#endif
++#if V == 6
++// the requires-expression also names T visibly, so T is in the
++// parameter mapping of the atomic constraint
++template<class T> concept HasSize = requires { typename T; __late_expr (T ().size ()); };
++static_assert (HasSize<A>);
++static_assert (!HasSize<int>);				// needs SFINAE
++#endif
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t10.C b/gcc/testsuite/g++.dg/spike-late-parse/t10.C
+new file mode 100644
+index 00000000000..b33efd3cab6
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t10.C
+@@ -0,0 +1,37 @@
++// item 10: nesting.
++template<class T> int g (T t) { auto l = [=] { return __late_expr (t * 2); }; return l (); }
++template<class T> int g2 (T t) { auto l = [t] { return __late_expr (t * 2); }; return l (); }
++template<class T> int g3 (T t) { auto l = [&] { return __late_expr (t * 2 + sizeof (T)); }; return l (); }
++// generic lambda with an explicit capture
++template<class T> int f2 (T t) { auto l = [t] (auto u) { return __late_expr (t + u); }; return l (1) + l (2L); }
++template<class T> int h (T t) { return __late_expr (__late_expr (t) + 1); }
++template<class T> int k (T t) { return __late_expr ([&] { return t + 1; } ()); }
++template<class T> int lc (T t)
++{
++  struct L { T v; int get () { return __late_expr (v + 1); } } l{t};
++  return l.get ();
++}
++int nt (int a) { return __late_expr (__late_expr (a) + 1); }
++auto gl = [] (auto u) { return __late_expr (u + 1); };
++#ifdef BAD
++// generic lambda, implicit capture named only inside the late tokens
++template<class T> int f (T t) { auto l = [&] (auto u) { return __late_expr (t + u); }; return l (1) + l (2L); }
++int x = f (10);
++#endif
++#ifdef BAD3
++// generic lambda: outer template parameter named in the late tokens
++template<class T> int f3 (T t) { auto l = [] (auto u) { return __late_expr (sizeof (T) + u); }; return l (1); }
++int x3 = f3 (10);
++#endif
++#ifdef BAD4
++// generic lambda created by late tokens, late expr inside it
++template<class T> int k2 (T t) { return __late_expr ([&] (auto u) { return __late_expr (t + u); } (5)); }
++int x4 = k2 (1);
++#endif
++
++int main ()
++{
++  return (g (4) == 8 && g2 (5) == 10 && g3 (1) == 6 && f2 (10) == 23
++	  && h (1) == 2 && k (1) == 2 && lc (6) == 7 && nt (1) == 2
++	  && gl (1) == 2 && gl (2L) == 3) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t11.C b/gcc/testsuite/g++.dg/spike-late-parse/t11.C
+new file mode 100644
+index 00000000000..89a08ea2b4b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t11.C
+@@ -0,0 +1,24 @@
++// item 11: late statements.
++template<class T> int f (T t) { int r = 0; __late_stmt (r = t + 1; if (r > 1) r *= 2;); return r; }
++// declared by a late statement, used by a later late expression
++template<class T> int g (T t) { __late_stmt (int v = t * 3;); return __late_expr (v); }
++// template parameter name inside a late statement, then a later late expr
++template<class T> int g2 (T t) { __late_stmt (T v = t; T w = v;); return __late_expr (v + w + sizeof (T)); }
++template<class T> int lp (T t) { int r = 0; for (T i = 0; i < t; ++i) __late_stmt (if (i == 2) continue; r += i;); return r; }
++template<class T> int rt (T t) { __late_stmt (return t + 1;); }
++int nt (int a) { __late_stmt (int q = a + 1;); return q; }	// non-template: visible
++#ifdef BAD
++// ordinary statement using a late-declared variable: error at definition
++template<class T> int bad (T t) { __late_stmt (int v = t;); return v; }
++#endif
++#ifdef BAD2
++// a late-declared variable shadowing something an ordinary statement bound
++template<class T> int bad2 (T t) { int v = 1; { __late_stmt (int v = t;); return v; } }
++int x = bad2 (5);
++#endif
++
++int main ()
++{
++  return (f (1) == 4 && g (2) == 6 && g2 (1) == 6 && lp (4) == 4
++	  && rt (1) == 2 && nt (1) == 2) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t13.C b/gcc/testsuite/g++.dg/spike-late-parse/t13.C
+new file mode 100644
+index 00000000000..122b52a7973
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t13.C
+@@ -0,0 +1,45 @@
++// item 13: other positions in a class template.
++template<class T>
++struct S
++{
++  T x;
++  int y = __late_expr (x + 1);				// NSDMI
++#ifndef NO_NSDMI_T
++  int z = __late_expr (sizeof (T));			// NSDMI naming T
++#else
++  int z = sizeof (T);
++#endif
++  S (T a) : x (__late_expr (a * 2)) {}			// mem-initializer
++  S (T a, int b) : x (__late_expr (T (a + b))) {}	// mem-initializer naming T
++  int f (int d = __late_expr (7)) { return d; }		// default argument
++  int f2 (int d = __late_expr (sizeof (T))) { return d; }
++  static int sf (int d = __late_expr (sk + 1)) { return d; }
++  static constexpr int sk = 3;
++  int arr[__late_expr (2)];				// array bound (member decl)
++  int nx () noexcept (__late_expr (sizeof (T) == 4)) { return 1; }
++};
++
++template<class T> int ff (T t, int d = __late_expr (9)) { return t + d; }
++template<class T> T var = __late_expr (T (11));		// variable template
++template<class T> using Al = decltype (__late_expr (T ()));	// alias template
++
++struct N	// non-template class: all parsed at once
++{
++  int x = 1;
++  int y = __late_expr (x + 1);
++  N () : x (__late_expr (5)) {}
++  int f (int d = __late_expr (7)) { return d; }
++};
++
++int main ()
++{
++  S<int> s (10);
++  S<int> s2 (1, 2);
++  N n;
++  Al<long> al = 0;
++  return (s.x == 20 && s.y == 21 && s.z == 4 && s2.x == 3 && s.f () == 7
++	  && s.f2 () == 4 && S<int>::sf () == 4 && sizeof (s.arr) == 8
++	  && noexcept (s.nx ()) && ff (1) == 10 && var<int> == 11
++	  && sizeof (al) == sizeof (long)
++	  && n.x == 5 && n.y == 6 && n.f () == 7) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/t15.C b/gcc/testsuite/g++.dg/spike-late-parse/t15.C
+new file mode 100644
+index 00000000000..84cb52d0f65
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/t15.C
+@@ -0,0 +1,8 @@
++// bonus: no typename/template disambiguators are needed in late tokens,
++// and the mid-TU / tentative non-template case.
++struct A { using type = long; template<class U> U get () { return U (3); } static int s; };
++int A::s = 5;
++template<class T> int f (T t) { return __late_expr (t.get<int> () + sizeof (T::type) + T::s); }
++template<class T> int g (T t) { __late_stmt (T::type v = t.get<char> (); A::type w = v;); return __late_expr (v + w); }
++void nt () { int (__late_expr ([] { return 1; } ())); }	// tentative, non-template
++int main () { return (f (A ()) == 16 && g (A ()) == 6) ? 0 : 1; }
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/tgc.C b/gcc/testsuite/g++.dg/spike-late-parse/tgc.C
+new file mode 100644
+index 00000000000..8062ed7d415
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/tgc.C
+@@ -0,0 +1,25 @@
++// GC hazard probe: a late parse running at function_depth == 0 whose
++// tokens force a function to be instantiated and finalized (which may
++// call ggc_collect) while the late parser holds trees on the C stack.
++// Run with --param ggc-min-expand=0 --param ggc-min-heapsize=0.
++struct Big { int a[4]; constexpr Big (int x) : a{x, x, x, x} {} };
++constexpr Big operator+ (Big l, Big r) { return Big (l.a[0] + r.a[0]); }
++template<class U> auto af (U u) { return Big (u); }
++template<class U> auto ag (U u) { struct L { U v; U get () { return v; } } l{u}; return Big (l.get ()); }
++
++template<class T> T var = __late_expr (T (1) + af (2) + ag (3L) + T (4) + af ((char) 5));
++template<class T> struct S
++{
++  T m = __late_expr (T (1) + af (2u) + ag ((short) 3) + T (4));
++  static inline T sm = __late_expr (T (1) + af (2.0f) + ag (3.0) + T (4));
++  int f (T d = __late_expr (T (1) + af (2ul) + ag (3ll) + T (4))) { return d.a[0]; }
++};
++// the same expressions, not late, for comparison
++template<class T> T var2 = T (1) + af (20) + ag (30L) + T (4);
++
++int main ()
++{
++  S<Big> s;
++  return (var<Big>.a[0] == 15 && s.m.a[3] == 10 && S<Big>::sm.a[1] == 10
++	  && s.f () == 10 && var2<Big>.a[0] == 55) ? 0 : 1;
++}
+diff --git a/gcc/testsuite/g++.dg/spike-late-parse/tpragma.C b/gcc/testsuite/g++.dg/spike-late-parse/tpragma.C
+new file mode 100644
+index 00000000000..bccc88988c4
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/spike-late-parse/tpragma.C
+@@ -0,0 +1,23 @@
++// unsafe probe: a pragma inside late tokens (pragma_lex uses the_parser).
++template<class T> int f (T t)
++{
++  int r = 0;
++  __late_stmt (
++#pragma GCC unroll 2
++    for (T i = 0; i < t; ++i) r += i;
++  );
++  return r;
++}
++#ifdef OMP
++template<class T> int g (T t)
++{
++  int r = 0;
++  __late_stmt (
++#pragma omp parallel for reduction(+:r)
++    for (T i = 0; i < t; ++i) r += i;
++  );
++  return r;
++}
++int y = g (4);
++#endif
++int main () { return f (4) == 6 ? 0 : 1; }
+-- 
+2.43.0
+

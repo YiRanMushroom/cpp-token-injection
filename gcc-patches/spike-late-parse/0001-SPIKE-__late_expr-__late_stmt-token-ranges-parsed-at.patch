@@ -1,0 +1,441 @@
+From d6f764927916de4b9da011642c5768d12c4dfdd0 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Mon, 30 Nov 2026 21:19:48 -0800
+Subject: [PATCH 1/2] SPIKE: __late_expr/__late_stmt, token ranges parsed at
+ template instantiation
+
+---
+ gcc/cp/constexpr.cc       |   3 +
+ gcc/cp/cp-objcp-common.cc |   1 +
+ gcc/cp/cp-tree.def        |   5 +
+ gcc/cp/cp-tree.h          |   2 +
+ gcc/cp/error.cc           |   4 +
+ gcc/cp/name-lookup.cc     |   9 +-
+ gcc/cp/name-lookup.h      |   1 +
+ gcc/cp/parser.cc          | 211 ++++++++++++++++++++++++++++++++++++++
+ gcc/cp/parser.h           |  17 +++
+ gcc/cp/pt.cc              |  14 +++
+ 10 files changed, 265 insertions(+), 2 deletions(-)
+
+diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
+index 806bc3a1fb7..b36ec268b49 100644
+--- a/gcc/cp/constexpr.cc
++++ b/gcc/cp/constexpr.cc
+@@ -13827,6 +13827,9 @@ potential_constant_expression_1 (tree t, bool want_rval, bool strict, bool now,
+     case BIT_CAST_EXPR:
+       return RECUR (TREE_OPERAND (t, 0), rval);
+ 
++    case LATE_PARSE_EXPR:
++      return true;
++
+     /* Coroutine await, yield and return expressions are not.  */
+     case CO_AWAIT_EXPR:
+     case CO_YIELD_EXPR:
+diff --git a/gcc/cp/cp-objcp-common.cc b/gcc/cp/cp-objcp-common.cc
+index 19ee211e248..95ee2c27ea9 100644
+--- a/gcc/cp/cp-objcp-common.cc
++++ b/gcc/cp/cp-objcp-common.cc
+@@ -669,6 +669,7 @@ cp_common_init_ts (void)
+   MARK_TS_EXP (ARROW_EXPR);
+   MARK_TS_EXP (AT_ENCODE_EXPR);
+   MARK_TS_EXP (BIT_CAST_EXPR);
++  MARK_TS_EXP (LATE_PARSE_EXPR);
+   MARK_TS_EXP (CAST_EXPR);
+   MARK_TS_EXP (CONST_CAST_EXPR);
+   MARK_TS_EXP (CTOR_INITIALIZER);
+diff --git a/gcc/cp/cp-tree.def b/gcc/cp/cp-tree.def
+index fb7c0e92341..8801f1ee0f1 100644
+--- a/gcc/cp/cp-tree.def
++++ b/gcc/cp/cp-tree.def
+@@ -445,6 +445,11 @@ DEFTREECODE (BINARY_RIGHT_FOLD_EXPR, "binary_right_fold_expr", tcc_expression, 3
+    The type is in TREE_TYPE, expression in TREE_OPERAND (bitcast, 0).  */
+ DEFTREECODE (BIT_CAST_EXPR, "bit_cast_expr", tcc_expression, 1)
+ 
++/* SPIKE: a token range whose parse is deferred to instantiation.
++   Operand 0: index into parser.cc late_parse_table.
++   Operand 1: kind (0 expression, 1 statement-seq).  */
++DEFTREECODE (LATE_PARSE_EXPR, "late_parse_expr", tcc_expression, 2)
++
+ /** C++ extensions. */
+ 
+ /* Represents a templated trait that yields an expression.  */
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 8c6d0ea3744..5b758403b7e 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -8179,6 +8179,8 @@ extern bool parsing_function_declarator ();
+ extern void inject_this_parameter (tree, cp_cv_quals);
+ extern location_t defparse_location (tree);
+ extern void maybe_show_extern_c_location (void);
++extern tree cp_late_parse_instantiate (tree, tree, tsubst_flags_t);
++extern int late_parse_depth;
+ extern bool literal_integer_zerop (const_tree);
+ extern tree attr_chainon (tree, tree);
+ extern tree maybe_add_dummy_lambda_op (tree);
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index c2c56b8fb7b..7e7e2374ba0 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -3276,6 +3276,10 @@ dump_expr (cxx_pretty_printer *pp, tree t, int flags)
+       pp_cxx_requires_expr (cxx_pp, t);
+       break;
+ 
++    case LATE_PARSE_EXPR:
++      pp_string (pp, "__late_expr(...)");
++      break;
++
+     case SIMPLE_REQ:
+       pp_cxx_simple_requirement (cxx_pp, t);
+       break;
+diff --git a/gcc/cp/name-lookup.cc b/gcc/cp/name-lookup.cc
+index 9fd20c0cfd7..57d5641ba42 100644
+--- a/gcc/cp/name-lookup.cc
++++ b/gcc/cp/name-lookup.cc
+@@ -4746,7 +4746,7 @@ maybe_push_decl (tree decl)
+    binding level.  If IS_USING is true, DECL got here through a
+    using-declaration.  */
+ 
+-static void
++void
+ push_local_binding (tree id, tree decl, bool is_using)
+ {
+   /* Skip over any local classes.  This makes sense if we call
+@@ -8409,7 +8409,12 @@ lookup_name (tree name, LOOK_where where, LOOK_want want)
+ 
+ 	    if (!(!iter->type && HIDDEN_TYPE_BINDING_P (iter))
+ 		&& (bool (want & LOOK_want::HIDDEN_LAMBDA)
+-		    || !is_lambda_ignored_entity (iter->value))
++		    || !is_lambda_ignored_entity (iter->value)
++		    /* SPIKE: late-parsed tokens in a lambda body whose
++		       enclosing function scope is gone (generic lambda)
++		       can only reach captures through their proxies.  */
++		    || (late_parse_depth && !getenv ("LATE_NO_PROXY")
++			&& is_capture_proxy (iter->value)))
+ 		&& qualify_lookup (iter->value, want))
+ 	      binding = iter->value;
+ 	    else if (bool (want & LOOK_want::TYPE)
+diff --git a/gcc/cp/name-lookup.h b/gcc/cp/name-lookup.h
+index 48b4a363cf5..7be2a0bff4f 100644
+--- a/gcc/cp/name-lookup.h
++++ b/gcc/cp/name-lookup.h
+@@ -216,6 +216,7 @@ struct GTY(()) tree_binding_vec {
+ 
+ extern void set_identifier_type_value (tree, tree);
+ extern void push_binding (tree, tree, cp_binding_level*);
++extern void push_local_binding (tree, tree, bool);
+ extern void pop_local_binding (tree, tree);
+ extern void pop_bindings_and_leave_scope (void);
+ extern tree constructor_name (tree);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index f1e2207d8bd..acb95ff4cf7 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -757,6 +757,9 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
+ 
+ /* The parser.  */
+ static cp_parser *cp_parser_new (cp_lexer *);
++static tree cp_parser_late_capture (cp_parser *, int);
++static int cp_parser_skip_to_closing_parenthesis (cp_parser *, bool, bool, bool);
++static void pop_unparsed_function_queues (cp_parser *);
+ static GTY (()) cp_parser *the_parser;
+ 
+ /* Create a new main C++ lexer, the lexer that gets tokens from the
+@@ -4881,6 +4884,199 @@ cp_parser_new (cp_lexer *lexer)
+   return parser;
+ }
+ 
++
++/* SPIKE: late parsing of token ranges at template instantiation.  */
++
++static GTY(()) vec<late_parse_entry, va_gc> *late_parse_table;
++static GTY(()) late_parse_frame *late_frames;
++int late_parse_depth;
++static cp_expr cp_parser_expression (cp_parser *, cp_id_kind *, bool, bool, bool);
++static void cp_parser_statement_seq_opt (cp_parser *, tree);
++
++/* Bind the names of the template parameters PARMS to ARGS in the
++   current scope.  */
++
++static void
++late_bind_template_parms (tree parms, tree args)
++{
++  int adepth = TMPL_ARGS_DEPTH (args);
++  for (tree p = parms; p; p = TREE_CHAIN (p))
++    {
++      int level = TMPL_PARMS_DEPTH (p);
++      if (level > adepth)
++	continue;
++      tree v = TREE_VALUE (p);
++      tree largs = TMPL_ARGS_LEVEL (args, level);
++      for (int i = 0; i < TREE_VEC_LENGTH (v); i++)
++	{
++	  if (i >= TREE_VEC_LENGTH (largs))
++	    break;
++	  tree parm = TREE_VALUE (TREE_VEC_ELT (v, i));
++	  tree name = DECL_NAME (parm);
++	  tree arg = TREE_VEC_ELT (largs, i);
++	  if (!name || !arg || arg == error_mark_node)
++	    continue;
++	  tree decl;
++	  if (ARGUMENT_PACK_P (arg))
++	    continue;
++	  else if (TYPE_P (arg))
++	    {
++	      if (uses_template_parms (arg))
++		continue;
++	      decl = build_decl (DECL_SOURCE_LOCATION (parm), TYPE_DECL,
++				 name, arg);
++	      DECL_ARTIFICIAL (decl) = 1;
++	    }
++	  else if (TREE_CODE (arg) == TEMPLATE_DECL)
++	    decl = arg;
++	  else
++	    {
++	      if (uses_template_parms (arg))
++		continue;
++	      decl = build_decl (DECL_SOURCE_LOCATION (parm), CONST_DECL,
++				 name, TREE_TYPE (arg));
++	      DECL_INITIAL (decl) = arg;
++	      TREE_CONSTANT (decl) = 1;
++	      TREE_READONLY (decl) = 1;
++	      retrofit_lang_decl (decl);
++	      SET_DECL_TEMPLATE_PARM_P (decl);
++	    }
++	  /* Already bound to the same thing in an enclosing block?  */
++	  tree old = lookup_name (name);
++	  if (old && TREE_CODE (old) == TREE_CODE (decl)
++	      && (TREE_CODE (decl) == TEMPLATE_DECL
++		  ? old == decl
++		  : TREE_CODE (decl) == TYPE_DECL
++		  ? (DECL_ARTIFICIAL (old) && TREE_TYPE (old) == arg
++		     && (DECL_SOURCE_LOCATION (old)
++			 == DECL_SOURCE_LOCATION (parm)))
++		  : (DECL_TEMPLATE_PARM_P (old) && DECL_INITIAL (old) == arg)))
++	    continue;
++	  push_local_binding (name, decl, /*is_using=*/true);
++	}
++    }
++}
++
++/* Parse the tokens of the LATE_PARSE_EXPR NODE now.  ARGS are the
++   template arguments of the instantiation, or NULL_TREE.  */
++
++tree
++cp_late_parse_instantiate (tree node, tree args, tsubst_flags_t)
++{
++  late_parse_entry *e
++    = &(*late_parse_table)[tree_to_uhwi (TREE_OPERAND (node, 0))];
++  vec<cp_token, va_gc> *toks = e->toks;
++  tree parms = e->parms;
++  location_t end_loc = e->end_loc;
++  unsigned char in_statement = e->in_statement;
++  bool in_switch_statement_p = e->in_switch_statement_p;
++  int kind = tree_to_uhwi (TREE_OPERAND (node, 1));
++  unsigned n = vec_safe_length (toks);
++
++  /* A private copy: parsing mutates tokens.  */
++  cp_lexer *lexer = ggc_cleared_alloc<cp_lexer> ();
++  vec_alloc (lexer->buffer, n + 1);
++  for (unsigned i = 0; i < n; i++)
++    lexer->buffer->quick_push ((*toks)[i]);
++  cp_token eof;
++  memset (&eof, 0, sizeof eof);
++  eof.type = CPP_EOF;
++  eof.keyword = RID_MAX;
++  eof.location = end_loc;
++  lexer->buffer->quick_push (eof);
++  lexer->next_token = lexer->buffer->address ();
++  lexer->last_token = lexer->next_token + n;
++  lexer->saved_tokens.create (CP_SAVED_TOKEN_STACK);
++
++  cp_parser *p = cp_parser_new (lexer);
++  p->in_function_body = at_function_scope_p ();
++  p->in_statement = in_statement;
++  p->in_switch_statement_p = in_switch_statement_p;
++  late_parse_frame *f = ggc_alloc<late_parse_frame> ();
++  f->parser = p;
++  f->prev = late_frames;
++  late_frames = f;
++
++  location_t saved_loc = input_location;
++  bool own_scope = false;
++  if (args && parms && !getenv ("LATE_NO_TPARMS"))
++    {
++      if (!at_function_scope_p ()
++	  || current_binding_level->kind == sk_class)
++	{
++	  begin_scope (sk_block, NULL_TREE);
++	  own_scope = true;
++	}
++      late_bind_template_parms (parms, args);
++    }
++
++  tree result = NULL_TREE;
++  late_parse_depth++;
++  if (kind == 0)
++    result = cp_parser_expression (p, NULL, false, false, false);
++  else
++    cp_parser_statement_seq_opt (p, NULL_TREE);
++  late_parse_depth--;
++  if (!cp_lexer_next_token_is (p->lexer, CPP_EOF))
++    {
++      error_at (cp_lexer_peek_token (p->lexer)->location,
++		"unparsed tokens at end of late-parsed sequence");
++      if (kind == 0)
++	result = error_mark_node;
++    }
++  if (own_scope)
++    poplevel (0, 0, 0);
++  pop_unparsed_function_queues (p);
++  p->lexer = NULL;
++  cp_lexer_destroy (lexer);
++  late_frames = f->prev;
++  input_location = saved_loc;
++  return result;
++}
++
++/* Parse `__late_expr ( tokens )' (KIND 0) or `__late_stmt ( tokens )'
++   (KIND 1, the caller eats the semicolon).  */
++
++static tree
++cp_parser_late_capture (cp_parser *parser, int kind)
++{
++  location_t loc = cp_lexer_peek_token (parser->lexer)->location;
++  cp_lexer_consume_token (parser->lexer);
++  cp_parser_require (parser, CPP_OPEN_PAREN, RT_OPEN_PAREN);
++  cp_token *first = parser->lexer->next_token;
++  for (int depth = 0;;)
++    {
++      cp_token *t = cp_lexer_peek_token (parser->lexer);
++      if (t->type == CPP_EOF || t->type == CPP_PRAGMA_EOL)
++	break;
++      if (t->type == CPP_OPEN_PAREN)
++	depth++;
++      else if (t->type == CPP_CLOSE_PAREN && depth-- == 0)
++	break;
++      cp_lexer_consume_token (parser->lexer);
++    }
++  cp_token *last = parser->lexer->next_token;
++  if (!cp_parser_require (parser, CPP_CLOSE_PAREN, RT_CLOSE_PAREN))
++    return error_mark_node;
++  vec<cp_token, va_gc> *toks = NULL;
++  vec_alloc (toks, last - first + 1);
++  for (cp_token *t = first; t != last; t++)
++    if (!t->purged_p)
++      toks->quick_push (*t);
++  late_parse_entry e = { toks, current_template_parms, last->location,
++			 parser->in_statement, parser->in_switch_statement_p };
++  vec_safe_push (late_parse_table, e);
++  tree node = build2_loc (loc, LATE_PARSE_EXPR, NULL_TREE,
++			  size_int (late_parse_table->length () - 1),
++			  size_int (kind));
++  TREE_SIDE_EFFECTS (node) = 1;
++  if (!processing_template_decl)
++    return cp_late_parse_instantiate (node, NULL_TREE, tf_warning_or_error);
++  if (kind == 1)
++    add_stmt (node);
++  return node;
++}
++
+ /* Create a cp_lexer structure which will emit the tokens in CACHE
+    and push it onto the parser's lexer stack.  This is used for delayed
+    parsing of in-class method bodies and default arguments, and should
+@@ -7079,6 +7275,13 @@ cp_parser_primary_expression (cp_parser *parser,
+     case CPP_NAME:
+       if (const cp_trait* trait = cp_lexer_peek_trait_expr (parser->lexer))
+ 	return cp_parser_trait (parser, trait);
++      if (id_equal (token->u.value, "__late_expr")
++	  && cp_lexer_nth_token_is (parser->lexer, 2, CPP_OPEN_PAREN))
++	{
++	  if (idk)
++	    *idk = CP_ID_KIND_NONE;
++	  return cp_parser_late_capture (parser, 0);
++	}
+       /* FALLTHRU */
+     case CPP_SCOPE:
+     case CPP_TEMPLATE_ID:
+@@ -14531,6 +14734,14 @@ cp_parser_statement (cp_parser* parser, tree in_statement_expr,
+ 	  break;
+ 	}
+     }
++  else if (token->type == CPP_NAME
++	   && id_equal (token->u.value, "__late_stmt")
++	   && cp_lexer_nth_token_is (parser->lexer, 2, CPP_OPEN_PAREN))
++    {
++      cp_parser_late_capture (parser, 1);
++      cp_parser_require (parser, CPP_SEMICOLON, RT_SEMICOLON);
++      return;
++    }
+   else if (token->type == CPP_NAME)
+     {
+       /* If the next token is a `:', then we are looking at a
+diff --git a/gcc/cp/parser.h b/gcc/cp/parser.h
+index 24d1c3f5ebb..a0cef4e0769 100644
+--- a/gcc/cp/parser.h
++++ b/gcc/cp/parser.h
+@@ -154,6 +154,16 @@ struct cp_token_ident
+   const char *after_str;
+ };
+ 
++/* SPIKE: saved tokens for a LATE_PARSE_EXPR.  */
++struct GTY(()) late_parse_entry {
++  vec<cp_token, va_gc> *toks;
++  tree parms;
++  location_t end_loc;
++  /* Syntactic context at the point of capture.  */
++  unsigned char in_statement;
++  bool in_switch_statement_p;
++};
++
+ /* An entry in a queue of function arguments that require post-processing.  */
+ 
+ struct GTY(()) cp_default_arg_entry {
+@@ -242,6 +252,13 @@ struct GTY(()) omp_begin_declare_variant_map_entry {
+ 
+ /* The cp_parser structure represents the C++ parser.  */
+ 
++struct cp_parser;
++/* SPIKE: GC root chain for parsers created during instantiation.  */
++struct GTY(()) late_parse_frame {
++  struct cp_parser *parser;
++  struct late_parse_frame *prev;
++};
++
+ struct GTY(()) cp_parser {
+   /* The lexer from which we are obtaining tokens.  */
+   cp_lexer *lexer;
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 2a703330173..e82ccc1333f 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -19872,6 +19872,15 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	break;
+       }
+ 
++    case LATE_PARSE_EXPR:
++      if (integer_zerop (TREE_OPERAND (t, 1)))
++	RETURN (tsubst_expr (t, args, complain, in_decl));
++      if (processing_template_decl)
++	add_stmt (t);
++      else
++	cp_late_parse_instantiate (t, args, complain);
++      break;
++
+     case CTOR_INITIALIZER:
+       finish_mem_initializers (tsubst_initializer_list
+ 			       (TREE_OPERAND (t, 0), args));
+@@ -21936,6 +21945,11 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	RETURN (r);
+       }
+ 
++    case LATE_PARSE_EXPR:
++      if (processing_template_decl)
++	RETURN (t);
++      RETURN (cp_late_parse_instantiate (t, args, complain));
++
+     case BIT_CAST_EXPR:
+       {
+ 	tree type = tsubst (TREE_TYPE (t), args, complain, in_decl);
+-- 
+2.43.0
+

@@ -1,0 +1,74 @@
+# 里程碑骨架（目标 P4380R1）
+
+2026-11-30 定。这是重写计划第 3、4 节和改写测试草稿的依据。论文章节号指 P4380R1。
+
+## 开关
+
+| 开关 | 内容 | 依赖 |
+|---|---|---|
+| `-ftoken-injection` | 论文的直接注入部分：字面量、`token` / `token_sequence`、插值、库 API、`queue_injection`、注解 hook、声明克隆 | `-freflection` |
+| `-fproc-macro` | 宏：原始 token 宏 `name!(...)`、`expr.name!(...)`，以及 `macro_expr` 表达式宏 | `-ftoken-injection` |
+| `-ftoken-reflections` | 本项目扩展：`default_argument_of`、`default_initializer_of`、`member_initializers_of`、`function_body_of` | `-ftoken-injection` |
+| `-fmetaclass` | 本项目扩展：`class(metafn) Name { }` | `-freflection` |
+
+## 论文内容
+
+| 编号 | 内容 | 论文章节 | 依赖 | 出口例子 |
+|---|---|---|---|---|
+| M0 | 环境与基线。已完成 | | | |
+| M1 | token sequence 作为值，内部表示。`^^{ }` 捕获，自有 token 拷贝，按类型分派的 `\(e)`，`id`，相等比较，调试打印。值暂时是 `std::meta::info` 的一个种类。进行中 | §2 开头 | M0 | 构造、插值、比较、打印 |
+| M2 | 类型模型与库。标量 `std::meta::token`，类 `std::meta::token_sequence`；下标、`size`、`subseq`、迭代、`+`、`+=`、`==`；`id`、`str_lit`、`tokenize`、`stringize`、`list_builder`；`token_kind_of`、`identifier_of`、`operator_of`、`punctuator_of`、`symbol_of`；`\(e...)` 与 `\(e...; sep)`；`constexpr_print_str(stringize(ts))`；最后做等价的插值拼写 `${e}` 和 `$e`（`$e` 只用于单个标识符表达式），`\$e` 表示以 `$` 开头的普通标识符（§4.2，用户 2026-11-30 决定要做） | §2 开头、§2.11、§4.1 | M1 | §2 开头的 `poem` 断言 |
+| M3 | 排队注入。`queue_injection(ts)` 注入当前上下文（非模板的类体、namespace、函数体），`queue_injection(ns, ts)` 注入指定 namespace；注入位置诊断链 | §2.1、§2.3、§2.4 | M1 | §2.3 literal testing、§2.4 iterator interface 的非模板部分 |
+| M4 | 宏，**偏离论文，用户 2026-11-30 定案**。宏是普通的 consteval 函数，签名固定为 `consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`，没有 `__macro` 声明。`name!(...)`（也可用 `[]`、`{}`）：`receiver` 是空 sequence，`args` 是括号内的全部 token，原样、不切分、不解析；括号只要求自身配对。编译器按普通名字查找找到 `name`（可以是限定名），求值，把返回的 token 当场解析；语句、声明、表达式三种位置。实参的切分和解析由宏自己做，库以后提供工具（如按顶层逗号切分）。不保证只求值一次。在模板里实参是 token，不依赖模板参数，解析模板时展开，展开结果是普通的模板代码。同一机制对用户开放为 `std::meta::immediate_injection(ts)`（本项目扩展，用户 2026-11-30 定名，开关 `-ftoken-injection`）：调用时立刻把 token 在触发这次求值的位置解析，调用返回前生效，同一次求值里后面的代码看得到注入的声明；可用位置与 `queue_injection(ts)` 相同。“返回前生效”是主会话按名字定的默认 | §3、§3.1 无类型版、§3.4、§3.6、§3.11、§3.12 | M3 | `fwd`、`assert_eq`、`λ`、`defer`、`using_`、`define_op`、`vec` |
+| M5 | 宏的配套设施。`macro_expansion_context()`；`source_text_of`、`source_location_of`（作用于 `token_sequence`）；库函数 `split_commas(token_sequence) -> std::vector<token_sequence>`，在顶层逗号处切分，`()`、`[]`、`{}` 内的不算（论文 §3.12 给出了用 token API 写的实现） | §3.2、§3.3、§3.12 | M4 | 断言宏，失败时打印 `source_text_of` 得到的原文 |
+| M6 | 模板。模板内的字面量与插值；类模板实例化时的 consteval block 注入，需要在实例化期间解析 token（可行性已验证，见 `recon/spike-late-parse.md`）。宏本身不依赖这一项 | §2.1、§2.7、§3.1 | M3、M5 | `fwd` 在模板内使用、§2.1 type erasure |
+| M7 | 带接收者的宏调用，**偏离论文，用户 2026-11-30 定案**。`expr.name!(...)` 和 `expr->name!(...)`：`receiver` 是点号（或箭头）左边那个后缀表达式的 token，原样传入；`a + b.f!()` 的接收者是 `b`，`a.b.f!()` 的是 `a.b`。为了确定接收者的范围，编译器先把它当普通表达式解析一遍，然后取这段 token 的拷贝传给宏，已建好的表达式树丢弃（这一遍解析的副作用保留）。`->` 形式时 `receiver` 仍是箭头左边的 token，另由宏自己决定是否解引用；是否需要让宏区分 `.` 和 `->` 未定。`name` 按普通名字查找，不看接收者的类型，不是成员查找，因此在模板里接收者类型依赖模板参数时也是解析模板时直接展开。宏名限定为简单标识符 | §3.10 | M4 | `Logger` 的 `log.debug!(...)`，按本项目写法改写；模板内对依赖类型对象调用 |
+| M8 | 表达式宏，用于按类型重载，**偏离论文，用户 2026-11-30 定案**。在一个普通函数声明（可以是成员函数、函数模板，可以声明在类外）上加注解 `[[=std::meta::macro_expr(^^impl)]]`，返回类型必须写 `decltype(auto)`，不需要函数体。调用写作 `f!(a, b)` 或 `obj.f!(a, b)`：实参按普通表达式解析，按普通函数调用做查找和重载决议（成员查找、ADL、模板推导都照常），只用来选出声明，不做实参转换。选中的声明带注解时，求值 `impl(receiver, args)`，`impl` 的签名和 M4 的宏相同（`receiver` 是点号左边的 token，没有就是空；`args` 是括号里的全部 token，不切分），返回的 token 当场解析成一个表达式，它的类型就是调用的类型。输入输出都只能是表达式。调用依赖模板参数时推迟到实例化再选声明和展开（依赖 M6 的实例化期间解析）。查找顺序：`name!(...)` 的实参都能解析成表达式且查找到带注解的声明时走本项，否则走 M4 / M7 的原始 token 宏。`impl` 收到的是 token 而不是已解析的表达式，是主会话按“宏拿到源码里写的东西”这条原则选的默认，用户未逐条确认。运算符形式也做（用户 2026-11-30：暂时按此做，想法还需打磨）：注解加在 `operator` 声明上，调用处照常写运算符、不写 `!`，重载决议选中带注解的声明时展开，`receiver` 为空，`args` 是各操作数的 token 以逗号连接 | §3.1 带类型版、§3.7、§3.10 | M6、M7 | 同名 `debug` 按实参类型选不同实现；`Logger` 的成员 `debug` 声明在类外 |
+| M9 | 注解 hook。`on_complete(r)`、`on_template_defined(r)`、`inject_members(r)` | §2.2、§2.5、§2.6、§2.10 | M3、M6 | §2.6 `Eq`、§2.10 bitmask |
+| M10 | 声明克隆。`declaration_of`、`clone_naming`、`make_override`、`make_noexcept`、`template_parameter_list_for`、`template_argument_list_for`、`argument_list_for`、`forwarding_call_for` | §2.7、§2.8、§2.9、§4.1 | M6 | §2.7 logging vector、§2.8 mocking |
+
+## 本项目扩展
+
+| 编号 | 内容 | 依赖 | 出口例子 |
+|---|---|---|---|
+| X1 | token 反射（计划 §3.3），返回类型改为 `token_sequence` | M2 | 取出函数体包一层日志后注入成另一个函数；搬运成员初始化器和构造函数初始化列表 |
+| X2 | `class(metafn) Name { }` / `struct(metafn)`，**用户 2026-11-30 定案**。签名 `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence`。编译器把写出的 `{ ... }` 先解析成一个隐藏的原型类，把原型类的反射传给 `metafn`，再把返回的 token 当作真正的 `Name` 的类体解析；`Name` 始终是同一个真实的类。不采用“返回新类的反射”：排队注入在 `metafn` 返回时还没生效，`define_aggregate` 只能定义数据成员。细则（2026-11-30）：原型类是独立的类型，指向它的反射插入返回的类体后仍指原型类，编译器不做替换（用户定）；要得到最终的 `Name` 须按名字写，原型类的 `identifier_of` 是 `Name`；X1 按 token 取出的内容按名字重新解析，指向最终的类；M10 的 `declaration_of` 返回的是按语义克隆的声明描述（`info`，不是 token），其中的类型仍指原型类；`class(a, b) Name` 从左到右串联，前一个的输出解析成新的隐藏原型类传给后一个（用户定）；`class(metafn) Name;` 报错，普通前向声明照常；类模板在 M6 之后支持（用户 2026-11-30 改定）：每次实例化时实例化原型类、运行 `metafn`、在实例化期间解析返回的 token | M3 | P0707 的 `interface` |
+| X3 | 对模板的查询（用户 2026-11-30 定范围）：反射模板形参（种类、名字、是否是包、默认实参），`requires` 子句和 `noexcept` 说明按 token 返回。只是查询，用于手动拼接克隆函数模板。不做“模板进、模板出”：`metafn` 不接收未实例化的类模板，未实例化模板的成员枚举不在范围内（用户认为太难，放弃）。可行性试验 `recon/spike-template-reflect.md` 进行中，其中关于样板成员和依赖类型插回的两问只作参考 | M2 | 手动克隆一个函数模板 |
+| X4（以后，开工前先和用户讨论） | 本机动态库形式的元函数（用户 2026-11-30 提出，类似 Rust 过程宏的实现方式）。用一个开关加载主机平台的动态库；`std::meta::native_call(^^fn, ts)` 在编译期调用库里的函数：输入 token 转成文本传入，函数在运行时语境里执行，返回的文本切成 `token_sequence`。接口传函数的反射而不是名字字符串（用户定）。函数签名限制为简单的 C 接口，因为声明按目标平台理解而库按主机平台编译。用户的目标用例：编译期编译 shader 并嵌入。GCC 的 `-fplugin` 在本构建中可用，但不需要走它 | M4 | 编译期调用外部工具生成代码 |
+
+## 不做
+
+- modules / PCH 的流式化，mangling。
+- 论文的整套宏设计：`__macro` 声明、带类型的形参（实参按表达式解析并转换、保留表达式身份、只求值一次）、宏模板、显式对象参数的成员宏、运算符宏、对表达式的查询函数（`type_of`、`operands_of` 等）。用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
+- 编译器替宏切分实参。括号里的全部内容作为一个 `token_sequence` 传入，由宏自己切。
+- 原始 token 宏按接收者的类型查找（成员宏、ADL）。原始 token 宏只按名字查找；要按类型选择用 M8 的 `macro_expr`。
+- 以下方案在 2026-11-30 的讨论中提出后放弃，未经用户同意不要恢复：编译器按顶层逗号切成多个 `token_sequence` 实参（含花括号剥离、形参包、“最后一个形参取走剩余”）；`std::meta::token` 形参表示已解析的表达式；接收者作为类的 `static consteval` 成员宏的第一个形参并按“成员、普通查找、类型所在 namespace”查找；`[[=callable_by(op)]]` 加按 namespace 关联；`t![0]`；`macro_expr` 的 `impl` 按实参个数收多个 `std::meta::token` 或 `info` 形参。
+- §3.5 `try_`（依赖 do expressions）。
+- §3.13 conditional data members，留到全部里程碑之后评估。
+
+## 顺序（用户 2026-11-30 定）
+
+1. M3 合并到 M2 上。
+2. 主线：M4（M5 并入，一起做），M7，M8。宏这条线不依赖 M6。
+3. M6（开工前先问用户）。
+4. X2：先非模板的类；类模板开工前先问用户。类模板采用“每次实例化变换一次”：实例化原型类，运行 `metafn`，在实例化期间把返回的 token 解析成该特化的类体，依赖 M6。
+5. M9、M10 暂不做：用户 2026-11-30 表示还没有想好，未经用户同意不要开工。
+
+并行、不挡主线：X1（单独工作树 `/opt/p3294/gcc-d`）。
+
+模板相关的全部搁置（用户 2026-11-30：都非常困难，先等一等）：X3 的模板查询、样板成员枚举、“模板进、模板出”（用户指出主模板的样板对不上显式特化和偏特化）。试验代码留在 `spike-template-reflect` 分支，不合并。M6 和 X2 的类模板支持做到时先问用户。
+
+M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_context`）都做成编译器内建的元函数，不用库里的 constexpr 代码实现（用户：常量求值更快）。
+
+## 相对旧计划的对应关系
+
+| 旧 | 新 |
+|---|---|
+| 旧 M1 | M1 加 M2 |
+| 旧 M2 排队注入、旧 M6 的 `namespace_inject` | M3 |
+| 旧 M3 `__immediately_inject` | 并入 M4，对外名为 `std::meta::immediate_injection` |
+| 旧 M4 `name!(...)` | M4 加 M5 |
+| 旧 M5 模板、旧 M6 的函数模板 block scope 注入 | M6 |
+| 旧 M7 `expr.func!(...)` | M7，接收者作为第一个实参，括号内容整体作为第二个实参 |
+| 旧 M8 token 反射 | X1 |
+| 旧 M9 `class(metafn)` | X2 |

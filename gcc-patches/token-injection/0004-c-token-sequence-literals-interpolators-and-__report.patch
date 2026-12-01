@@ -1,0 +1,1186 @@
+From 12c40ed1f638023945434027b586b27ccc90df15 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:17:44 -0800
+Subject: [PATCH 04/12] c++: token sequence literals, interpolators and
+ __report_tokens (P3294R2, M1)
+
+^^{ ... } is a token sequence literal of type std::meta::info: a
+REFLECT_EXPR of the new kind REFLECT_TOKENS whose handle is a TOKEN_SEQ
+node owning a copy of the tokens.  Only braces must balance.
+
+A literal with interpolators is a TOKEN_SEQ_EXPR; the operands of
+\(e), \id(e, ...) and \tokens(e) are parsed where the literal is written
+and evaluated each time the expression is constant-evaluated, which
+builds a new TOKEN_SEQ.
+
+== and != compare token kinds and values.  __report_tokens (e) is a
+consteval builtin printing a sequence as a note.  Mangling and module
+streaming are sorry.
+---
+ gcc/cp/constexpr.cc        |  44 +++
+ gcc/cp/cp-gimplify.cc      |   1 +
+ gcc/cp/cp-objcp-common.cc  |   3 +
+ gcc/cp/cp-tree.def         |  11 +
+ gcc/cp/cp-tree.h           |  48 +++-
+ gcc/cp/cxx-pretty-print.cc |   8 +-
+ gcc/cp/decl.cc             |  13 +
+ gcc/cp/decl2.cc            |   1 +
+ gcc/cp/error.cc            |  29 ++
+ gcc/cp/module.cc           |   4 +
+ gcc/cp/parser.cc           | 548 +++++++++++++++++++++++++++++++++++++
+ gcc/cp/pt.cc               |  57 +++-
+ gcc/cp/reflect.cc          |  10 +
+ gcc/cp/tree.cc             |  17 ++
+ 14 files changed, 789 insertions(+), 5 deletions(-)
+
+diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
+index 806bc3a1fb7..c49f390863f 100644
+--- a/gcc/cp/constexpr.cc
++++ b/gcc/cp/constexpr.cc
+@@ -2912,6 +2912,40 @@ cxx_eval_start_lifetime (const constexpr_ctx *ctx, tree t, tree fun,
+   return void_node;
+ }
+ 
++/* Evaluate the call T to __report_tokens (e): print the token sequence E
++   as a note.  */
++
++static tree
++cxx_eval_report_tokens (const constexpr_ctx *ctx, tree t,
++			bool *non_constant_p, bool *overflow_p,
++			tree *jump_target)
++{
++  location_t loc = EXPR_LOCATION (t);
++  tree arg = cxx_eval_constant_expression (ctx, CALL_EXPR_ARG (t, 0),
++					   vc_prvalue, non_constant_p,
++					   overflow_p, jump_target);
++  if (*jump_target)
++    return NULL_TREE;
++  if (*non_constant_p)
++    return t;
++  if (!REFLECT_TOKENS_P (arg))
++    {
++      if (!ctx->quiet)
++	error_at (loc, "argument of %qs is not a token sequence",
++		  "__report_tokens");
++      *non_constant_p = true;
++      return t;
++    }
++  if (ctx->manifestly_const_eval == mce_unknown)
++    {
++      *non_constant_p = true;
++      return t;
++    }
++  inform (loc, "token sequence: %s",
++	  token_seq_to_string (REFLECT_EXPR_HANDLE (arg)));
++  return void_node;
++}
++
+ /* Attempt to evaluate T which represents a call to a builtin function.
+    We assume here that all builtin functions evaluate to scalar types
+    represented by _CST nodes.  */
+@@ -2985,6 +3019,10 @@ cxx_eval_builtin_function_call (const constexpr_ctx *ctx, tree t, tree fun,
+ 	return cxx_eval_constexpr_diag (ctx, t, non_constant_p, overflow_p,
+ 					jump_target);
+ 
++      case CP_BUILT_IN_REPORT_TOKENS:
++	return cxx_eval_report_tokens (ctx, t, non_constant_p, overflow_p,
++				       jump_target);
++
+       case CP_BUILT_IN_IS_WITHIN_LIFETIME:
+ 	return cxx_eval_is_within_lifetime (ctx, t, fun, non_constant_p,
+ 					    overflow_p, jump_target);
+@@ -10030,6 +10068,11 @@ cxx_eval_constant_expression (const constexpr_ctx *ctx, tree t,
+     case REFLECT_EXPR:
+       return t;
+ 
++    case TOKEN_SEQ_EXPR:
++      r = cxx_eval_token_seq_expr (ctx, t, non_constant_p, overflow_p,
++				   jump_target);
++      break;
++
+     case PARM_DECL:
+       if (lval && !TYPE_REF_P (TREE_TYPE (t)))
+ 	{
+@@ -12737,6 +12780,7 @@ potential_constant_expression_1 (tree t, bool want_rval, bool strict, bool now,
+     case STATIC_ASSERT:
+     case DEBUG_BEGIN_STMT:
+     case REFLECT_EXPR:
++    case TOKEN_SEQ_EXPR:
+       return true;
+ 
+     case RETURN_EXPR:
+diff --git a/gcc/cp/cp-gimplify.cc b/gcc/cp/cp-gimplify.cc
+index 247ac4eb86e..55e9414b7d9 100644
+--- a/gcc/cp/cp-gimplify.cc
++++ b/gcc/cp/cp-gimplify.cc
+@@ -1051,6 +1051,7 @@ cp_gimplify_expr (tree *expr_p, gimple_seq *pre_p, gimple_seq *post_p)
+ 								    0));
+ 		break;
+ 	      case CP_BUILT_IN_CONSTEXPR_DIAG:
++	      case CP_BUILT_IN_REPORT_TOKENS:
+ 		*expr_p = void_node;
+ 		break;
+ 	      case CP_BUILT_IN_START_LIFETIME:
+diff --git a/gcc/cp/cp-objcp-common.cc b/gcc/cp/cp-objcp-common.cc
+index 19ee211e248..2974c5761f9 100644
+--- a/gcc/cp/cp-objcp-common.cc
++++ b/gcc/cp/cp-objcp-common.cc
+@@ -205,6 +205,7 @@ cp_tree_size (enum tree_code code)
+     case BASELINK:		return sizeof (tree_baselink);
+     case TEMPLATE_PARM_INDEX:	return sizeof (template_parm_index);
+     case DEFERRED_PARSE:	return sizeof (tree_deferred_parse);
++    case TOKEN_SEQ:		return sizeof (tree_token_seq);
+     case DEFERRED_NOEXCEPT:	return sizeof (tree_deferred_noexcept);
+     case OVERLOAD:		return sizeof (tree_overload);
+     case STATIC_ASSERT:         return sizeof (tree_static_assert);
+@@ -624,6 +625,7 @@ cp_common_init_ts (void)
+   MARK_TS_TYPED (TYPE_ARGUMENT_PACK);
+   MARK_TS_TYPED (TRAIT_EXPR);
+   MARK_TS_TYPED (REQUIRES_EXPR);
++  MARK_TS_TYPED (TOKEN_SEQ);
+ 
+   /* Random new trees.  */
+   MARK_TS_COMMON (BASELINK);
+@@ -702,6 +704,7 @@ cp_common_init_ts (void)
+   MARK_TS_EXP (SPACESHIP_EXPR);
+   MARK_TS_EXP (SPLICE_EXPR);
+   MARK_TS_EXP (REFLECT_EXPR);
++  MARK_TS_EXP (TOKEN_SEQ_EXPR);
+ 
+   /* Fold expressions.  */
+   MARK_TS_EXP (BINARY_LEFT_FOLD_EXPR);
+diff --git a/gcc/cp/cp-tree.def b/gcc/cp/cp-tree.def
+index fb7c0e92341..0c2b2bec48e 100644
+--- a/gcc/cp/cp-tree.def
++++ b/gcc/cp/cp-tree.def
+@@ -599,6 +599,17 @@ DEFTREECODE (TU_LOCAL_ENTITY, "tu_local_entity", tcc_exceptional, 0)
+ /* C++26 reflection expression.  */
+ DEFTREECODE (REFLECT_EXPR, "reflect_expr", tcc_expression, 1)
+ 
++/* P3294 token sequence: an immutable vector of tokens (TOKEN_SEQ_TOKENS).
++   It is the handle of a REFLECT_EXPR of kind REFLECT_TOKENS.  */
++DEFTREECODE (TOKEN_SEQ, "token_seq", tcc_exceptional, 0)
++
++/* A token sequence literal ^^{ ... } with interpolators.  Operand 0 is
++   the TOKEN_SEQ in which every interpolator is one CPP_OTHER placeholder
++   token; operand 1 is a TREE_LIST with one node per placeholder, in order
++   (see finish_token_seq_expr).  Constant evaluation yields a REFLECT_EXPR
++   of kind REFLECT_TOKENS.  */
++DEFTREECODE (TOKEN_SEQ_EXPR, "token_seq_expr", tcc_expression, 2)
++
+ /* Represents a dependent splice expression.  If SPLICE_EXPR_EXPRESSION_P
+    is set, this tree represents a splice-expression (as opposed to
+    a splice-specifier).  */
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 8c6d0ea3744..72f8d52dae5 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -1432,6 +1432,28 @@ struct GTY (()) tree_deferred_parse {
+   vec<tree, va_gc> *instantiations;
+ };
+ 
++/* The tokens of a TOKEN_SEQ.  The vector is owned by the node and is
++   never modified once the node has been built.  */
++#define TOKEN_SEQ_TOKENS(NODE)   (((struct tree_token_seq *)TOKEN_SEQ_CHECK (NODE))->tokens)
++
++struct cp_token;
++struct GTY (()) tree_token_seq {
++  struct tree_typed typed;
++  vec<cp_token, va_gc> *tokens;
++};
++
++/* The operands of a TOKEN_SEQ_EXPR.  */
++#define TOKEN_SEQ_EXPR_SEQ(NODE)   TREE_OPERAND (TOKEN_SEQ_EXPR_CHECK (NODE), 0)
++#define TOKEN_SEQ_EXPR_INTERPOLATORS(NODE)   TREE_OPERAND (TOKEN_SEQ_EXPR_CHECK (NODE), 1)
++
++/* Kinds of interpolators in a token sequence literal; the TREE_PURPOSE
++   of the nodes in TOKEN_SEQ_EXPR_INTERPOLATORS.  */
++enum token_interpolator_kind {
++  TOKI_VALUE,	/* \(e)  */
++  TOKI_ID,	/* \id(e, ...)  */
++  TOKI_TOKENS	/* 	okens(e)  */
++};
++
+ 
+ #define DEFERRED_NOEXCEPT_PATTERN(NODE) \
+   (((struct tree_deferred_noexcept *)DEFERRED_NOEXCEPT_CHECK (NODE))->pattern)
+@@ -1966,9 +1988,15 @@ enum reflect_kind : addr_space_t {
+   /* The reflection represents a direct base relationship.  */
+   REFLECT_BASE,
+   /* The reflection represents an annotation.  */
+-  REFLECT_ANNOTATION
++  REFLECT_ANNOTATION,
++  /* The reflection is a P3294 token sequence; the handle is a
++     TOKEN_SEQ.  */
++  REFLECT_TOKENS
+ };
+ 
++/* True if NODE is a REFLECT_EXPR holding a token sequence.  */
++#define REFLECT_TOKENS_P(NODE)   (REFLECT_EXPR_P (NODE) && REFLECT_EXPR_KIND (NODE) == REFLECT_TOKENS)
++
+ /* The reflect_kind of a REFLECT_EXPR.  */
+ #define REFLECT_EXPR_KIND(NODE) \
+   (static_cast<reflect_kind> \
+@@ -2044,6 +2072,7 @@ enum cp_tree_node_structure_enum {
+   TS_CP_BASELINK,
+   TS_CP_TEMPLATE_DECL,
+   TS_CP_DEFERRED_PARSE,
++  TS_CP_TOKEN_SEQ,
+   TS_CP_DEFERRED_NOEXCEPT,
+   TS_CP_STATIC_ASSERT,
+   TS_CP_ARGUMENT_PACK_SELECT,
+@@ -2068,6 +2097,7 @@ union GTY((desc ("cp_tree_node_structure (&%h)"),
+   struct tree_baselink GTY ((tag ("TS_CP_BASELINK"))) baselink;
+   struct tree_template_decl GTY ((tag ("TS_CP_TEMPLATE_DECL"))) template_decl;
+   struct tree_deferred_parse GTY ((tag ("TS_CP_DEFERRED_PARSE"))) deferred_parse;
++  struct tree_token_seq GTY ((tag ("TS_CP_TOKEN_SEQ"))) token_seq;
+   struct tree_deferred_noexcept GTY ((tag ("TS_CP_DEFERRED_NOEXCEPT"))) deferred_noexcept;
+   struct lang_identifier GTY ((tag ("TS_CP_IDENTIFIER"))) identifier;
+   struct tree_static_assert GTY ((tag ("TS_CP_STATIC_ASSERT")))
+@@ -7266,6 +7296,7 @@ enum cp_built_in_function {
+   CP_BUILT_IN_EH_PTR_ADJUST_REF,
+   CP_BUILT_IN_IS_STRING_LITERAL,
+   CP_BUILT_IN_CONSTEXPR_DIAG,
++  CP_BUILT_IN_REPORT_TOKENS,
+   CP_BUILT_IN_CURRENT_EXCEPTION,
+   CP_BUILT_IN_UNCAUGHT_EXCEPTIONS,
+   CP_BUILT_IN_IS_WITHIN_LIFETIME,
+@@ -9574,6 +9605,19 @@ extern tree splice (tree);
+ extern bool check_out_of_consteval_use (tree, bool = true);
+ extern bool consteval_only_p (tree);
+ extern bool compare_reflections (tree, tree) ATTRIBUTE_PURE;
++
++/* P3294 token sequences, in parser.cc.  */
++
++extern tree build_token_seq_reflection (location_t, vec<cp_token, va_gc> *);
++extern tree finish_token_seq_expr (location_t, tree, tree);
++extern tree cxx_eval_token_seq_expr (const constexpr_ctx *, tree, bool *,
++				     bool *, tree *);
++extern bool token_seqs_equal_p (tree, tree);
++class cxx_pretty_printer;
++extern void print_token_seq (cxx_pretty_printer *, tree);
++/* In error.cc.  */
++extern void dump_token_value (cxx_pretty_printer *, tree);
++extern const char *token_seq_to_string (tree);
+ extern bool valid_splice_type_p (const_tree) ATTRIBUTE_PURE;
+ extern bool valid_splice_scope_p (const_tree) ATTRIBUTE_PURE;
+ extern bool valid_splice_for_member_access_p (const_tree, bool = true)
+@@ -9751,9 +9795,9 @@ public:
+ 		bool * = NULL, tree * = NULL);
+   bool extract (location_t location, tree &str);
+   tree message;
+-private:
+   tree message_data = NULL_TREE;
+   tree message_sz = NULL_TREE;
++private:
+   char *buf = nullptr;
+ };
+ 
+diff --git a/gcc/cp/cxx-pretty-print.cc b/gcc/cp/cxx-pretty-print.cc
+index acf0e2b2da1..9bd5525afd5 100644
+--- a/gcc/cp/cxx-pretty-print.cc
++++ b/gcc/cp/cxx-pretty-print.cc
+@@ -903,7 +903,13 @@ cxx_pretty_printer::unary_expression (tree t)
+       {
+ 	pp_cxx_ws_string (this, "^^");
+ 	tree h = REFLECT_EXPR_HANDLE (t);
+-	if (DECL_P (h))
++	if (TREE_CODE (h) == TOKEN_SEQ)
++	  {
++	    pp_string (this, "{ ");
++	    print_token_seq (this, h);
++	    pp_string (this, " }");
++	  }
++	else if (DECL_P (h))
+ 	  declaration (h);
+ 	else if (TYPE_P (h))
+ 	  type_id (h);
+diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
+index 75990e41219..3f4a99c2c7a 100644
+--- a/gcc/cp/decl.cc
++++ b/gcc/cp/decl.cc
+@@ -5886,6 +5886,18 @@ cxx_init_decl_processing (void)
+   if (flag_reflection)
+     init_reflection ();
+ 
++  if (flag_token_injection)
++    {
++      /* consteval void __report_tokens (std::meta::info);  */
++      tree ftype = build_function_type_list (void_type_node,
++					     meta_info_type_node, NULL_TREE);
++      tree fn = add_builtin_function ("__report_tokens", ftype,
++				      CP_BUILT_IN_REPORT_TOKENS,
++				      BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++    }
++
+   make_fname_decl = cp_make_fname_decl;
+   start_fname_decls ();
+ 
+@@ -21465,6 +21477,7 @@ cp_tree_node_structure (union lang_tree_node * t)
+     case CONSTRAINT_INFO:	return TS_CP_CONSTRAINT_INFO;
+     case DEFERRED_NOEXCEPT:	return TS_CP_DEFERRED_NOEXCEPT;
+     case DEFERRED_PARSE:	return TS_CP_DEFERRED_PARSE;
++    case TOKEN_SEQ:		return TS_CP_TOKEN_SEQ;
+     case IDENTIFIER_NODE:	return TS_CP_IDENTIFIER;
+     case LAMBDA_EXPR:		return TS_CP_LAMBDA_EXPR;
+     case BINDING_VECTOR:	return TS_CP_BINDING_VECTOR;
+diff --git a/gcc/cp/decl2.cc b/gcc/cp/decl2.cc
+index ab68e4c4609..c87883f412e 100644
+--- a/gcc/cp/decl2.cc
++++ b/gcc/cp/decl2.cc
+@@ -3147,6 +3147,7 @@ min_vis_expr_r (tree *tp, int *walk_subtrees, void *data)
+ 	  *walk_subtrees = 0;
+ 	  break;
+ 	case REFLECT_ANNOTATION:
++	case REFLECT_TOKENS:
+ 	  /* Annotations are always local to the TU.  */
+ 	  tpvis = VISIBILITY_ANON;
+ 	  *walk_subtrees = 0;
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index c2c56b8fb7b..95519977adf 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -3344,12 +3344,23 @@ dump_expr (cxx_pretty_printer *pp, tree t, int flags)
+ 	}
+       break;
+ 
++    case TOKEN_SEQ_EXPR:
++      pp_string (pp, "^^{ ");
++      print_token_seq (pp, TOKEN_SEQ_EXPR_SEQ (t));
++      pp_string (pp, " }");
++      break;
++
+     case REFLECT_EXPR:
+       {
+ 	tree h = REFLECT_EXPR_HANDLE (t);
+ 	bool any;
+ 	switch (REFLECT_EXPR_KIND (t))
+ 	  {
++	  case REFLECT_TOKENS:
++	    pp_string (pp, "^^{ ");
++	    print_token_seq (pp, h);
++	    pp_string (pp, " }");
++	    break;
+ 	  case REFLECT_ANNOTATION:
+ 	    pp_string (pp, "^^[[=");
+ 	    pp->set_padding (pp_none);
+@@ -3595,6 +3606,24 @@ pp_ggc_formatted_text (pretty_printer *pp)
+   return ggc_strdup (pp_formatted_text (pp));
+ }
+ 
++/* Print the value V of a token on PP; for print_token_seq.  */
++
++void
++dump_token_value (cxx_pretty_printer *pp, tree v)
++{
++  dump_expr (pp, v, TFF_PLAIN_IDENTIFIER);
++}
++
++/* Return the tokens of the TOKEN_SEQ SEQ as a string.  */
++
++const char *
++token_seq_to_string (tree seq)
++{
++  reinit_cxx_pp ();
++  print_token_seq (cxx_pp, seq);
++  return pp_ggc_formatted_text (cxx_pp);
++}
++
+ /* Exported interface to stringifying types, exprs and decls under TFF_*
+    control.  */
+ 
+diff --git a/gcc/cp/module.cc b/gcc/cp/module.cc
+index f169fb4c472..0fe4c8f9e70 100644
+--- a/gcc/cp/module.cc
++++ b/gcc/cp/module.cc
+@@ -6595,6 +6595,10 @@ trees_out::core_vals (tree t)
+     case USERDEF_LITERAL:  	/* Expanded during parsing.  */
+       gcc_unreachable (); /* Should never meet.  */
+ 
++    case TOKEN_SEQ:
++      sorry ("token sequences in modules");
++      break;
++
+       /* Constants.  */
+     case COMPLEX_CST:
+       WT (TREE_REALPART (t));
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index f1e2207d8bd..ca5c90b33cb 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -36,6 +36,7 @@ along with GCC; see the file COPYING3.  If not see
+ #include "c-family/c-objc.h"
+ #include "plugin.h"
+ #include "tree-pretty-print.h"
++#include "cxx-pretty-print.h"
+ #include "parser.h"
+ #include "gomp-constants.h"
+ #include "omp-general.h"
+@@ -1128,11 +1129,32 @@ static void
+ cp_lexer_get_preprocessor_token (unsigned flags, cp_token *token)
+ {
+   static int is_extern_c = 0;
++  /* The brace depth inside a token sequence literal, and whether the
++     previous token was '^^'.  */
++  static unsigned tokseq_depth = 0;
++  static bool after_reflect_op = false;
+ 
++ retry:
+    /* Get a new token from the preprocessor.  */
+   token->type
+     = c_lex_with_flags (&token->u.value, &token->location, &token->flags,
+ 			flags);
++  if (flag_token_injection)
++    {
++      /* c_lex_with_flags lets a backslash through as CPP_OTHER for the
++	 interpolators; it is still an error outside of a token sequence
++	 literal.  */
++      if (token->type == CPP_OPEN_BRACE && (tokseq_depth || after_reflect_op))
++	++tokseq_depth;
++      else if (token->type == CPP_CLOSE_BRACE && tokseq_depth)
++	--tokseq_depth;
++      else if (token->type == CPP_OTHER && tokseq_depth == 0)
++	{
++	  error_at (token->location, "stray %qc in program", '\\');
++	  goto retry;
++	}
++      after_reflect_op = token->type == CPP_REFLECT_OP;
++    }
+   token->keyword = RID_MAX;
+   token->purged_p = false;
+   token->error_reported = false;
+@@ -5888,6 +5910,8 @@ struct matching_brace_traits
+ 
+ typedef token_pair<matching_brace_traits> matching_braces;
+ 
++static void cp_parser_skip_token_sequence (cp_parser *);
++
+ 
+ /* Parse a GNU statement-expression, i.e. ({ stmts }), except for the
+    enclosing parentheses.  */
+@@ -10251,6 +10275,520 @@ cp_parser_reflection_name (cp_parser *parser)
+   return decl;
+ }
+ 
++/* P3294 token sequences.
++
++   A token sequence value is a REFLECT_EXPR of kind REFLECT_TOKENS whose
++   handle is a TOKEN_SEQ node owning a copy of the tokens.  A literal
++   without interpolators is such a constant.  A literal with interpolators
++   is a TOKEN_SEQ_EXPR that produces a new TOKEN_SEQ each time it is
++   constant-evaluated.  */
++
++/* Build the token sequence reflection for TOKS, which the result owns.  */
++
++tree
++build_token_seq_reflection (location_t loc, vec<cp_token, va_gc> *toks)
++{
++  tree seq = make_node (TOKEN_SEQ);
++  TOKEN_SEQ_TOKENS (seq) = toks;
++  tree r = build1_loc (loc, REFLECT_EXPR, meta_info_type_node, seq);
++  SET_REFLECT_EXPR_KIND (r, REFLECT_TOKENS);
++  TREE_CONSTANT (r) = true;
++  TREE_READONLY (r) = true;
++  TREE_SIDE_EFFECTS (r) = false;
++  return r;
++}
++
++/* Return true if the TOKEN_SEQs A and B hold the same tokens: same kinds
++   and same values, in order.  Locations and whitespace are ignored.  */
++
++bool
++token_seqs_equal_p (tree a, tree b)
++{
++  vec<cp_token, va_gc> *va = TOKEN_SEQ_TOKENS (a);
++  vec<cp_token, va_gc> *vb = TOKEN_SEQ_TOKENS (b);
++  if (vec_safe_length (va) != vec_safe_length (vb))
++    return false;
++  for (unsigned i = 0; i < vec_safe_length (va); ++i)
++    {
++      const cp_token &x = (*va)[i];
++      const cp_token &y = (*vb)[i];
++      if (x.type != y.type || x.keyword != y.keyword)
++	return false;
++      tree xv = x.u.value, yv = y.u.value;
++      if (xv == yv)
++	continue;
++      if (!xv || !yv || identifier_p (xv) || identifier_p (yv))
++	return false;
++      if (TREE_TYPE (xv) && TREE_TYPE (yv)
++	  && !same_type_p (TREE_TYPE (xv), TREE_TYPE (yv)))
++	return false;
++      if (!cp_tree_equal (xv, yv))
++	return false;
++    }
++  return true;
++}
++
++/* Print the tokens of the TOKEN_SEQ SEQ on PP, separated by spaces.  */
++
++void
++print_token_seq (cxx_pretty_printer *pp, tree seq)
++{
++  unsigned i;
++  cp_token *tok;
++  FOR_EACH_VEC_SAFE_ELT (TOKEN_SEQ_TOKENS (seq), i, tok)
++    {
++      if (i)
++	pp_space (pp);
++      switch (tok->type)
++	{
++	case CPP_NAME:
++	case CPP_KEYWORD:
++	  pp_string (pp, IDENTIFIER_POINTER (tok->u.value));
++	  break;
++
++	case CPP_OTHER:
++	  /* An interpolator in the operand of a TOKEN_SEQ_EXPR.  */
++	  pp_string (pp, "\\(...)");
++	  break;
++
++	case CPP_EOF:
++	case CPP_PRAGMA:
++	case CPP_PRAGMA_EOL:
++	  pp_string (pp, "<pragma>");
++	  break;
++
++	default:
++	  if (tok->u.value == NULL_TREE)
++	    pp_string (pp, cpp_type2name (tok->type, tok->flags));
++	  else if (TREE_CODE (tok->u.value) == STRING_CST)
++	    /* String tokens hold their source spelling.  */
++	    pp_string (pp, TREE_STRING_POINTER (tok->u.value));
++	  else
++	    dump_token_value (pp, tok->u.value);
++	  break;
++	}
++    }
++}
++
++/* Skip over a token sequence literal; the next token is its '{'.  Only
++   braces nest.  */
++
++static void
++cp_parser_skip_token_sequence (cp_parser *parser)
++{
++  unsigned depth = 0;
++  while (true)
++    {
++      cp_token *token = cp_lexer_peek_token (parser->lexer);
++      if (token->type == CPP_EOF)
++	return;
++      cp_lexer_consume_token (parser->lexer);
++      if (token->type == CPP_OPEN_BRACE)
++	++depth;
++      else if (token->type == CPP_CLOSE_BRACE && --depth == 0)
++	return;
++    }
++}
++
++/* Parse an interpolator in a token sequence literal; the next token is
++   the backslash.
++
++   interpolator:
++     \ ( expression )
++     \ id ( expression-list )
++     \ tokens ( expression )
++
++   Returns a TREE_LIST node: TREE_PURPOSE is the token_interpolator_kind,
++   TREE_VALUE the operand, for \id a TREE_LIST of operands.  */
++
++static tree
++cp_parser_token_interpolator (cp_parser *parser)
++{
++  location_t loc = cp_lexer_consume_token (parser->lexer)->location;
++  cp_token *token = cp_lexer_peek_token (parser->lexer);
++  token_interpolator_kind kind = TOKI_VALUE;
++  if (token->type == CPP_NAME && id_equal (token->u.value, "id"))
++    kind = TOKI_ID;
++  else if (token->type == CPP_NAME && id_equal (token->u.value, "tokens"))
++    kind = TOKI_TOKENS;
++  else if (token->type != CPP_OPEN_PAREN)
++    {
++      error_at (loc, "expected %<(%>, %<id(%> or %<tokens(%> after %<\\%> "
++		"in a token sequence");
++      return error_mark_node;
++    }
++  if (kind != TOKI_VALUE)
++    cp_lexer_consume_token (parser->lexer);
++
++  matching_parens parens;
++  if (!parens.require_open (parser))
++    return error_mark_node;
++
++  tree arg = NULL_TREE;
++  if (kind == TOKI_ID)
++    {
++      tree *tail = &arg;
++      do
++	{
++	  tree e = cp_parser_assignment_expression (parser);
++	  *tail = build_tree_list (NULL_TREE, e);
++	  tail = &TREE_CHAIN (*tail);
++	}
++      while (cp_lexer_next_token_is (parser->lexer, CPP_COMMA)
++	     && cp_lexer_consume_token (parser->lexer));
++    }
++  else
++    arg = cp_parser_expression (parser);
++
++  if (!parens.require_close (parser))
++    cp_parser_skip_to_closing_parenthesis (parser, /*recovering=*/true,
++					   /*or_comma=*/false,
++					   /*consume_paren=*/true);
++  return build_tree_list (build_int_cst (integer_type_node, kind), arg);
++}
++
++/* Parse a token sequence literal; the '^^' has been consumed and the next
++   token is the '{'.
++
++   token-sequence-literal:
++     ^^ { balanced-brace-token-seq [opt] }
++
++   The tokens are copied, not parsed, except for the interpolators.  */
++
++static tree
++cp_parser_token_sequence (cp_parser *parser)
++{
++  matching_braces braces;
++  location_t loc = braces.consume_open (parser)->location;
++
++  vec<cp_token, va_gc> *toks = NULL;
++  tree interps = NULL_TREE;
++  tree *tail = &interps;
++  bool ok = true;
++  unsigned depth = 0;
++  while (true)
++    {
++      cp_token *token = cp_lexer_peek_token (parser->lexer);
++      if (token->type == CPP_EOF)
++	break;
++      if (token->type == CPP_OPEN_BRACE)
++	++depth;
++      else if (token->type == CPP_CLOSE_BRACE && depth-- == 0)
++	break;
++      vec_safe_push (toks, *token);
++      if (token->type == CPP_OTHER)
++	{
++	  /* The backslash stays in the sequence as the placeholder.  */
++	  tree interp = cp_parser_token_interpolator (parser);
++	  if (interp == error_mark_node)
++	    ok = false;
++	  else
++	    {
++	      *tail = interp;
++	      tail = &TREE_CHAIN (interp);
++	    }
++	}
++      else
++	cp_lexer_consume_token (parser->lexer);
++    }
++  if (!braces.require_close (parser) || !ok)
++    return error_mark_node;
++
++  tree r = build_token_seq_reflection (loc, toks);
++  if (interps)
++    r = finish_token_seq_expr (loc, REFLECT_EXPR_HANDLE (r), interps);
++  return r;
++}
++
++/* Check the operand E of an interpolator of kind KIND at LOC.  FIRST is
++   true for the first operand of \id.  Returns the operand in the form
++   the evaluator wants: an expression, or for a string operand either a
++   STRING_CST or a TREE_LIST holding its size () and data () calls.  */
++
++static tree
++finish_token_interpolator_operand (location_t loc, tree e,
++				   token_interpolator_kind kind, bool first)
++{
++  if (error_operand_p (e))
++    return error_mark_node;
++  tree type = TREE_TYPE (e);
++
++  if (kind == TOKI_TOKENS)
++    {
++      if (!REFLECTION_TYPE_P (type))
++	{
++	  error_at (loc, "operand of %<\\tokens%> has type %qT, not "
++		    "%<std::meta::info%>", type);
++	  return error_mark_node;
++	}
++      return mark_rvalue_use (e);
++    }
++
++  tree s = tree_strip_any_location_wrapper (e);
++  if (TREE_CODE (s) == STRING_CST)
++    {
++      tree elt = TYPE_MAIN_VARIANT (TREE_TYPE (TREE_TYPE (s)));
++      if (elt != char_type_node && elt != char8_type_node)
++	{
++	  error_at (loc, "only ordinary and UTF-8 strings can be "
++		    "interpolated");
++	  return error_mark_node;
++	}
++      return s;
++    }
++  if (CLASS_TYPE_P (type))
++    {
++      cexpr_str str (e);
++      if (!str.type_check (loc, /*allow_char8_t=*/kind == TOKI_VALUE))
++	return error_mark_node;
++      /* Generic tree walkers skip TREE_PURPOSE, and copy_fn must see
++	 both.  */
++      return tree_cons (NULL_TREE, str.message_sz,
++			build_tree_list (NULL_TREE, str.message_data));
++    }
++
++  if (kind == TOKI_ID
++      ? !first && CP_INTEGRAL_TYPE_P (type)
++      : (ARITHMETIC_TYPE_P (type)
++	 || UNSCOPED_ENUM_P (type)
++	 || SCOPED_ENUM_P (type)
++	 || REFLECTION_TYPE_P (type)))
++    return mark_rvalue_use (e);
++
++  if (kind == TOKI_ID && first)
++    error_at (loc, "first argument of %<\\id%> must be a string, not %qT",
++	      type);
++  else if (kind == TOKI_ID)
++    error_at (loc, "argument of %<\\id%> must be a string or an integer, "
++	      "not %qT", type);
++  else
++    error_at (loc, "cannot interpolate a value of type %qT into a token "
++	      "sequence", type);
++  return error_mark_node;
++}
++
++/* Build the TOKEN_SEQ_EXPR for a token sequence literal at LOC.  SEQ is
++   the TOKEN_SEQ with one CPP_OTHER placeholder per interpolator and
++   INTERPS the interpolators as parsed (or as substituted), which this
++   function overwrites with their checked form.  In a template nothing is
++   checked; tsubst_expr calls this again.  */
++
++tree
++finish_token_seq_expr (location_t loc, tree seq, tree interps)
++{
++  if (!processing_template_decl)
++    {
++      vec<cp_token, va_gc> *toks = TOKEN_SEQ_TOKENS (seq);
++      unsigned i = 0;
++      for (tree n = interps; n; n = TREE_CHAIN (n))
++	{
++	  while ((*toks)[i].type != CPP_OTHER)
++	    ++i;
++	  location_t iloc = (*toks)[i++].location;
++	  auto kind = (token_interpolator_kind) tree_to_shwi (TREE_PURPOSE (n));
++	  if (kind == TOKI_ID)
++	    for (tree a = TREE_VALUE (n); a; a = TREE_CHAIN (a))
++	      {
++		TREE_VALUE (a)
++		  = finish_token_interpolator_operand (iloc, TREE_VALUE (a),
++						       kind,
++						       a == TREE_VALUE (n));
++		if (TREE_VALUE (a) == error_mark_node)
++		  return error_mark_node;
++	      }
++	  else
++	    {
++	      TREE_VALUE (n)
++		= finish_token_interpolator_operand (iloc, TREE_VALUE (n),
++						     kind, false);
++	      if (TREE_VALUE (n) == error_mark_node)
++		return error_mark_node;
++	    }
++	}
++    }
++  return build2_loc (loc, TOKEN_SEQ_EXPR, meta_info_type_node, seq, interps);
++}
++
++/* Subroutine of cxx_eval_token_seq_expr: evaluate the string operand OP
++   (see finish_token_interpolator_operand) and append its characters, in
++   the source character set, to OUT.  Returns false on failure.  */
++
++static bool
++eval_token_string_operand (const constexpr_ctx *ctx, location_t loc, tree op,
++			   std::string &out, bool *non_constant_p,
++			   bool *overflow_p, tree *jump_target)
++{
++  cexpr_str str (op);
++  if (TREE_CODE (op) == TREE_LIST)
++    {
++      str.message_sz = TREE_VALUE (op);
++      str.message_data = TREE_VALUE (TREE_CHAIN (op));
++    }
++  const char *msg;
++  int len;
++  if (!str.extract (loc, msg, len, ctx, non_constant_p, overflow_p,
++		    jump_target))
++    {
++      if (!*jump_target)
++	*non_constant_p = true;
++      return false;
++    }
++  out.append (msg, len);
++  return true;
++}
++
++/* Constant-evaluate the TOKEN_SEQ_EXPR T: evaluate the interpolators and
++   build a new token sequence in which each placeholder is replaced by
++   the tokens it produces.  */
++
++tree
++cxx_eval_token_seq_expr (const constexpr_ctx *ctx, tree t,
++			 bool *non_constant_p, bool *overflow_p,
++			 tree *jump_target)
++{
++  vec<cp_token, va_gc> *src = TOKEN_SEQ_TOKENS (TOKEN_SEQ_EXPR_SEQ (t));
++  vec<cp_token, va_gc> *dst = NULL;
++  tree interp = TOKEN_SEQ_EXPR_INTERPOLATORS (t);
++  for (const cp_token &tok : *src)
++    {
++      if (tok.type != CPP_OTHER)
++	{
++	  vec_safe_push (dst, tok);
++	  continue;
++	}
++
++      location_t loc = tok.location;
++      auto kind
++	= (token_interpolator_kind) tree_to_shwi (TREE_PURPOSE (interp));
++      tree arg = TREE_VALUE (interp);
++      interp = TREE_CHAIN (interp);
++      /* The token we are making.  */
++      cp_token nt = tok;
++      std::string str;
++
++      if (kind == TOKI_ID)
++	{
++	  for (tree a = arg; a; a = TREE_CHAIN (a))
++	    {
++	      tree v = TREE_VALUE (a);
++	      if (TREE_CODE (v) == STRING_CST || TREE_CODE (v) == TREE_LIST)
++		{
++		  if (!eval_token_string_operand (ctx, loc, v, str,
++						  non_constant_p, overflow_p,
++						  jump_target))
++		    return *jump_target ? NULL_TREE : t;
++		  continue;
++		}
++	      v = cxx_eval_constant_expression (ctx, v, vc_prvalue,
++						non_constant_p, overflow_p,
++						jump_target);
++	      if (*jump_target)
++		return NULL_TREE;
++	      if (*non_constant_p)
++		return t;
++	      if (TREE_CODE (v) != INTEGER_CST)
++		{
++		  if (!cxx_constexpr_quiet_p (ctx))
++		    error_at (loc, "argument of %<\\id%> is not a constant "
++			      "expression");
++		  *non_constant_p = true;
++		  return t;
++		}
++	      char buf[WIDE_INT_PRINT_BUFFER_SIZE];
++	      print_dec (wi::to_wide (v), buf, TYPE_SIGN (TREE_TYPE (v)));
++	      str += buf;
++	    }
++	  bool valid = !str.empty () && !ISDIGIT (str[0]);
++	  for (char c : str)
++	    if (!ISIDNUM (c) && !(c & 0x80))
++	      valid = false;
++	  tree id = get_identifier_with_length (str.data (), str.length ());
++	  if (!valid || IDENTIFIER_KEYWORD_P (id))
++	    {
++	      if (!cxx_constexpr_quiet_p (ctx))
++		error_at (loc, "%<\\id%> produces %qs, which is not a valid "
++			  "identifier", str.c_str ());
++	      *non_constant_p = true;
++	      return t;
++	    }
++	  nt.type = CPP_NAME;
++	  nt.u.value = id;
++	  vec_safe_push (dst, nt);
++	}
++      else if (kind == TOKI_VALUE
++	       && (TREE_CODE (arg) == STRING_CST
++		   || TREE_CODE (arg) == TREE_LIST))
++	{
++	  if (!eval_token_string_operand (ctx, loc, arg, str, non_constant_p,
++					  overflow_p, jump_target))
++	    return *jump_target ? NULL_TREE : t;
++	  /* String tokens carry their source spelling, so make one.  */
++	  std::string spelling = "\"";
++	  for (unsigned char c : str)
++	    if (c == '"' || c == '\\')
++	      {
++		spelling += '\\';
++		spelling += c;
++	      }
++	    else if (ISPRINT (c))
++	      spelling += c;
++	    else
++	      {
++		char buf[5];
++		sprintf (buf, "\\%03o", c);
++		spelling += buf;
++	      }
++	  spelling += '"';
++	  nt.type = CPP_STRING;
++	  nt.u.value = build_string (spelling.length (), spelling.data ());
++	  vec_safe_push (dst, nt);
++	}
++      else
++	{
++	  tree v = cxx_eval_constant_expression (ctx, arg, vc_prvalue,
++						 non_constant_p, overflow_p,
++						 jump_target);
++	  if (*jump_target)
++	    return NULL_TREE;
++	  if (*non_constant_p)
++	    return t;
++	  if (kind == TOKI_TOKENS)
++	    {
++	      if (!REFLECT_TOKENS_P (v))
++		{
++		  if (!cxx_constexpr_quiet_p (ctx))
++		    error_at (loc, "operand of %<\\tokens%> is not a token "
++			      "sequence");
++		  *non_constant_p = true;
++		  return t;
++		}
++	      vec_safe_splice (dst,
++			       TOKEN_SEQ_TOKENS (REFLECT_EXPR_HANDLE (v)));
++	    }
++	  else
++	    {
++	      /* A pseudo-literal: a token that is the value itself.  */
++	      if (REFLECT_EXPR_P (v))
++		nt.type = CPP_PREPARSED_EXPR;
++	      else if (TREE_CODE (v) == INTEGER_CST
++		       || TREE_CODE (v) == REAL_CST)
++		nt.type = CPP_NUMBER;
++	      else
++		{
++		  if (!cxx_constexpr_quiet_p (ctx))
++		    error_at (loc, "interpolated value is not a constant "
++			      "expression");
++		  *non_constant_p = true;
++		  return t;
++		}
++	      nt.u.value = v;
++	      vec_safe_push (dst, nt);
++	    }
++	}
++    }
++  return build_token_seq_reflection (EXPR_LOCATION (t), dst);
++}
++
+ /* Parse a reflect-expression.
+ 
+    reflect-expression:
+@@ -10277,6 +10815,11 @@ cp_parser_reflect_expression (cp_parser *parser)
+   /* Get the location of the operand.  */
+   const location_t loc = cp_lexer_peek_token (parser->lexer)->location;
+ 
++  /* ^^{ ... } is a P3294 token sequence literal.  */
++  if (flag_token_injection
++      && cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
++    return cp_parser_token_sequence (parser);
++
+   /* We don't know what this might be.  Try and see what works.  */
+   cp_parser_parse_tentatively (parser);
+   tree t = cp_parser_reflection_name (parser);
+@@ -39216,6 +39759,11 @@ cp_parser_cache_group (cp_parser *parser,
+ 	}
+       else if (token->type == CPP_PRAGMA)
+ 	cp_parser_cache_group (parser, CPP_PRAGMA_EOL, depth + 1);
++      else if (token->type == CPP_REFLECT_OP
++	       && flag_token_injection
++	       && cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
++	/* Parentheses need not balance in a token sequence literal.  */
++	cp_parser_skip_token_sequence (parser);
+       else if (token->type == end)
+ 	return false;
+     }
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 2a703330173..feb89839c30 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -1967,6 +1967,8 @@ iterative_hash_template_arg (tree arg, hashval_t val)
+ 
+     case REFLECT_EXPR:
+       val = iterative_hash_hashval_t (REFLECT_EXPR_KIND (arg), val);
++      if (REFLECT_EXPR_KIND (arg) == REFLECT_TOKENS)
++	return val;
+       if (REFLECT_EXPR_KIND (arg) == REFLECT_BASE)
+ 	{
+ 	  tree binfo = REFLECT_EXPR_HANDLE (arg);
+@@ -23674,10 +23676,40 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	RETURN (op);
+       }
+ 
++    case TOKEN_SEQ_EXPR:
++      {
++	/* Substitute into the operands of the interpolators and check
++	   them again.  */
++	tree interps = NULL_TREE, *tail = &interps;
++	for (tree n = TOKEN_SEQ_EXPR_INTERPOLATORS (t); n; n = TREE_CHAIN (n))
++	  {
++	    tree v = TREE_VALUE (n);
++	    if (TREE_CODE (v) == TREE_LIST)
++	      {
++		tree l = NULL_TREE, *ltail = &l;
++		for (tree a = v; a; a = TREE_CHAIN (a))
++		  {
++		    *ltail = build_tree_list (NULL_TREE, RECUR (TREE_VALUE (a)));
++		    ltail = &TREE_CHAIN (*ltail);
++		  }
++		v = l;
++	      }
++	    else
++	      v = RECUR (v);
++	    *tail = build_tree_list (TREE_PURPOSE (n), v);
++	    tail = &TREE_CHAIN (*tail);
++	  }
++	RETURN (finish_token_seq_expr (EXPR_LOCATION (t),
++				       TOKEN_SEQ_EXPR_SEQ (t), interps));
++      }
++
+     case REFLECT_EXPR:
+       {
+ 	tree h = REFLECT_EXPR_HANDLE (t);
+ 	reflect_kind kind = REFLECT_EXPR_KIND (t);
++	if (kind == REFLECT_TOKENS)
++	  /* Tokens are not parsed, so there is nothing to substitute.  */
++	  RETURN (t);
+ 	if (TYPE_P (h) || TREE_CODE (h) == NAMESPACE_DECL)
+ 	  h = tsubst (h, args, complain, in_decl);
+ 	else if (kind == REFLECT_ANNOTATION)
+@@ -30368,14 +30400,35 @@ value_dependent_expression_p (tree expression)
+ 	      || value_dependent_expression_p (TREE_OPERAND (expression, 2))
+ 	      || value_dependent_expression_p (TREE_OPERAND (expression, 3)));
+ 
++    case TOKEN_SEQ_EXPR:
++      /* A token sequence literal is value-dependent if an operand of one
++	 of its interpolators is type- or value-dependent.  The operands
++	 are nested in TREE_LISTs.  */
++      {
++	auto dep = [] (auto &self, tree v) -> bool
++	  {
++	    if (v == NULL_TREE)
++	      return false;
++	    if (TREE_CODE (v) == TREE_LIST)
++	      return (self (self, TREE_PURPOSE (v))
++		      || self (self, TREE_VALUE (v))
++		      || self (self, TREE_CHAIN (v)));
++	    return (type_dependent_expression_p (v)
++		    || value_dependent_expression_p (v));
++	  };
++	return dep (dep, TOKEN_SEQ_EXPR_INTERPOLATORS (expression));
++      }
++
+     case REFLECT_EXPR:
+       /* [temp.dep.constexpr] A reflect-expression is value-dependent
+ 	 if it contains a dependent nested-name-specifier, type-id,
+ 	 namespace-name, or template-name, or if it contains
+ 	 a value-dependent or type-dependent id-expression.  */
+-      if (REFLECT_EXPR_KIND (expression) == REFLECT_BASE)
++      if (REFLECT_EXPR_KIND (expression) == REFLECT_BASE
++	  || REFLECT_EXPR_KIND (expression) == REFLECT_TOKENS)
+ 	/* Direct base relationship isn't value-dependent and calling
+-	   uses_template_parms on TREE_BINFO leads to ICEs.  */
++	   uses_template_parms on TREE_BINFO leads to ICEs.  Tokens are
++	   never dependent.  */
+ 	return false;
+       if (REFLECT_EXPR_KIND (expression) == REFLECT_DATA_MEMBER_SPEC)
+ 	{
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 17f9f0a6c25..ad8c9449336 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -3803,6 +3803,8 @@ eval_display_string_of (location_t loc, const constexpr_ctx *ctx, tree r,
+   pp.set_format_postprocessor (pp_format_postprocessor (refpp)->clone ());
+   if (r == unknown_type_node)
+     pp_printf (&pp, "<null reflection>");
++  else if (kind == REFLECT_TOKENS)
++    pp_printf (&pp, "^^{ %s }", token_seq_to_string (r));
+   else if (TYPE_P (r))
+     pp_printf (&pp, "%T", r);
+   else if (kind == REFLECT_PARM)
+@@ -9163,6 +9165,9 @@ compare_reflections (tree lhs, tree rhs)
+     }
+   while (REFLECT_EXPR_P (lhs) && REFLECT_EXPR_P (rhs));
+ 
++  if (lkind == REFLECT_TOKENS)
++    return token_seqs_equal_p (lhs, rhs);
++
+   lhs = resolve_nondeduced_context (lhs, tf_warning_or_error);
+   rhs = resolve_nondeduced_context (rhs, tf_warning_or_error);
+ 
+@@ -9584,6 +9589,11 @@ reflection_mangle_prefix (tree refl, char prefix[3])
+ {
+   tree h = REFLECT_EXPR_HANDLE (refl);
+   reflect_kind kind = REFLECT_EXPR_KIND (refl);
++  if (kind == REFLECT_TOKENS)
++    {
++      sorry ("mangling a token sequence");
++      h = unknown_type_node;
++    }
+   if (h == unknown_type_node)
+     {
+       strcpy (prefix, "nu");
+diff --git a/gcc/cp/tree.cc b/gcc/cp/tree.cc
+index d16fee9b0e9..01fc74a2b28 100644
+--- a/gcc/cp/tree.cc
++++ b/gcc/cp/tree.cc
+@@ -36,6 +36,8 @@ along with GCC; see the file COPYING3.  If not see
+ #include "attribs.h"
+ #include "flags.h"
+ #include "selftest.h"
++#include "c-family/c-pragma.h"
++#include "parser.h"
+ 
+ static tree bot_manip (tree *, int *, void *);
+ static tree bot_replace (tree *, int *, void *);
+@@ -576,6 +578,7 @@ builtin_valid_in_constant_expr_p (const_tree decl)
+ 	  case CP_BUILT_IN_EH_PTR_ADJUST_REF:
+ 	  case CP_BUILT_IN_IS_STRING_LITERAL:
+ 	  case CP_BUILT_IN_CONSTEXPR_DIAG:
++	  case CP_BUILT_IN_REPORT_TOKENS:
+ 	  case CP_BUILT_IN_CURRENT_EXCEPTION:
+ 	  case CP_BUILT_IN_UNCAUGHT_EXCEPTIONS:
+ 	  case CP_BUILT_IN_IS_WITHIN_LIFETIME:
+@@ -4546,6 +4549,9 @@ cp_tree_equal (tree t1, tree t2)
+     case REFLECT_EXPR:
+       return compare_reflections (t1, t2);
+ 
++    case TOKEN_SEQ:
++      return token_seqs_equal_p (t1, t2);
++
+     case REQUIRES_EXPR:
+       if (cp_tree_equal (REQUIRES_EXPR_PARMS (t1),
+ 			  REQUIRES_EXPR_PARMS (t2))
+@@ -6435,6 +6441,17 @@ cp_walk_subtrees (tree *tp, int *walk_subtrees_p, walk_tree_fn func,
+       *walk_subtrees_p = 0;
+       break;
+ 
++    case REFLECT_EXPR:
++      /* There are no trees to see in a token sequence.  */
++      if (REFLECT_EXPR_KIND (t) == REFLECT_TOKENS)
++	*walk_subtrees_p = 0;
++      break;
++
++    case TOKEN_SEQ_EXPR:
++      WALK_SUBTREE (TOKEN_SEQ_EXPR_INTERPOLATORS (t));
++      *walk_subtrees_p = 0;
++      break;
++
+     case TREE_LIST:
+       WALK_SUBTREE (TREE_PURPOSE (t));
+       break;
+-- 
+2.43.0
+

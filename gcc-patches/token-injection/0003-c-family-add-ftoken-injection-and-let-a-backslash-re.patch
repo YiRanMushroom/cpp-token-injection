@@ -1,0 +1,84 @@
+From 3590215c9e9cba17ab4929ac55dabff6d897a6a2 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:17:43 -0800
+Subject: [PATCH 03/12] c-family: add -ftoken-injection and let a backslash
+ reach the C++ lexer
+
+-ftoken-injection (P3294R2 token sequences) implies -freflection and
+defines __cpp_impl_token_injection.  With the flag, c_lex_with_flags
+returns a backslash as a CPP_OTHER token instead of diagnosing and
+dropping it; the C++ lexer (next commit) diagnoses the ones outside of a
+token sequence literal.
+---
+ gcc/c-family/c-cppbuiltin.cc | 2 ++
+ gcc/c-family/c-lex.cc        | 9 +++++++++
+ gcc/c-family/c-opts.cc       | 4 ++++
+ gcc/c-family/c.opt           | 4 ++++
+ 4 files changed, 19 insertions(+)
+
+diff --git a/gcc/c-family/c-cppbuiltin.cc b/gcc/c-family/c-cppbuiltin.cc
+index 116408a1ece..c840b0be219 100644
+--- a/gcc/c-family/c-cppbuiltin.cc
++++ b/gcc/c-family/c-cppbuiltin.cc
+@@ -1131,6 +1131,8 @@ c_cpp_builtins (cpp_reader *pfile)
+ 	    cpp_define (pfile, "__cpp_impl_reflection=202603L");
+ 	  else
+ 	    cpp_warn (pfile, "__cpp_impl_reflection");
++	  if (flag_token_injection)
++	    cpp_define (pfile, "__cpp_impl_token_injection=202410L");
+ 	  cpp_define (pfile, "__cpp_trivial_union=202603L");
+ 	}
+       if (cxx_dialect > cxx26)
+diff --git a/gcc/c-family/c-lex.cc b/gcc/c-family/c-lex.cc
+index 33ccab3a021..57784b455c7 100644
+--- a/gcc/c-family/c-lex.cc
++++ b/gcc/c-family/c-lex.cc
+@@ -729,6 +729,15 @@ c_lex_with_flags (tree *value, location_t *loc, unsigned char *cpp_flags,
+       {
+ 	cppchar_t c = tok->val.str.text[0];
+ 
++	/* With -ftoken-injection a backslash introduces an interpolator
++	   inside a token sequence literal; the C++ lexer diagnoses the
++	   ones outside of a literal.  */
++	if (c == '\\' && flag_token_injection)
++	  {
++	    *value = NULL_TREE;
++	    break;
++	  }
++
+ 	if (c == '"' || c == '\'')
+ 	  error_at (*loc, "missing terminating %c character", (int) c);
+ 	else if (ISGRAPH (c))
+diff --git a/gcc/c-family/c-opts.cc b/gcc/c-family/c-opts.cc
+index 9d275e60d35..3ef7f1f6e3e 100644
+--- a/gcc/c-family/c-opts.cc
++++ b/gcc/c-family/c-opts.cc
+@@ -1281,6 +1281,10 @@ c_common_post_options (const char **pfilename)
+   if (flag_immediate_escalation && cxx_dialect < cxx20)
+     flag_immediate_escalation = 0;
+ 
++  /* -ftoken-injection (P3294) is built on reflection.  */
++  if (flag_token_injection)
++    flag_reflection = 1;
++
+   if (flag_reflection && cxx_dialect < cxx26)
+     error ("%<-freflection%> only supported with %<-std=c++26%> or "
+ 	   "%<-std=gnu++26%>");
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+index d5b973baa85..0eb2c127a31 100644
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -2373,6 +2373,10 @@ freflection
+ C++ ObjC++ Var(flag_reflection) Init(0)
+ Enable experimental C++26 Reflection.
+ 
++ftoken-injection
++C++ ObjC++ Var(flag_token_injection) Init(0)
++Enable experimental P3294 token sequences and token injection.  Implies -freflection.
++
+ freplace-objc-classes
+ ObjC ObjC++ LTO Var(flag_replace_objc_classes)
+ Used in Fix-and-Continue mode to indicate that object files may be swapped in at runtime.
+-- 
+2.43.0
+

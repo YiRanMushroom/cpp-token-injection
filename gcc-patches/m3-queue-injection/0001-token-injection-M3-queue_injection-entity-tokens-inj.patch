@@ -1,0 +1,745 @@
+From 31a674367752abef50907a98f03e8a1e8a006414 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 21:56:45 -0800
+Subject: [PATCH 1/5] token injection M3: queue_injection, entity tokens,
+ injection notes
+
+__builtin_queue_injection / __builtin_queue_injection_ns queue a token
+sequence in the constexpr_global_ctx of a consteval block; after the
+block the parser copies each sequence into a buffer of its own and parses
+it in the block context (member-specification, declaration-seq or
+statement-seq) or, for the namespace form, with a parser of its own at
+namespace scope.  Reflection tokens are rewritten to CPP_DECLTYPE or
+splice tokens when the copy is made.  Errors in injected tokens get an
+"in token sequence injected here" note chain.  members_of works on a
+class being defined (P4380R1 2.4).  A consteval block in a template that
+queues is sorry until M6.
+---
+ gcc/cp/constexpr.cc           | 106 +++++++++++
+ gcc/cp/cp-tree.h              |   5 +
+ gcc/cp/decl.cc                |  17 ++
+ gcc/cp/error.cc               |  18 ++
+ gcc/cp/parser.cc              | 323 ++++++++++++++++++++++++++++++++++
+ gcc/cp/parser.h               |  18 ++
+ gcc/cp/pt.cc                  |   5 +
+ gcc/cp/reflect.cc             |  12 +-
+ gcc/cp/tree.cc                |   2 +
+ libstdc++-v3/include/std/meta |  13 ++
+ 10 files changed, 516 insertions(+), 3 deletions(-)
+
+diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
+index 82bc499e788..98eb6d59428 100644
+--- a/gcc/cp/constexpr.cc
++++ b/gcc/cp/constexpr.cc
+@@ -1233,6 +1233,10 @@ public:
+      be also dependent on some state (pending uncaught or caught exceptions)
+      not tracked in the constexpr call caching.  */
+   bool state_dependent;
++  /* Token sequences queued by queue_injection during this evaluation, most
++     recent first: a TREE_LIST whose values are COMPOUND_EXPRs (target
++     namespace or NULL_TREE, TOKEN_SEQ) located at the call.  */
++  tree injection_queue = NULL_TREE;
+ 
+   /* Constructor.  */
+   constexpr_global_ctx ()
+@@ -2946,6 +2950,95 @@ cxx_eval_report_tokens (const constexpr_ctx *ctx, tree t,
+   return void_node;
+ }
+ 
++/* The queue of the consteval block whose evaluation has just ended
++   successfully, in the order of the calls, until the parser takes it.  */
++
++static GTY(()) tree pending_injections;
++
++/* Return the token sequences queued by the consteval block evaluated
++   last and forget them.  */
++
++tree
++cxx_take_pending_injections (void)
++{
++  tree q = pending_injections;
++  pending_injections = NULL_TREE;
++  return q;
++}
++
++/* Evaluate the call T to __builtin_queue_injection (seq) or, if NS_P,
++   __builtin_queue_injection_ns (ns, seq): remember the token sequence
++   until the evaluation of the enclosing consteval block ends.  */
++
++static tree
++cxx_eval_queue_injection (const constexpr_ctx *ctx, tree t, bool ns_p,
++			  bool *non_constant_p, bool *overflow_p,
++			  tree *jump_target)
++{
++  location_t loc = EXPR_LOCATION (t);
++  /* Called through a wrapper named queue_injection, as the ones in
++     <meta>: the site is the call of the wrapper.  */
++  if (!call_stack.is_empty ())
++    if (tree fn = cp_get_callee_fndecl_nofold (call_stack.last ()))
++      if (DECL_NAME (fn) && id_equal (DECL_NAME (fn), "queue_injection"))
++	loc = EXPR_LOCATION (call_stack.last ());
++  tree args[2] = { NULL_TREE, NULL_TREE };
++  for (int i = 0; i < call_expr_nargs (t); ++i)
++    {
++      args[i] = cxx_eval_constant_expression (ctx, CALL_EXPR_ARG (t, i),
++					      vc_prvalue, non_constant_p,
++					      overflow_p, jump_target);
++      if (*jump_target)
++	return NULL_TREE;
++      if (*non_constant_p)
++	return t;
++    }
++  if (ctx->manifestly_const_eval == mce_unknown)
++    {
++      *non_constant_p = true;
++      return t;
++    }
++  tree ns = ns_p ? args[0] : NULL_TREE;
++  tree seq = args[ns_p];
++  bool ok = false;
++  if (!REFLECT_TOKENS_P (seq))
++    {
++      if (!ctx->quiet)
++	error_at (loc, "argument of %<queue_injection%> is not a token "
++		  "sequence");
++    }
++  else if (ns_p
++	   && (!REFLECT_EXPR_P (ns)
++	       || TREE_CODE (REFLECT_EXPR_HANDLE (ns)) != NAMESPACE_DECL))
++    {
++      if (!ctx->quiet)
++	error_at (loc, "first argument of %<queue_injection%> does not "
++		  "represent a namespace");
++    }
++  else if (!ctx->global->consteval_block)
++    {
++      if (!ctx->quiet)
++	error_at (loc, "%<queue_injection%> not evaluated from "
++		  "%<consteval%> block");
++    }
++  else
++    ok = true;
++  if (!ok)
++    {
++      *non_constant_p = true;
++      return t;
++    }
++  /* The call has an effect each time, do not cache the caller.  */
++  ctx->global->state_dependent = true;
++  if (ns)
++    ns = ORIGINAL_NAMESPACE (REFLECT_EXPR_HANDLE (ns));
++  tree e = build_min_nt_loc (loc, COMPOUND_EXPR, ns,
++			     REFLECT_EXPR_HANDLE (seq));
++  ctx->global->injection_queue
++    = tree_cons (NULL_TREE, e, ctx->global->injection_queue);
++  return void_node;
++}
++
+ /* Attempt to evaluate T which represents a call to a builtin function.
+    We assume here that all builtin functions evaluate to scalar types
+    represented by _CST nodes.  */
+@@ -3023,6 +3116,14 @@ cxx_eval_builtin_function_call (const constexpr_ctx *ctx, tree t, tree fun,
+ 	return cxx_eval_report_tokens (ctx, t, non_constant_p, overflow_p,
+ 				       jump_target);
+ 
++      case CP_BUILT_IN_QUEUE_INJECTION:
++      case CP_BUILT_IN_QUEUE_INJECTION_NS:
++	return cxx_eval_queue_injection (ctx, t,
++					 DECL_FE_FUNCTION_CODE (fun)
++					 == CP_BUILT_IN_QUEUE_INJECTION_NS,
++					 non_constant_p, overflow_p,
++					 jump_target);
++
+       case CP_BUILT_IN_TOKEN_ID:
+       case CP_BUILT_IN_TOKEN_STR_LIT:
+       case CP_BUILT_IN_TOKEN_CONCAT:
+@@ -12013,6 +12114,11 @@ cxx_eval_outermost_constant_expr (tree t, bool allow_non_constant,
+ 	return r;
+     }
+ 
++  /* Hand the token sequences queued by a consteval block over to the
++     parser; they are dropped if the evaluation failed.  */
++  if (global_ctx.injection_queue && !non_constant_p)
++    pending_injections = nreverse (global_ctx.injection_queue);
++
+   /* Unshare the result.  */
+   bool should_unshare = true;
+   if (r == t || (TREE_CODE (t) == TARGET_EXPR
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 0fccf979acd..6c107427a74 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -7300,6 +7300,8 @@ enum cp_built_in_function {
+   CP_BUILT_IN_TOKEN_ID,
+   CP_BUILT_IN_TOKEN_STR_LIT,
+   CP_BUILT_IN_TOKEN_CONCAT,
++  CP_BUILT_IN_QUEUE_INJECTION,
++  CP_BUILT_IN_QUEUE_INJECTION_NS,
+   CP_BUILT_IN_CURRENT_EXCEPTION,
+   CP_BUILT_IN_UNCAUGHT_EXCEPTIONS,
+   CP_BUILT_IN_IS_WITHIN_LIFETIME,
+@@ -9620,6 +9622,9 @@ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
+ extern bool token_seqs_equal_p (tree, tree);
+ class cxx_pretty_printer;
+ extern void print_token_seq (cxx_pretty_printer *, tree);
++/* M3: queued injection.  In constexpr.cc and parser.cc.  */
++extern tree cxx_take_pending_injections (void);
++extern bool next_token_injection_site (int *, location_t *);
+ /* In error.cc.  */
+ extern void dump_token_value (cxx_pretty_printer *, tree);
+ extern const char *token_seq_to_string (tree);
+diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
+index 0a759fdd0ab..c40db5a17a0 100644
+--- a/gcc/cp/decl.cc
++++ b/gcc/cp/decl.cc
+@@ -5919,6 +5919,23 @@ cxx_init_decl_processing (void)
+ 				 NULL, NULL_TREE);
+       set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
+       SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++
++      /* M3: consteval void __builtin_queue_injection (info seq);
++	 consteval void __builtin_queue_injection_ns (info ns, info seq);  */
++      ftype = build_function_type_list (void_type_node, meta_info_type_node,
++					NULL_TREE);
++      fn = add_builtin_function ("__builtin_queue_injection", ftype,
++				 CP_BUILT_IN_QUEUE_INJECTION,
++				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++      ftype = build_function_type_list (void_type_node, meta_info_type_node,
++					meta_info_type_node, NULL_TREE);
++      fn = add_builtin_function ("__builtin_queue_injection_ns", ftype,
++				 CP_BUILT_IN_QUEUE_INJECTION_NS,
++				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
+     }
+ 
+   make_fname_decl = cp_make_fname_decl;
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index 95519977adf..ca9a7f7a2c5 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -104,6 +104,7 @@ static void print_instantiation_partial_context (diagnostics::text_sink &,
+ 						 struct tinst_level *,
+ 						 location_t);
+ static void maybe_print_constraint_context (diagnostics::text_sink &);
++static void maybe_print_injection_context (diagnostics::text_sink &);
+ static void cp_diagnostic_text_starter (diagnostics::text_sink &,
+ 					const diagnostics::diagnostic_info *);
+ static void cp_print_error_function (diagnostics::text_sink &,
+@@ -4040,6 +4041,7 @@ cp_diagnostic_text_starter (diagnostics::text_sink &text_output,
+   maybe_print_instantiation_context (text_output);
+   maybe_print_constexpr_context (text_output);
+   maybe_print_constraint_context (text_output);
++  maybe_print_injection_context (text_output);
+   pp_set_prefix (text_output.get_printer (),
+ 		 text_output.build_prefix (*diagnostic));
+ }
+@@ -4515,6 +4517,22 @@ maybe_print_constexpr_context (diagnostics::text_sink &text_output)
+ }
+ 
+ 
++/* Print the chain of token injections we are parsing, innermost first.  */
++
++static void
++maybe_print_injection_context (diagnostics::text_sink &text_output)
++{
++  int it = -2;
++  location_t loc;
++  while (next_token_injection_site (&it, &loc))
++    {
++      pretty_printer *const pp = text_output.get_printer ();
++      auto_context_line sentinel (text_output, loc);
++      pp_verbatim (pp, G_("in token sequence injected here"));
++      pp_newline (pp);
++    }
++}
++
+ static void
+ print_constrained_decl_info (diagnostics::text_sink &text_output,
+ 			     tree decl)
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 8e77e88820c..9da3be07ab9 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -4903,6 +4903,323 @@ cp_parser_new (cp_lexer *lexer)
+   return parser;
+ }
+ 
++/* M3: queued injection of token sequences (P4380R1 queue_injection).
++
++   When the evaluation of a consteval block ends, each token sequence it
++   queued is copied into a buffer of its own and parsed by a nested run of
++   the loop for the block's context (member-specification, declaration-seq
++   or statement-seq) over a pushed lexer.  */
++
++/* Every buffer of injected tokens.  They are never freed: member function
++   bodies, default arguments and so on keep pointers into them until the
++   outermost class is complete.  */
++static GTY(()) vec<injected_buffer, va_gc> *injected_buffers;
++
++/* The injections being parsed: a lexer reading from an injected buffer
++   and the index of that buffer in INJECTED_BUFFERS.  */
++struct injection_frame
++{
++  cp_lexer *lexer;
++  int buffer;
++};
++static vec<injection_frame> injection_frames;
++
++/* The parsers made for injections into a namespace.  */
++static GTY(()) injection_parser_frame *injection_parser_frames;
++
++/* The queues being drained, innermost first; only a GC root.  */
++static GTY(()) tree draining_injections;
++
++/* For diagnostics: iterate over the sites of the injections being parsed,
++   innermost first.  Start with *IT == -2.  */
++
++bool
++next_token_injection_site (int *it, location_t *loc)
++{
++  int i = *it;
++  if (i == -2)
++    i = injection_frames.is_empty () ? -1 : injection_frames.last ().buffer;
++  if (i < 0)
++    return false;
++  *loc = (*injected_buffers)[i].site;
++  *it = (*injected_buffers)[i].parent;
++  return true;
++}
++
++/* If LEXER reads from a buffer of injected tokens, make that injection
++   the innermost one for diagnostics.  This also covers the late parsing
++   of injected member function bodies.  */
++
++static void
++cp_lexer_note_injection (cp_lexer *lexer)
++{
++  for (unsigned i = vec_safe_length (injected_buffers); i-- > 0;)
++    {
++      vec<cp_token, va_gc> *buf = (*injected_buffers)[i].tokens;
++      if (lexer->next_token >= buf->address ()
++	  && lexer->next_token < buf->address () + buf->length ())
++	{
++	  injection_frames.safe_push ({ lexer, (int) i });
++	  return;
++	}
++    }
++}
++
++/* Undo cp_lexer_note_injection before LEXER goes away.  */
++
++static void
++cp_lexer_forget_injection (cp_lexer *lexer)
++{
++  if (!injection_frames.is_empty ()
++      && injection_frames.last ().lexer == lexer)
++    injection_frames.pop ();
++}
++
++/* Return a fresh copy of the tokens of the TOKEN_SEQ SEQ for an injection
++   queued at SITE, as a range that a lexer can be made from.
++
++   This is where an artificial token carrying a reflection gets its
++   meaning "the entity itself", by being rewritten into tokens the parser
++   knows:
++     a type				one CPP_DECLTYPE token
++     a class or alias template before <	typename [: r :]
++     another template before <		template [: r :]
++     anything else			[: r :]
++   A template before < ... > :: gets template instead of typename, and
++   none after a typename written in the sequence.
++   In [: \(r) :] and ^^ \(r) the token stays the reflection.  */
++
++/* Return true if the tokens of SRC from index I on, the first of which
++   is a '<', are a balanced < ... > followed by '::'.  */
++
++static bool
++injection_template_args_then_scope_p (vec<cp_token, va_gc> *src, unsigned i)
++{
++  int angle = 0, other = 0;
++  for (; i < src->length (); ++i)
++    switch ((*src)[i].type)
++      {
++      case CPP_OPEN_PAREN:
++      case CPP_OPEN_SQUARE:
++      case CPP_OPEN_BRACE:
++      case CPP_OPEN_SPLICE:
++	++other;
++	break;
++      case CPP_CLOSE_PAREN:
++      case CPP_CLOSE_SQUARE:
++      case CPP_CLOSE_BRACE:
++      case CPP_CLOSE_SPLICE:
++	if (--other < 0)
++	  return false;
++	break;
++      case CPP_LESS:
++	if (!other)
++	  ++angle;
++	break;
++      case CPP_GREATER:
++      case CPP_RSHIFT:
++	if (!other)
++	  {
++	    angle -= (*src)[i].type == CPP_RSHIFT ? 2 : 1;
++	    if (angle <= 0)
++	      return (angle == 0
++		      && i + 1 < src->length ()
++		      && (*src)[i + 1].type == CPP_SCOPE);
++	  }
++	break;
++      case CPP_SEMICOLON:
++	if (!other)
++	  return false;
++	break;
++      default:
++	break;
++      }
++  return false;
++}
++
++static cp_token_cache *
++cp_materialize_injection (tree seq, location_t site)
++{
++  vec<cp_token, va_gc> *src = TOKEN_SEQ_TOKENS (seq);
++  unsigned n = vec_safe_length (src);
++  vec<cp_token, va_gc> *buf = NULL;
++  vec_alloc (buf, n + 9);
++  for (unsigned i = 0; i < n; ++i)
++    {
++      const cp_token &tok = (*src)[i];
++      if (tok.type != CPP_PREPARSED_EXPR || !REFLECT_EXPR_P (tok.u.value))
++	{
++	  vec_safe_push (buf, tok);
++	  continue;
++	}
++
++      tree r = tok.u.value;
++      tree h = REFLECT_EXPR_HANDLE (r);
++      cpp_ttype prev = i > 0 ? (*src)[i - 1].type : CPP_EOF;
++      cpp_ttype next = i + 1 < n ? (*src)[i + 1].type : CPP_EOF;
++      if (prev == CPP_OPEN_SPLICE && next == CPP_CLOSE_SPLICE)
++	{
++	  /* [: \(r) :]  */
++	  vec_safe_push (buf, tok);
++	  continue;
++	}
++      if (prev == CPP_REFLECT_OP)
++	{
++	  /* ^^ \(r) is r.  */
++	  buf->pop ();
++	  vec_safe_push (buf, tok);
++	  continue;
++	}
++      if (REFLECT_EXPR_KIND (r) == REFLECT_UNDEF
++	  && TYPE_P (h)
++	  && h != unknown_type_node)
++	{
++	  cp_token nt = tok;
++	  nt.type = CPP_DECLTYPE;
++	  nt.u.tree_check_value = ggc_cleared_alloc<struct tree_check> ();
++	  nt.u.tree_check_value->value = h;
++	  vec_safe_push (buf, nt);
++	  continue;
++	}
++
++      cp_token kw = tok;
++      kw.type = CPP_KEYWORD;
++      kw.keyword = RID_MAX;
++      if (i > 0
++	  && (*src)[i - 1].type == CPP_KEYWORD
++	  && (*src)[i - 1].keyword == RID_TYPENAME)
++	/* The sequence says typename already.  */;
++      else if ((TREE_CODE (h) == OVERLOAD || TREE_CODE (h) == TEMPLATE_DECL)
++	       && DECL_FUNCTION_TEMPLATE_P (OVL_FIRST (h)))
++	/* A function template needs template with or without template
++	   arguments.  */
++	kw.keyword = RID_TEMPLATE;
++      else if (next == CPP_LESS && TREE_CODE (h) == TEMPLATE_DECL)
++	{
++	  if (injection_template_args_then_scope_p (src, i + 1))
++	    kw.keyword = RID_TEMPLATE;
++	  else if (DECL_CLASS_TEMPLATE_P (h)
++		   || DECL_ALIAS_TEMPLATE_P (h)
++		   || DECL_TEMPLATE_TEMPLATE_PARM_P (h))
++	    kw.keyword = RID_TYPENAME;
++	  else
++	    kw.keyword = RID_TEMPLATE;
++	}
++      if (kw.keyword != RID_MAX)
++	{
++	  kw.u.value = ridpointers[kw.keyword];
++	  vec_safe_push (buf, kw);
++	}
++      cp_token punct = tok;
++      punct.u.value = NULL_TREE;
++      punct.type = CPP_OPEN_SPLICE;
++      vec_safe_push (buf, punct);
++      vec_safe_push (buf, tok);
++      punct.type = CPP_CLOSE_SPLICE;
++      vec_safe_push (buf, punct);
++    }
++
++  cp_token eof;
++  memset (&eof, 0, sizeof eof);
++  eof.type = CPP_EOF;
++  eof.keyword = RID_MAX;
++  eof.location = buf->last ().location;
++  vec_safe_push (buf, eof);
++
++  injected_buffer b
++    = { buf, site,
++	injection_frames.is_empty () ? -1 : injection_frames.last ().buffer };
++  vec_safe_push (injected_buffers, b);
++  return cp_token_cache_new (buf->address (),
++			     buf->address () + buf->length () - 1);
++}
++
++/* The injected tokens must have been used up.  */
++
++static void
++cp_parser_require_end_of_injection (cp_parser *parser)
++{
++  if (!cp_lexer_next_token_is (parser->lexer, CPP_EOF))
++    error_at (cp_lexer_peek_token (parser->lexer)->location,
++	      "unexpected token in injected token sequence");
++}
++
++static void cp_parser_push_lexer_for_tokens (cp_parser *, cp_token_cache *);
++static void cp_parser_pop_lexer (cp_parser *);
++
++/* Parse the injected tokens in CACHE as declarations at namespace scope
++   of NS, whatever the current scope is, with a parser of their own.  */
++
++static void
++cp_inject_into_namespace (tree ns, cp_token_cache *cache)
++{
++  location_t saved_loc = input_location;
++  /* No garbage collection under the parser that is waiting for us.  */
++  ++function_depth;
++  push_nested_namespace (ns);
++
++  cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
++  cp_lexer_note_injection (lexer);
++  cp_parser *p = cp_parser_new (lexer);
++  injection_parser_frame *f = ggc_alloc<injection_parser_frame> ();
++  f->parser = p;
++  f->prev = injection_parser_frames;
++  injection_parser_frames = f;
++
++  cp_lexer_set_source_position_from_token (lexer->next_token);
++  cp_parser_declaration_seq_opt (p);
++  cp_parser_require_end_of_injection (p);
++
++  pop_unparsed_function_queues (p);
++  cp_lexer_forget_injection (lexer);
++  p->lexer = NULL;
++  cp_lexer_destroy (lexer);
++  injection_parser_frames = f->prev;
++
++  pop_nested_namespace (ns);
++  --function_depth;
++  input_location = saved_loc;
++}
++
++/* Parse the token sequences in QUEUE, which the consteval block that has
++   just been evaluated queued, as if they followed the block.  MEMBER_P is
++   true if the block is a member-declaration.  */
++
++static void
++cp_parser_drain_injections (cp_parser *parser, tree queue, bool member_p)
++{
++  draining_injections = tree_cons (NULL_TREE, queue, draining_injections);
++  for (tree q = queue; q; q = TREE_CHAIN (q))
++    {
++      tree e = TREE_VALUE (q);
++      tree ns = TREE_OPERAND (e, 0);
++      tree seq = TREE_OPERAND (e, 1);
++      if (vec_safe_is_empty (TOKEN_SEQ_TOKENS (seq)))
++	continue;
++      cp_token_cache *cache = cp_materialize_injection (seq, EXPR_LOCATION (e));
++      if (ns)
++	{
++	  cp_inject_into_namespace (ns, cache);
++	  continue;
++	}
++
++      /* A block-scope consteval block is reached inside the tentative
++	 parse of a declaration-statement.  */
++      if (cp_parser_parsing_tentatively (parser))
++	cp_parser_commit_to_tentative_parse (parser);
++      cp_parser_push_lexer_for_tokens (parser, cache);
++      if (member_p)
++	cp_parser_member_specification_opt (parser);
++      else if (at_function_scope_p ())
++	cp_parser_statement_seq_opt (parser, NULL_TREE);
++      else
++	cp_parser_declaration_seq_opt (parser);
++      cp_parser_require_end_of_injection (parser);
++      cp_parser_pop_lexer (parser);
++    }
++  draining_injections = TREE_CHAIN (draining_injections);
++}
++
+ /* Create a cp_lexer structure which will emit the tokens in CACHE
+    and push it onto the parser's lexer stack.  This is used for delayed
+    parsing of in-class method bodies and default arguments, and should
+@@ -4913,6 +5230,8 @@ cp_parser_push_lexer_for_tokens (cp_parser *parser, cp_token_cache *cache)
+   cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
+   lexer->next = parser->lexer;
+   parser->lexer = lexer;
++  if (injected_buffers)
++    cp_lexer_note_injection (lexer);
+ 
+   /* Move the current source position to that of the first token in the
+      new lexer.  */
+@@ -4926,6 +5245,7 @@ cp_parser_pop_lexer (cp_parser *parser)
+ {
+   cp_lexer *lexer = parser->lexer;
+   parser->lexer = lexer->next;
++  cp_lexer_forget_injection (lexer);
+   cp_lexer_destroy (lexer);
+ 
+   /* Put the current source position back where it was before this
+@@ -18721,6 +19041,9 @@ cp_parser_consteval_block (cp_parser *parser, bool member_p)
+ 				    tf_warning_or_error);
+       finish_static_assert (call, build_empty_string (), loc, member_p,
+ 			    /*show_expr_p=*/false, /*consteval_block_p=*/true);
++      /* M3: parse what the block queued with queue_injection.  */
++      if (tree queue = cxx_take_pending_injections ())
++	cp_parser_drain_injections (parser, queue, member_p);
+     }
+ }
+ 
+diff --git a/gcc/cp/parser.h b/gcc/cp/parser.h
+index 24d1c3f5ebb..a080ff8916f 100644
+--- a/gcc/cp/parser.h
++++ b/gcc/cp/parser.h
+@@ -144,6 +144,17 @@ struct GTY(()) cp_token_cache {
+ 
+ typedef cp_token_cache *cp_token_cache_ptr;
+ 
++/* M3: a buffer of tokens made for one injection of a token sequence.  */
++struct GTY(()) injected_buffer {
++  /* The tokens, ending with a CPP_EOF.  */
++  vec<cp_token, va_gc> *tokens;
++  /* Where the injection was queued.  */
++  location_t site;
++  /* The index of the buffer that was being parsed when this one was
++     made, or -1.  */
++  int parent;
++};
++
+ struct cp_token_ident
+ {
+   unsigned int ident_len;
+@@ -242,6 +253,13 @@ struct GTY(()) omp_begin_declare_variant_map_entry {
+ 
+ /* The cp_parser structure represents the C++ parser.  */
+ 
++struct cp_parser;
++/* M3: GC root chain for the parsers made for namespace injections.  */
++struct GTY(()) injection_parser_frame {
++  struct cp_parser *parser;
++  struct injection_parser_frame *prev;
++};
++
+ struct GTY(()) cp_parser {
+   /* The lexer from which we are obtaining tokens.  */
+   cp_lexer *lexer;
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index feb89839c30..6f2579b2565 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -20502,6 +20502,11 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+                               STATIC_ASSERT_SOURCE_LOCATION (t),
+ 			      /*member_p=*/false, /*show_expr_p=*/true,
+ 			      CONSTEVAL_BLOCK_P (t));
++	/* M3: injection from a consteval block in a template is M6.  */
++	if (CONSTEVAL_BLOCK_P (t) && cxx_take_pending_injections ())
++	  sorry_at (STATIC_ASSERT_SOURCE_LOCATION (t),
++		    "token injection from a %<consteval%> block in a "
++		    "template");
+       }
+       break;
+ 
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index c1feee70f28..7c2ed9e4dfb 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -6899,7 +6899,10 @@ eval_is_accessible (location_t loc, const constexpr_ctx *ctx, tree r,
+     }
+   else
+     return boolean_true_node;
+-  if (!CLASS_TYPE_P (c) || !COMPLETE_TYPE_P (c))
++  if (!CLASS_TYPE_P (c)
++      || (!COMPLETE_TYPE_P (c)
++	  /* P4380R1 2.4: members of a class being defined.  */
++	  && !(flag_token_injection && TYPE_BEING_DEFINED (c))))
+     return throw_exception (loc, ctx,
+ 			    "incomplete parent class",
+ 			    fun, non_constant_p, jump_target);
+@@ -7167,7 +7170,7 @@ class_members_of (location_t loc, const constexpr_ctx *ctx, tree r,
+ 	  /* Ignore functions with unsatisfied constraints.  */
+ 	  if (!constraints_satisfied_p (field))
+ 	    continue;
+-	  if (DECL_MAYBE_DELETED (field))
++	  if (DECL_MAYBE_DELETED (field) && COMPLETE_TYPE_P (r))
+ 	    {
+ 	      ++function_depth;
+ 	      maybe_synthesize_method (field);
+@@ -7372,7 +7375,10 @@ eval_members_of (location_t loc, const constexpr_ctx *ctx, tree r,
+   if (TREE_CODE (r) == NAMESPACE_DECL)
+     elts = namespace_members_of (loc, r);
+   else if (CLASS_TYPE_P (r)
+-	   && complete_type_or_maybe_complain (r, NULL_TREE, tf_none))
++	   /* P4380R1 2.4: members_of on a class that is being defined sees
++	      the members declared so far.  */
++	   && ((flag_token_injection && TYPE_BEING_DEFINED (r))
++	       || complete_type_or_maybe_complain (r, NULL_TREE, tf_none)))
+     {
+       elts = class_members_of (loc, ctx, r, actx, call, non_constant_p,
+ 			       jump_target, METAFN_MEMBERS_OF, fun);
+diff --git a/gcc/cp/tree.cc b/gcc/cp/tree.cc
+index e2380fdcb54..ffc4698aa44 100644
+--- a/gcc/cp/tree.cc
++++ b/gcc/cp/tree.cc
+@@ -582,6 +582,8 @@ builtin_valid_in_constant_expr_p (const_tree decl)
+ 	  case CP_BUILT_IN_TOKEN_ID:
+ 	  case CP_BUILT_IN_TOKEN_STR_LIT:
+ 	  case CP_BUILT_IN_TOKEN_CONCAT:
++	  case CP_BUILT_IN_QUEUE_INJECTION:
++	  case CP_BUILT_IN_QUEUE_INJECTION_NS:
+ 	  case CP_BUILT_IN_CURRENT_EXCEPTION:
+ 	  case CP_BUILT_IN_UNCAUGHT_EXCEPTIONS:
+ 	  case CP_BUILT_IN_IS_WITHIN_LIFETIME:
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index 7cb6af35d63..2fe9625ae09 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -702,6 +702,19 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+       consteval info
+       str_lit(const _Ts&... __pieces)
+       { return __builtin_token_str_lit(__pieces...); }
++
++    // M3 interim: replaced by token_sequence overloads when M2 is merged
++    /// Queue a token sequence for injection after the enclosing consteval
++    /// block, in the context of that block.
++    consteval void
++    queue_injection(info __seq)
++    { __builtin_queue_injection(__seq); }
++
++    // M3 interim: replaced by token_sequence overloads when M2 is merged
++    /// Likewise, at namespace scope of the namespace __ns.
++    consteval void
++    queue_injection(info __ns, info __seq)
++    { __builtin_queue_injection_ns(__ns, __seq); }
+   } // namespace meta
+ #endif
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,26 @@
+From 11bd34f69fcf46657294eacc47239d4c88dc0cc1 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 19:43:33 -0800
+Subject: [PATCH 02/12] gcc/cp/reflect.cc: strip the BASELINK in
+ eval_template_arguments_of
+
+From YiRanMushroom/metalib patches/gcc-reflect-template-arguments-of-baselink.patch
+---
+ gcc/cp/reflect.cc | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 26550d2c29e..17f9f0a6c25 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -3921,6 +3921,7 @@ eval_template_arguments_of (location_t loc, const constexpr_ctx *ctx, tree r,
+   if (eval_has_template_arguments (r) != boolean_true_node)
+     return throw_exception_notargs (loc, ctx, fun, non_constant_p, jump_target);
+ 
++  r = MAYBE_BASELINK_FUNCTIONS (r);
+   vec<constructor_elt, va_gc> *elts = nullptr;
+   tree args = NULL_TREE;
+   if (TYPE_P (r) && typedef_variant_p (r))
+-- 
+2.43.0
+

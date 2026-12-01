@@ -1,0 +1,50 @@
+From c9614e5ad141ffe9d3d13a1156784cbac41acd99 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 19:43:32 -0800
+Subject: [PATCH 01/12] c++/reflection: compare dependent splice types
+ structurally
+
+From YiRanMushroom/metalib patches/gcc-reflect-splice-scope-comptypes.patch
+---
+ gcc/cp/reflect.cc | 4 ++++
+ gcc/cp/typeck.cc  | 9 +++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index a76d3c4f974..26550d2c29e 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -9528,6 +9528,10 @@ make_splice_scope (tree expr, bool type_p)
+   tree t = cxx_make_type (SPLICE_SCOPE);
+   SPLICE_SCOPE_EXPR (t) = expr;
+   SPLICE_SCOPE_TYPE_P (t) = type_p;
++  /* Each SPLICE_SCOPE is a new node, so two of them that denote the same
++     type have to be compared by their operands (structural_comptypes),
++     not by TYPE_CANONICAL.  */
++  SET_TYPE_STRUCTURAL_EQUALITY (t);
+   return t;
+ }
+ 
+diff --git a/gcc/cp/typeck.cc b/gcc/cp/typeck.cc
+index 0700716d6d6..67efc00eb8f 100644
+--- a/gcc/cp/typeck.cc
++++ b/gcc/cp/typeck.cc
+@@ -1674,6 +1674,15 @@ structural_comptypes (tree t1, tree t2, int strict)
+ 	return false;
+       break;
+ 
++    case SPLICE_SCOPE:
++      /* Two dependent splices are the same type (or scope) if their
++	 splice-specifiers are equivalent.  */
++      if (SPLICE_SCOPE_TYPE_P (t1) != SPLICE_SCOPE_TYPE_P (t2))
++	return false;
++      if (!cp_tree_equal (SPLICE_SCOPE_EXPR (t1), SPLICE_SCOPE_EXPR (t2)))
++	return false;
++      break;
++
+     default:
+       return false;
+     }
+-- 
+2.43.0
+

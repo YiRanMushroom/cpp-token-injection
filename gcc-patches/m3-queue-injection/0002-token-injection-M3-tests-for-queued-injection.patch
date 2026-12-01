@@ -1,0 +1,2395 @@
+From 851c0ac309bcfb0f978db198392d6db647f6747d Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 21:56:45 -0800
+Subject: [PATCH 2/5] token injection M3: tests for queued injection
+
+The m3 draft tests adapted to the M1 type model (info for sequences,
+__builtin_token_concat for +=), plus inject-entity-more, inject-diag-chain,
+inject-contexts and inject-template-sorry.
+---
+ .../token-injection/inject-access-specifier.C |  39 ++++
+ .../token-injection/inject-conditional.C      |  36 ++++
+ .../g++.dg/token-injection/inject-contexts.C  |  81 +++++++
+ .../token-injection/inject-diag-chain.C       |  51 +++++
+ .../token-injection/inject-diag-location.C    |  60 ++++++
+ .../token-injection/inject-entity-more.C      |  68 ++++++
+ .../inject-exit-iterator-interface.C          | 203 ++++++++++++++++++
+ .../inject-exit-literal-testing.C             |  91 ++++++++
+ .../inject-forwarding-members.C               |  61 ++++++
+ .../g++.dg/token-injection/inject-getter.C    |  32 +++
+ .../token-injection/inject-ill-formed.C       |  27 +++
+ .../inject-info-entity-not-keyword.C          |  30 +++
+ .../inject-info-entity-positions.C            |  73 +++++++
+ .../inject-lookup-at-injection.C              |  41 ++++
+ .../inject-members-of-incomplete.C            |  61 ++++++
+ .../token-injection/inject-multi-decl.C       |  41 ++++
+ .../inject-nested-consteval-block.C           |  23 ++
+ .../inject-never-injected-ok.C                |  19 ++
+ .../token-injection/inject-no-repreprocess.C  |  28 +++
+ .../token-injection/inject-partial-pieces.C   |  39 ++++
+ .../inject-postfix-increment-context.C        |  39 ++++
+ .../inject-postfix-increment.C                |  37 ++++
+ .../inject-property-nontemplate.C             |  50 +++++
+ .../inject-queue-block-scope-statements.C     |  36 ++++
+ .../inject-queue-block-scope.C                |  26 +++
+ .../inject-queue-end-of-block.C               |  45 ++++
+ .../inject-queue-namespace-scope.C            |  30 +++
+ .../inject-queue-non-sequence.C               |  34 +++
+ .../inject-queue-not-visible-in-block.C       |  17 ++
+ .../inject-queue-ns-from-class.C              |  39 ++++
+ .../token-injection/inject-queue-ns-neg.C     |  31 +++
+ .../inject-queue-ns-outside-block.C           |  29 +++
+ .../inject-queue-ns-paper-example.C           |  37 ++++
+ .../token-injection/inject-queue-ns-targets.C |  74 +++++++
+ .../token-injection/inject-queue-ns-timing.C  |  49 +++++
+ .../token-injection/inject-queue-order.C      |  31 +++
+ .../inject-queue-outside-consteval-block.C    |  22 ++
+ .../token-injection/inject-queue-per-block.C  |  36 ++++
+ .../inject-simple-example-queue-only.C        |  28 +++
+ .../token-injection/inject-specialization.C   |  85 ++++++++
+ .../token-injection/inject-string-no-concat.C |  24 +++
+ .../token-injection/inject-template-sorry.C   |  41 ++++
+ .../inject-tuple-nontemplate.C                |  33 +++
+ .../token-injection/inject-value-roundtrip.C  |  52 +++++
+ 44 files changed, 2029 insertions(+)
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-access-specifier.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-conditional.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-contexts.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-diag-chain.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-diag-location.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-exit-iterator-interface.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-exit-literal-testing.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-forwarding-members.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-getter.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-ill-formed.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-info-entity-not-keyword.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-info-entity-positions.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-lookup-at-injection.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-members-of-incomplete.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-multi-decl.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-nested-consteval-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-never-injected-ok.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-no-repreprocess.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-partial-pieces.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-postfix-increment-context.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-postfix-increment.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-property-nontemplate.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope-statements.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-end-of-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-namespace-scope.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-non-sequence.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-not-visible-in-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-neg.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-outside-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-paper-example.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-targets.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-ns-timing.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-order.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-outside-consteval-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-queue-per-block.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-simple-example-queue-only.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-specialization.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-string-no-concat.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-tuple-nontemplate.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/inject-value-roundtrip.C
+
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-access-specifier.C b/gcc/testsuite/g++.dg/token-injection/inject-access-specifier.C
+new file mode 100644
+index 00000000000..7b683fe27bd
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-access-specifier.C
+@@ -0,0 +1,39 @@
++// P4380R1 §2.5 — access specifiers in injected tokens stay in effect after the injection
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// The paper injects `public:` at the head of member sequences (§2.5, §2.7,
++// §2.8, §2.9): the label behaves exactly as if written in place.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++struct S {
++  consteval {
++    queue_injection(^^{ private: int secret = 1; });
++  }
++  int also_private = 2;
++public:
++  int visible = 3;
++};
++
++S s;
++int a = s.visible;
++int b = s.secret;         // { dg-error "" }
++int c = s.also_private;   // { dg-error "" }
++
++// The paper's form: a class whose default access is private, members injected
++// after `public:`.
++class K {
++  int hidden = 0;
++  consteval {
++    queue_injection(^^{
++    public:
++      int shown = 1;
++    });
++  }
++};
++K k;
++int d = k.shown;
++int e = k.hidden;         // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-conditional.C b/gcc/testsuite/g++.dg/token-injection/inject-conditional.C
+new file mode 100644
+index 00000000000..7eb8632cfcf
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-conditional.C
+@@ -0,0 +1,36 @@
++// P4380R1 §2.4 — conditional injection decided by ordinary `if` (the enable_if idea of P3294R2 §4.7, non-template form)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval void maybe_type(bool b, std::meta::info t) {
++  if (b) {
++    queue_injection(^^{ using type = \(t); });
++  }
++}
++
++struct Yes { consteval { maybe_type(true, ^^int); } };
++struct No  { consteval { maybe_type(false, ^^int); } };
++
++template <class T> concept has_type = requires { typename T::type; };
++static_assert(has_type<Yes>);
++static_assert(!has_type<No>);
++static_assert((^^Yes::type != ^^int) && dealias(^^Yes::type) == ^^int);
++
++// §2.4 style: start from a fixed sequence and append optional pieces with +=.
++consteval void members(bool with_extra) {
++  auto ts = ^^{ static constexpr int base = 1; };
++  if (with_extra) {
++    ts = __builtin_token_concat (ts, ^^{ static constexpr int extra = base + 1; });
++  }
++  queue_injection(ts);
++}
++struct With    { consteval { members(true); } };
++struct Without { consteval { members(false); } };
++template <class T> concept has_extra = requires { T::extra; };
++static_assert(has_extra<With> && With::extra == 2);
++static_assert(!has_extra<Without> && Without::base == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-contexts.C b/gcc/testsuite/g++.dg/token-injection/inject-contexts.C
+new file mode 100644
+index 00000000000..46b64db5297
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-contexts.C
+@@ -0,0 +1,81 @@
++// P4380R1 §4.1 — queue_injection in less common contexts: a member function body defined in its class, a local class, a lambda body, a namespace injection that defines a class with member functions while another class is open
++// M3 interim: token sequences have type std::meta::info until the M2 library
++// (token_sequence) is merged.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++
++struct A {
++  int m = 3;
++  // The body is parsed when A is complete, from saved tokens.
++  int f() {
++    consteval { queue_injection(^^{ int local = m + later(); }); }
++    return local;
++  }
++  int later() { return 4; }
++
++  // A class with member functions injected into N while A is open: it is
++  // complete, bodies included, before A goes on.
++  consteval {
++    queue_injection(^^N, ^^{
++      struct Helper {
++	int v = 5;
++	int get() const { return v + extra(); }
++	static int extra() { return 1; }
++      };
++      inline int helper_fn() { return Helper().get(); }
++    });
++    queue_injection(^^{ N::Helper h; int g() { return h.get() + N::helper_fn(); } });
++  }
++};
++
++int local_class() {
++  struct L {
++    consteval { queue_injection(^^{ int x = 8; int twice() { return 2 * x; } }); }
++  };
++  return L().twice();
++}
++
++int in_lambda() {
++  auto l = [](int a) {
++    consteval { queue_injection(^^{ a += 1; int b = a * 2; }); }
++    return b;
++  };
++  return l(4);
++}
++
++int after_block() {
++  int n = 0;
++  if (n == 0)
++    consteval { queue_injection(^^{ n = 1; }); }
++  {
++    consteval { queue_injection(^^{ n += 1; }); }
++  }
++  return n;
++}
++
++extern "C" {
++  consteval { queue_injection(^^{ int c_linkage_fn(void) { return 9; } }); }
++}
++
++// The last tokens of the file are a consteval block.
++namespace Last { int value(); }
++
++int main() {
++  A a;
++  if (a.f() != 7) __builtin_abort();
++  if (a.g() != 12) __builtin_abort();
++  if (local_class() != 16) __builtin_abort();
++  if (in_lambda() != 10) __builtin_abort();
++  if (after_block() != 2) __builtin_abort();
++  if (c_linkage_fn() != 9) __builtin_abort();
++  if (Last::value() != 11) __builtin_abort();
++}
++
++namespace Last {
++  consteval { queue_injection(^^{ int value() { return 11; } }); }
++}
++consteval { queue_injection(^^::, ^^{ int very_last = 0; }); }
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-diag-chain.C b/gcc/testsuite/g++.dg/token-injection/inject-diag-chain.C
+new file mode 100644
+index 00000000000..9a977de48cc
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-diag-chain.C
+@@ -0,0 +1,51 @@
++// P4380R1 §2.11 — the note chain for nested injections, for member function bodies parsed late, and for injections into a namespace
++// M3 interim: token sequences have type std::meta::info until the M2 library
++// (token_sequence) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// An injection made by a consteval block that was itself injected: one note
++// per level, innermost first.
++constexpr auto inner = ^^{ int a = undeclared_a; };	// { dg-error "'undeclared_a' was not declared" }
++struct S {
++  consteval {
++    queue_injection(^^{					// { dg-message "in token sequence injected here" }
++      consteval { queue_injection(inner); }		// { dg-message "in token sequence injected here" }
++    });
++  }
++};
++
++// The body of an injected member function is parsed when the class is
++// complete, after the injection itself is over.
++struct L {
++  consteval {
++    queue_injection(^^{					// { dg-message "in token sequence injected here" }
++      int f() { return undeclared_b; }			// { dg-error "'undeclared_b' was not declared" }
++      int g(int x = undeclared_c);			// { dg-error "'undeclared_c' was not declared" }
++      int m = undeclared_d;				// { dg-error "'undeclared_d' was not declared" }
++    });
++  }
++};
++
++// Into a namespace, from a function body.
++namespace N {}
++void h() {
++  consteval {
++    queue_injection(^^N, ^^{ int v = undeclared_e; });	// { dg-error "'undeclared_e' was not declared" }
++    // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++    queue_injection(^^{ undeclared_f(); });		// { dg-error "'undeclared_f' was not declared" }
++    // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++  }
++}
++
++// Each injection must be complete declarations or statements: the next
++// injection does not continue the previous one.
++namespace V {
++  consteval {
++    queue_injection(^^{ int w = 1 });			// { dg-error "expected" }
++    // { dg-message "in token sequence injected here" "" { target *-*-* } .-1 }
++    queue_injection(^^{ ; });
++  }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-diag-location.C b/gcc/testsuite/g++.dg/token-injection/inject-diag-location.C
+new file mode 100644
+index 00000000000..5d5e6953984
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-diag-location.C
+@@ -0,0 +1,60 @@
++// P4380R1 §2.11 — errors in injected code point at the token inside the literal; for an identifier built with id(...), at the id call
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// The two cases of §2.11.  TODO(diag): columns are not checked; the note on
++// the injecting call is this project's addition (milestone M3 注入位置诊断链).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// Case 1: a syntax error inside one literal ("VTable auto" in the paper).
++struct VTable { int (*f0)(int); };
++
++consteval auto inject_vtable_for() -> void {
++  queue_injection(^^{                                   // { dg-message "injected here" }
++    static inline constexpr VTable auto vtable_for = {  // { dg-error "" }
++      nullptr
++    };
++  });
++}
++
++struct A {
++  consteval { inject_vtable_for(); }
++};
++
++// Case 2: syntactically fine, but an identifier made by id() is wrong
++// ("q" instead of "p"): the error points at the id(...) call that made it.
++consteval auto inject_forwarder() -> void {
++  // M2: std::meta::list_builder(^^{ , })
++  auto params = ^^{ };
++  auto args = ^^{ };
++  for (int k = 0; k < 1; ) {
++    params = __builtin_token_concat (params, ^^{ int \(std::meta::id("p", k)) });
++    // The error should be here; today it is at the builtin call in <meta>
++    // (KNOWN_ISSUES.md, M1 item 7).
++    auto pN = std::meta::id("q", k++);                  // { dg-prune-output "q0. was not declared" }
++    args = __builtin_token_concat (args, ^^{ \(pN) });
++  }
++  queue_injection(^^{                                   // { dg-message "injected here" }
++    int forward(\(params)) { return (\(args)); }
++  });
++}
++
++struct B {
++  consteval { inject_forwarder(); }
++};
++
++// The same sequence printed first, as §2.11 does to find the cause.
++// TODO(api): std::constexpr_print_str is P2758; stringize spacing is by
++// example only.
++consteval auto inject_printed() -> void {
++  auto bad = ^^{ int twice(int p0) { return q0 + q0; } };   // { dg-error "" }
++  __report_tokens(bad);     // M2: std::constexpr_print_str(stringize(bad))   { dg-message "q0" }
++  queue_injection(bad);                                     // { dg-message "injected here" }
++}
++
++struct C {
++  consteval { inject_printed(); }
++};
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C b/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
+new file mode 100644
+index 00000000000..4f014a5a111
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
+@@ -0,0 +1,68 @@
++// P4380R1 §2 — more positions of entity tokens: function and variable templates, dependent uses, base class subobjects, namespaces; [:\(r):] keeps working
++// M3 interim: token sequences have type std::meta::info until the M2 library
++// (token_sequence) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++template <class T> constexpr T twice(T v) { return v + v; }
++template <class T> constexpr int size_of = sizeof(T);
++template <class T> struct Box { using type = T; T v; static constexpr int tag = 7; };
++template <class T> using Alias = Box<T>;
++struct Base { int b; };
++struct Derived : Base { int d; };
++namespace NS { constexpr int inner = 5; struct In { }; }
++namespace NA = NS;
++enum class E { one = 1 };
++constexpr int forty_two = 42;
++
++consteval {
++  // function template and variable template followed by <
++  queue_injection(^^{ constexpr int a = \(^^twice)<int>(4); });
++  queue_injection(^^{ constexpr int a2 = \(^^twice)(5); });
++  queue_injection(^^{ constexpr int b = \(^^size_of)<char>; });
++
++  // alias template; class template as a type and as a nested-name-specifier
++  queue_injection(^^{ constexpr \(^^Alias)<int> c{3}; });
++  queue_injection(^^{ constexpr int c2 = \(^^Box)<int>::tag; });
++  queue_injection(^^{ \(^^Box)<long>::type c3 = 1; });
++
++  // dependent template arguments inside an injected template
++  queue_injection(^^{
++    template <class T> constexpr int d() { return \(^^Box)<T>::tag; }
++    template <class T> constexpr typename \(^^Box)<T>::type d2(T t) { return t; }
++    template <class T> constexpr \(^^Box)<T> d3(T t) { return {t}; }
++  });
++
++  // base class subobject after `.`, enumerator, namespace and its alias
++  auto base = bases_of(^^Derived, std::meta::access_context::unchecked())[0];
++  queue_injection(^^{ constexpr int e = Derived{{1}, 2}.\(base).b; });
++  queue_injection(^^{ constexpr auto f = \(^^E::one); });
++  queue_injection(^^{ constexpr int g = \(^^NS)::inner + \(^^NA)::inner; });
++  queue_injection(^^{ using namespace \(^^NS); In in; });
++
++  // the P3294R2 way still works, and so does reflecting the token
++  queue_injection(^^{ constexpr int h = [:\(^^forty_two):]; typename [:\(^^int):] h2 = 1; });
++  queue_injection(^^{ constexpr auto i = ^^\(^^forty_two); });
++
++  // a type token in other type positions
++  queue_injection(^^{
++    struct J : \(^^Base) { };
++    constexpr int j = sizeof(\(^^long)) + alignof(\(^^char));
++    constexpr auto j2 = static_cast<\(^^long)>(1);
++    constexpr auto j3 = \(^^long)(2);
++    constexpr \(^^int) *j4 = nullptr;
++  });
++}
++
++static_assert(a == 8 && a2 == 10 && b == 1);
++static_assert(std::is_same_v<decltype(c), const Box<int>> && c.v == 3 && c2 == 7);
++static_assert(std::is_same_v<decltype(c3), long>);
++static_assert(d<int>() == 7 && d2(1.5) == 1.5 && d3(4).v == 4);
++static_assert(e == 1 && f == E::one && g == 10);
++static_assert(h == 42 && i == ^^forty_two);
++static_assert(std::is_base_of_v<Base, J> && j == sizeof(long) + 1);
++static_assert(std::is_same_v<decltype(j2), const long> && j3 == 2);
++static_assert(std::is_same_v<decltype(j4), int *const>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-exit-iterator-interface.C b/gcc/testsuite/g++.dg/token-injection/inject-exit-iterator-interface.C
+new file mode 100644
+index 00000000000..5d84fb5a34f
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-exit-iterator-interface.C
+@@ -0,0 +1,203 @@
++// P4380R1 §2.4 — M3 exit: iterator_interface on non-template classes, direct path and adaptor path
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// The paper's implementation as written.  It needs the §2.4 extension to
++// reflection: members_of on a class that is still being defined, observing the
++// members declared so far (inject-members-of-incomplete.C tests that alone).
++// Friend declarations are not observable, so the user-written operators below
++// are members.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <compare>
++#include <concepts>
++#include <cstddef>
++#include <iterator>
++#include <string_view>
++#include <type_traits>
++
++template <class B> constexpr bool base_can_deref   = requires(B const& b) { *b; };
++template <class B> constexpr bool base_can_pre_inc = requires(B& b) { ++b; };
++template <class B> constexpr bool base_can_eq      =
++    requires(B const& a, B const& b) { { a == b } -> std::convertible_to<bool>; };
++
++struct IterConfig {
++    std::meta::info iterator_concept;
++    std::meta::info value_type;
++    std::meta::info difference_type = ^^std::ptrdiff_t;
++    std::meta::info adaptor = std::meta::info();
++};
++
++// Which operators has the user declared SO FAR in the class being defined?
++// Caveat: We don't see friend declarations, that's still TBD for what the interface should be
++consteval auto declares_op(std::meta::info cls, std::meta::operators which) -> bool {
++    for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++        if (is_operator_function(m) && operator_of(m) == which)
++            return true;
++    return false;
++}
++
++consteval auto declares_fn(std::meta::info cls, std::string_view name) -> bool {
++    for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++        if (has_identifier(m) && identifier_of(m) == name)
++            return true;
++    return false;
++}
++
++consteval auto iterator_interface(std::meta::info cls, IterConfig cfg) -> void {
++    using namespace std::meta;
++
++    auto ts = ^^{
++        using iterator_concept = \(cfg.iterator_concept);
++        using value_type = \(cfg.value_type);
++        using difference_type = \(cfg.difference_type);
++    };
++
++    bool plus_eq  = declares_op(cls, op_plus_equals);
++    bool minus    = declares_op(cls, op_minus);
++    bool pre_inc  = declares_op(cls, op_plus_plus);
++    bool pre_dec  = declares_op(cls, op_minus_minus);
++    bool eq       = declares_op(cls, op_equals_equals);
++    bool deref    = declares_op(cls, op_star);
++
++    if (cfg.adaptor != std::meta::info()) {
++        // Adaptor path: defer to cfg.adaptor for all operations
++        info base_t = type_of(cfg.adaptor);
++        bool base_deref   = extract<bool>(substitute(^^base_can_deref, {base_t}));
++        bool base_pre_inc = extract<bool>(substitute(^^base_can_pre_inc, {base_t}));
++        bool base_eq      = extract<bool>(substitute(^^base_can_eq, {base_t}));
++
++        if (base_deref && !deref) {
++            ts = __builtin_token_concat (ts, ^^{ constexpr decltype(auto) operator*() const { return *this->\(cfg.adaptor); } });
++        }
++        if (base_pre_inc && !pre_inc) {
++            ts = __builtin_token_concat (ts, ^^{ constexpr auto operator++() -> \(cls)& { ++this->\(cfg.adaptor); return *this; } });
++        }
++        if (base_pre_inc) {
++            ts = __builtin_token_concat (ts, ^^{ constexpr auto operator++(int) -> \(cls) { auto tmp = *this; ++*this; return tmp; } });
++        }
++        if (base_eq && !eq) {
++            ts = __builtin_token_concat (ts, ^^{
++                friend constexpr bool operator==(\(cls) const& a, \(cls) const& b) {
++                    return a.\(cfg.adaptor) == b.\(cfg.adaptor);
++                }
++            });
++        }
++        queue_injection(ts);
++        return;
++    }
++
++    // Direct path: decide based on visible members.
++    // Wrong signatures error in the injected bodies at definition time — can't check these yet
++    if (plus_eq) {
++        ts = __builtin_token_concat (ts, ^^{
++            constexpr auto operator++() -> \(cls)& { *this += 1; return *this; }
++            constexpr auto operator++(int) -> \(cls) { auto tmp = *this; ++*this; return tmp; }
++            constexpr auto operator--() -> \(cls)& { *this += -1; return *this; }
++            constexpr auto operator--(int) -> \(cls) { auto tmp = *this; --*this; return tmp; }
++            constexpr auto operator-=(std::ptrdiff_t n) -> \(cls)& { *this += -n; return *this; }
++            constexpr decltype(auto) operator[](std::ptrdiff_t n) const { auto tmp = *this; tmp += n; return *tmp; }
++            friend constexpr auto operator+(\(cls) it, std::ptrdiff_t n) -> \(cls) { it += n; return it; }
++            friend constexpr auto operator+(std::ptrdiff_t n, \(cls) it) -> \(cls) { it += n; return it; }
++            friend constexpr auto operator-(\(cls) it, std::ptrdiff_t n) -> \(cls) { it += -n; return it; }
++        });
++    } else {
++        if (pre_inc) {
++            ts = __builtin_token_concat (ts, ^^{ constexpr auto operator++(int) -> \(cls) { auto tmp = *this; ++*this; return tmp; } });
++        }
++        if (pre_dec) {
++            ts = __builtin_token_concat (ts, ^^{ constexpr auto operator--(int) -> \(cls) { auto tmp = *this; --*this; return tmp; } });
++        }
++    }
++    if (minus) {
++        if (!eq) {
++            ts = __builtin_token_concat (ts, ^^{
++                friend constexpr bool operator==(\(cls) const& a, \(cls) const& b) { return (a - b) == 0; }
++            });
++        }
++        ts = __builtin_token_concat (ts, ^^{
++            friend constexpr auto operator<=>(\(cls) const& a, \(cls) const& b) { return (a - b) <=> 0; }
++        });
++    }
++    queue_injection(ts);
++}
++
++// ---- direct path, random access: the user writes *, += and - only ----
++struct Counting {
++    int v;
++    constexpr int operator*() const { return v; }
++    constexpr Counting& operator+=(std::ptrdiff_t n) { v += static_cast<int>(n); return *this; }
++    constexpr std::ptrdiff_t operator-(Counting const& o) const { return v - o.v; }
++
++    consteval {
++        iterator_interface(^^Counting, {
++            .iterator_concept = ^^std::random_access_iterator_tag,
++            .value_type = ^^int,
++        });
++    }
++};
++
++static_assert(std::same_as<Counting::iterator_concept, std::random_access_iterator_tag>);
++static_assert(std::same_as<Counting::value_type, int>);
++static_assert(std::same_as<Counting::difference_type, std::ptrdiff_t>);
++static_assert(std::same_as<decltype(++std::declval<Counting&>()), Counting&>);
++static_assert(std::same_as<decltype(std::declval<Counting&>()++), Counting>);
++static_assert(Counting{3}[4] == 7);
++static_assert(*(Counting{3} + 2) == 5 && *(2 + Counting{3}) == 5 && *(Counting{3} - 2) == 1);
++static_assert(Counting{3} == Counting{3} && Counting{3} != Counting{4});
++static_assert(Counting{3} < Counting{4});
++
++// ---- direct path, bidirectional: the user writes ++ and -- (no +=, no -) ----
++struct Stepper {
++    int v;
++    constexpr int operator*() const { return v; }
++    constexpr Stepper& operator++() { ++v; return *this; }
++    constexpr Stepper& operator--() { --v; return *this; }
++    constexpr bool operator==(Stepper const&) const = default;
++
++    consteval {
++        iterator_interface(^^Stepper, {
++            .iterator_concept = ^^std::bidirectional_iterator_tag,
++            .value_type = ^^int,
++        });
++    }
++};
++template <class T> concept has_subscript = requires(T t) { t[0]; };
++static_assert(!has_subscript<Stepper>);          // only the two postfix forms were injected
++static_assert(std::same_as<decltype(std::declval<Stepper&>()--), Stepper>);
++
++// ---- adaptor path: everything forwards to the member `p` ----
++struct Wrapped {
++    int const* p;
++
++    consteval {
++        iterator_interface(^^Wrapped, {
++            .iterator_concept = ^^std::forward_iterator_tag,
++            .value_type = ^^int,
++            .adaptor = ^^p,
++        });
++    }
++};
++static_assert(std::same_as<decltype(*std::declval<Wrapped const&>()), int const&>);
++
++int main() {
++    Counting c{1};
++    Counting old = c++;
++    if (*old != 1 || *c != 2) __builtin_abort();
++    --c;
++    c -= 1;
++    if (*c != 0) __builtin_abort();
++
++    Stepper s{5};
++    Stepper was = s--;
++    if (*was != 5 || *s != 4) __builtin_abort();
++
++    int data[] = {10, 20, 30};
++    Wrapped w{data};
++    Wrapped first = w++;
++    ++w;
++    if (*first != 10 || *w != 30) __builtin_abort();
++    if (!(first == Wrapped{data}) || first == w) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-exit-literal-testing.C b/gcc/testsuite/g++.dg/token-injection/inject-exit-literal-testing.C
+new file mode 100644
+index 00000000000..56f535abd8f
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-exit-literal-testing.C
+@@ -0,0 +1,91 @@
++// P4380R1 §2.3 — M3 exit: literal testing — tokenize suffixed literals, stringize the calls, queue test statements into main
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// Adapted from the paper (example by Peter Dimov):
++//  - the paper compares `v __uwb` (unsigned _BitInt) against `v ull`.  GCC's
++//    C++ front end has no _BitInt, so the two suffixes here are `ul` and
++//    `ull`, with one overload of popcount per type; the `unsigned long`
++//    overload carries the paper's deliberate bug (32-bit __builtin_popcount on
++//    a 64-bit chunk).  Hence lp64 only.
++//  - std::print to stderr is replaced by counters.
++// As in the paper, the generated tests are expected to FAIL (s_errors != 0):
++// that is what shows they were generated and run.
++// M3 interim: tokenize / stringize are M2; the literals are value tokens of
++// type unsigned long / unsigned long long and the texts are made with str_lit.
++// { dg-do run { target { c++26 && lp64 } } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <ranges>
++#include <cstdint>
++#include <string_view>
++
++constexpr std::uint64_t splitmix64( std::uint64_t z )
++{
++    z ^= z >> 30;
++    z *= 0xbf58476d1ce4e5b9ull;
++    z ^= z >> 27;
++    z *= 0x94d049bb133111ebull;
++    z ^= z >> 31;
++    return z;
++}
++
++static int s_errors;
++static int s_tests;
++static bool s_text_ok = true;
++
++template<class T1, class T2>
++void test( char const* q1, char const* q2, T1 const& t1, T2 const& t2 )
++{
++    ++s_tests;
++    // TODO(api): stringize's exact spacing is shown only by example
++    // ("popcount(6238072747940578789__uwb)"); only prefix and suffix are checked.
++    std::string_view s1 = q1, s2 = q2;
++    if( !s1.starts_with( "popcount" ) || !s1.ends_with( ")" ) ) s_text_ok = false;
++    if( !s2.starts_with( "popcount" ) || s2.find( "ull" ) == s2.npos ) s_text_ok = false;
++    if( !(t1 == t2) )
++    {
++        ++s_errors;
++    }
++}
++
++// deliberately wrong, as popcount<N> is in the paper
++int popcount( unsigned long v )
++{
++    return __builtin_popcount( static_cast<std::uint64_t>( v ) );
++}
++
++int popcount( unsigned long long v )
++{
++    return __builtin_popcountll( v );
++}
++
++int main()
++{
++    constexpr auto fn = ^^{ popcount };
++
++    consteval
++    {
++        for( auto v: std::views::iota( 0, 5 ) | std::views::transform( splitmix64 ) )
++        {
++            // M2: auto t1 = std::meta::tokenize( v, "ul" );
++            auto t1 = ^^{ \(static_cast<unsigned long>( v )) };
++            auto q1 = ^^{ \(fn)(\(t1)) };
++
++            // M2: auto t2 = std::meta::tokenize( v, "ull" );
++            auto t2 = ^^{ \(static_cast<unsigned long long>( v )) };
++            auto q2 = ^^{ \(fn)(\(t2)) };
++
++            // M2: \(stringize(q1)), \(stringize(q2))
++            auto s1 = std::meta::str_lit( "popcount(", v, "ul)" );
++            auto s2 = std::meta::str_lit( "popcount(", v, "ull)" );
++            queue_injection( ^^{ test( \(s1), \(s2), \(q1), \(q2) ); } );
++        }
++    }
++
++    if( s_tests != 5 ) __builtin_abort();      // five statements were injected and ran
++    if( !s_text_ok ) __builtin_abort();
++    if( s_errors == 0 ) __builtin_abort();     // the generated tests catch the bug
++    if( s_errors == 5 ) __builtin_abort();     // splitmix64(0) == 0: that one passes
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-forwarding-members.C b/gcc/testsuite/g++.dg/token-injection/inject-forwarding-members.C
+new file mode 100644
+index 00000000000..49f79e9ac03
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-forwarding-members.C
+@@ -0,0 +1,61 @@
++// P4380R1 §2.1 — build parameter and argument lists piecewise with list_builder, optional `const` token (example from P3294R2 §4.11)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// Uses std::meta::list_builder and std::meta::id from M2.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++consteval auto tokens_for(std::meta::info mem) -> std::meta::info {
++  // M2: std::meta::list_builder params(^^{ , }), args(^^{ , });
++  auto params = ^^{ }, args = ^^{ };
++  int k = 0;
++  for (auto param : parameters_of(mem)) {
++    auto sep = k ? ^^{ , } : ^^{ };
++    auto pN = std::meta::id("p", k++);
++    params = ^^{ \(params) \(sep) \(type_of(param)) \(pN) };
++    args = ^^{ \(args) \(sep) \(pN) };
++  }
++
++  // the trailing const for the member function: one token or none
++  auto quals = is_const(type_of(mem)) ? ^^{ const } : ^^{ };
++
++  auto name = std::meta::id(identifier_of(mem));
++  return ^^{
++    auto \(name)(\(params)) \(quals) -> \(return_type_of(mem))
++    {
++      return impl.\(name)(\(args));
++    }
++  };
++}
++
++struct Impl {
++  int f(char x, double y) { return x + static_cast<int>(y); }
++  void g(int* q) const { *q = 7; }
++};
++
++struct Wrapper {
++  Impl impl;
++  consteval {
++    for (auto mem : members_of(^^Impl, std::meta::access_context::unchecked())) {
++      if (is_function(mem) && !is_special_member_function(mem) && has_identifier(mem))
++        queue_injection(tokens_for(mem));
++    }
++  }
++};
++
++static_assert(std::is_same_v<decltype(&Wrapper::f), int (Wrapper::*)(char, double)>);
++static_assert(std::is_same_v<decltype(&Wrapper::g), void (Wrapper::*)(int*) const>);
++
++int main() {
++  Wrapper w;
++  if (w.f(1, 2.0) != 3) __builtin_abort();
++  int v = 0;
++  const Wrapper cw{};
++  cw.g(&v);
++  if (v != 7) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-getter.C b/gcc/testsuite/g++.dg/token-injection/inject-getter.C
+new file mode 100644
+index 00000000000..6ef414d8036
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-getter.C
+@@ -0,0 +1,32 @@
++// P4380R1 §2 — the make_getter example: queue a member function into a class body (old plan §3.1 example, new spelling)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++consteval auto make_getter(std::string_view name, std::meta::info type)
++    -> std::meta::info {
++  return ^^{
++    auto \(std::meta::id("get_", name))() const -> \(type) const& {
++      return \(std::meta::id("m_", name));
++    }
++  };
++}
++
++struct S {
++  int m_x;
++  consteval { queue_injection(make_getter("x", ^^int)); }
++};
++
++static_assert(std::is_same_v<decltype(&S::get_x), int const& (S::*)() const>);
++
++int main() {
++  S s{42};
++  if (s.get_x() != 42) __builtin_abort();
++  if (&s.get_x() != &s.m_x) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-ill-formed.C b/gcc/testsuite/g++.dg/token-injection/inject-ill-formed.C
+new file mode 100644
+index 00000000000..9bbb788c8b7
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-ill-formed.C
+@@ -0,0 +1,27 @@
++// P4380R1 §2.11 — ill-formed tokens are diagnosed at injection, at the offending token inside the literal, with a pointer back to the injection
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// Writing this is fine; nothing is checked yet.
++constexpr auto bad_decl = ^^{ int x = no_such_name; };  // { dg-error "" }
++constexpr auto incomplete = ^^{ int y };                // { dg-error "" }
++constexpr auto not_a_decl = ^^{ + + };                  // { dg-error "" }
++
++// TODO(diag): assumed shape is an error located on the offending token inside
++// the literal (as the paper's Clang output shows) plus a note "in token
++// sequence injected here" on the queue_injection call (milestone M3:
++// 注入位置诊断链).
++struct A {
++  consteval { queue_injection(bad_decl); }      // { dg-message "injected here" }
++};
++struct B {
++  consteval { queue_injection(incomplete); }    // { dg-message "injected here" }
++};
++struct C {
++  consteval { queue_injection(not_a_decl); }    // { dg-message "injected here" }
++};
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-info-entity-not-keyword.C b/gcc/testsuite/g++.dg/token-injection/inject-info-entity-not-keyword.C
+new file mode 100644
+index 00000000000..3200d48591a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-info-entity-not-keyword.C
+@@ -0,0 +1,30 @@
++// P4380R1 §2 — \(^^int) is the type int, not the keyword `int`; \(^^std::vector<int>) is one token, not the tokens of its spelling
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <vector>
++
++// A type token combines with cv-qualifiers like any type-name...
++consteval { queue_injection(^^{ const \(^^int) ok = 1; }); }
++static_assert(ok == 1);
++
++// ...but not with other simple type specifiers, as the keyword would.
++constexpr auto bad_unsigned = ^^{ unsigned \(^^int) u = 1; };   // { dg-error "" }
++consteval { queue_injection(bad_unsigned); }                    // { dg-message "injected here" }
++
++constexpr auto bad_long = ^^{ long \(^^int) l = 1; };           // { dg-error "" }
++consteval { queue_injection(bad_long); }                        // { dg-message "injected here" }
++
++// One token: nothing can be appended to "the template-argument-list".
++constexpr auto vec = ^^{ \(^^std::vector<int>) };
++// DECISION NEEDED: how artificial tokens compare and count
++// The paper defines == and size() but not for entity tokens.  Assumed: one
++// token, equal to another entity token for the same entity, never equal to
++// written tokens.
++static_assert(vec == ^^{ \(^^std::vector<int>) });
++static_assert(vec != ^^{ std::vector<int> });
++static_assert(^^{ \(^^int) } != ^^{ int });
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-info-entity-positions.C b/gcc/testsuite/g++.dg/token-injection/inject-info-entity-positions.C
+new file mode 100644
+index 00000000000..ceb829e5715
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-info-entity-positions.C
+@@ -0,0 +1,73 @@
++// P4380R1 §2 — a bare \(r) with r a reflection is a token that IS the entity: type-name, template-name, member after `.`, nested-name-specifier head, expression
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// The paper never writes [:\(r):].  Uses shown in the paper: `\(r) (*f)(...)`
++// (§2.1), `object.\(nsdm)` (§2.2), `formatter<\(ty)>` (§2.2), `\(tmpl)<Ts...>`
++// (§2.5), `\(CT)::should_continue` (§3.5).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++template <class T> struct Box { T v; static constexpr int tag = 7; };
++struct P { int x; int y; static constexpr int k = 9; };
++constexpr int forty_two = 42;
++constexpr int twice(int v) { return 2 * v; }
++namespace NS { constexpr int inner = 5; }
++
++consteval {
++  std::meta::info ty = ^^long;
++  std::meta::info tmpl = ^^Box;
++  std::meta::info mem = ^^P::y;
++
++  // type-name, in a decl-specifier-seq, a trailing return type, a template
++  // argument and a parameter
++  queue_injection(^^{ constexpr \(ty) a = 1; });
++  queue_injection(^^{ constexpr auto a2() -> \(ty) { return 2; } });
++  queue_injection(^^{ constexpr Box<\(ty)> a3{3}; });
++  queue_injection(^^{ constexpr int a4(\(ty) const& p) { return static_cast<int>(p); } });
++
++  // template-name followed by a template-argument-list
++  queue_injection(^^{ constexpr \(tmpl)<int> b{2}; });
++
++  // non-static data member after `.` and `->`
++  queue_injection(^^{ constexpr int c = P{3, 4}.\(mem); });
++  queue_injection(^^{ constexpr int c2(P const* p) { return p->\(mem); } });
++
++  // head of a nested-name-specifier (a class type, a specialization)
++  queue_injection(^^{ constexpr int d = \(^^P)::k; });
++  queue_injection(^^{ constexpr int d2 = \(^^Box<char>)::tag; });
++
++  // expression: a variable, a function
++  queue_injection(^^{ constexpr int e = \(^^forty_two) + 1; });
++  queue_injection(^^{ constexpr int e2 = \(^^twice)(4); });
++
++  // TODO(api): a namespace reflection as the head of a nested-name-specifier
++  // is not shown in the paper; assumed to work like a type.
++  queue_injection(^^{ constexpr int f = \(^^NS)::inner; });
++}
++
++static_assert(std::is_same_v<decltype(a), const long> && a == 1);
++static_assert(std::is_same_v<decltype(a2()), long>);
++static_assert(std::is_same_v<decltype(a3), const Box<long>>);
++static_assert(a4(5L) == 5);
++static_assert(std::is_same_v<decltype(b), const Box<int>> && b.v == 2);
++static_assert(c == 4);
++constexpr P pobj{1, 6};
++static_assert(c2(&pobj) == 6);
++static_assert(d == 9 && d2 == 7);
++static_assert(e == 43 && e2 == 8);
++static_assert(f == 5);
++
++// The entity is fixed when the literal is evaluated: names declared at the
++// injection point do not capture it.
++namespace Shadow {
++  struct P { static constexpr int k = -1; };
++  constexpr int forty_two = 0;
++  consteval {
++    queue_injection(^^{ constexpr int g = \(^^::P)::k + \(^^::forty_two); });
++  }
++  static_assert(g == 51);
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-lookup-at-injection.C b/gcc/testsuite/g++.dg/token-injection/inject-lookup-at-injection.C
+new file mode 100644
+index 00000000000..613f58087d0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-lookup-at-injection.C
+@@ -0,0 +1,41 @@
++// P4380R1 §2 — plain tokens are only lexed where written; name lookup happens in the injection context (unhygienic)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++constexpr int value = 1;            // visible where the tokens are written
++
++namespace lib {
++  consteval std::meta::info get_value() {
++    // `value` here is only a token; ::value is not bound.
++    return ^^{ static constexpr int result = value; };
++  }
++  consteval std::meta::info get_bound_value() {
++    // An interpolated reflection IS the entity: no lookup at injection.
++    return ^^{ static constexpr int bound = \(^^::value); };
++  }
++}
++
++struct A {
++  static constexpr int value = 10;  // found instead, at the injection point
++  consteval {
++    queue_injection(lib::get_value());
++    queue_injection(lib::get_bound_value());
++  }
++};
++
++namespace M {
++  constexpr int value = 100;
++  consteval { queue_injection(lib::get_value()); }
++}
++
++consteval { queue_injection(lib::get_value()); }
++
++static_assert(A::result == 10);
++static_assert(A::bound == 1);
++static_assert(M::result == 100);
++static_assert(::result == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-members-of-incomplete.C b/gcc/testsuite/g++.dg/token-injection/inject-members-of-incomplete.C
+new file mode 100644
+index 00000000000..4dfc6e3576d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-members-of-incomplete.C
+@@ -0,0 +1,61 @@
++// P4380R1 §2.4 — members_of on a class that is still being defined observes the members declared so far
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// This is the one extension to existing reflection that §2.4 needs.  Only
++// observation is required.  Friend declarations are not observable (§2.4).
++// TODO(api): C++26 members_of requires a complete class; which other queries
++// (nonstatic_data_members_of, bases_of) are also relaxed is not stated.  Only
++// members_of is used here.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval int count_named(std::meta::info cls) {
++  int n = 0;
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (has_identifier(m)) ++n;
++  return n;
++}
++
++consteval bool declares(std::meta::info cls, std::string_view name) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (has_identifier(m) && identifier_of(m) == name)
++      return true;
++  return false;
++}
++
++struct S {
++  int a;
++  void f();
++  consteval {
++    // a and f are visible; `later` is not; S is incomplete here.
++    queue_injection(^^{ static constexpr int seen_first = \(count_named(^^S)); });
++    queue_injection(^^{ static constexpr bool saw_later_first = \(declares(^^S, "later")); });
++  }
++  int later;
++  friend void hidden(S);
++  consteval {
++    // Members injected by the previous block count as declared.
++    queue_injection(^^{ static constexpr int seen_second = \(count_named(^^S)); });
++    queue_injection(^^{ static constexpr bool saw_later_second = \(declares(^^S, "later")); });
++    queue_injection(^^{ static constexpr bool saw_friend = \(declares(^^S, "hidden")); });
++  }
++};
++
++static_assert(S::seen_first == 2);                 // a, f
++static_assert(!S::saw_later_first);
++static_assert(S::seen_second == 5);                // a, f, seen_first, saw_later_first, later
++static_assert(S::saw_later_second);
++static_assert(!S::saw_friend);
++
++// Generation that depends on what the user wrote: add size() only if absent.
++consteval void default_size(std::meta::info cls) {
++  if (!declares(cls, "size"))
++    queue_injection(^^{ constexpr int size() const { return 0; } });
++}
++struct HasSize { constexpr int size() const { return 3; } consteval { default_size(^^HasSize); } };
++struct NoSize  { consteval { default_size(^^NoSize); } };
++static_assert(HasSize{}.size() == 3 && NoSize{}.size() == 0);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-multi-decl.C b/gcc/testsuite/g++.dg/token-injection/inject-multi-decl.C
+new file mode 100644
+index 00000000000..57269f8ae8e
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-multi-decl.C
+@@ -0,0 +1,41 @@
++// P4380R1 §2.4 — several declarations in one injected sequence
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// §2.4 and §2.10 inject many member declarations with one queue_injection
++// call; there is no one-declaration-per-injection limit.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++struct S {
++  consteval {
++    queue_injection(^^{
++      int a;
++      int b;
++      constexpr int sum() const { return a + b; }
++    });
++  }
++};
++
++constexpr S s{1, 2};
++static_assert(s.sum() == 3);
++static_assert(nonstatic_data_members_of(^^S, std::meta::access_context::unchecked()).size() == 2);
++
++// Built up with += and injected once (§2.4).
++struct T {
++  consteval {
++    auto ts = ^^{ int a; };
++    ts = __builtin_token_concat (ts, ^^{ int b; });
++    ts = __builtin_token_concat (ts, ^^{ friend constexpr bool operator==(T const&, T const&) = default; });
++    queue_injection(ts);
++  }
++};
++static_assert(T{1, 2} == T{1, 2});
++
++// An empty sequence injects nothing.
++struct E {
++  consteval { queue_injection(^^{ }); }
++};
++static_assert(nonstatic_data_members_of(^^E, std::meta::access_context::unchecked()).empty());
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-nested-consteval-block.C b/gcc/testsuite/g++.dg/token-injection/inject-nested-consteval-block.C
+new file mode 100644
+index 00000000000..70691a8b8ed
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-nested-consteval-block.C
+@@ -0,0 +1,23 @@
++// P4380R1 §4.1 — injected tokens that themselves contain a consteval block which queues more
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: nested injection order and re-entrancy
++// The paper is silent.  Assumed: the inner block is evaluated when the parser
++// reaches it inside the injected tokens, and its own queue is drained right
++// after it, before the rest of the outer injected tokens.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++struct S {
++  consteval {
++    queue_injection(^^{
++      static constexpr int a = 1;
++      consteval { queue_injection(^^{ static constexpr int b = a + 1; }); }
++      static constexpr int c = b + 1;
++    });
++  }
++};
++static_assert(S::c == 3);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-never-injected-ok.C b/gcc/testsuite/g++.dg/token-injection/inject-never-injected-ok.C
+new file mode 100644
+index 00000000000..e3f3b48f482
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-never-injected-ok.C
+@@ -0,0 +1,19 @@
++// P4380R1 §2 — a token sequence that is never injected is never parsed or checked
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval void maybe(bool b, std::meta::info good, std::meta::info bad) {
++  queue_injection(b ? good : bad);
++}
++
++struct S {
++  consteval {
++    maybe(true, ^^{ int ok; }, ^^{ this is not C++ at all ( });
++  }
++};
++static_assert(sizeof(S) == sizeof(int));
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-no-repreprocess.C b/gcc/testsuite/g++.dg/token-injection/inject-no-repreprocess.C
+new file mode 100644
+index 00000000000..9ae90fce59c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-no-repreprocess.C
+@@ -0,0 +1,28 @@
++// P4380R1 §2 — token sequences operate after preprocessing: a macro name captured alone is just an identifier at injection
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++#define PLUS_ONE(x) ((x) + 1)
++
++// Expanded when written: fine.
++consteval { queue_injection(^^{ constexpr int a = PLUS_ONE(1); }); }
++static_assert(a == 2);
++
++// Not followed by `(`, so the function-like macro is not invoked here; the
++// identifier token is captured.
++// TODO(diag): the undeclared-name error is expected at this token (§2.11), once
++// per injection below.
++constexpr auto name_only = ^^{ PLUS_ONE };   // { dg-error "" }
++constexpr auto call = ^^{ constexpr int b = \(name_only) (1); };
++
++// `PLUS_ONE` is looked up as an ordinary (undeclared) name here.
++consteval { queue_injection(call); }   // { dg-message "injected here" }
++
++// The same through the + operator.
++constexpr auto call2 = __builtin_token_concat (__builtin_token_concat (^^{ constexpr int c = }, name_only), ^^{ (1); });
++consteval { queue_injection(call2); }  // { dg-message "injected here" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-partial-pieces.C b/gcc/testsuite/g++.dg/token-injection/inject-partial-pieces.C
+new file mode 100644
+index 00000000000..89acdb17f61
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-partial-pieces.C
+@@ -0,0 +1,39 @@
++// P4380R1 §2 — sequences that are unbalanced in ( ) on their own can be completed later and then injected
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// Only braces must balance inside a literal; parentheses and brackets need not.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++constexpr int sum(auto... v) { return (0 + ... + v); }
++
++consteval std::meta::info call_sum(int n) {
++  auto tok = ^^{
++    // NB: no close paren yet
++    constexpr int total = ::sum(0
++  };
++  for (int i = 1; i <= n; ++i) {
++    tok = __builtin_token_concat (tok, ^^{ , \(i) });
++  }
++  // now the close paren
++  tok = __builtin_token_concat (tok, ^^{ ); });
++  return tok;
++}
++
++consteval { queue_injection(call_sum(4)); }
++static_assert(total == 10);
++
++// A mem-initializer-list built piecewise.
++struct P {
++  int a, b;
++  consteval {
++    // M2: std::meta::list_builder(^^{ , })
++    auto inits = ^^{ a(1) };
++    inits = __builtin_token_concat (inits, ^^{ , b(2) });
++    queue_injection(^^{ constexpr P() : \(inits) { } });
++  }
++};
++static_assert(P().a == 1 && P().b == 2);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment-context.C b/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment-context.C
+new file mode 100644
+index 00000000000..b725fc6394b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment-context.C
+@@ -0,0 +1,39 @@
++// P4380R1 §4.1 — postfix increment; the target class is obtained from the injection context (example from P3294R2 §4.7)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// P4380R1 gives no way for a plain consteval block to ask for its injection
++// context (hooks get the entity as an argument, macros have
++// macro_expansion_context()).
++// TODO(api): the closest C++26 spelling is believed to be
++// access_context::current().scope() evaluated as a default argument (so that it
++// is evaluated in the caller's consteval block, whose scope is the class).
++// Verify against GCC's <meta> that the scope of a class-scope consteval block
++// is reported as the class.
++consteval auto postfix_increment(
++    std::meta::info T = std::meta::access_context::current().scope()) -> void {
++  queue_injection(^^{
++    auto operator++(int) -> \(T) {
++      auto tmp = *this;
++      ++*this;
++      return tmp;
++    }
++  });
++}
++
++struct C {
++  int i;
++  auto operator++() -> C& { ++i; return *this; }
++  consteval { postfix_increment(); }
++};
++
++int main() {
++  C c{1};
++  C old = c++;
++  if (old.i != 1 || c.i != 2) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment.C b/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment.C
+new file mode 100644
+index 00000000000..ded1eee9ce9
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-postfix-increment.C
+@@ -0,0 +1,37 @@
++// P4380R1 §2.4 — postfix increment generated from the existing prefix increment
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// This is one line of the §2.4 iterator_interface (exit-iterator-interface.C)
++// on its own; the class is passed in explicitly.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++#include <utility>
++
++consteval auto postfix_increment(std::meta::info cls) -> void {
++  queue_injection(^^{
++    constexpr auto operator++(int) -> \(cls) { auto tmp = *this; ++*this; return tmp; }
++  });
++}
++
++struct C {
++  int i;
++
++  constexpr auto operator++() -> C& {
++    ++i;
++    return *this;
++  }
++
++  consteval { postfix_increment(^^C); }
++};
++
++static_assert(std::is_same_v<decltype(std::declval<C&>()++), C>);
++
++int main() {
++  C c{1};
++  C old = c++;
++  if (old.i != 1 || c.i != 2) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-property-nontemplate.C b/gcc/testsuite/g++.dg/token-injection/inject-property-nontemplate.C
+new file mode 100644
+index 00000000000..be9d7502f98
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-property-nontemplate.C
+@@ -0,0 +1,50 @@
++// P4380R1 §2 — the property example: member, getter and setter queued separately (example from P3294R2 §4.7)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string>
++#include <string_view>
++#include <type_traits>
++
++consteval auto property(std::meta::info type, std::string_view name) -> void {
++  auto member = std::meta::id("m_", name);
++
++  queue_injection(^^{ \(type) \(member); });
++
++  queue_injection(^^{
++    auto \(std::meta::id("get_", name))() -> \(type) const& {
++      return \(member);
++    }
++  });
++
++  queue_injection(^^{
++    auto \(std::meta::id("set_", name))(\(type) const& x) -> void {
++      \(member) = x;
++    }
++  });
++}
++
++struct Book {
++  consteval {
++    property(^^std::string, "title");
++    property(^^std::string, "author");
++  }
++};
++
++static_assert(std::is_same_v<decltype(Book::m_title), std::string>);
++static_assert(std::is_same_v<decltype(&Book::get_author), std::string const& (Book::*)()>);
++static_assert(std::is_same_v<decltype(&Book::set_title), void (Book::*)(std::string const&)>);
++static_assert(nonstatic_data_members_of(^^Book, std::meta::access_context::unchecked()).size() == 2);
++
++int main() {
++  Book b;
++  b.set_title("Elements");
++  b.set_author("Euclid");
++  if (b.get_title() != "Elements") __builtin_abort();
++  if (b.get_author() != "Euclid") __builtin_abort();
++  if (b.m_author != "Euclid") __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope-statements.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope-statements.C
+new file mode 100644
+index 00000000000..170420d6753
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope-statements.C
+@@ -0,0 +1,36 @@
++// P4380R1 §2.3 — injecting non-declaration statements into a function body
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// §2.3 queues expression statements (`test(...);`) from a consteval block
++// inside main: at block scope any statement may be injected.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++int f() {
++  int n = 0;
++  consteval {
++    queue_injection(^^{ n += 1; });
++    queue_injection(^^{ for (int i = 0; i < 3; ++i) n += 10; });
++    queue_injection(^^{ if (n == 31) { n = 42; } });
++  }
++  return n;
++}
++
++// As in §2.3: one statement queued per loop iteration.
++int g() {
++  int n = 0;
++  consteval {
++    for (int i = 1; i <= 4; ++i) {
++      queue_injection(^^{ n += \(i); });
++    }
++  }
++  return n;
++}
++
++int main() {
++  if (f() != 42) __builtin_abort();
++  if (g() != 10) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope.C
+new file mode 100644
+index 00000000000..29d4de82438
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-block-scope.C
+@@ -0,0 +1,26 @@
++// P4380R1 §2.3 — queue_injection from a block-scope consteval block injects into the function body
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++int f(int a) {
++  int total = a;
++  consteval {
++    queue_injection(^^{ int local = 10; });
++    queue_injection(^^{ static_assert(sizeof(local) == sizeof(int)); });
++  }
++  total += local;          // the injected declaration is in scope after the block
++  {
++    consteval { queue_injection(^^{ int local = 100; }); }   // shadows, in the inner block
++    total += local;
++  }
++  return total + local;
++}
++
++int main() {
++  if (f(1) != 121) __builtin_abort();
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-end-of-block.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-end-of-block.C
+new file mode 100644
+index 00000000000..a696acdf745
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-end-of-block.C
+@@ -0,0 +1,45 @@
++// P4380R1 §4.1 — queued tokens are injected when the consteval block finishes, not at the call, and they land where the block stands
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: when queued injections take effect
++// The paper names the function "queue_injection ... into the current context"
++// and never says when the queue is flushed (P3294R2 said "end of the current
++// constant evaluation").  Assumed: when the enclosing consteval block finishes.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval int count_variables(std::meta::info ns) {
++  int n = 0;
++  for (auto m : members_of(ns, std::meta::access_context::unchecked()))
++    if (is_variable(m)) ++n;
++  return n;
++}
++
++namespace N {
++  constexpr int before = 1;
++  consteval {
++    queue_injection(^^{ constexpr int injected = before + 1; });
++    // Nothing has been injected yet.
++    if (count_variables(^^N) != 1)
++      throw "injection happened too early";
++  }
++  consteval {
++    // The previous block is finished, so its injection is visible here.
++    if (count_variables(^^N) != 2)
++      throw "injection did not happen at the end of the previous block";
++  }
++  constexpr int after = injected + 1;
++}
++static_assert(N::after == 3);
++
++// In a class, the injected member sits between its neighbours.
++struct S {
++  int before;
++  consteval { queue_injection(^^{ int injected; }); }
++  int after;
++};
++constexpr S s{1, 2, 3};
++static_assert(s.before == 1 && s.injected == 2 && s.after == 3);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-namespace-scope.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-namespace-scope.C
+new file mode 100644
+index 00000000000..13631213370
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-namespace-scope.C
+@@ -0,0 +1,30 @@
++// P4380R1 §4.1 — queue_injection(ts) from a namespace-scope consteval block injects at namespace scope
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval auto decl(std::meta::info r, int val, std::string_view name) {
++  return ^^{ constexpr \(r) \(std::meta::id(name)) = \(val); };
++}
++
++consteval {
++  queue_injection(decl(^^int, 42, "x"));
++}
++static_assert(x == 42);
++static_assert(^^x == ^^::x);
++
++namespace N {
++  consteval {
++    queue_injection(decl(^^long, 7, "y"));
++    queue_injection(^^{ constexpr int twice(int v) { return 2 * v; } });
++  }
++  static_assert(y == 7);
++}
++static_assert(N::y == 7);
++static_assert(N::twice(N::y) == 14);
++static_assert(parent_of(^^N::y) == ^^N);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-non-sequence.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-non-sequence.C
+new file mode 100644
+index 00000000000..1250d1e6dab
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-non-sequence.C
+@@ -0,0 +1,34 @@
++// P4380R1 §4.1 — queue_injection takes a std::meta::info; reflections and strings are not accepted
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// token_sequence is a type distinct from std::meta::info (§4) with no
++// conversion from it, so these fail in overload resolution.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++struct S {
++  consteval {
++    queue_injection(^^int);                 // { dg-error "" }
++  }
++  consteval {
++    queue_injection(std::meta::info{});     // { dg-error "" }
++  }
++  consteval {
++    queue_injection("int x;");              // { dg-error "" }
++  }
++};
++
++// Anything convertible to token_sequence is fine: a list_builder (§2.1
++// `queue_injection(forwarders)`).
++struct T {
++  consteval {
++    auto lb = ^^{ };   // M2: std::meta::list_builder()
++    lb = __builtin_token_concat (lb, ^^{ int a; });
++    lb = __builtin_token_concat (lb, ^^{ int b; });
++    queue_injection(lb);
++  }
++};
++static_assert(sizeof(T) == 2 * sizeof(int));
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-not-visible-in-block.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-not-visible-in-block.C
+new file mode 100644
+index 00000000000..ca7771433b4
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-not-visible-in-block.C
+@@ -0,0 +1,17 @@
++// P4380R1 §4.1 — a name declared by queued tokens cannot be used later in the same consteval block
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: when queued injections take effect
++// The block's body is parsed in full before it is evaluated, so this holds
++// under any flush time the project could pick; the test records that queued
++// tokens are never visible to the code that queues them.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval {
++  queue_injection(^^{ constexpr int injected_value = 1; });
++  int copy = injected_value;   // { dg-error "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
+new file mode 100644
+index 00000000000..1de55f55c93
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-from-class.C
+@@ -0,0 +1,39 @@
++// P4380R1 §4.1 — queue_injection(ns, ts) called from a consteval block inside a class or function body
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: namespace injection while a class or function body is open
++// The paper calls the two-argument overload from annotation hooks only
++// (on_complete: the class is complete; on_template_defined), never from a
++// consteval block in the middle of a class.  Assumed: allowed; when the block
++// finishes, the parser suspends the class (or function) body, injects into
++// the namespace, and resumes.  Both overloads share one queue, flushed in
++// queue order.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++
++struct S {
++  int before;
++  consteval {
++    queue_injection(^^N, ^^{ struct Helper { int v; }; });
++    queue_injection(^^{ N::Helper helper; });     // queued after it, so Helper exists
++  }
++  int after;
++};
++static_assert(sizeof(S) == 3 * sizeof(int));
++static_assert(parent_of(^^N::Helper) == ^^N);
++
++int f() {
++  consteval {
++    queue_injection(^^N, ^^{ constexpr int from_function = 7; });
++    queue_injection(^^{ int local = N::from_function; });
++  }
++  return local;
++}
++
++// From a class template (the block runs at instantiation, §2.1): milestone
++// M6; see inject-template-sorry.C.
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-neg.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-neg.C
+new file mode 100644
+index 00000000000..06ceb0bcdd6
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-neg.C
+@@ -0,0 +1,31 @@
++// P4380R1 §4.1 — queue_injection(target_ns, ts): the first argument must reflect a namespace, the second is a token sequence
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++struct S {};
++template <class T> struct T1 {};
++
++// TODO(diag): assumed an uncaught std::meta::exception from the call (as other
++// <meta> functions report a bad argument), reported at the consteval block.
++consteval { queue_injection(^^S, ^^{ int x; }); }          // { dg-error "" }
++consteval { queue_injection(^^int, ^^{ int x; }); }        // { dg-error "" }
++consteval { queue_injection(^^T1, ^^{ int x; }); }         // { dg-error "" }
++consteval { queue_injection(std::meta::info{}, ^^{ int x; }); }   // { dg-error "" }
++
++// Type errors: no overload takes these.
++consteval { queue_injection(^^{ }, ^^{ int x; }); }        // { dg-error "" }
++consteval { queue_injection(^^N, ^^int); }                 // { dg-error "" }
++
++// Ill-formed tokens are diagnosed at injection.
++constexpr auto bad = ^^{ int y = ; };                       // { dg-error "" }
++consteval { queue_injection(^^N, bad); }                    // { dg-message "injected here" }
++
++// Namespace-scope injection takes declarations only.
++constexpr auto stmt = ^^{ 1 + 2; };                         // { dg-error "" }
++consteval { queue_injection(^^N, stmt); }                   // { dg-message "injected here" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-outside-block.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-outside-block.C
+new file mode 100644
+index 00000000000..21d2162b4ce
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-outside-block.C
+@@ -0,0 +1,29 @@
++// P4380R1 §4.1 — queue_injection(ns, ts) from a constant evaluation that is not a consteval block
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: queue_injection outside a consteval block (and outside a hook)
++// The paper does not restrict where either overload may be called.  The
++// namespace overload does not need a "current context", so it could be allowed
++// anywhere; but it is queued, and the project flushes the queue at the end of
++// a consteval block (or hook call).  Assumed: same rule as the one-argument
++// overload, i.e. an error (see queue-outside-consteval-block.C).  This also
++// matches P2996's rule for side-effecting metafunctions (define_aggregate).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++
++consteval int inject_one() {
++  queue_injection(^^N, ^^{ constexpr int from_initializer = 1; });   // { dg-error ".queue_injection. not evaluated from .consteval. block" }
++  return 0;
++}
++
++constexpr int trigger = inject_one();        // error reported at the call above
++static_assert(inject_one() == 0);            // { dg-error "" }
++
++// From a consteval block the same helper is fine.
++consteval { inject_one(); }
++static_assert(N::from_initializer == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-paper-example.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-paper-example.C
+new file mode 100644
+index 00000000000..b8d9999532d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-paper-example.C
+@@ -0,0 +1,37 @@
++// P4380R1 §4.1 — introductory example using both queue_injection overloads (example from P3294R2 §4.4)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: relative order of the two queue_injection overloads
++// P3294R2 queued the static_assert first and then called the immediate
++// namespace_inject, so the assert saw N::x.  With both calls queued that
++// order would inject the assert before the declaration.  Assumed: one queue,
++// flushed in queue order; the example is restated with the declaration
++// queued first.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval auto f(std::meta::info r, int val, std::string_view name) {
++  return ^^{ constexpr \(r) \(std::meta::id(name)) = \(val); };
++}
++
++constexpr auto r = f(^^int, 42, "x");
++
++namespace N {}
++
++consteval {
++  // this declaration will be injected into ::N when the block finishes
++  queue_injection(^^N, r);
++
++  // this static assertion is injected after it, into the global namespace
++  queue_injection(^^{ static_assert(N::x == 42); });
++}
++
++static_assert(parent_of(^^N::x) == ^^N);
++
++int main() {
++  return N::x != 42;
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-targets.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-targets.C
+new file mode 100644
+index 00000000000..8fb2b9ac714
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-targets.C
+@@ -0,0 +1,74 @@
++// P4380R1 §4.1 — queue_injection(ns, ts) targets: global, nested, alias, enclosing namespace, parent_of(entity); lookup is done from the target
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace A { namespace B {} }
++namespace AB = A::B;
++
++consteval {
++  queue_injection(^^::, ^^{ constexpr int at_global = 1; });
++  queue_injection(^^A::B, ^^{ constexpr int nested = 2; });
++  // TODO(api): assumed a namespace alias is accepted and resolved (the paper
++  // is silent on aliases, inline and anonymous namespaces).
++  queue_injection(^^AB, ^^{ constexpr int via_alias = 3; });
++}
++static_assert(::at_global == 1 && A::B::nested == 2 && A::B::via_alias == 3);
++
++// Lookup inside the injected tokens is done as if written in the target
++// namespace, not where the consteval block stands.  §2.2 and §2.5 rely on
++// this: unqualified `formatter` and `integral_constant` in a ^^std injection.
++constexpr int where = 0;
++namespace A { constexpr int where = 1; }
++namespace Other {
++  constexpr int where = 2;
++  consteval { queue_injection(^^A, ^^{ constexpr int seen = where; }); }
++}
++static_assert(A::seen == 1);
++
++// Injecting into an enclosing namespace of the block.
++namespace Outer {
++  namespace Inner {
++    consteval { queue_injection(^^Outer, ^^{ constexpr int from_inner = 5; }); }
++  }
++  static_assert(from_inner == 5);
++}
++
++// §2.5: the target computed with parent_of(entity); the entity itself is
++// carried into the tokens as \(r).
++namespace lib {
++  template <class T> struct wide { T hi, lo; };
++  struct plain { int v; };
++}
++consteval void add_helpers(std::meta::info tmpl, std::meta::info cls) {
++  queue_injection(parent_of(tmpl), ^^{
++    template <class T>
++    constexpr T sum(\(tmpl)<T> const& w) { return w.hi + w.lo; }
++  });
++  queue_injection(parent_of(cls), ^^{
++    constexpr int value_of(\(cls) const& p) { return p.v; }
++  });
++}
++consteval { add_helpers(^^lib::wide, ^^lib::plain); }
++static_assert(parent_of(^^lib::value_of) == ^^lib);
++static_assert(sum(lib::wide<int>{1, 2}) == 3);          // found by ADL in lib
++static_assert(value_of(lib::plain{4}) == 4);
++
++// A library-like namespace opened earlier and closed: `^^std`-style target
++// with unqualified use of its own names (§2.2).
++namespace mystd {
++  template <class T> struct formatter;
++  template <class T, T v> struct integral_constant { static constexpr T value = v; };
++}
++struct Config { int amount; };
++consteval {
++  queue_injection(^^mystd, ^^{
++    template <>
++    struct formatter<\(^^Config)> : integral_constant<int, 1> { };
++  });
++}
++static_assert(mystd::formatter<Config>::value == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-timing.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-timing.C
+new file mode 100644
+index 00000000000..20d612cb8b2
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-ns-timing.C
+@@ -0,0 +1,49 @@
++// P4380R1 §4.1 — queue_injection(ns, ts) is queued, not immediate: nothing is injected until the consteval block finishes
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: when queued injections take effect, and the relative order of the two overloads
++// P3294R2's namespace_inject was immediate; P4380R1 replaces it with an
++// overload of queue_injection and says nothing about timing.  Assumed: both
++// overloads append to one queue, which is flushed in queue order when the
++// enclosing consteval block finishes.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++
++consteval int count_variables(std::meta::info ns) {
++  int n = 0;
++  for (auto m : members_of(ns, std::meta::access_context::unchecked()))
++    if (is_variable(m)) ++n;
++  return n;
++}
++
++consteval {
++  if (count_variables(^^N) != 0) throw "unexpected member";
++  queue_injection(^^N, ^^{ constexpr int a = 1; });
++  if (count_variables(^^N) != 0) throw "injected before the block finished";
++  // A later entry of the queue sees the earlier one once both are injected.
++  queue_injection(^^N, ^^{ constexpr int b = a + 1; });
++  for (int i = 0; i < 3; ++i)
++    queue_injection(^^N, ^^{ constexpr int \(std::meta::id("v", i)) = b + \(i); });
++  if (count_variables(^^N) != 0) throw "injected before the block finished";
++}
++
++consteval {
++  if (count_variables(^^N) != 5) throw "not injected at the end of the previous block";
++}
++
++static_assert(N::a == 1 && N::b == 2 && N::v0 == 2 && N::v2 == 4);
++
++// The two overloads interleave in queue order: each entry needs the one before.
++namespace M {}
++consteval {
++  queue_injection(^^{ constexpr int g0 = 1; });              // current context: ::
++  queue_injection(^^M, ^^{ constexpr int m1 = ::g0 + 1; });
++  queue_injection(^^{ constexpr int g2 = M::m1 + 1; });
++  queue_injection(^^M, ^^{ constexpr int m3 = ::g2 + 1; });
++}
++static_assert(M::m3 == 4);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-order.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-order.C
+new file mode 100644
+index 00000000000..0bb3a10b7f3
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-order.C
+@@ -0,0 +1,31 @@
++// P4380R1 §4.1 — queued sequences are injected in the order they were queued
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// The paper relies on this (§2.8 queues a handler member, then the override
++// that uses it) without stating it.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++struct S {
++  consteval {
++    // Each declaration depends on the previous one being visible already.
++    queue_injection(^^{ static constexpr int a = 1; });
++    queue_injection(^^{ static constexpr int b = a + 1; });
++    queue_injection(^^{ static constexpr int c = b + 1; });
++    for (int i = 0; i < 3; ++i)
++      queue_injection(^^{ int \(std::meta::id("m", i)); });
++  }
++};
++
++static_assert(S::c == 3);
++
++consteval auto member(int i) {
++  return nonstatic_data_members_of(^^S, std::meta::access_context::unchecked())[i];
++}
++static_assert(nonstatic_data_members_of(^^S, std::meta::access_context::unchecked()).size() == 3);
++static_assert(identifier_of(member(0)) == "m0");
++static_assert(identifier_of(member(1)) == "m1");
++static_assert(identifier_of(member(2)) == "m2");
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-outside-consteval-block.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-outside-consteval-block.C
+new file mode 100644
+index 00000000000..ac4b69da604
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-outside-consteval-block.C
+@@ -0,0 +1,22 @@
++// P4380R1 §4.1 — queue_injection with no enclosing consteval block
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: queue_injection outside a consteval block (and outside a hook)
++// "Into the current context" is all the paper says.  The paper calls it from
++// consteval blocks and from annotation hooks only.  The project ties the
++// queue to a consteval block (or a hook call), so any other constant
++// evaluation has nowhere to inject.  Assumed: error.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++consteval int queue_it() {
++  queue_injection(^^{ int from_initializer; });   // { dg-error ".queue_injection. not evaluated from .consteval. block" }
++  return 0;
++}
++
++constexpr int a = queue_it();                 // error reported at the call above
++static_assert(queue_it() == 0);               // { dg-error "" }
++int arr[queue_it() + 1];                      // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-queue-per-block.C b/gcc/testsuite/g++.dg/token-injection/inject-queue-per-block.C
+new file mode 100644
+index 00000000000..956c4ccbf1b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-queue-per-block.C
+@@ -0,0 +1,36 @@
++// P4380R1 §4.1 — the queue belongs to one consteval block's evaluation; each block injects into its own context
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// DECISION NEEDED: when queued injections take effect
++// "The current context" is assumed to be the scope in which the consteval
++// block that is being evaluated stands, and the queue is flushed per block.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval void add(std::string_view name) {
++  queue_injection(^^{ static constexpr int \(std::meta::id(name)) = 1; });
++}
++
++struct A {
++  consteval { add("in_a"); }
++  struct Inner {
++    consteval { add("in_inner"); }
++  };
++  consteval { add("in_a_too"); }
++};
++consteval { add("at_global"); }
++
++static_assert(A::in_a + A::in_a_too + A::Inner::in_inner + ::at_global == 4);
++static_assert(parent_of(^^A::Inner::in_inner) == ^^A::Inner);
++static_assert(parent_of(^^A::in_a_too) == ^^A);
++
++// A block that queues nothing injects nothing.
++struct B {
++  consteval { }
++  consteval { auto unused = ^^{ int x; }; }
++};
++static_assert(nonstatic_data_members_of(^^B, std::meta::access_context::unchecked()).empty());
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-simple-example-queue-only.C b/gcc/testsuite/g++.dg/token-injection/inject-simple-example-queue-only.C
+new file mode 100644
+index 00000000000..e2d8ee2b194
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-simple-example-queue-only.C
+@@ -0,0 +1,28 @@
++// P4380R1 §4.1 — introductory example with the one-argument queue_injection only (example from P3294R2 §4.4)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// (the two-overload form is queue-ns-paper-example.C)
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++consteval auto f(std::meta::info r, int val, std::string_view name) {
++  return ^^{ constexpr \(r) \(std::meta::id(name)) = \(val); };
++}
++
++constexpr auto r = f(^^int, 42, "x");
++
++namespace N {
++  consteval {
++    queue_injection(r);
++    // injected after the declaration above (queue order)
++    queue_injection(^^{ static_assert(N::x == 42); });
++  }
++}
++
++int main() {
++  return N::x != 42;
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-specialization.C b/gcc/testsuite/g++.dg/token-injection/inject-specialization.C
+new file mode 100644
+index 00000000000..feea0b6e81c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-specialization.C
+@@ -0,0 +1,85 @@
++// P4380R1 §2.2 — explicit and partial specializations of a template injected into its namespace with queue_injection(ns, ts)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// §2.2 injects `template <> struct formatter<\(ty)>` into ^^std from
++// on_complete, §2.5 injects partial specializations of tuple_size /
++// tuple_element from on_template_defined.  Here the same shapes come from a
++// plain consteval block and target a user namespace (hooks are M9).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <cstddef>
++#include <meta>
++#include <type_traits>
++
++namespace lib {
++  template <class T> struct traits { static constexpr int kind = 0; };
++  template <class T> struct size_of_tuple;                       // like std::tuple_size
++  template <std::size_t I, class T> struct element_of_tuple;     // like std::tuple_element
++  template <class T, T v> struct constant { static constexpr T value = v; };
++}
++
++struct Config { int amount; };
++
++template <class T>
++struct wide_result {
++  T hi;
++  T lo;
++  static constexpr std::meta::info tuple_elements[] = {^^hi, ^^lo};
++};
++
++// Explicit specialization for a complete class, as on_complete would do.
++consteval void specialize_traits(std::meta::info ty, int kind) {
++  queue_injection(^^lib, ^^{
++    template <>
++    struct traits<\(ty)> {
++      static constexpr int kind = \(kind);
++      using self = \(ty);
++    };
++  });
++}
++
++// Partial specializations for every specialization of a class template, as
++// on_template_defined does in §2.5 (with the paper's `class... Ts` catch-all).
++consteval void inject_bindings(std::meta::info tmpl) {
++  queue_injection(^^lib, ^^{
++    template <class... Ts>
++    struct size_of_tuple<\(tmpl)<Ts...>>
++        : constant<std::size_t, std::size(\(tmpl)<Ts...>::tuple_elements)>
++    { };
++
++    template <std::size_t I, class... Ts>
++    struct element_of_tuple<I, \(tmpl)<Ts...>> {
++      using type = [: type_of(\(tmpl)<Ts...>::tuple_elements[I]) :];
++    };
++  });
++}
++
++consteval {
++  specialize_traits(^^Config, 1);
++  specialize_traits(^^int, 2);
++  inject_bindings(^^wide_result);
++}
++
++static_assert(lib::traits<Config>::kind == 1);
++static_assert(std::is_same_v<lib::traits<Config>::self, Config>);
++static_assert(lib::traits<int>::kind == 2);
++static_assert(lib::traits<long>::kind == 0);                    // primary untouched
++
++static_assert(lib::size_of_tuple<wide_result<long>>::value == 2);
++static_assert(std::is_same_v<lib::element_of_tuple<1, wide_result<long>>::type, long>);
++
++// Specializing after the specialization was already instantiated is the
++// usual error, reported in the injected tokens.
++static_assert(lib::traits<char>::kind == 0);
++constexpr auto too_late = ^^{ template <> struct traits<char> { }; };   // { dg-error "" }
++consteval { queue_injection(^^lib, too_late); }                         // { dg-message "injected here" }
++
++// With the one-argument overload from inside the namespace.
++namespace lib {
++  consteval {
++    queue_injection(^^{ template <> struct traits<\(^^double)> { static constexpr int kind = 3; }; });
++  }
++}
++static_assert(lib::traits<double>::kind == 3);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-string-no-concat.C b/gcc/testsuite/g++.dg/token-injection/inject-string-no-concat.C
+new file mode 100644
+index 00000000000..e49ca7c0e10
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-string-no-concat.C
+@@ -0,0 +1,24 @@
++// P4380R1 §2 — two string-literal tokens joined by interpolation or + are not concatenated at injection (translation phase 6 is over)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// Concatenated before capture: one token, injects fine.
++consteval { queue_injection(^^{ constexpr const char* ok = "abc" "def"; }); }
++static_assert(ok[3] == 'd');
++
++constexpr auto abc = ^^{ "abc" };
++constexpr auto def = ^^{ "def" };
++constexpr auto two = ^^{ constexpr const char* bad = \(abc) \(def); };  // { dg-error "" "M1: adjacent string tokens are joined when parsed" { xfail *-*-* } }
++
++consteval { queue_injection(two); }   // { dg-message "injected here" "" { xfail *-*-* } }
++
++// str_lit is the way to build one string literal from pieces (§2.2).
++consteval {
++  queue_injection(^^{ constexpr const char* joined = \(std::meta::str_lit("abc", "def")); });
++}
++static_assert(joined[3] == 'd');
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C b/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C
+new file mode 100644
+index 00000000000..54cd3ddea28
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-template-sorry.C
+@@ -0,0 +1,41 @@
++// P4380R1 §2.1 — a consteval block in a template queues at instantiation: not implemented before milestone M6
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N {}
++
++template <int I>
++struct T {
++  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
++    queue_injection(^^N, ^^{ constexpr int \(std::meta::id("inst", I)) = \(I); });
++  }
++};
++T<1> t1;
++
++template <class U>
++struct M {
++  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
++    queue_injection(^^{ int member; });
++  }
++};
++M<int> m;
++
++template <class U>
++int f() {
++  consteval {		// { dg-message "sorry, unimplemented: token injection from a 'consteval' block in a template" }
++    queue_injection(^^{ int local = 1; });
++  }
++  return 0;
++}
++int i = f<int>();
++
++// A template that is never instantiated queues nothing.
++template <class U>
++struct Unused {
++  consteval { queue_injection(^^{ this is never parsed }); }
++};
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-tuple-nontemplate.C b/gcc/testsuite/g++.dg/token-injection/inject-tuple-nontemplate.C
+new file mode 100644
+index 00000000000..adc2d5b8ffa
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-tuple-nontemplate.C
+@@ -0,0 +1,33 @@
++// P4380R1 §2 — the Tuple storage example, without the template (example from P3294R2 §4.7)
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <cstddef>
++#include <meta>
++#include <type_traits>
++
++struct Empty {};
++
++struct Tuple3 {
++  consteval {
++    std::meta::info types[] = {^^int, ^^Empty, ^^double};
++    for (std::size_t i = 0; i != 3; ++i) {
++      queue_injection(^^{ [[no_unique_address]] \(types[i]) \(std::meta::id("_", i)); });
++    }
++  }
++};
++
++static_assert(std::is_same_v<decltype(Tuple3::_0), int>);
++static_assert(std::is_same_v<decltype(Tuple3::_1), Empty>);
++static_assert(std::is_same_v<decltype(Tuple3::_2), double>);
++static_assert(std::is_aggregate_v<Tuple3>);
++static_assert(nonstatic_data_members_of(^^Tuple3, std::meta::access_context::unchecked()).size() == 3);
++
++struct Plain { int a; double c; };
++static_assert(sizeof(Tuple3) == sizeof(Plain));   // [[no_unique_address]] took effect
++
++constexpr Tuple3 t{1, {}, 2.5};
++static_assert(t._0 == 1 && t._2 == 2.5);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-value-roundtrip.C b/gcc/testsuite/g++.dg/token-injection/inject-value-roundtrip.C
+new file mode 100644
+index 00000000000..1dc66d9f25a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/inject-value-roundtrip.C
+@@ -0,0 +1,52 @@
++// P4380R1 §2 — values interpolated with \(e) come back with the same type and value after injection
++// M3 interim: token sequences have type std::meta::info and are joined with
++// __builtin_token_concat until the M2 library (token_sequence, +=, list_builder,
++// tokenize, stringize) is merged.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++// DECISION NEEDED: type and value category of a value token
++// The paper says only "a token whose meaning is the value of e (not an integer
++// literal)".  Assumed: a prvalue of the (cv-unqualified) type of e.
++consteval {
++  queue_injection(^^{ constexpr auto i = \(42); });
++  queue_injection(^^{ constexpr auto neg = \(-7); });
++  queue_injection(^^{ constexpr auto big = \(0xFFFF'FFFF'FFFFull); });
++  queue_injection(^^{ constexpr auto b = \(true); });
++  queue_injection(^^{ constexpr auto c = \('x'); });
++  queue_injection(^^{ constexpr auto sum = 1 + \(2) * 3; });
++}
++static_assert(i == 42 && std::is_same_v<decltype(i), const int>);
++static_assert(neg == -7);
++static_assert(big == 0xFFFF'FFFF'FFFFull && std::is_same_v<decltype(big), const unsigned long long>);
++static_assert(b && std::is_same_v<decltype(b), const bool>);
++static_assert(c == 'x' && std::is_same_v<decltype(c), const char>);
++static_assert(sum == 7);
++
++// A value token is a single operand, whatever its sign.
++consteval { queue_injection(^^{ constexpr int diff = 10 - \(-3); }); }
++static_assert(diff == 13);
++
++// Strings.
++// DECISION NEEDED: what an interpolated string value is after injection
++// The paper interpolates a std::string_view (§2.2, display_string_of) and a
++// char const* (§2.3, stringize) as values and passes them to functions; it
++// does not say whether the token behaves as a string literal (const char[N])
++// or as an object of the interpolated type.  Only properties common to both
++// are checked.
++consteval std::meta::info str_decl(std::string_view s) {
++  return ^^{ constexpr std::string_view sv = \(s); };
++}
++consteval { queue_injection(str_decl("hello")); }
++static_assert(sv == "hello");
++
++// Reflections: the token IS the entity (here a type); no splice is written.
++consteval { queue_injection(^^{ constexpr \(^^long) l = 5; }); }
++static_assert(std::is_same_v<decltype(l), const long>);
++// To get the reflection back, reflect the entity token.
++consteval { queue_injection(^^{ constexpr std::meta::info r = ^^\(^^int); }); }
++static_assert(r == ^^int);
+-- 
+2.43.0
+

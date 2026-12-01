@@ -1,0 +1,3454 @@
+From d214b4cc39407c4b416aa63330c6f64dfeee1aef Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:00:00 -0800
+Subject: [PATCH 10/12] testsuite: token-injection tests for M2
+
+Tests for the token_sequence API, pack and $ interpolation, tokenize,
+stringize and token classification; M1 tests moved to the new type model.
+---
+ .../g++.dg/token-injection/class-scope.C      |  17 +-
+ .../g++.dg/token-injection/concat-builtin.C   |  25 ---
+ .../token-injection/concat-plus-no-paste.C    |  50 ++++++
+ .../g++.dg/token-injection/concat-plus.C      |  90 +++++++++++
+ .../g++.dg/token-injection/concat-tokens.C    |   6 +-
+ .../token-injection/dollar-paper-forms.C      | 145 ++++++++++++++++++
+ .../g++.dg/token-injection/equality-basic.C   |   5 +-
+ .../token-injection/equality-seq-token.C      |  67 ++++++++
+ .../g++.dg/token-injection/exit-poem.C        |  29 ++++
+ .../token-injection/flag-implies-reflection.C |   2 +-
+ .../g++.dg/token-injection/id-token.C         |  66 ++++++++
+ .../token-injection/interp-convertible.C      |  86 +++++++++++
+ .../g++.dg/token-injection/interp-dispatch.C  |  34 ++--
+ .../token-injection/interp-dollar-braces.C    |  74 +++++++++
+ .../token-injection/interp-dollar-escape.C    |  56 +++++++
+ .../token-injection/interp-dollar-ident.C     |  72 +++++++++
+ .../interp-dollar-nested-and-pack.C           |  83 ++++++++++
+ .../interp-dollar-outside-literal.C           |  63 ++++++++
+ .../g++.dg/token-injection/interp-eval-time.C |   6 +-
+ .../g++.dg/token-injection/interp-id-basic.C  |   2 +-
+ .../interp-id-string-literal.C                |   7 +-
+ .../token-injection/interp-nested-literal.C   |  31 +++-
+ .../g++.dg/token-injection/interp-pack-neg.C  |  37 +++++
+ .../g++.dg/token-injection/interp-pack-sep.C  |  96 ++++++++++++
+ .../g++.dg/token-injection/interp-pack.C      |  74 +++++++++
+ .../token-injection/interp-parsed-eagerly.C   |   8 +-
+ .../interp-token-operators-punctuator.C       |  76 +++++++++
+ .../token-injection/interp-tokens-basic.C     |   4 +-
+ .../interp-tokens-non-sequence.C              |   2 +-
+ .../token-injection/interp-value-bad-type.C   |   4 +-
+ .../interp-value-not-constant.C               |   3 +-
+ .../g++.dg/token-injection/interp-value.C     |  10 +-
+ .../g++.dg/token-injection/list-builder.C     | 110 +++++++++++++
+ .../token-injection/literal-not-parsed.C      |   2 +-
+ .../token-injection/literal-requires-meta.C   |  14 ++
+ .../g++.dg/token-injection/literal-type.C     |  51 +++++-
+ .../literal-whitespace-introducer.C           |   2 +-
+ .../g++.dg/token-injection/meta-id-neg.C      |  23 +--
+ .../g++.dg/token-injection/meta-id.C          |   6 +-
+ .../token-injection/meta-queries-on-tokens.C  |  17 --
+ .../g++.dg/token-injection/p3294-getter.C     |   6 +-
+ .../g++.dg/token-injection/p4380-getter.C     |  10 +-
+ .../g++.dg/token-injection/phase7-macro.C     |   5 +-
+ .../token-injection/phase7-string-concat.C    |   4 +-
+ .../g++.dg/token-injection/print-stringize.C  |  59 +++++++
+ .../g++.dg/token-injection/printing.C         |   4 +-
+ .../g++.dg/token-injection/report-tokens.C    |   2 +-
+ .../g++.dg/token-injection/seq-access.C       |  60 ++++++++
+ .../g++.dg/token-injection/seq-ctors.C        |  62 ++++++++
+ .../g++.dg/token-injection/seq-iteration.C    |  88 +++++++++++
+ .../g++.dg/token-injection/seq-subseq.C       |  53 +++++++
+ .../token-injection/seq-value-semantics.C     |  75 +++++++++
+ .../g++.dg/token-injection/split-commas.C     | 133 ++++++++++++++++
+ .../g++.dg/token-injection/str-lit.C          |  57 +++++++
+ .../g++.dg/token-injection/stray-backslash2.C |   2 +
+ .../g++.dg/token-injection/stringize.C        |  56 +++++++
+ .../g++.dg/token-injection/template.C         |  14 +-
+ .../token-injection/token-identifier-of.C     |  69 +++++++++
+ .../g++.dg/token-injection/token-kind.C       | 103 +++++++++++++
+ .../token-injection/token-operator-of.C       |  70 +++++++++
+ .../g++.dg/token-injection/token-punctuator.C | 102 ++++++++++++
+ .../token-injection/token-queries-neg.C       |  66 ++++++++
+ .../g++.dg/token-injection/tokenize.C         |  68 ++++++++
+ 63 files changed, 2578 insertions(+), 145 deletions(-)
+ delete mode 100644 gcc/testsuite/g++.dg/token-injection/concat-builtin.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/concat-plus-no-paste.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/concat-plus.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/dollar-paper-forms.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/equality-seq-token.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/exit-poem.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/id-token.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-convertible.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-dollar-braces.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-dollar-escape.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-dollar-ident.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-dollar-nested-and-pack.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-dollar-outside-literal.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-pack-neg.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-pack-sep.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-pack.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/interp-token-operators-punctuator.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/list-builder.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/literal-requires-meta.C
+ delete mode 100644 gcc/testsuite/g++.dg/token-injection/meta-queries-on-tokens.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/print-stringize.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/seq-access.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/seq-ctors.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/seq-iteration.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/seq-subseq.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/seq-value-semantics.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/split-commas.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/str-lit.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/stringize.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/token-identifier-of.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/token-kind.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/token-operator-of.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/token-punctuator.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/token-queries-neg.C
+ create mode 100644 gcc/testsuite/g++.dg/token-injection/tokenize.C
+
+diff --git a/gcc/testsuite/g++.dg/token-injection/class-scope.C b/gcc/testsuite/g++.dg/token-injection/class-scope.C
+index a67ec3ce2dc..84c4e89ded3 100644
+--- a/gcc/testsuite/g++.dg/token-injection/class-scope.C
++++ b/gcc/testsuite/g++.dg/token-injection/class-scope.C
+@@ -5,23 +5,24 @@
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+ #include <meta>
++using std::meta::token_sequence;
+ using std::meta::info;
+ 
+ struct S {
+-  static consteval info open (int n) { return ^^{ f ( ( \(n) }; }
+-  static consteval info close () { return ^^{ ) ] ) }; }
+-  static consteval info both () { return ^^{ \(open (1)) \(close ()) }; }
+-  consteval info member (info x) const { return ^^{ [ \(x) }; }
+-  static consteval info defarg (info x = ^^{ ( , }, info y = ^^{ > }) { return ^^{ \(x) \(y) }; }
+-  info nsdmi = ^^{ ) , ; };
++  static consteval token_sequence open (int n) { return ^^{ f ( ( \(n) }; }
++  static consteval token_sequence close () { return ^^{ ) ] ) }; }
++  static consteval token_sequence both () { return ^^{ \(open (1)) \(close ()) }; }
++  consteval token_sequence member (token_sequence x) const { return ^^{ [ \(x) }; }
++  static consteval token_sequence defarg (token_sequence x = ^^{ ( , }, token_sequence y = ^^{ > }) { return ^^{ \(x) \(y) }; }
++  token_sequence nsdmi = ^^{ ) , ; };
+   consteval S () {}
+ };
+ static_assert (S::defarg () == ^^{ ( , > });
+ static_assert (S ().nsdmi == ^^{ ) , ; });
+ 
+-static_assert (S::open (1) == ^^{ f ( ( 1 });
++static_assert (S::open (1) == ^^{ f ( ( \(1) });
+ static_assert (S::close () == ^^{ ) ] ) });
+-static_assert (S::both () == ^^{ f ( ( 1 ) ] ) });
++static_assert (S::both () == ^^{ f ( ( \(1) ) ] ) });
+ static_assert (S ().member (^^{ ) ; ( }) == ^^{ [ ) ; ( });
+ 
+ struct T {
+diff --git a/gcc/testsuite/g++.dg/token-injection/concat-builtin.C b/gcc/testsuite/g++.dg/token-injection/concat-builtin.C
+deleted file mode 100644
+index 669f1e6fafe..00000000000
+--- a/gcc/testsuite/g++.dg/token-injection/concat-builtin.C
++++ /dev/null
+@@ -1,25 +0,0 @@
+-// P4380R1 has + and += on token sequences; until the type model exists
+-// concatenation is the builtin __builtin_token_concat, or \(a) \(b).
+-// { dg-do compile { target c++26 } }
+-// { dg-additional-options "-freflection -ftoken-injection" }
+-
+-#include <meta>
+-using std::meta::info;
+-
+-static_assert (__builtin_token_concat (^^{ a + }, ^^{ b }) == ^^{ a + b });
+-static_assert (__builtin_token_concat (^^{ }, ^^{ }) == ^^{ });
+-static_assert (__builtin_token_concat (^^{ ( }, ^^{ ) }) == ^^{ ( ) });
+-static_assert (__builtin_token_concat (^^{ a }, ^^{ b }) != ^^{ ab });
+-
+-consteval info repeat (info x, int n)
+-{
+-  info r = ^^{ };
+-  for (int i = 0; i < n; ++i)
+-    r = __builtin_token_concat (r, x);
+-  return r;
+-}
+-static_assert (repeat (^^{ x , }, 3) == ^^{ x , x , x , });
+-static_assert (repeat (^^{ x }, 2) == ^^{ \(^^{ x }) \(^^{ x }) });
+-
+-constexpr auto bad1 = __builtin_token_concat (^^int, ^^{ });	// { dg-error "argument 1 of '__builtin_token_concat' is not a token sequence" }
+-constexpr auto bad2 = __builtin_token_concat (^^{ }, info{});	// { dg-error "argument 2 of '__builtin_token_concat' is not a token sequence" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/concat-plus-no-paste.C b/gcc/testsuite/g++.dg/token-injection/concat-plus-no-paste.C
+new file mode 100644
+index 00000000000..8b8e69c74c6
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/concat-plus-no-paste.C
+@@ -0,0 +1,50 @@
++// P4380R1 §2 — concatenation with + / += never pastes tokens: sequences operate after preprocessing, there is no `##`
++// (replaces the P3294R2-era not-planned/plus-operator.C; the interpolation
++// form of the same rule is m1/concat-no-paste.C)
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++using std::meta::token_sequence;
++
++// identifiers
++static_assert(^^{ a } + ^^{ b } == ^^{ a b });
++static_assert(^^{ a } + ^^{ b } != ^^{ ab });
++static_assert((^^{ a } + ^^{ b }).size() == 2);
++
++// punctuators that could form a longer one
++static_assert(^^{ + } + ^^{ + } != ^^{ ++ });
++static_assert(^^{ > } + ^^{ > } != ^^{ >> });
++static_assert(^^{ < } + ^^{ : } != ^^{ <: });
++static_assert(^^{ - } + ^^{ > } != ^^{ -> });
++static_assert(^^{ : } + ^^{ : } != ^^{ :: });
++static_assert((^^{ + } + ^^{ + }).size() == 2);
++static_assert(^^{ + } + ^^{ + } == ^^{ + + });
++
++// numbers and suffixes
++static_assert(^^{ 1 } + ^^{ 2 } != ^^{ 12 });
++static_assert(^^{ 1 } + ^^{ ull } != ^^{ 1ull });
++static_assert(^^{ 1 } + ^^{ ull } == ^^{ 1 ull });
++
++// string literals: phase 6 is over, they stay two tokens
++static_assert(^^{ "abc" } + ^^{ "def" } != ^^{ "abcdef" });
++static_assert((^^{ "abc" } + ^^{ "def" }).size() == 2);
++
++// the same through +=, through a single token, and through tokens made by id()
++constexpr auto tok2 = [] {
++  auto t = ^^{ a };
++  t += ^^{ b };
++  return t;
++}();
++static_assert(tok2 == ^^{ a b });
++static_assert(tok2 != ^^{ ab });
++
++static_assert(^^{ a } + (^^{ b })[0] != ^^{ ab });
++static_assert((^^{ a })[0] + ^^{ b } != ^^{ ab });
++static_assert(^^{ get_ } + std::meta::id("x") != ^^{ get_x });
++static_assert(^^{ get_ } + std::meta::id("x") == ^^{ get_ x });
++
++// Pasting is done on purpose, with id() / str_lit() / tokenize().
++static_assert(token_sequence{std::meta::id("get_", "x")} == ^^{ get_x });
++static_assert(std::meta::tokenize(1, "ull") == ^^{ 1ull });
+diff --git a/gcc/testsuite/g++.dg/token-injection/concat-plus.C b/gcc/testsuite/g++.dg/token-injection/concat-plus.C
+new file mode 100644
+index 00000000000..c11c9bdb55a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/concat-plus.C
+@@ -0,0 +1,90 @@
++// P4380R1 §4.1 — concatenation with + and +=: all five forms (sequence/sequence, sequence/token, token/sequence)
++// §2: "Two token_sequences can be concatenated via + or +=."
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <ranges>
++#include <type_traits>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++constexpr auto ab = ^^{ a b };
++constexpr auto cd = ^^{ c d };
++
++// operator+(token_sequence const&) const
++static_assert(ab + cd == ^^{ a b c d });
++static_assert(std::is_same_v<decltype(ab + cd), token_sequence>);
++static_assert(^^{ f( } + ^^{ x ) } == ^^{ f(x) });      // unbalanced pieces are fine
++
++// operator+(token) const
++static_assert(ab + cd[0] == ^^{ a b c });
++static_assert(ab + std::meta::id("x", 1) == ^^{ a b x1 });
++static_assert(std::is_same_v<decltype(ab + cd[0]), token_sequence>);
++
++// friend operator+(token, token_sequence)
++static_assert(cd[1] + ab == ^^{ d a b });
++static_assert(std::meta::id("f") + ^^{ () } == ^^{ f() });
++static_assert(std::is_same_v<decltype(cd[1] + ab), token_sequence>);
++
++// operator+=(token_sequence const&)
++consteval token_sequence append_seq() {
++  auto t = ^^{ a };
++  t += ^^{ b };
++  t += ^^{ };
++  t += ^^{ c d };
++  return t;
++}
++static_assert(append_seq() == ^^{ a b c d });
++
++// operator+=(token)
++consteval token_sequence append_tok() {
++  auto t = ^^{ int };
++  t += std::meta::id("v", 7);
++  t += (^^{ ; })[0];
++  return t;
++}
++static_assert(append_tok() == ^^{ int v7; });
++
++// Both += forms return token_sequence&, so they chain.
++consteval bool returns_reference() {
++  auto t = ^^{ a };
++  token_sequence& r1 = (t += ^^{ b });
++  token_sequence& r2 = (t += std::meta::id("c"));
++  (t += ^^{ d }) += ^^{ e };
++  return &r1 == &t && &r2 == &t && t == ^^{ a b c d e };
++}
++static_assert(returns_reference());
++
++// The empty sequence is the identity; + is associative; + does not modify.
++static_assert(ab + ^^{ } == ab);
++static_assert(^^{ } + ab == ab);
++static_assert(token_sequence() + token_sequence() == ^^{ });
++static_assert((ab + cd) + ab == ab + (cd + ab));
++static_assert((ab + cd, ab) == ^^{ a b });
++static_assert((ab + cd).size() == ab.size() + cd.size());
++
++// The §3.12 shape: prefix + a sequence built from a range.
++consteval bool prefix_plus_range() {
++  token_sequence prefix = ^^{ :: lib :: };
++  token_sequence item = ^^{ inner :: { c , d } };
++  token_sequence head = prefix + token_sequence(std::ranges::subrange(item.begin(), item.begin() + 2));
++  return head == ^^{ ::lib::inner:: };
++}
++static_assert(prefix_plus_range());
++
++// The §3.9 shape: start from token_sequence() and += in a loop.
++consteval token_sequence repeat(token_sequence piece, int n) {
++  auto out = std::meta::token_sequence();
++  for (int i = 0; i < n; ++i) out += piece;
++  return out;
++}
++static_assert(repeat(^^{ x; }, 3) == ^^{ x; x; x; });
++static_assert(repeat(^^{ x; }, 0).empty());
++
++// + agrees with interpolating both operands (the M1 way to concatenate).
++static_assert(ab + cd == ^^{ \(ab) \(cd) });
++
++// §4.1 has no token + token.  Two tokens are joined through a sequence.
++static_assert(token_sequence{ab[0]} + cd[0] == ^^{ a c });
+diff --git a/gcc/testsuite/g++.dg/token-injection/concat-tokens.C b/gcc/testsuite/g++.dg/token-injection/concat-tokens.C
+index ec42b4ea9a7..894cf9263c1 100644
+--- a/gcc/testsuite/g++.dg/token-injection/concat-tokens.C
++++ b/gcc/testsuite/g++.dg/token-injection/concat-tokens.C
+@@ -10,14 +10,14 @@ constexpr auto t3 = ^^{ \tokens(t1) \tokens(t2) };
+ static_assert(t3 == ^^{ c = a + b; });
+ 
+ // Concatenation inside a constant evaluation.
+-consteval std::meta::info cat(std::meta::info x, std::meta::info y) {
++consteval std::meta::token_sequence cat(std::meta::token_sequence x, std::meta::token_sequence y) {
+   return ^^{ \tokens(x) \tokens(y) };
+ }
+ static_assert(cat(t1, t2) == t3);
+ static_assert(cat(cat(^^{ a }, ^^{ b }), ^^{ c }) == cat(^^{ a }, cat(^^{ b }, ^^{ c })));
+ 
+-consteval std::meta::info repeat(std::meta::info x, int n) {
+-  std::meta::info r = ^^{ };
++consteval std::meta::token_sequence repeat(std::meta::token_sequence x, int n) {
++  std::meta::token_sequence r = ^^{ };
+   for (int i = 0; i < n; ++i)
+     r = ^^{ \tokens(r) \tokens(x) };
+   return r;
+diff --git a/gcc/testsuite/g++.dg/token-injection/dollar-paper-forms.C b/gcc/testsuite/g++.dg/token-injection/dollar-paper-forms.C
+new file mode 100644
+index 00000000000..fce992d309b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/dollar-paper-forms.C
+@@ -0,0 +1,145 @@
++// P4380R1 §4.2 — the paper's uses of the $ spelling (§2.10 bitmask operators, §3.4 fun, §3.11 defer) as token-value checks
++// No injection and no macros here: each shape is built as a value and
++// compared with the same shape written with \(e).  The injected / macro
++// forms in \(e) spelling are m9/exit-bitmask.C, m4/lambda-fun-arrow.C and
++// m4/exit-defer.C.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++namespace N { enum class Permission { None = 0, Read = 1, Write = 2 }; }
++
++// --- §2.10: the unary operators, as written.
++consteval std::meta::token_sequence unary_dollar(std::meta::info ty) {
++  return ^^{
++    constexpr auto operator+($ty e) {
++        return std::to_underlying(e);
++    }
++
++    constexpr auto operator~($ty e) -> $ty {
++        return $ty(~+e);
++    }
++  };
++}
++consteval std::meta::token_sequence unary_backslash(std::meta::info ty) {
++  return ^^{
++    constexpr auto operator+(\(ty) e) {
++        return std::to_underlying(e);
++    }
++
++    constexpr auto operator~(\(ty) e) -> \(ty) {
++        return \(ty)(~+e);
++    }
++  };
++}
++static_assert(unary_dollar(^^N::Permission) == unary_backslash(^^N::Permission));
++
++// --- §2.10: the `binary` lambda, as written (the lambda captures ty by
++// copy; the interpolations name the captured ty and the parameters).
++consteval std::meta::token_sequence binary_dollar(std::meta::info ty,
++                                                  std::meta::operators o,
++                                                  std::meta::operators o_eq) {
++  auto binary = [=](std::meta::operators op, std::meta::operators op_eq) {
++    return ^^{
++      constexpr auto operator $op($ty lhs, $ty rhs) -> $ty {
++          return $ty(+lhs $op +rhs);
++      }
++
++      constexpr auto operator $op_eq(${ty}& lhs, $ty rhs) -> ${ty}& {
++          lhs = lhs $op rhs;
++          return lhs;
++      }
++    };
++  };
++  return binary(o, o_eq);
++}
++consteval std::meta::token_sequence binary_backslash(std::meta::info ty,
++                                                     std::meta::operators op,
++                                                     std::meta::operators op_eq) {
++  return ^^{
++    constexpr auto operator \(op)(\(ty) lhs, \(ty) rhs) -> \(ty) {
++        return \(ty)(+lhs \(op) +rhs);
++    }
++
++    constexpr auto operator \(op_eq)(\(ty)& lhs, \(ty) rhs) -> \(ty)& {
++        lhs = lhs \(op) rhs;
++        return lhs;
++    }
++  };
++}
++using enum std::meta::operators;
++static_assert(binary_dollar(^^N::Permission, op_pipe, op_pipe_equals)
++           == binary_backslash(^^N::Permission, op_pipe, op_pipe_equals));
++static_assert(binary_dollar(^^N::Permission, op_ampersand, op_ampersand_equals)
++           != binary_dollar(^^N::Permission, op_caret, op_caret_equals));
++
++// `$op_eq` is the identifier op_eq, not `$op` followed by `_eq`.
++static_assert(binary_dollar(^^N::Permission, op_pipe, op_pipe_equals).size()
++           == binary_backslash(^^N::Permission, op_pipe, op_pipe_equals).size());
++
++// With op_pipe the operator name is `operator |`: two tokens.
++consteval bool op_token_is_pipe() {
++  auto ts = binary_dollar(^^N::Permission, op_pipe, op_pipe_equals);
++  return ts[3] == ^^{ | };      // constexpr auto operator |
++}
++static_assert(op_token_is_pipe());
++
++// --- §3.4 `fun`: `auto&& $tok` with tok a std::meta::token, then
++// `[&]($args) -> decltype(auto) { return $body; }`.
++consteval std::meta::token_sequence fun_shape(std::meta::token_sequence tokens) {
++  auto args = std::meta::list_builder(^^{ , });
++  std::meta::token_sequence body;
++  for (std::size_t i = 0; i < tokens.size(); ++i) {
++    auto const tok = tokens[i];
++    if (token_kind_of(tok) == std::meta::token_kind::identifier) {
++      args += ^^{ auto&& $tok };
++    } else if (tok == ^^{ = }) {
++      body = tokens.subseq(i + 2);
++      break;
++    }
++  }
++  return ^^{
++    [&]($args) -> decltype(auto) {
++        return $body;
++    }
++  };
++}
++static_assert(fun_shape(^^{ p => p.x })
++           == ^^{ [&](auto&& p) -> decltype(auto) { return p.x; } });
++static_assert(fun_shape(^^{ (l, r) => l.y < r.y })
++           == ^^{ [&](auto&& l, auto&& r) -> decltype(auto) { return l.y < r.y; } });
++
++// `$args` interpolates a list_builder (convertible to token_sequence:
++// dispatch case 1), exactly as `\(args)` does.
++consteval bool list_builder_dollar() {
++  auto args = std::meta::list_builder(^^{ , });
++  args += ^^{ a };
++  args += ^^{ b };
++  return ^^{ ($args) } == ^^{ (\(args)) } && ^^{ ($args) } == ^^{ (a, b) };
++}
++static_assert(list_builder_dollar());
++
++// --- §3.11 `defer`: `auto _ = scope_guard([&]{ $body; });`
++consteval std::meta::token_sequence defer_shape(std::meta::token_sequence body) {
++  return ^^{
++    auto _ = scope_guard([&]{ $body; });
++  };
++}
++static_assert(defer_shape(^^{ std::println("deferred"); })
++           == ^^{ auto _ = scope_guard([&]{ std::println("deferred"); ; }); });
++static_assert(defer_shape(^^{ }) == ^^{ auto _ = scope_guard([&]{ ; }); });
++
++// --- §3.4: the placeholders of λ "could just as easily be $1.  Or, if you
++// really like Swift, $0."
++// DECIDED (see IMPLEMENTATION_NOTES.md): is `$` special in macro argument tokens, or only inside
++// `^^{ }`?  §4.2 says "inside of a token sequence"; a macro argument bound
++// to a token_sequence parameter is not written inside a literal.  If it is
++// not special there, `λ!($1.y < $2.y)` passes the identifiers `$1`, `$2`
++// (valid GCC identifiers) and the macro can recognise them with
++// identifier_of; if it is, the argument would have to be written
++// `λ!(\$1.y < \$2.y)`.  Implemented: only inside `^^{ }`.  No macros in M2, so
++// only the value side is checked here: an identifier token spelled `$1` can
++// be made and recognised.
++static_assert(identifier_of(^^{ \$1 }[0]) == "$1");
++static_assert(identifier_of(std::meta::id("$", 1)) == "$1");
+diff --git a/gcc/testsuite/g++.dg/token-injection/equality-basic.C b/gcc/testsuite/g++.dg/token-injection/equality-basic.C
+index 5622242cca2..96e550f799b 100644
+--- a/gcc/testsuite/g++.dg/token-injection/equality-basic.C
++++ b/gcc/testsuite/g++.dg/token-injection/equality-basic.C
+@@ -23,4 +23,7 @@ static_assert(^^{ 12_km } != ^^{ 12_m });
+ static_assert(^^{ 12_km } != ^^{ 13_km });
+ static_assert(^^{ "a" } != ^^{ 'a' });
+ static_assert(^^{ >> } != ^^{ > > });      // one token versus two
+-static_assert(^^{ int } != ^^int);         // a token sequence is not a type reflection
++// Alternative tokens and digraphs compare by spelling.
++static_assert(^^{ and } != ^^{ && });
++static_assert(^^{ and } == ^^{ and });
++static_assert(^^{ <: } != ^^{ [ });
+diff --git a/gcc/testsuite/g++.dg/token-injection/equality-seq-token.C b/gcc/testsuite/g++.dg/token-injection/equality-seq-token.C
+new file mode 100644
+index 00000000000..528e7e334e0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/equality-seq-token.C
+@@ -0,0 +1,67 @@
++// P4380R1 §4.1 — operator== between two sequences and between a sequence and a single token
++// §2: `poem[0] == ^^{ if }`; §3.4: `tok == ^^{ = }`, `tokens[i + 1] != ^^{ > }`;
++// §3.12: `lb[-1]` compared through punctuator_of.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++constexpr auto s = ^^{ if ( x ) };
++
++// sequence == sequence
++static_assert(s == ^^{ if (x) });
++static_assert(s != ^^{ if (y) });
++static_assert(s != ^^{ if (x) ; });
++static_assert(^^{ } == token_sequence());
++
++// sequence == token (member), and the reversed form the examples use
++static_assert(^^{ if } == s[0]);
++static_assert(s[0] == ^^{ if });
++static_assert(s[1] != ^^{ if });
++static_assert(^^{ if } != s[1]);
++
++// A token equals a sequence only when that sequence has exactly that one token.
++static_assert(!(s[0] == ^^{ }));
++static_assert(!(s[0] == ^^{ if if }));
++static_assert(!(s[0] == s));
++static_assert(s.subseq(0, 1) == s[0]);
++static_assert(token_sequence{s[2]} == s[2]);
++
++// Tokens made by the library compare like written ones.
++static_assert(std::meta::id("x") == ^^{ x });
++static_assert(^^{ x } == std::meta::id("x"));
++static_assert(std::meta::id("x") != ^^{ y });
++static_assert(std::meta::str_lit("a", "b") == ^^{ "ab" });
++
++// Token equality (the paper provides `==` but never says what makes two
++// tokens equal): same kind and same spelling, except that GCC's lexer turns
++// a number into its value, so the spelling of a number is lost.  Source
++// position never matters.
++static_assert(^^{ 1 } != ^^{ 1u });
++static_assert(^^{ 0x10 } == ^^{ 16 });
++static_assert(^^{ and } != ^^{ && });
++static_assert(^^{ a   +   b } == ^^{ a+b });
++static_assert(^^{ a /* c */ b } == ^^{ a b });
++
++// Equality of artificial tokens — an entity token from
++// `\(info)` and a value token from `\(value)` have no spelling.  Assumed
++// here: entity tokens are equal iff the reflections are equal; value tokens
++// are equal iff same type and same value; neither equals any written token.
++static_assert(^^{ \(^^int) } == ^^{ \(^^int) });
++static_assert(^^{ \(^^int) } != ^^{ \(^^long) });
++static_assert(^^{ \(^^int) } != ^^{ int });           // the type, not the keyword (§2)
++static_assert(^^{ \(16) } == ^^{ \(8 + 8) });
++static_assert(^^{ \(16) } != ^^{ \(16u) });
++static_assert(^^{ \(16) } != ^^{ 16 });               // "not an integer literal" (§2)
++
++// token == token — §4.1 declares no comparison between two tokens (every
++// example compares a token with a sequence or goes through token_kind_of /
++// punctuator_of).  `token` is a class here and has an `==` that agrees with
++// the sequence comparison.
++static_assert(s[0] == s[0]);
++static_assert(s[0] != s[1]);
++static_assert((^^{ x y x })[0] == (^^{ x y x })[2]);
++static_assert(std::meta::id("x") == (^^{ x })[0]);
+diff --git a/gcc/testsuite/g++.dg/token-injection/exit-poem.C b/gcc/testsuite/g++.dg/token-injection/exit-poem.C
+new file mode 100644
+index 00000000000..0aaab926c07
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/exit-poem.C
+@@ -0,0 +1,29 @@
++// P4380R1 §2 — M2 exit: the `poem` example, indexing, subseq, size and equality exactly as the paper has them
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <concepts>
++#include <meta>
++
++// Not valid C++, but a valid token sequence: the contents are only lexed.
++constexpr auto poem = ^^{
++    if volatile or bitor
++    try short break
++    goto this private void, float
++    and return new
++};
++
++static_assert(poem[0] == ^^{ if });
++static_assert(poem.subseq(0, 1) == ^^{ if });
++static_assert(poem.size() == 16); // 15 keywords and a comma
++
++// The same facts through the rest of the M2 API.
++static_assert(std::same_as<decltype(poem), const std::meta::token_sequence>);
++static_assert(poem.back() == ^^{ new });
++static_assert(poem[11] == ^^{ , });
++static_assert(token_kind_of(poem[11]) == std::meta::token_kind::punctuator);
++static_assert(poem.subseq(4, 3) == ^^{ try short break });
++static_assert(poem.subseq(0, 4) + poem.subseq(4) == poem);
++
++// "\(poem.size()) would be the value 16 (note: not an integer literal)".
++static_assert((^^{ \(poem.size()) }).size() == 1);
+diff --git a/gcc/testsuite/g++.dg/token-injection/flag-implies-reflection.C b/gcc/testsuite/g++.dg/token-injection/flag-implies-reflection.C
+index 36bfa548b15..200bcb0f958 100644
+--- a/gcc/testsuite/g++.dg/token-injection/flag-implies-reflection.C
++++ b/gcc/testsuite/g++.dg/token-injection/flag-implies-reflection.C
+@@ -11,6 +11,6 @@
+ #error "__cpp_impl_reflection not defined"
+ #endif
+ 
+-constexpr std::meta::info t = ^^{ a };
++constexpr std::meta::token_sequence t = ^^{ a };
+ static_assert (t == ^^{ a });
+ static_assert (^^int == ^^int);
+diff --git a/gcc/testsuite/g++.dg/token-injection/id-token.C b/gcc/testsuite/g++.dg/token-injection/id-token.C
+new file mode 100644
+index 00000000000..c5d450bff52
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/id-token.C
+@@ -0,0 +1,66 @@
++// P4380R1 §2.1 — std::meta::id(Ts const&...) returns one std::meta::token whose kind is identifier
++// (construction, interpolation and equality of id() results are M1:
++// m1/id-basic.C; this file checks what needs `token` as a type)
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::id;       // as the paper does in §2.1
++using std::meta::token;
++using std::meta::token_sequence;
++
++// template <class... Ts> consteval auto id(Ts const&...) -> token;
++static_assert(std::is_same_v<decltype(id("p", 0)), token>);
++static_assert(std::is_same_v<decltype(std::meta::id(std::string_view("x"))), token>);
++
++// "So std::meta::id("p", 0) is the token p0."
++static_assert(id("p", 0) == ^^{ p0 });
++static_assert(token_kind_of(id("p", 0)) == std::meta::token_kind::identifier);
++static_assert(identifier_of(id("p", 0)) == "p0");
++
++// "an arbitrary sequence of integers or strings"
++static_assert(identifier_of(id("a")) == "a");
++static_assert(identifier_of(id("a", 1, "b", 2)) == "a1b2");
++static_assert(identifier_of(id("_", 10u)) == "_10");
++static_assert(identifier_of(id("v", 123456789012ll)) == "v123456789012");
++static_assert(identifier_of(id(std::string_view("get_"), std::string_view("x"))) == "get_x");
++consteval bool from_std_string() {
++  std::string s = "dyn";
++  return identifier_of(id(s, "_", 1)) == "dyn_1";
++}
++static_assert(from_std_string());
++
++// identifier_of(info) results go straight in (§2.1 `id(identifier_of(mem))`,
++// §2.8 `id(name, "_")`).
++struct S { int field; void draw(); };
++static_assert(id(identifier_of(^^S::draw)) == ^^{ draw });
++static_assert(id(identifier_of(^^S::field), "_") == ^^{ field_ });
++
++// One token, however many arguments; usable wherever a token is.
++static_assert((^^{ \(id("a", 1, "b")) }).size() == 1);
++static_assert(token_sequence{id("x"), id("y")} == ^^{ x y });
++static_assert(^^{ auto } + id("v", 0) == ^^{ auto v0 });
++
++consteval token_sequence params(int n) {
++  auto out = std::meta::list_builder(^^{ , });
++  for (int k = 0; k < n; ++k) {
++    auto pN = id("p", k);                        // named first, then \(pN): §2.1
++    out += ^^{ auto&& \(pN) };
++  }
++  return out;
++}
++static_assert(params(2) == ^^{ auto&& p0, auto&& p1 });
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): id() spelling a keyword — the paper says the result "is an
++// identifier (its token_kind is identifier)" without excluding keyword
++// spellings.  Implemented: id("int") is rejected like any other spelling
++// that is not an identifier (m1/id-invalid.C), so the kind never lies.
++template <auto F>
++constexpr bool is_constant = requires { typename std::integral_constant<int, (F(), 0)>; };
++static_assert(is_constant<[] { return id("integer") == ^^{ integer }; }>);
++static_assert(!is_constant<[] { return id("int") == ^^{ int }; }>);
++static_assert(!is_constant<[] { return id("re", "turn") == ^^{ return }; }>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-convertible.C b/gcc/testsuite/g++.dg/token-injection/interp-convertible.C
+new file mode 100644
+index 00000000000..f402b85e644
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-convertible.C
+@@ -0,0 +1,86 @@
++// P4380R1 §2 — interpolation dispatch looks at conversions: a type convertible to token_sequence takes case 1, else convertible to info takes case 2
++// "If e is (or is convertible to) token_sequence ... Otherwise, if e is (or
++// is convertible to) info ..."  The paper's own instance is list_builder,
++// interpolated as `\(params)` throughout §2.1.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++#include <vector>
++
++using std::meta::token_sequence;
++
++// list_builder: `consteval operator token_sequence() const`.
++consteval token_sequence with_builder() {
++  auto params = std::meta::list_builder(^^{ , });
++  params += ^^{ void const* obj };
++  params += ^^{ int p0 };
++  return ^^{ +[](\(params)) { } };
++}
++static_assert(with_builder() == ^^{ +[](void const* obj, int p0) { } });
++static_assert(with_builder().size() == 14);       // the tokens, not one artificial token
++
++consteval token_sequence with_empty_builder() {
++  auto none = std::meta::list_builder();
++  return ^^{ f(\(none)) };
++}
++static_assert(with_empty_builder() == ^^{ f() });
++
++// §2.2 writes `\(fmt_body);` for a builder holding statements.
++consteval token_sequence statements() {
++  auto fmt_body = std::meta::list_builder();
++  fmt_body += ^^{ a(); };
++  fmt_body += ^^{ return out; };
++  return ^^{ { \(fmt_body) } };
++}
++static_assert(statements() == ^^{ { a(); return out; } });
++
++// A user type with a conversion to token_sequence behaves the same.
++struct Wrapped {
++  token_sequence inner;
++  consteval operator token_sequence() const { return ^^{ ( \(inner) ) }; }
++};
++static_assert(^^{ x * \(Wrapped{^^{ a + b }}) } == ^^{ x * ( a + b ) });
++
++// A user type with a conversion to info: case 2, one entity token.
++struct TypeRef {
++  std::meta::info r;
++  consteval operator std::meta::info() const { return r; }
++};
++static_assert(^^{ \(TypeRef{^^int}) x; } == ^^{ \(^^int) x; });
++static_assert((^^{ \(TypeRef{^^int}) }).size() == 1);
++
++// Convertible to both: the order of the list decides, token_sequence first.
++struct Both {
++  consteval operator token_sequence() const { return ^^{ as tokens }; }
++  consteval operator std::meta::info() const { return ^^int; }
++};
++static_assert(^^{ \(Both{}) } == ^^{ as tokens });
++
++// A single token is not convertible to token_sequence; it is case 3 and
++// yields the same one token either way.
++static_assert(^^{ \((^^{ a b })[1]) } == ^^{ b });
++
++// A braced initializer_list<token> is not an expression; write the type.
++static_assert(^^{ \(token_sequence{std::meta::id("a"), std::meta::id("b")}) } == ^^{ a b });
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): which conversions count for interpolation dispatch — "is
++// convertible to" is not defined further.  Implemented: implicit
++// conversions only (std::is_convertible).  A type whose conversion function
++// is explicit, and a range of tokens such as std::vector<token> (the
++// token_sequence constructor from a range is explicit), do not take case 1;
++// they fall through to case 4 (a value token), where whether such a type is
++// accepted at all is the open question recorded in m1.  Only the portable
++// spelling is tested: convert explicitly, then interpolate.
++struct ExplicitOnly {
++  consteval explicit operator token_sequence() const { return ^^{ hidden }; }
++};
++static_assert(!std::is_convertible_v<ExplicitOnly, token_sequence>);
++static_assert((^^{ \(token_sequence(ExplicitOnly{})) }) == ^^{ hidden });
++consteval bool vector_of_tokens() {
++  auto src = ^^{ a b };
++  std::vector<std::meta::token> v(src.begin(), src.end());
++  return ^^{ [ \(token_sequence(v)) ] } == ^^{ [ a b ] };
++}
++static_assert(vector_of_tokens());
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dispatch.C b/gcc/testsuite/g++.dg/token-injection/interp-dispatch.C
+index 5e692f37834..a83a272f71e 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-dispatch.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dispatch.C
+@@ -4,10 +4,11 @@
+ 
+ #include <meta>
+ #include <string_view>
++using std::meta::token_sequence;
+ using std::meta::info;
+ 
+-constexpr info seq = ^^{ a , b };
+-constexpr info none = ^^{ };
++constexpr token_sequence seq = ^^{ a , b };
++constexpr token_sequence none = ^^{ };
+ 
+ // A token sequence: its tokens, in place.
+ static_assert (^^{ f ( \(seq) ) } == ^^{ f ( a , b ) });
+@@ -20,24 +21,23 @@ static_assert (^^{ \(^^int) } != ^^{ int });
+ static_assert (^^{ \(^^int) } == ^^{ \(^^int) });
+ static_assert (^^{ \(^^int) } != ^^{ \(^^long) });
+ static_assert (^^{ \(^^::) } != none);
++static_assert (^^{ \(^^::) }.size () == 1);
+ static_assert (^^{ \(info{}) } != none);
+ 
+-// Anything else: one token that is the value.
+-static_assert (^^{ \(42) } == ^^{ 42 });
+-static_assert (^^{ \(40 + 2) } == ^^{ 42 });
+-static_assert (^^{ \(42) } != ^^{ 42u });
+-static_assert (^^{ \(42u) } == ^^{ 42u });
+-static_assert (^^{ \('c') } == ^^{ 'c' });
+-static_assert (^^{ \(1.5) } == ^^{ 1.5 });
+-static_assert (^^{ \("a\"b\n") } == ^^{ "a\"b\012" });
+-static_assert (^^{ \(std::string_view ("hi")) } == ^^{ "hi" });
++// Anything else: one token that is the value.  It is not a literal token.
++static_assert (^^{ \(42) } != ^^{ 42 });
++static_assert (^^{ \(42) } == ^^{ \(40 + 2) });
++static_assert (^^{ \(42) } != ^^{ \(42u) });
++static_assert (^^{ \('c') } != ^^{ 'c' });
++static_assert (^^{ \('c') } != ^^{ \(99) });
++static_assert (^^{ \(1.5) } == ^^{ \(1.5) });
++static_assert (^^{ \(1.5) } != ^^{ 1.5 });
+ enum E { e0, e1 };
+ static_assert (^^{ \(e1) } == ^^{ \(e1) });
+-static_assert (^^{ \(e1) } != ^^{ 1 });
++static_assert (^^{ \(e1) } != ^^{ \(1) });
+ static_assert (^^{ \(true) } != ^^{ true });	// a value, not the keyword
++static_assert (^^{ \(true) } != ^^{ \(1) });
+ 
+-// The same expression, decided when it is evaluated.
+-consteval info pick (bool b) { return b ? seq : ^^int; }
+-consteval info wrap (bool b) { return ^^{ < \(pick (b)) > }; }
+-static_assert (wrap (true) == ^^{ < a , b > });
+-static_assert (wrap (false) == ^^{ < \(^^int) > });
++// Except a string, which becomes an ordinary string literal token.
++static_assert (^^{ \("a\"b\n") } == ^^{ "a\"b\n" });
++static_assert (^^{ \(std::string_view ("hi")) } == ^^{ "hi" });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dollar-braces.C b/gcc/testsuite/g++.dg/token-injection/interp-dollar-braces.C
+new file mode 100644
+index 00000000000..fadb7ebafaf
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dollar-braces.C
+@@ -0,0 +1,74 @@
++// P4380R1 §4.2 — ${e} is an equivalent spelling of \(e): same type dispatch, same result, for an arbitrary expression e
++// Last item of M2 (milestones-r1.md).  The exit examples stay in the \(e)
++// spelling so that they do not depend on this item.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <vector>
++
++constexpr int n = 3;
++constexpr std::meta::token_sequence seq = ^^{ a b };
++
++// Dispatch case 1: a token_sequence (or something convertible to one) is
++// inserted in place.
++static_assert(^^{ [ ${seq} ] } == ^^{ [ a b ] });
++static_assert(^^{ [ ${seq} ] } == ^^{ [ \(seq) ] });
++static_assert(^^{ ${^^{ }} }.empty());
++static_assert(^^{ ${seq + ^^{ c }} } == ^^{ a b c });
++static_assert(^^{ ${seq.subseq(1)} } == ^^{ b });
++
++consteval bool with_list_builder() {
++  auto lb = std::meta::list_builder(^^{ , });
++  lb += ^^{ int x };
++  lb += ^^{ int y };
++  return ^^{ f(${lb}) } == ^^{ f(int x, int y) }
++      && ^^{ f(${lb}) } == ^^{ f(\(lb)) };
++}
++static_assert(with_list_builder());
++
++// Dispatch case 2: a reflection becomes one entity token.
++static_assert(^^{ ${^^int} }.size() == 1);
++static_assert(^^{ ${^^int} v; } == ^^{ \(^^int) v; });
++static_assert(^^{ ${^^std::vector<int>} }.size() == 1);
++static_assert(^^{ ${^^int} } != ^^{ int });        // the type, not the keyword
++
++// Dispatch case 3: token / operators / punctuator become that token.
++static_assert(^^{ a ${std::meta::operators::op_equals_equals} b } == ^^{ a == b });
++static_assert(^^{ ${std::meta::id("get_", 1)} } == ^^{ get_1 });
++static_assert(^^{ ${seq[0]} } == ^^{ a });
++static_assert(^^{ ${std::meta::str_lit("x", 1)} } == ^^{ "x1" });
++
++// Dispatch case 4: anything else becomes one value token.
++static_assert(^^{ x ${n} } == ^^{ x \(n) });
++static_assert(^^{ x ${n + 1} } == ^^{ x \(n + 1) });
++static_assert(^^{ x ${n + 1} } == ^^{ x \(4) });
++static_assert(^^{ ${n} }.size() == 1);
++static_assert(^^{ ${seq.size()} } == ^^{ \(seq.size()) });
++static_assert(^^{ ${std::string_view("s")} } == ^^{ \(std::string_view("s")) });
++
++// The expression may itself contain braces; the interpolation ends at the
++// matching `}`.
++struct P { int a, b; };
++static_assert(^^{ ${P{1, 2}.b} } == ^^{ \(2) });
++static_assert(^^{ ${[]{ return 5; }()} } == ^^{ \(5) });
++
++// Both spellings can be mixed in one literal, and adjacent interpolations do
++// not paste.
++static_assert(^^{ ${n} \(n) ${seq}\(seq) } == ^^{ \(n) \(n) a b a b });
++static_assert(^^{ ${std::meta::id("a")}${std::meta::id("b")} } == ^^{ a b });
++
++// Like \(e), the expression is parsed where the literal is written ...
++consteval std::meta::token_sequence gen(int k) {
++  return ^^{ int ${std::meta::id("v", k)} = ${k}; };
++}
++static_assert(gen(1) == ^^{ int v1 = \(1); });
++static_assert(gen(1) != gen(2));
++
++// ... and an unknown name in it is an error at the literal, whether or not
++// the sequence is ever used.
++constexpr auto bad = ^^{ ${no_such_name} };   // { dg-error "" }
++
++// An empty ${} has no expression.
++constexpr auto empty_interp = ^^{ ${} };      // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dollar-escape.C b/gcc/testsuite/g++.dg/token-injection/interp-dollar-escape.C
+new file mode 100644
+index 00000000000..1a8f34f0a54
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dollar-escape.C
+@@ -0,0 +1,56 @@
++// P4380R1 §4.2 — \$e inside a literal is the ordinary identifier `$e` (one that starts with a dollar sign), not an interpolation
++// "If you specifically want an identifier which begins with a dollar sign,
++// you can escape it like \$e."
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++constexpr int n = 3;
++
++// One identifier token spelled `$n`; nothing is evaluated.
++static_assert(^^{ \$n }.size() == 1);
++static_assert(token_kind_of(^^{ \$n }[0]) == std::meta::token_kind::identifier);
++static_assert(identifier_of(^^{ \$n }[0]) == "$n");
++static_assert(^^{ \$n } != ^^{ $n });
++static_assert(^^{ \$n } != ^^{ n });
++
++// The name after \$ is not looked up: it need not exist.
++static_assert(^^{ \$nothing_declared }.size() == 1);
++static_assert(identifier_of(^^{ \$nothing_declared }[0]) == "$nothing_declared");
++
++// Same token as std::meta::id builds from the same spelling.
++static_assert(^^{ \$n } == ^^{ \(std::meta::id("$n")) });
++static_assert(^^{ \$n } == ^^{ \(std::meta::id("$", "n")) });
++
++// A `$` that is not the first character of an identifier is an ordinary
++// identifier character (GCC accepts `$` in identifiers) and needs no escape:
++// only a `$` that would START a token is special inside a literal.
++static_assert(^^{ a$b }.size() == 1);
++static_assert(identifier_of(^^{ a$b }[0]) == "a$b");
++static_assert(^^{ a$ }.size() == 1);
++static_assert(identifier_of(^^{ a$ }[0]) == "a$");
++static_assert(^^{ n$n } != ^^{ n \(n) });
++
++// The escaped identifier continues through later `$` characters.
++static_assert(^^{ \$a$b }.size() == 1);
++static_assert(identifier_of(^^{ \$a$b }[0]) == "$a$b");
++
++// The escape applies to one token.
++static_assert(^^{ \$n $n } == ^^{ \(std::meta::id("$n")) \(n) });
++
++// \( is still the other interpolator; \$ and \( are the only two things a
++// backslash may start inside a literal.
++static_assert(^^{ \$n \(n) }.size() == 2);
++constexpr auto stray = ^^{ \n };   // { dg-error "" }
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): `\$` not followed by an identifier character (`\$ x`,
++// `\${e}`) — the paper only shows `\$e`.  Implemented: `\$` alone is the
++// identifier `$`; `\${` is that identifier followed by `{`, so the braces
++// must still balance as ordinary tokens.
++static_assert(^^{ \$ }.size() == 1);
++static_assert(identifier_of(^^{ \$ }[0]) == "$");
++static_assert(^^{ \${ n } }.size() == 4);
++
++// Outside a literal a backslash before `$` has no meaning.
++int \$outside = 0;   // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dollar-ident.C b/gcc/testsuite/g++.dg/token-injection/interp-dollar-ident.C
+new file mode 100644
+index 00000000000..2b12fc531ed
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dollar-ident.C
+@@ -0,0 +1,72 @@
++// P4380R1 §4.2 — $e without braces interpolates a single identifier expression; the interpolation ends where the identifier ends
++// "$e is also allowed in the case where you just want to interpolate an
++// identifier (the typical case)."
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++constexpr int n = 3;
++constexpr std::meta::token_sequence seq = ^^{ a b };
++constexpr std::meta::info ty = ^^int;
++constexpr std::meta::operators op = std::meta::operators::op_pipe;
++constexpr std::meta::token tok = std::meta::id("name");
++
++// Equivalent to ${e} and \(e) for each dispatch case.
++static_assert(^^{ x $n } == ^^{ x \(n) });
++static_assert(^^{ x $n } == ^^{ x ${n} });
++static_assert(^^{ [ $seq ] } == ^^{ [ a b ] });
++static_assert(^^{ $ty v; } == ^^{ \(ty) v; });
++static_assert(^^{ l $op r } == ^^{ l | r });
++static_assert(^^{ auto&& $tok } == ^^{ auto&& name });
++
++// The interpolated expression is exactly one identifier.  Whatever follows
++// is ordinary tokens of the literal.
++static_assert(^^{ $ty& } == ^^{ \(ty) & });                      // §2.10 writes ${ty}& ; both work
++static_assert(^^{ $ty& } == ^^{ ${ty}& });
++static_assert(^^{ $ty(~+e) } == ^^{ \(ty) ( ~ + e ) });          // §2.10: `$ty(~+e)`
++static_assert(^^{ operator $op($ty lhs, $ty rhs) }
++           == ^^{ operator \(op) ( \(ty) lhs , \(ty) rhs ) });   // §2.10: `$op(` is not a call of op
++static_assert(^^{ $seq.size() } == ^^{ a b . size ( ) });        // not \(seq.size())
++static_assert(^^{ $seq[0] } == ^^{ a b [ 0 ] });                 // not \(seq[0])
++static_assert(^^{ $n+1 } == ^^{ \(n) + 1 });
++static_assert(^^{ [&]($seq) } == ^^{ [&](a b) });                // §3.4: `[&]($args)`
++static_assert(^^{ return $seq; } == ^^{ return a b; });          // §3.4: `return $body;`
++
++// To interpolate more than an identifier, use braces.
++static_assert(^^{ ${seq.size()} } == ^^{ \(seq.size()) });
++static_assert(^^{ ${seq[0]} } == ^^{ a });
++
++// The identifier is the longest one the lexer finds: `$nx` names `nx`, not
++// `n` followed by `x`.
++constexpr int nx = 7;
++static_assert(^^{ $nx } == ^^{ \(nx) });
++static_assert(^^{ $n x } == ^^{ \(n) x });
++
++// Adjacent interpolations do not paste.  (`$tok$tok` is one identifier token
++// to GCC; it is split at each `$`.)
++static_assert(^^{ $tok$tok } == ^^{ name name });
++static_assert(^^{ $n$nx$n }.size() == 3);
++
++// The identifier is looked up where the literal is written, like any
++// interpolated expression.
++consteval std::meta::token_sequence local(int k) {
++  auto name = std::meta::id("v", k);
++  return ^^{ int $name = $k; };
++}
++static_assert(local(2) == ^^{ int v2 = \(2); });
++
++constexpr auto bad = ^^{ $no_such_name };   // { dg-error "" }
++
++// `$` followed by a qualified name — "just an identifier" is all §4.2 says.
++// `$a::b` interpolates `a` alone, which here is a namespace and therefore not
++// an expression.
++namespace ns { constexpr int value = 1; }
++constexpr auto qualified = ^^{ $ns::value };   // { dg-error "" }
++static_assert(^^{ ${ns::value} } == ^^{ \(1) });
++
++// `$` followed by a digit — §3.4 suggests `$1` / `$0` as lambda placeholders
++// "if you really like Swift".  `$1` is one identifier token to GCC, so inside
++// a literal it is the interpolation of the name `1`, which is an error; the
++// placeholder is written `\$1`.
++constexpr auto digit = ^^{ $1 };               // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dollar-nested-and-pack.C b/gcc/testsuite/g++.dg/token-injection/interp-dollar-nested-and-pack.C
+new file mode 100644
+index 00000000000..93a91824daa
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dollar-nested-and-pack.C
+@@ -0,0 +1,83 @@
++// P4380R1 §4.2 — the $ spelling with nested literals (binds to the innermost literal, §3.10) and with pack expansion
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// --- Nested literals.  §3.10: an interpolation is associated with the
++// innermost token sequence literal it is found in.  The rule is stated for
++// \(e); ${e} and $e are the same interpolator in another spelling.
++
++// The inner literal's interpolation is not evaluated when the outer literal
++// is: `level` does not exist here, and that is fine.
++constexpr std::meta::token_sequence outer = ^^{
++  constexpr int level = 1;
++  auto inner = ^^{ f($level) };
++};
++
++// Same thing in the three spellings: none is evaluated by the outer literal.
++// An unevaluated inner interpolation is the tokens it is written with, so
++// the three spellings are three different token sequences.
++static_assert(^^{ auto t = ^^{ $level }; } != ^^{ auto t = ^^{ \(level) }; });
++static_assert(^^{ auto t = ^^{ ${level} }; } != ^^{ auto t = ^^{ \(level) }; });
++static_assert(^^{ auto t = ^^{ $level }; } == ^^{ auto t = ^^{ $level }; });
++static_assert(^^{ auto t = ^^{ ${level} }; }.size() == 11);
++
++// An interpolation written directly in the outer literal is evaluated now.
++consteval std::meta::token_sequence gen(int n) {
++  auto name = std::meta::id("v", n);
++  return ^^{ auto $name = ^^{ x }; int k = ${n}; };
++}
++static_assert(gen(1) == ^^{ auto v1 = ^^{ x }; int k = \(1); });
++
++// A literal inside the expression of ${...} is an ordinary nested
++// expression, evaluated with it.
++static_assert(^^{ x ${^^{ y z }} } == ^^{ x y z });
++constexpr int n = 3;
++static_assert(^^{ ${^^{ a $n }} } == ^^{ a \(n) });
++static_assert(^^{ ${^^{ ${^^{ deep }} }} } == ^^{ deep });
++
++// \$e in an inner literal is kept as written, backslash included, until the
++// inner literal is parsed.
++static_assert(^^{ auto t = ^^{ \$n }; }.size() == 9);
++
++// --- Pack expansion.  §2 intro defines `\(e...)` and `\(e...; sep)`; §4.2
++// lists `${e}` as the same operator in another spelling and shows no pack
++// form.
++// Pack expansion in the $ spelling — `${e...}` and
++// `${e...; sep}` are accepted and mean what `\(e...)` and `\(e...; sep)`
++// mean.  `$e...` without braces is NOT a pack interpolation: the
++// interpolated expression is the single identifier `e`, which names an
++// unexpanded pack, and `...` would be a plain token.
++template <class... Ts>
++consteval std::meta::token_sequence types() {
++  return ^^{ ${^^Ts...} };
++}
++static_assert(types<int, char>() == ^^{ \(^^int), \(^^char) });
++static_assert(types<>().empty());
++
++template <int... Ns>
++consteval std::meta::token_sequence sum() {
++  return ^^{ ${Ns...; ^^{ + }} };
++}
++static_assert(sum<1, 2, 3>() == ^^{ \(1) + \(2) + \(3) });
++
++template <int... Ns>
++consteval std::meta::token_sequence same_as_backslash() {
++  return ^^{ ${Ns...} ; \(Ns...) };
++}
++static_assert(same_as_backslash<1, 2>() == ^^{ \(1), \(2) ; \(1), \(2) });
++
++template <int... Ns>
++consteval std::meta::token_sequence unbraced() {
++  return ^^{ $Ns... };   // { dg-error "" }
++}
++
++// The separator may itself be written with any spelling of the outer
++// operator's expression syntax; it is an expression, not literal contents.
++constexpr std::meta::token_sequence sep = ^^{ and };
++template <int... Ns>
++consteval std::meta::token_sequence joined() {
++  return ^^{ ${Ns...; sep} };
++}
++static_assert(joined<1, 2>() == ^^{ \(1) and \(2) });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-dollar-outside-literal.C b/gcc/testsuite/g++.dg/token-injection/interp-dollar-outside-literal.C
+new file mode 100644
+index 00000000000..e551d72f492
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-dollar-outside-literal.C
+@@ -0,0 +1,63 @@
++// P4380R1 §4.2 — `$` is special only inside a token sequence literal; everywhere else it keeps its existing meaning as an identifier character
++// "$ is a valid character to use in an identifier — so we would have to
++// special case single $ in the lexer when inside of a token sequence."
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// Ordinary code: `$` in identifiers as GCC has always accepted it
++// (-fdollars-in-identifiers is the default on this target).
++constexpr int $x = 1;
++constexpr int a$b = 2;
++constexpr int $ = 3;
++constexpr int $$ = 4;
++static_assert($x + a$b + $ + $$ == 10);
++
++struct $S { int $m; };
++static_assert($S{5}.$m == 5);
++
++#define $M(v) (v + 1)
++static_assert($M(1) == 2);
++
++// Inside the EXPRESSION of an interpolation we are back in ordinary code:
++// `$x` there is the variable, not a nested interpolation.
++static_assert(^^{ \($x) } == ^^{ \(1) });
++static_assert(^^{ ${$x + $} } == ^^{ \(4) });
++static_assert(^^{ ${$S{6}.$m} } == ^^{ \(6) });
++
++// Inside the literal itself, `$x` is an interpolation of the variable `$x`?
++// No: the `$` starts the interpolation and the identifier is `x`.
++constexpr int x = 100;
++static_assert(^^{ $x } == ^^{ \(x) });
++static_assert(^^{ $x } != ^^{ \($x) });
++// To interpolate the variable named `$x` use braces; to write its name as a
++// token use the escape.
++static_assert(^^{ ${$x} } == ^^{ \(1) });
++static_assert(identifier_of(^^{ \$x }[0]) == "$x");
++
++// A preprocessor macro whose name starts with `$` is expanded before any
++// literal exists (`$M` is one pp-identifier), so it can hijack `$M` inside a
++// literal.  Not asserted here.
++
++// A lone `$` inside a literal — followed by whitespace or a punctuator other
++// than `{` — is an error; the identifier `$` must be written `\$`.
++constexpr auto lone1 = ^^{ $ };        // { dg-error "" }
++constexpr auto lone2 = ^^{ a $ b };    // { dg-error "" }
++constexpr auto lone3 = ^^{ $ (x) };    // { dg-error "" }
++constexpr auto lone4 = ^^{ $ {x} };    // { dg-error "" }
++static_assert(^^{ \$ }.size() == 1);
++
++// `$$x` inside a literal: an identifier token is split at every `$`, so
++// this is an interpolation with an empty name followed by `$x`.  The
++// variable named `$x` is interpolated with `${$x}`.
++constexpr auto dollar_dollar = ^^{ $$x };   // { dg-error "expected an identifier after '\\$'" }
++
++// A string or character literal inside a token sequence is one token; a `$`
++// in it is just a character.
++static_assert(^^{ "$x" }.size() == 1);
++static_assert(^^{ '$' }.size() == 1);
++static_assert(^^{ "${x}" } == ^^{ \(std::meta::str_lit("${x}")) });
++
++// Flag off: with -ftoken-injection disabled there is no literal and hence no
++// place where `$` is special; that is covered by m1/flag-off.C.
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-eval-time.C b/gcc/testsuite/g++.dg/token-injection/interp-eval-time.C
+index 16eb21973b8..b10018ddf2c 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-eval-time.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-eval-time.C
+@@ -7,15 +7,15 @@
+ #include <string_view>
+ using namespace std::literals;
+ 
+-consteval std::meta::info numbered() {
+-  std::meta::info r = ^^{ };
++consteval std::meta::token_sequence numbered() {
++  std::meta::token_sequence r = ^^{ };
+   for (int i = 0; i < 3; ++i)          // `i` is not a constant expression here
+     r = ^^{ \tokens(r) \id("v"sv, i) };
+   return r;
+ }
+ static_assert(numbered() == ^^{ v0 v1 v2 });
+ 
+-consteval std::meta::info twice_evaluated() {
++consteval std::meta::token_sequence twice_evaluated() {
+   int n = 0;
+   auto a = ^^{ \id("n"sv, n) };
+   ++n;
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-id-basic.C b/gcc/testsuite/g++.dg/token-injection/interp-id-basic.C
+index 417d7c35321..65b91d91786 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-id-basic.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-id-basic.C
+@@ -12,7 +12,7 @@ static_assert(^^{ \id("_"sv, 0) } == ^^{ _0 });
+ static_assert(^^{ \id("a"sv, 1, "b"sv, 22, "_c"sv) } == ^^{ a1b22_c });
+ static_assert(^^{ \id("x"sv, 007) } == ^^{ x7 });     // the value, not the spelling
+ 
+-consteval std::meta::info getter_name(std::string_view name) {
++consteval std::meta::token_sequence getter_name(std::string_view name) {
+   return ^^{ \id("get_"sv, name) };
+ }
+ static_assert(getter_name("x") == ^^{ get_x });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-id-string-literal.C b/gcc/testsuite/g++.dg/token-injection/interp-id-string-literal.C
+index a4be331711b..048800734b4 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-id-string-literal.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-id-string-literal.C
+@@ -13,13 +13,14 @@ static_assert(^^{ \id(std::string_view("hello"), 1) } == ^^{ hello1 });
+ static_assert(^^{ \id("hello", 1) } == ^^{ hello1 });
+ static_assert(^^{ \id("he", "llo", 1, "x") } == ^^{ hello1x });
+ 
+-consteval std::meta::info f() {
++consteval std::meta::token_sequence f() {
+   std::string s = "hello";
+   return ^^{ \id(s, s.size()) };
+ }
+ static_assert(f() == ^^{ hello5 });
+ 
+ constexpr const char* p = "hello";
+-constexpr auto t2 = ^^{ \id(p) };                   // { dg-error "must be a string" }
++// A pointer to the start of a string literal is a string too.
++static_assert(^^{ \id(p) } == ^^{ hello });
+ constexpr auto t3 = ^^{ \id(L"hello") };            // { dg-error "ordinary and UTF-8" }
+-constexpr auto t4 = ^^{ \id("a", p) };              // { dg-error "must be a string or an integer" }
++static_assert(^^{ \id("a", p) } == ^^{ ahello });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-nested-literal.C b/gcc/testsuite/g++.dg/token-injection/interp-nested-literal.C
+index a6acabe364d..3add0d215e0 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-nested-literal.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-nested-literal.C
+@@ -1,7 +1,7 @@
+-// P3294R2 §4.1/§4.2 — a token sequence literal written inside another one
+-// DECISION NEEDED: the paper is silent.  Assumed here: the inner `^^{ ... }`
+-// is plain tokens of the outer literal (it is balanced, so that is always
+-// possible), and an interpolator inside it belongs to the OUTER literal.
++// P4380R1 §3.10 — a token sequence literal written inside another one: an
++// interpolator belongs to the innermost literal around it.  The inner
++// literal is plain tokens of the outer one, its interpolators included;
++// they are parsed and evaluated when the inner literal is.
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+@@ -17,8 +17,25 @@ static_assert(outer != ^^{ a b });
+ static_assert(^^{ x \tokens(^^{ y z }) } == ^^{ x y z });
+ static_assert(^^{ \tokens(^^{ \tokens(^^{ deep }) }) } == ^^{ deep });
+ 
+-// Interpolator inside the inner literal: evaluated by the outer one.
+-consteval std::meta::info gen(int n) {
++// Interpolator inside the inner literal: not evaluated, not even parsed,
++// by the outer one.
++consteval std::meta::token_sequence gen(int n) {
+   return ^^{ auto t = ^^{ \id("v"sv, n) }; };
+ }
+-static_assert(gen(1) == ^^{ auto t = ^^{ v1 }; });
++static_assert(gen(1) == gen(2));
++static_assert(gen(1) != ^^{ auto t = ^^{ v1 }; });
++static_assert(gen(1).size() == 14);
++static_assert(^^{ ^^{ \(not_declared_anywhere) } }.size() == 7);
++static_assert(^^{ ^^{ \(a) } } == ^^{ ^^{ \(a) } });
++static_assert(^^{ ^^{ \(a) } } != ^^{ ^^{ \(b) } });
++
++// The interpolators of the outer literal are still its own.
++consteval std::meta::token_sequence both(int n) {
++  return ^^{ \(n) ^^{ \(n) ^^{ \(n) } } \(n) };
++}
++static_assert(both(1) != both(2));
++static_assert(both(1).size() == 16);
++
++consteval {
++  __report_tokens(both(7));   // { dg-message "token sequence: 7 \\^\\^\\{ \\\\\\(n\\) \\^\\^\\{ \\\\\\(n\\) \\} \\} 7" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-pack-neg.C b/gcc/testsuite/g++.dg/token-injection/interp-pack-neg.C
+new file mode 100644
+index 00000000000..5a436860266
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-pack-neg.C
+@@ -0,0 +1,37 @@
++// P4380R1 §2 — ill-formed pack interpolations: `...` with no pack, an unexpanded pack, a separator that is not interpolable
++// The paper gives the two valid forms only; the errors follow the ordinary
++// rules for pack expansions.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++// `...` inside an interpolation needs a pack in the pattern.
++consteval auto no_pack(int x) {
++  return ^^{ \(x...) };              // { dg-error "" }
++}
++
++// A pack in an interpolation must be expanded there: the `...` after the
++// interpolation is only a token.
++template <int... Is>
++consteval auto unexpanded() {
++  return ^^{ \(Is)... };             // { dg-error "" }
++}
++
++// The separator form needs the `...`.
++template <int... Is>
++consteval auto sep_without_pack() {
++  return ^^{ \(1; ^^{ + }) };        // { dg-error "" }
++}
++
++// The separator is an expression and is parsed where the literal is written.
++template <int... Is>
++consteval auto bad_sep() {
++  return ^^{ \(Is...; undeclared_separator) };   // { dg-error "" }
++}
++
++// Nothing may follow the separator.
++template <int... Is>
++consteval auto two_seps() {
++  return ^^{ \(Is...; ^^{ + }; ^^{ - }) };       // { dg-error "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-pack-sep.C b/gcc/testsuite/g++.dg/token-injection/interp-pack-sep.C
+new file mode 100644
+index 00000000000..28c3b308908
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-pack-sep.C
+@@ -0,0 +1,96 @@
++// P4380R1 §2 — pack interpolation with a separator: \(e...; sep), where sep is any interpolable value
++// "This is occasionally helpful as a more compile-time efficient way of doing
++// concatenation."  The only example is in §3.9.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++using std::meta::token_sequence;
++
++// A token sequence as separator.
++template <int... Is>
++consteval token_sequence sum() { return ^^{ \(Is...; ^^{ + }) }; }
++static_assert(sum<1, 2, 3>() == ^^{ \(1) + \(2) + \(3) });
++static_assert(sum<1>() == ^^{ \(1) });                 // one element: no separator
++static_assert(sum<>().empty());                        // empty pack: nothing
++
++// The separator may be several tokens.
++consteval token_sequence chain(auto... pieces) { return ^^{ \(pieces...; ^^{ ) and ( }) }; }
++static_assert(chain(^^{ a }, ^^{ b }, ^^{ c }) == ^^{ a ) and ( b ) and ( c });
++
++// The empty sequence as separator: plain concatenation.  This is the §3.9
++// "Pack Expansion" column, without the macro around it:
++//     \( ^^{ res.__emplace_back_assume_capacity(\(args)); }...; ^^{ } )
++template <int... Is>
++consteval token_sequence emplace_all() {
++  auto emplace_back_loop = ^^{
++      \(
++          ^^{
++              res.emplace_back(\(Is));
++          }...;
++          ^^{ }
++      )
++  };
++  return emplace_back_loop;
++}
++static_assert(emplace_all<1, 2>() == ^^{ res.emplace_back(\(1)); res.emplace_back(\(2)); });
++static_assert(emplace_all<>().empty());
++
++// It gives the same tokens as the "Simple Loop" column.
++template <int... Is>
++consteval token_sequence emplace_loop() {
++  auto emplace_back_loop = std::meta::token_sequence();
++  for (int v : {Is...}) {
++    emplace_back_loop += ^^{ res.emplace_back(\(v)); };
++  }
++  return emplace_back_loop;
++}
++static_assert(emplace_all<4, 5, 6>() == emplace_loop<4, 5, 6>());
++
++// "sep must be any interpolable value": the separator goes through the same
++// type dispatch as any interpolation.
++template <int... Is>
++consteval token_sequence with_operator() { return ^^{ \(Is...; std::meta::operators::op_pipe) }; }
++static_assert(with_operator<1, 2>() == ^^{ \(1) | \(2) });
++
++template <int... Is>
++consteval token_sequence with_punctuator() { return ^^{ \(Is...; std::meta::punctuator::colon_colon) }; }
++static_assert(with_punctuator<1, 2>() == ^^{ \(1) :: \(2) });
++
++consteval token_sequence with_token(auto... pieces) { return ^^{ \(pieces...; std::meta::id("then")) }; }
++static_assert(with_token(^^{ a }, ^^{ b }) == ^^{ a then b });
++
++consteval token_sequence with_entity(auto... pieces) { return ^^{ \(pieces...; ^^int) }; }
++static_assert(with_entity(^^{ a }, ^^{ b }) == ^^{ a \(^^int) b });
++
++consteval token_sequence with_value(auto... pieces) { return ^^{ \(pieces...; 0) }; }
++static_assert(with_value(^^{ a }, ^^{ b }) == ^^{ a \(0) b });
++
++// The separator is evaluated with the enclosing literal and may depend on
++// local state; a list_builder converts and is accepted too.
++consteval token_sequence with_local_sep(bool semi, auto... pieces) {
++  token_sequence sep = semi ? ^^{ ; } : ^^{ , };
++  return ^^{ \(pieces...; sep) };
++}
++static_assert(with_local_sep(true, ^^{ a }, ^^{ b }) == ^^{ a ; b });
++static_assert(with_local_sep(false, ^^{ a }, ^^{ b }) == ^^{ a , b });
++
++// Default separator is the comma: `\(e...)` is `\(e...; ^^{ , })`.
++consteval bool default_is_comma(auto... pieces) {
++  return ^^{ \(pieces...) } == ^^{ \(pieces...; ^^{ , }) };
++}
++static_assert(default_is_comma(^^{ a }, ^^{ b }, ^^{ c }));
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): the `;` inside an interpolation — `\(e...; sep)` is the
++// only place an interpolation contains `;`.  Not stated: whether the pattern
++// before `...` may be a comma expression or contain a lambda with `;` inside
++// (implemented: it is an ordinary expression, `;` at nesting depth 0 after `...`
++// starts the separator), and how often `sep` is evaluated (implemented: once per
++// evaluation of the literal, not once per gap).
++consteval token_sequence counts_evaluations(auto... pieces) {
++  int n = 0;
++  auto r = ^^{ \(pieces...; (++n, ^^{ / })) };
++  return n == 1 ? r : ^^{ evaluated more than once };
++}
++static_assert(counts_evaluations(^^{ a }, ^^{ b }, ^^{ c }) == ^^{ a / b / c });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-pack.C b/gcc/testsuite/g++.dg/token-injection/interp-pack.C
+new file mode 100644
+index 00000000000..ba8dd41ac22
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-pack.C
+@@ -0,0 +1,74 @@
++// P4380R1 §2 — pack expansion inside an interpolation: \(e...) interpolates every element, delimited by commas
++// "Special syntax is necessary here because ... outside of an interpolation
++// is always a token, never a pack expansion."
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++using std::meta::token_sequence;
++
++// A pack of values: one value token per element.
++template <int... Is>
++consteval token_sequence values() { return ^^{ f(\(Is...)) }; }
++static_assert(values<1, 2, 3>() == ^^{ f(\(1), \(2), \(3)) });
++static_assert(values<1, 2, 3>().size() == 8);
++static_assert(values<7>() == ^^{ f(\(7)) });              // one element: no comma
++static_assert(values<>() == ^^{ f() });                   // empty pack: nothing
++
++// A pack of reflections: one entity token per element.
++template <class... Ts>
++consteval token_sequence types() { return ^^{ std::tuple<\(^^Ts...)> }; }
++static_assert(types<int, char>() == ^^{ std::tuple<\(^^int), \(^^char)> });
++static_assert(types<>() == ^^{ std::tuple<> });
++
++// A pack of token sequences: each element's tokens, commas between elements.
++consteval token_sequence join(auto... pieces) { return ^^{ \(pieces...) }; }
++static_assert(join(^^{ a }, ^^{ b c }, ^^{ d }) == ^^{ a, b c, d });
++static_assert(join(^^{ a }) == ^^{ a });
++static_assert(join().empty());
++// An empty element still takes its place between delimiters (unlike
++// list_builder, which skips empty pieces).
++// DECIDED (see IMPLEMENTATION_NOTES.md): empty elements in a pack interpolation — not stated.
++// Implemented: the delimiter is emitted per element, empty or not.
++static_assert(join(^^{ a }, ^^{ }, ^^{ b }) == ^^{ a, , b });
++
++// A pack of tokens.
++consteval token_sequence names(auto... ks) { return ^^{ \(std::meta::id("p", ks)...) }; }
++static_assert(names(0, 1, 2) == ^^{ p0, p1, p2 });
++
++// The pattern is an arbitrary expression containing the pack, as in an
++// ordinary pack expansion.
++template <int... Is>
++consteval token_sequence doubled() { return ^^{ \((Is * 2)...) }; }
++static_assert(doubled<1, 2>() == ^^{ \(2), \(4) });
++
++// The pattern may itself be a literal with its own interpolations; those
++// bind to the inner literal (§3.10) and see the pack element.
++template <int... Is>
++consteval token_sequence params() {
++  return ^^{ void g(\(^^{ int \(std::meta::id("p", Is)) }...)); };
++}
++static_assert(params<0, 1>() == ^^{ void g(int p0, int p1); });
++
++// Mixed kinds in one pack: each element is dispatched on its own type.
++consteval token_sequence mixed(auto... xs) { return ^^{ { \(xs...) } }; }
++static_assert(mixed(1, ^^int, ^^{ a + b }, std::meta::id("n"))
++              == ^^{ { \(1), \(^^int), a + b, n } });
++
++// The §3.9 shape without the macro: typed macro parameters arrive as a pack
++// of reflections, forwarded as `\(args...)` (project form of §3.10 as well).
++template <class... Args>
++consteval token_sequence call_with(Args... args) { return ^^{ do_log(level, \(args...)) }; }
++static_assert(call_with(^^int, ^^long) == ^^{ do_log(level, \(^^int), \(^^long)) });
++
++// `...` written outside an interpolation is just the token.
++template <class... Ts>
++consteval token_sequence outside() { return ^^{ Ts... }; }
++static_assert(outside<int, long>() == ^^{ Ts... });
++static_assert(outside<int, long>().size() == 2);
++
++// More than one interpolation in a literal can expand the same pack.
++template <int... Is>
++consteval token_sequence twice() { return ^^{ a(\(Is...)) b(\(Is...)) }; }
++static_assert(twice<1, 2>() == ^^{ a(\(1), \(2)) b(\(1), \(2)) });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-parsed-eagerly.C b/gcc/testsuite/g++.dg/token-injection/interp-parsed-eagerly.C
+index 67b9c831892..92dd833a8b8 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-parsed-eagerly.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-parsed-eagerly.C
+@@ -5,18 +5,18 @@
+ 
+ #include <meta>
+ 
+-consteval std::meta::info ok() {
++consteval std::meta::token_sequence ok() {
+   return ^^{ undeclared_a + undeclared_b };          // fine: plain tokens
+ }
+ 
+-consteval std::meta::info bad1() {
++consteval std::meta::token_sequence bad1() {
+   return ^^{ int x = \(undeclared_name); };          // { dg-error "" }
+ }
+ 
+-consteval std::meta::info bad2() {
++consteval std::meta::token_sequence bad2() {
+   return ^^{ \tokens(also_undeclared) };             // { dg-error "" }
+ }
+ 
+-consteval std::meta::info bad3() {
++consteval std::meta::token_sequence bad3() {
+   return ^^{ \(1 +) };                               // { dg-error "" }
+ }
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-token-operators-punctuator.C b/gcc/testsuite/g++.dg/token-injection/interp-token-operators-punctuator.C
+new file mode 100644
+index 00000000000..774e5a53017
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/interp-token-operators-punctuator.C
+@@ -0,0 +1,76 @@
++// P4380R1 §2 — interpolation dispatch case 3: a std::meta::token, std::meta::operators or std::meta::punctuator interpolates to that token
++// "e.g. \(std::meta::operators::op_equals_equals) yields the token ==".
++// (dispatch on sequence / info / other values is M1: m1/interp-dispatch.C)
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++// operators
++static_assert(^^{ \(std::meta::operators::op_equals_equals) } == ^^{ == });
++static_assert(^^{ a \(std::meta::operators::op_plus) b } == ^^{ a + b });
++static_assert(^^{ operator \(std::meta::operators::op_pipe_equals) } == ^^{ operator |= });
++static_assert((^^{ \(std::meta::operators::op_less_less) }).size() == 1);
++static_assert(token_kind_of((^^{ \(std::meta::operators::op_star) })[0])
++              == std::meta::token_kind::punctuator);
++
++// The result is the real token, not a value token holding an enumerator.
++static_assert(^^{ \(std::meta::operators::op_plus) } != ^^{ \(static_cast<int>(std::meta::operators::op_plus)) });
++
++// punctuator
++static_assert(^^{ f \(std::meta::punctuator::left_paren) x \(std::meta::punctuator::right_paren) } == ^^{ f(x) });
++static_assert(^^{ a \(std::meta::punctuator::comma) b } == ^^{ a, b });
++static_assert(^^{ \(std::meta::punctuator::colon_colon) x } == ^^{ ::x });
++// Interpolated brace tokens are not counted by the balance rule of the
++// literal they are written in: the rule applies to the written tokens.
++static_assert(^^{ \(std::meta::punctuator::left_brace) \(std::meta::punctuator::right_brace) } == ^^{ { } });
++
++// token: one taken from another sequence, or made by id() / str_lit()
++constexpr auto src = ^^{ x << y };
++static_assert(^^{ l \(src[1]) r } == ^^{ l << r });               // §3.6 `\(pattern[1])`
++static_assert(^^{ \(src[2]) \(src[1]) \(src[0]) } == ^^{ y << x });
++static_assert(^^{ \(std::meta::id("p", 0)) } == ^^{ p0 });
++static_assert(^^{ puts(\(std::meta::str_lit("a", 1))) } == ^^{ puts("a1") });
++static_assert(^^{ \(src.front()) } == src.subseq(0, 1));
++
++// A token interpolates as itself whatever its kind, artificial ones included.
++constexpr auto mixed = ^^{ int 42 "s" \(^^long) \(7) };
++consteval bool each_token_round_trips() {
++  for (token t : mixed) {
++    if (^^{ \(t) } != token_sequence{t}) return false;
++  }
++  return true;
++}
++static_assert(each_token_round_trips());
++
++// The §2.10 shape (written with `\( )`; the paper uses `$op`): an operator
++// passed as a value becomes the operator token in a declaration.
++consteval token_sequence binary(std::meta::operators op, std::meta::operators op_eq) {
++  return ^^{
++    constexpr auto operator \(op)(E lhs, E rhs) -> E { return E(+lhs \(op) +rhs); }
++    constexpr auto operator \(op_eq)(E& lhs, E rhs) -> E& { lhs = lhs \(op) rhs; return lhs; }
++  };
++}
++static_assert(binary(std::meta::operators::op_pipe, std::meta::operators::op_pipe_equals) == ^^{
++    constexpr auto operator |(E lhs, E rhs) -> E { return E(+lhs | +rhs); }
++    constexpr auto operator |=(E& lhs, E rhs) -> E& { lhs = lhs | rhs; return lhs; }
++});
++
++// The §3.2 shape: the operator of a comparison, as a token and as text.
++consteval bool operator_text() {
++  auto op = std::meta::operators::op_less_equals;
++  return std::string_view(stringize(^^{ \(op) })) == "<=";
++}
++static_assert(operator_text());
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): interpolating operators with no single token —
++// op_parentheses, op_square_brackets, op_array_new, op_array_delete.
++// Implemented: op_parentheses and op_square_brackets give the two tokens
++// `(` `)` and `[` `]` (so `operator \(op)` declares the operator), although
++// §2 says "that token"; the array forms give `new [ ]` / `delete [ ]`.
++static_assert(^^{ operator \(std::meta::operators::op_parentheses) } == ^^{ operator () });
++static_assert(^^{ operator \(std::meta::operators::op_square_brackets) } == ^^{ operator [] });
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-tokens-basic.C b/gcc/testsuite/g++.dg/token-injection/interp-tokens-basic.C
+index 4b16b44be79..594659a41a8 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-tokens-basic.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-tokens-basic.C
+@@ -10,8 +10,8 @@ static_assert(^^{ T{\tokens(args)} } == ^^{ T{a, b, c} });
+ constexpr auto none = ^^{ };
+ static_assert(^^{ T{\tokens(none)} } == ^^{ T{} });
+ 
+-// e is an arbitrary constant expression of type info, including a call.
+-consteval std::meta::info wrap(std::meta::info inner) { return ^^{ ( \tokens(inner) ) }; }
++// e is an arbitrary constant expression of type token_sequence, including a call.
++consteval std::meta::token_sequence wrap(std::meta::token_sequence inner) { return ^^{ ( \tokens(inner) ) }; }
+ static_assert(^^{ f \tokens(wrap(wrap(args))) } == ^^{ f ( ( a, b, c ) ) });
+ 
+ // The spliced sequence may itself be unbalanced in ( ) and [ ].
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-tokens-non-sequence.C b/gcc/testsuite/g++.dg/token-injection/interp-tokens-non-sequence.C
+index 857e7831b47..bb11d4ef617 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-tokens-non-sequence.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-tokens-non-sequence.C
+@@ -1,4 +1,4 @@
+-// P3294R2 §4.2 — the operand of \tokens must be a reflection of a token sequence
++// P3294R2 §4.2 — the operand of \tokens must be (convertible to) a token sequence
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-value-bad-type.C b/gcc/testsuite/g++.dg/token-injection/interp-value-bad-type.C
+index 4f6e2ec3bc4..a4ca9c5b77b 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-value-bad-type.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-value-bad-type.C
+@@ -1,4 +1,4 @@
+-// plan §3.1 — \(e) accepts only integers, std::string_view and std::meta::info in this project
++// plan §3.1 — \(e) accepts only integers, std::string_view and std::meta::token_sequence in this project
+ // (the paper puts no explicit limit on the type of e)
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+@@ -9,7 +9,7 @@ struct P { int a, b; };
+ 
+ constexpr auto t1 = ^^{ \(P{1, 2}) };   // { dg-error "" }
+ // Floating-point values are accepted, beyond what the plan asks for.
+-static_assert(^^{ \(1.5) } == ^^{ 1.5 });
++static_assert(^^{ \(1.5) } == ^^{ \(1.5) });
+ constexpr auto t3 = ^^{ \(nullptr) };   // { dg-error "" }
+ 
+ void f();
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-value-not-constant.C b/gcc/testsuite/g++.dg/token-injection/interp-value-not-constant.C
+index 68a9b5459e5..1cbaa319a4f 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-value-not-constant.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-value-not-constant.C
+@@ -6,4 +6,5 @@
+ #include <meta>
+ 
+ int n = 3;
+-constexpr auto t = ^^{ int x = \(n); };  // { dg-error "" }
++constexpr auto t = ^^{ int x = \(n); };  // { dg-message "in 'constexpr' expansion" }
++// { dg-error "'n' is not usable in a constant expression" "" { target *-*-* } 0 }
+diff --git a/gcc/testsuite/g++.dg/token-injection/interp-value.C b/gcc/testsuite/g++.dg/token-injection/interp-value.C
+index dcb7e88a32d..7b38fa411e5 100644
+--- a/gcc/testsuite/g++.dg/token-injection/interp-value.C
++++ b/gcc/testsuite/g++.dg/token-injection/interp-value.C
+@@ -1,16 +1,16 @@
+ // P3294R2 §4.2 — \(e) evaluates e and yields a pseudo-literal token holding the value
+-// (plan §3.1: integers, std::string_view and std::meta::info are supported)
++// (plan §3.1: integers, std::string_view and std::meta::token_sequence are supported)
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+ #include <meta>
+ #include <string_view>
+ 
+-consteval std::meta::info lit_int(int v) { return ^^{ int x = \(v); }; }
+-consteval std::meta::info lit_str(std::string_view s) { return ^^{ auto s = \(s); }; }
+-consteval std::meta::info lit_info(std::meta::info r) { return ^^{ [:\(r):] v; }; }
++consteval std::meta::token_sequence lit_int(int v) { return ^^{ int x = \(v); }; }
++consteval std::meta::token_sequence lit_str(std::string_view s) { return ^^{ auto s = \(s); }; }
++consteval std::meta::token_sequence lit_info(std::meta::info r) { return ^^{ [:\(r):] v; }; }
+ 
+-// DECISION NEEDED: the paper does not define equality for pseudo-literal
++// DECIDED (see IMPLEMENTATION_NOTES.md): the paper does not define equality for pseudo-literal
+ // tokens.  These asserts assume "same type and same value => equal".
+ static_assert(lit_int(1) == lit_int(1));
+ static_assert(lit_int(1) != lit_int(2));
+diff --git a/gcc/testsuite/g++.dg/token-injection/list-builder.C b/gcc/testsuite/g++.dg/token-injection/list-builder.C
+new file mode 100644
+index 00000000000..3197e3c5861
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/list-builder.C
+@@ -0,0 +1,110 @@
++// P4380R1 §2.1 — std::meta::list_builder: delimited concatenation that skips empty pieces and converts to token_sequence
++// Behaviour follows the class definition printed in §2.1 and the listing in §4.1.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <vector>
++
++using std::meta::list_builder;
++using std::meta::token_sequence;
++
++// explicit list_builder(token_sequence delim = ^^{ });
++static_assert(std::is_constructible_v<list_builder, token_sequence>);
++static_assert(std::is_default_constructible_v<list_builder>);
++static_assert(!std::is_convertible_v<token_sequence, list_builder>);     // explicit
++// operator token_sequence() const — implicit
++static_assert(std::is_convertible_v<list_builder const&, token_sequence>);
++
++// With a delimiter: placed between pieces, never first or last.
++consteval token_sequence comma_list(std::vector<token_sequence> pieces) {
++  auto result = std::meta::list_builder(^^{ , });
++  for (auto const& p : pieces) result += p;
++  return result;                                  // implicit conversion
++}
++static_assert(comma_list({}) == ^^{ });
++static_assert(comma_list({^^{ a }}) == ^^{ a });
++static_assert(comma_list({^^{ a }, ^^{ b }, ^^{ c }}) == ^^{ a, b, c });
++static_assert(comma_list({^^{ int x }, ^^{ char const* y }}) == ^^{ int x, char const* y });
++
++// Empty pieces are skipped: no doubled or leading delimiter.
++static_assert(comma_list({^^{ }, ^^{ a }, ^^{ }, ^^{ }, ^^{ b }, ^^{ }}) == ^^{ a, b });
++static_assert(comma_list({^^{ }, ^^{ }}) == ^^{ });
++
++// Without a delimiter: plain concatenation (§2.1 `vtable_members`, `forwarders`).
++consteval token_sequence statements() {
++  auto body = std::meta::list_builder();
++  body += ^^{ a(); };
++  body += ^^{ };
++  body += ^^{ b(); };
++  return body;
++}
++static_assert(statements() == ^^{ a(); b(); });
++
++// The delimiter may be several tokens.
++consteval token_sequence and_list() {
++  list_builder lb(^^{ and also });
++  lb += ^^{ x };
++  lb += ^^{ y };
++  return lb;
++}
++static_assert(and_list() == ^^{ x and also y });
++
++// operator+=(token)
++consteval token_sequence names(int n) {
++  auto lb = list_builder(^^{ , });
++  for (int k = 0; k < n; ++k) lb += std::meta::id("p", k);
++  return lb;
++}
++static_assert(names(3) == ^^{ p0, p1, p2 });
++static_assert(names(0).empty());
++
++// operator+= returns void (§2.1, §4.1).
++static_assert(std::is_void_v<decltype(std::declval<list_builder&>() += std::declval<token_sequence>())>);
++static_assert(std::is_void_v<decltype(std::declval<list_builder&>() += std::declval<std::meta::token>())>);
++
++// One builder appended to another: converts, then counts as one piece
++// (§2.1 `params += param_tokens(parameters_of(mem));`).
++consteval token_sequence nested() {
++  auto params = list_builder(^^{ , });
++  params += ^^{ void const* };
++  params += comma_list({^^{ int }, ^^{ long }});
++  params += comma_list({});                       // empty: skipped
++  return params;
++}
++static_assert(nested() == ^^{ void const*, int, long });
++
++// Two declarators on one line, as §2.1 writes them.
++consteval bool two_builders() {
++  std::meta::list_builder params(^^{ , }), args(^^{ , });
++  params += ^^{ int p0 };
++  args += ^^{ p0 };
++  params += ^^{ int p1 };
++  args += ^^{ p1 };
++  token_sequence p = params, a = args;
++  return p == ^^{ int p0, int p1 } && a == ^^{ p0, p1 };
++}
++static_assert(two_builders());
++
++// A builder is interpolated directly, `\(params)`: it converts to
++// token_sequence, so dispatch case 1 applies (more in m2/interp-convertible.C).
++consteval token_sequence signature() {
++  auto params = list_builder(^^{ , });
++  params += ^^{ int a };
++  params += ^^{ int b };
++  return ^^{ void f(\(params)); };
++}
++static_assert(signature() == ^^{ void f(int a, int b); });
++
++// The conversion does not consume the builder.
++consteval bool reusable() {
++  auto lb = list_builder(^^{ | });
++  lb += ^^{ a };
++  token_sequence first = lb;
++  lb += ^^{ b };
++  token_sequence second = lb;
++  return first == ^^{ a } && second == ^^{ a | b };
++}
++static_assert(reusable());
+diff --git a/gcc/testsuite/g++.dg/token-injection/literal-not-parsed.C b/gcc/testsuite/g++.dg/token-injection/literal-not-parsed.C
+index 3dd4e9eb658..2e6c3056e48 100644
+--- a/gcc/testsuite/g++.dg/token-injection/literal-not-parsed.C
++++ b/gcc/testsuite/g++.dg/token-injection/literal-not-parsed.C
+@@ -11,7 +11,7 @@ constexpr auto t3 = ^^{ template <typename> struct ; else };
+ 
+ // Inside a template the tokens are not subject to two-phase lookup either.
+ template <class T>
+-consteval std::meta::info in_template() {
++consteval std::meta::token_sequence in_template() {
+   return ^^{ T::nonexistent<<<>>> typename typename };
+ }
+ static_assert(in_template<int>() == in_template<int>());
+diff --git a/gcc/testsuite/g++.dg/token-injection/literal-requires-meta.C b/gcc/testsuite/g++.dg/token-injection/literal-requires-meta.C
+new file mode 100644
+index 00000000000..bcf4f9afa5c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/literal-requires-meta.C
+@@ -0,0 +1,14 @@
++// P4380R1 §2 — <meta> must be included in order to write any token sequence literal
++// The type of the literal is the library class std::meta::token_sequence, so
++// without the header there is no type for it.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++// No #include <meta> on purpose.
++
++// TODO(diag): wording assumed; something that names <meta>.
++constexpr auto t = ^^{ a + b };   // { dg-error "" }
++
++consteval void f() {
++  auto u = ^^{ };                 // { dg-error "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/literal-type.C b/gcc/testsuite/g++.dg/token-injection/literal-type.C
+index af895dcc7a5..0f741133e27 100644
+--- a/gcc/testsuite/g++.dg/token-injection/literal-type.C
++++ b/gcc/testsuite/g++.dg/token-injection/literal-type.C
+@@ -1,14 +1,57 @@
+-// P3294R2 §4.1 — a token sequence literal is a prvalue of type std::meta::info
++// P4380R1 §2 — a token sequence literal is a prvalue of class type std::meta::token_sequence; its elements are std::meta::token
++// §4: "we think this merits being a distinct type (from std::meta::info)".
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+ #include <meta>
++#include <ranges>
+ #include <type_traits>
+ 
+ constexpr auto t1 = ^^{ a + b };      // three tokens
+-static_assert(std::is_same_v<decltype(t1), const std::meta::info>);
+-static_assert(std::is_same_v<decltype(^^{ a + b }), std::meta::info>);
++static_assert(std::is_same_v<decltype(t1), const std::meta::token_sequence>);
++static_assert(std::is_same_v<decltype(^^{ a + b }), std::meta::token_sequence>);
++static_assert(std::is_same_v<decltype(^^{ }), std::meta::token_sequence>);
+ 
+-constexpr std::meta::info t2 = ^^{ int x = 1; };
++constexpr std::meta::token_sequence t2 = ^^{ int x = 1; };
+ static_assert(t1 == t1);
+ static_assert(t1 != t2);
++
++// A class type, a value type, and not a reflection.
++static_assert(std::is_class_v<std::meta::token_sequence>);
++static_assert(std::is_copy_constructible_v<std::meta::token_sequence>);
++static_assert(std::is_copy_assignable_v<std::meta::token_sequence>);
++static_assert(!std::is_same_v<std::meta::token_sequence, std::meta::info>);
++static_assert(!std::is_convertible_v<std::meta::token_sequence, std::meta::info>);
++static_assert(!std::is_convertible_v<std::meta::info, std::meta::token_sequence>);
++static_assert(!std::is_constructible_v<std::meta::info, std::meta::token_sequence>);
++static_assert(!std::is_constructible_v<std::meta::token_sequence, std::meta::info>);
++
++// §4.1: `using token = /* unspecified scalar type */;`  Here it is a class
++// (see IMPLEMENTATION_NOTES.md).
++static_assert(std::is_class_v<std::meta::token>);
++static_assert(std::is_trivially_copyable_v<std::meta::token>);
++static_assert(!std::is_same_v<std::meta::token, std::meta::info>);
++static_assert(!std::is_convertible_v<std::meta::token, std::meta::info>);
++static_assert(!std::is_convertible_v<std::meta::info, std::meta::token>);
++static_assert(!std::is_same_v<std::meta::token, std::meta::token_sequence>);
++
++// Member types and constants listed in §4.1.
++static_assert(std::is_same_v<std::meta::token_sequence::value_type, std::meta::token>);
++static_assert(std::meta::token_sequence::npos == std::size_t(-1));
++
++// "A token_sequence is a random access range of std::meta::token" (§2).
++// §4.1 has begin()/end() return `token const*`; here they return an iterator
++// class, so the range is not contiguous (see IMPLEMENTATION_NOTES.md).
++static_assert(std::ranges::random_access_range<std::meta::token_sequence>);
++static_assert(!std::ranges::contiguous_range<std::meta::token_sequence>);
++static_assert(std::ranges::sized_range<std::meta::token_sequence>);
++static_assert(std::is_same_v<std::ranges::range_value_t<std::meta::token_sequence>, std::meta::token>);
++
++// The old question "what do <meta> queries do when handed a token sequence"
++// (P3294R2, where the literal was an info) no longer arises: such a call does
++// not compile.
++template <class T>
++concept info_query_accepts = requires (T t) { is_type(t); };
++static_assert(info_query_accepts<std::meta::info>);
++static_assert(!info_query_accepts<std::meta::token_sequence>);
++static_assert(!info_query_accepts<std::meta::token>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/literal-whitespace-introducer.C b/gcc/testsuite/g++.dg/token-injection/literal-whitespace-introducer.C
+index 5f224add149..9feddfbe66d 100644
+--- a/gcc/testsuite/g++.dg/token-injection/literal-whitespace-introducer.C
++++ b/gcc/testsuite/g++.dg/token-injection/literal-whitespace-introducer.C
+@@ -1,5 +1,5 @@
+ // P3294R2 §4.1 — the introducer is the two tokens `^^` and `{`; whitespace between them is allowed
+-// DECISION NEEDED: the paper only ever writes them adjacent.
++// DECIDED (see IMPLEMENTATION_NOTES.md): the paper only ever writes them adjacent.
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/meta-id-neg.C b/gcc/testsuite/g++.dg/token-injection/meta-id-neg.C
+index 5e5a462039d..4cc53c8e13d 100644
+--- a/gcc/testsuite/g++.dg/token-injection/meta-id-neg.C
++++ b/gcc/testsuite/g++.dg/token-injection/meta-id-neg.C
+@@ -1,15 +1,18 @@
+-// The builtins behind std::meta::id and std::meta::str_lit reject pieces
+-// that are not strings or integers, and results that are not identifiers.
++// std::meta::id and std::meta::str_lit reject pieces that are not strings
++// or integers, and results that are not identifiers.  The errors point at
++// the call, not into <meta>.
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+ #include <meta>
++using namespace std::meta;
+ 
+-constexpr auto a = __builtin_token_id (1, "x");	// { dg-error "argument 1 of '__builtin_token_id' must be a string" }
+-constexpr auto b = __builtin_token_id ("a b");	// { dg-error "'a b' is not a valid identifier" }
+-constexpr auto c = __builtin_token_id ("int");	// { dg-error "'int' is not a valid identifier" }
+-constexpr auto d = __builtin_token_id ();	// { dg-error "'' is not a valid identifier" }
+-constexpr auto e = __builtin_token_id ("1x");	// { dg-error "not a valid identifier" }
+-constexpr auto f = __builtin_token_id ("x", -1);	// { dg-error "'x-1' is not a valid identifier" }
+-constexpr auto g = __builtin_token_id ("x", ^^int);	// { dg-error "must be a string or an integer" }
+-constexpr auto h = __builtin_token_str_lit (nullptr);	// { dg-error "must be a string or an integer" }
++constexpr auto a = id (1, "x");		// { dg-error "the first argument must be a string" }
++constexpr auto b = id ("a b");		// { dg-error "'a b' is not a valid identifier" }
++constexpr auto c = id ("int");		// { dg-error "'int' is not a valid identifier" }
++constexpr auto d = id ();		// { dg-error "'' is not a valid identifier" }
++constexpr auto e = id ("1x");		// { dg-error "not a valid identifier" }
++constexpr auto f = id ("x", -1);	// { dg-error "'x-1' is not a valid identifier" }
++constexpr auto g = id ("x", ^^int);	// { dg-error "arguments must be strings or integers" }
++constexpr auto h = str_lit (nullptr);	// { dg-error "cannot become a token" }
++constexpr auto i = str_lit (L"wide");	// { dg-error "only ordinary and UTF-8 strings" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/meta-id.C b/gcc/testsuite/g++.dg/token-injection/meta-id.C
+index e5a8d9cd2c9..bf12f1bfc4c 100644
+--- a/gcc/testsuite/g++.dg/token-injection/meta-id.C
++++ b/gcc/testsuite/g++.dg/token-injection/meta-id.C
+@@ -1,5 +1,5 @@
+ // P4380R1: std::meta::id and std::meta::str_lit make one token from
+-// strings and integers.  A token is a one-token sequence for now.
++// strings and integers.
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
+@@ -23,9 +23,9 @@ static_assert (str_lit () == ^^{ "" });
+ static_assert (str_lit ("a\"b") == ^^{ "a\"b" });
+ static_assert (str_lit ("ab") != id ("ab"));
+ 
+-consteval info params (int n)
++consteval token_sequence params (int n)
+ {
+-  info r = ^^{ };
++  token_sequence r = ^^{ };
+   for (int i = 0; i < n; ++i)
+     {
+       auto p = id ("_", i);
+diff --git a/gcc/testsuite/g++.dg/token-injection/meta-queries-on-tokens.C b/gcc/testsuite/g++.dg/token-injection/meta-queries-on-tokens.C
+deleted file mode 100644
+index b188d606ead..00000000000
+--- a/gcc/testsuite/g++.dg/token-injection/meta-queries-on-tokens.C
++++ /dev/null
+@@ -1,17 +0,0 @@
+-// P3294R2 §4.5 — a token sequence is an info value but not a reflection of any source construct
+-// DECISION NEEDED: the paper does not say what existing <meta> queries do when
+-// handed a token sequence.  Assumed: classification predicates return false.
+-// { dg-do compile { target c++26 } }
+-// { dg-additional-options "-freflection -ftoken-injection" }
+-
+-#include <meta>
+-
+-constexpr auto t = ^^{ int };
+-
+-static_assert(t != std::meta::info{});
+-static_assert(t != ^^int);
+-static_assert(!is_type(t));
+-static_assert(!is_namespace(t));
+-static_assert(!is_variable(t));
+-static_assert(!is_function(t));
+-static_assert(!has_identifier(t));
+diff --git a/gcc/testsuite/g++.dg/token-injection/p3294-getter.C b/gcc/testsuite/g++.dg/token-injection/p3294-getter.C
+index 53ae25a97da..f4a035ff966 100644
+--- a/gcc/testsuite/g++.dg/token-injection/p3294-getter.C
++++ b/gcc/testsuite/g++.dg/token-injection/p3294-getter.C
+@@ -7,7 +7,7 @@
+ #include <string_view>
+ using namespace std::literals;
+ 
+-consteval std::meta::info make_getter (std::string_view name, std::meta::info type)
++consteval std::meta::token_sequence make_getter (std::string_view name, std::meta::info type)
+ {
+   return ^^{
+     auto \id("get_"sv, name)() const -> [:\(type):] const& {
+@@ -16,7 +16,7 @@ consteval std::meta::info make_getter (std::string_view name, std::meta::info ty
+   };
+ }
+ 
+-consteval std::meta::info twice (std::meta::info a)
++consteval std::meta::token_sequence twice (std::meta::token_sequence a)
+ {
+   return ^^{ \tokens(a) \tokens(a) };
+ }
+@@ -28,5 +28,5 @@ static_assert (twice (^^{ a , }) == ^^{ a , a , });
+ static_assert (^^{ \id("get_"sv, 1) } == ^^{ \(std::meta::id ("get_", 1)) });
+ 
+ consteval {
+-  __report_tokens (twice (make_getter ("x", ^^int))); // { dg-message "auto get_x \\( \\) const -> \\\[: \\^\\^int :\\\] const & \\{ return m_x ; \\} auto get_x" }
++  __report_tokens (twice (make_getter ("x", ^^int))); // { dg-message "auto get_x\\(\\) const -> \\\[:\\^\\^int:\\\] const& \\{ return m_x; \\} auto get_x" }
+ }
+diff --git a/gcc/testsuite/g++.dg/token-injection/p4380-getter.C b/gcc/testsuite/g++.dg/token-injection/p4380-getter.C
+index 16710912ac6..6f49b29467d 100644
+--- a/gcc/testsuite/g++.dg/token-injection/p4380-getter.C
++++ b/gcc/testsuite/g++.dg/token-injection/p4380-getter.C
+@@ -7,7 +7,7 @@
+ #include <string_view>
+ using namespace std::meta;
+ 
+-consteval info make_getter (std::string_view name, info type)
++consteval token_sequence make_getter (std::string_view name, info type)
+ {
+   return ^^{
+     auto \(id("get_", name))() const -> \(type) const& {
+@@ -24,16 +24,16 @@ static_assert (make_getter ("x", ^^int)
+ static_assert (make_getter ("x", ^^int) != make_getter ("y", ^^int));
+ static_assert (make_getter ("x", ^^int) != make_getter ("x", ^^long));
+ 
+-consteval info both (info a, info b, int n)
++consteval token_sequence both (token_sequence a, token_sequence b, int n)
+ {
+   // A token sequence is inserted in place; an integer is one token.
+   return ^^{ \(a) \(b) int \(id("n", n)) = \(n * 2); };
+ }
+ static_assert (both (make_getter ("x", ^^int), ^^{ ; }, 3)
+ 	       == ^^{ auto get_x() const -> \(^^int) const& { return m_x; } ;
+-		      int n3 = 6; });
++		      int n3 = \(6); });
+ 
+ consteval {
+-  __report_tokens (make_getter ("x", ^^int)); // { dg-message "token sequence: auto get_x \\( \\) const -> \\^\\^int const & \\{ return m_x ; \\}" }
+-  __report_tokens (both (^^{ a }, ^^{ b }, 4)); // { dg-message "token sequence: a b int n4 = 8 ;" }
++  __report_tokens (make_getter ("x", ^^int)); // { dg-message "token sequence: auto get_x\\(\\) const -> \\^\\^int const& \\{ return m_x; \\}" }
++  __report_tokens (both (^^{ a }, ^^{ b }, 4)); // { dg-message "token sequence: a b int n4 = 8;" }
+ }
+diff --git a/gcc/testsuite/g++.dg/token-injection/phase7-macro.C b/gcc/testsuite/g++.dg/token-injection/phase7-macro.C
+index dde913a3350..7037a1b09d2 100644
+--- a/gcc/testsuite/g++.dg/token-injection/phase7-macro.C
++++ b/gcc/testsuite/g++.dg/token-injection/phase7-macro.C
+@@ -4,10 +4,9 @@
+ 
+ #include <meta>
+ 
+-// Wrapper so that `+` can be used as in the paper (operator+ cannot be
+-// declared on std::meta::info itself).
++// A wrapper from when a token sequence was an info and had no operator+.
+ struct TS {
+-  std::meta::info v;
++  std::meta::token_sequence v;
+   consteval TS operator+(TS o) const { return TS{^^{ \tokens(v) \tokens(o.v) }}; }
+ };
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/phase7-string-concat.C b/gcc/testsuite/g++.dg/token-injection/phase7-string-concat.C
+index 27c5fc1b8c6..93b0a42dc85 100644
+--- a/gcc/testsuite/g++.dg/token-injection/phase7-string-concat.C
++++ b/gcc/testsuite/g++.dg/token-injection/phase7-string-concat.C
+@@ -5,9 +5,7 @@
+ 
+ #include <meta>
+ 
+-// The paper spells this operator+; that cannot be declared for std::meta::info
+-// (a non-class, non-enum type), so a named function is used.
+-consteval auto cat(std::meta::info t1, std::meta::info t2) -> std::meta::info {
++consteval auto cat(std::meta::token_sequence t1, std::meta::token_sequence t2) -> std::meta::token_sequence {
+   return ^^{ \tokens(t1) \tokens(t2) };
+ }
+ 
+diff --git a/gcc/testsuite/g++.dg/token-injection/print-stringize.C b/gcc/testsuite/g++.dg/token-injection/print-stringize.C
+new file mode 100644
+index 00000000000..7cef8ed01de
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/print-stringize.C
+@@ -0,0 +1,59 @@
++// P4380R1 §2.11 — std::constexpr_print_str(stringize(e)) prints a token sequence during constant evaluation
++// This is the paper's replacement for the P3294R2-era __report_tokens (which
++// M1 keeps as an internal builtin: m1/report-tokens.C).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++// std::constexpr_print_str (P2758R5) is not in the GCC baseline; this branch
++// adds it to <meta>.
++// TODO(diag): §2.11 shows clang's form, `note: constexpr message: <text>` at
++// the call.  The patterns below only look for the token spellings in order,
++// because the spacing of stringize is not specified (m2/stringize.C).
++
++constexpr auto t1 = ^^{ c = };
++constexpr auto t2 = ^^{ a + b; };
++
++consteval {
++  std::constexpr_print_str(stringize(^^{ \(t1) \(t2) }));   // { dg-message "c\\s*=\\s*a\\s*\\+\\s*b\\s*;" }
++}
++
++consteval {
++  std::constexpr_print_str(stringize(t1 + t2));             // { dg-message "c\\s*=\\s*a\\s*\\+\\s*b\\s*;" }
++}
++
++// Identifiers built with id() and string literals built with str_lit() print
++// as their spelling.
++consteval {
++  auto name = std::meta::id("get_", 1);
++  std::constexpr_print_str(stringize(^^{ int \(name) = 0; }));     // { dg-message "get_1" }
++}
++
++consteval {
++  std::constexpr_print_str(stringize(std::meta::str_lit("x=", 1)));   // { dg-message "\"x=1\"" }
++}
++
++// A single token.
++consteval {
++  std::constexpr_print_str(stringize((^^{ popcount ( })[0]));     // { dg-message "popcount" }
++}
++
++// The §2.11 shape: print a piece while building a larger sequence.
++consteval std::meta::token_sequence build(std::string_view prefix) {
++  auto inits = std::meta::list_builder(^^{ , });
++  for (int k = 0; k < 2; ++k) {
++    auto pN = std::meta::id(prefix, k);
++    auto next_fn = ^^{ static_cast<decltype(\(pN))&&>(\(pN)) };
++    std::constexpr_print_str(stringize(next_fn));   // { dg-message "q0.*q0" }
++    inits += next_fn;                               // { dg-message "q1.*q1" "second iteration" { target *-*-* } .-1 }
++  }
++  return inits;
++}
++consteval { (void) build("q"); }
++
++// The empty sequence prints an empty message.
++consteval {
++  std::constexpr_print_str(stringize(^^{ }));   // { dg-message "" }
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/printing.C b/gcc/testsuite/g++.dg/token-injection/printing.C
+index dccc638ec7d..713e6a6b9cc 100644
+--- a/gcc/testsuite/g++.dg/token-injection/printing.C
++++ b/gcc/testsuite/g++.dg/token-injection/printing.C
+@@ -6,14 +6,12 @@
+ #include <string_view>
+ using namespace std::meta;
+ 
+-static_assert (display_string_of (^^{ a + b }) == "^^{ a + b }");
+ 
+ consteval {
+-  __report_tokens (^^{ struct S { int x = 0x10; }; });	// { dg-message "token sequence: struct S \\{ int x = 16 ; \\} ;" }
++  __report_tokens (^^{ struct S { int x = 0x10; }; });	// { dg-message "token sequence: struct S \\{ int x = 16; \\};" }
+   __report_tokens (^^{ "s" u8"t" L"w" 'c' 12_km "x"_s });	// { dg-message "token sequence: \"s\" u8\"t\" L\"w\" 'c' 12_km \"x\"_s" }
+   __report_tokens (^^{ <=> ... -> :: [: :] ^^ and });	// { dg-message "token sequence: <=> \\.\\.\\. -> :: \\\[: :\\\] \\^\\^ and" }
+   __report_tokens (^^{ \(^^int) \(^^::) \(true) \(42) \("q") });	// { dg-message "token sequence: \\^\\^int \\^\\^:: true 42 \"q\"" }
+ }
+ 
+ static_assert (^^{ a } == ^^{ b });	// { dg-error "static assertion failed" }
+-// { dg-message "the comparison reduces to '\\(\\^\\^\\{ a \\} == \\^\\^\\{ b \\}\\)'" "" { target *-*-* } .-1 }
+diff --git a/gcc/testsuite/g++.dg/token-injection/report-tokens.C b/gcc/testsuite/g++.dg/token-injection/report-tokens.C
+index 834a6f80f79..12f3239b204 100644
+--- a/gcc/testsuite/g++.dg/token-injection/report-tokens.C
++++ b/gcc/testsuite/g++.dg/token-injection/report-tokens.C
+@@ -12,7 +12,7 @@ constexpr auto t2 = ^^{ a + b; };
+ // TODO(diag): output format and stream are not specified by the paper; the
+ // patterns assume a note at the call site containing the token spellings.
+ consteval {
+-  __report_tokens(^^{ \tokens(t1) \tokens(t2) });   // { dg-message "c = a \\+ b ;" }
++  __report_tokens(^^{ \tokens(t1) \tokens(t2) });   // { dg-message "c = a \\+ b;" }
+ }
+ 
+ consteval {
+diff --git a/gcc/testsuite/g++.dg/token-injection/seq-access.C b/gcc/testsuite/g++.dg/token-injection/seq-access.C
+new file mode 100644
+index 00000000000..f2b5483d6df
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/seq-access.C
+@@ -0,0 +1,60 @@
++// P4380R1 §4.1 — token_sequence element access: size, empty, operator[], front, back
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++constexpr auto s = ^^{ a + b };
++
++static_assert(s.size() == 3);
++static_assert(!s.empty());
++static_assert((^^{ }).empty());
++static_assert((^^{ }).size() == 0);
++
++static_assert(s[0] == ^^{ a });
++static_assert(s[1] == ^^{ + });
++static_assert(s[2] == ^^{ b });
++static_assert(s.front() == ^^{ a });
++static_assert(s.back() == ^^{ b });
++
++// Result types.  §4.1 has `token const&` for the element accessors and a
++// `data()` returning `token const*`; here the elements are returned by value
++// and there is no data() (see IMPLEMENTATION_NOTES.md).
++static_assert(std::is_same_v<decltype(s[0]), token>);
++static_assert(std::is_same_v<decltype(s.front()), token>);
++static_assert(std::is_same_v<decltype(s.back()), token>);
++static_assert(std::is_same_v<decltype(s.size()), std::size_t>);
++static_assert(std::is_same_v<decltype(s.empty()), bool>);
++
++// size() counts phase-7 tokens.
++static_assert((^^{ a >> b }).size() == 3);       // `>>` is one token
++static_assert((^^{ a > > b }).size() == 4);
++static_assert((^^{ x->*y }).size() == 3);
++static_assert((^^{ "a" "b" }).size() == 2);      // GCC concatenates strings in the parser, not before capture
++static_assert((^^{ 1000 0x1p3 u8"s" 2.5f }).size() == 4);
++static_assert((^^{ { } }).size() == 2);          // inner braces are tokens
++static_assert((^^{ f(a, b) }).size() == 6);
++static_assert((^^{ Ts... }).size() == 2);        // `...` is always a token here
++
++// One interpolation of a non-sequence is exactly one token (§2).
++static_assert((^^{ \(42) }).size() == 1);
++static_assert((^^{ \(-42) }).size() == 1);                 // a value, not `-` `42`
++static_assert((^^{ \(^^int) }).size() == 1);
++static_assert((^^{ \(^^std::meta::token_sequence) }).size() == 1);   // not 5 tokens
++static_assert((^^{ \(std::meta::id("p", 0)) }).size() == 1);
++// A sequence contributes all its tokens, an empty one contributes none.
++static_assert((^^{ [ \(s) ] }).size() == 5);
++static_assert((^^{ [ \(^^{ }) ] }).size() == 2);
++
++// Out-of-range element access — §4.1 lists `operator[]`, `front()` and
++// `back()` with no precondition.  Here they throw std::meta::exception.
++template <auto F>
++constexpr bool is_constant = requires { typename std::integral_constant<int, (F(), 0)>; };
++static_assert(is_constant<[] { return (^^{ a })[0] == ^^{ a }; }>);
++static_assert(!is_constant<[] { return (^^{ a })[1] == ^^{ a }; }>);
++static_assert(!is_constant<[] { return (^^{ }).front() == ^^{ a }; }>);
++static_assert(!is_constant<[] { return (^^{ }).back() == ^^{ a }; }>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/seq-ctors.C b/gcc/testsuite/g++.dg/token-injection/seq-ctors.C
+new file mode 100644
+index 00000000000..aea5f152614
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/seq-ctors.C
+@@ -0,0 +1,62 @@
++// P4380R1 §4.1 — token_sequence constructors: default, initializer_list<token>, explicit from a range of token
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <initializer_list>
++#include <meta>
++#include <ranges>
++#include <type_traits>
++#include <vector>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++// Default: the empty sequence, same as `^^{ }`.
++constexpr token_sequence e1;
++static_assert(e1.empty());
++static_assert(e1 == ^^{ });
++static_assert(token_sequence() == ^^{ });
++static_assert(token_sequence().size() == 0);
++
++// §3.12 relies on value-initialized elements: std::vector<token_sequence>(1).
++consteval bool vector_of_empty() {
++  auto out = std::vector<token_sequence>(1);
++  return out.size() == 1 && out.back().empty();
++}
++static_assert(vector_of_empty());
++
++// initializer_list<token>.
++consteval bool from_init_list() {
++  auto p = ^^{ a + b };
++  token_sequence s{p[0], p[1], p[2]};
++  token_sequence one{p[1]};
++  token_sequence il = {std::meta::id("x"), p[1], std::meta::id("y", 2)};
++  return s == p && one == ^^{ + } && one.size() == 1 && il == ^^{ x + y2 };
++}
++static_assert(from_init_list());
++
++// explicit token_sequence(R&&) for a range of token.
++consteval bool from_range() {
++  auto p = ^^{ f ( a , b ) };
++  // the form §3.12 uses
++  auto mid = token_sequence(std::ranges::subrange(p.begin() + 2, p.end() - 1));
++  // a container of tokens
++  std::vector<token> v(p.begin(), p.end());
++  auto all = token_sequence(v);
++  // a range that is not contiguous
++  auto rev = token_sequence(std::views::reverse(v));
++  // an empty range
++  auto none = token_sequence(std::ranges::subrange(p.begin(), p.begin()));
++  return mid == ^^{ a , b } && all == p && rev == ^^{ ) b , a ( f } && none.empty();
++}
++static_assert(from_range());
++
++// The range constructor is explicit; the other two are not.
++static_assert(std::is_constructible_v<token_sequence, std::vector<token>&>);
++static_assert(!std::is_convertible_v<std::vector<token>&, token_sequence>);
++static_assert(std::is_convertible_v<std::initializer_list<token>, token_sequence>);
++// A single token does not convert on its own (it needs braces or `+`).
++static_assert(!std::is_convertible_v<token, token_sequence>);
++// A range of something else is not accepted.
++static_assert(!std::is_constructible_v<token_sequence, std::vector<int>&>);
++static_assert(!std::is_constructible_v<token_sequence, std::vector<std::meta::info>&>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/seq-iteration.C b/gcc/testsuite/g++.dg/token-injection/seq-iteration.C
+new file mode 100644
+index 00000000000..aac1d678332
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/seq-iteration.C
+@@ -0,0 +1,88 @@
++// P4380R1 §4.1 — iterating a token_sequence: range-for, begin()/end(), iterator arithmetic, std::ranges algorithms
++// The uses are the ones in §3.4 (range-for, index loop) and §3.12 (find_if,
++// `lb[-1]`, `item.end() - 1`, subrange).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <algorithm>
++#include <meta>
++#include <optional>
++#include <ranges>
++#include <type_traits>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++constexpr auto s = ^^{ lib :: { a , b } };
++
++// §4.1 has `token const*`; here begin()/end() return a random access
++// iterator class whose operator* returns a token by value.
++static_assert(std::is_same_v<decltype(s.begin()), token_sequence::iterator>);
++static_assert(std::is_same_v<decltype(s.end()), token_sequence::iterator>);
++static_assert(std::random_access_iterator<token_sequence::iterator>);
++static_assert(std::is_same_v<decltype(*s.begin()), token>);
++static_assert(s.end() - s.begin() == 7);
++static_assert(std::ranges::distance(s) == 7);
++static_assert(std::ranges::size(s) == 7);
++
++// Range-for by value, as §3.4 writes it.
++consteval int count_identifiers(token_sequence ts) {
++  int n = 0;
++  for (std::meta::token tok : ts) {
++    if (token_kind_of(tok) == std::meta::token_kind::identifier) ++n;
++  }
++  return n;
++}
++static_assert(count_identifiers(s) == 3);
++static_assert(count_identifiers(^^{ }) == 0);
++
++// Index loop, as the `fun` macro of §3.4 writes it.
++consteval std::optional<std::size_t> find_arrow(token_sequence tokens) {
++  for (std::size_t i = 0; i + 1 < tokens.size(); ++i) {
++    auto const tok = tokens[i];
++    if (tok == ^^{ = } && tokens[i + 1] == ^^{ > }) return i;
++  }
++  return std::nullopt;
++}
++static_assert(find_arrow(^^{ p = > p.x }) == 1);
++static_assert(find_arrow(^^{ p == p.x }) == std::nullopt);
++
++// Algorithms and iterator arithmetic, as §3.12 writes them.
++consteval bool is_left_brace(token t) {
++  return token_kind_of(t) == std::meta::token_kind::punctuator
++      && punctuator_of(t) == std::meta::punctuator::left_brace;
++}
++consteval bool section_3_12_shape() {
++  token_sequence item = ^^{ lib :: { a , b } };
++  auto lb = std::ranges::find_if(item, is_left_brace);
++  if (lb == item.end() || lb == item.begin()) return false;
++  if (lb[-1] != ^^{ :: }) return false;
++  token_sequence head = token_sequence(std::ranges::subrange(item.begin(), lb));
++  token_sequence inner = token_sequence(std::ranges::subrange(lb + 1, item.end() - 1));
++  return head == ^^{ lib :: } && inner == ^^{ a , b } && lb - item.begin() == 2;
++}
++static_assert(section_3_12_shape());
++
++consteval bool not_found() {
++  token_sequence item = ^^{ a b c };
++  return std::ranges::find_if(item, is_left_brace) == item.end();
++}
++static_assert(not_found());
++
++// Other standard algorithms see an ordinary random access range.
++consteval bool algorithms() {
++  auto ts = ^^{ a , b , c };
++  auto commas = std::ranges::count_if(ts, [](token t) {
++    return token_kind_of(t) == std::meta::token_kind::punctuator;
++  });
++  auto rev = token_sequence(std::views::reverse(ts));
++  auto firsts = token_sequence(ts | std::views::take(1));
++  return commas == 2 && rev == ^^{ c , b , a } && firsts == ^^{ a };
++}
++static_assert(algorithms());
++
++// Out of range: throws std::meta::exception.
++template <auto F>
++constexpr bool is_constant = requires { typename std::integral_constant<int, (F(), 0)>; };
++static_assert(is_constant<[] { return *(^^{ a }).begin() == ^^{ a }; }>);
++static_assert(!is_constant<[] { return *(^^{ a }).end() == ^^{ a }; }>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/seq-subseq.C b/gcc/testsuite/g++.dg/token-injection/seq-subseq.C
+new file mode 100644
+index 00000000000..4f247a14c3c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/seq-subseq.C
+@@ -0,0 +1,53 @@
++// P4380R1 §4.1 — token_sequence::subseq(pos, n = npos) returns a slice as a new token_sequence
++// §2 spells it `subeq()` once (a typo); §4.1 and the examples say `subseq`.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++using std::meta::token_sequence;
++
++constexpr auto s = ^^{ a = > b + c };
++
++static_assert(std::is_same_v<decltype(s.subseq(0)), token_sequence>);
++
++static_assert(s.subseq(0) == s);
++static_assert(s.subseq(0, s.size()) == s);
++static_assert(s.subseq(0, token_sequence::npos) == s);
++static_assert(s.subseq(0, 1) == ^^{ a });
++static_assert(s.subseq(1, 2) == ^^{ = > });
++static_assert(s.subseq(3) == ^^{ b + c });          // the §3.4 `tokens.subseq(i + 2)` form
++static_assert(s.subseq(5) == ^^{ c });
++static_assert(s.subseq(2, 0) == ^^{ });
++static_assert(s.subseq(2, 0).empty());
++
++// pos == size() is the empty tail.
++static_assert(s.subseq(s.size()).empty());
++static_assert((^^{ }).subseq(0).empty());
++
++// A slice is an independent value (§2: "every copy is independent").
++consteval bool slice_is_a_copy() {
++  auto whole = ^^{ x y z };
++  auto part = whole.subseq(1, 1);
++  part += ^^{ w };
++  return whole == ^^{ x y z } && part == ^^{ y w };
++}
++static_assert(slice_is_a_copy());
++
++// Slices of one-token interpolations keep the token.
++static_assert((^^{ int \(std::meta::id("v", 1)) ; }).subseq(1, 1) == ^^{ v1 });
++static_assert((^^{ \(^^int) x }).subseq(0, 1) == ^^{ \(^^int) });
++
++// Slicing does not re-lex: `>` `>` taken from two places stays two tokens.
++static_assert(s.subseq(2, 1) + s.subseq(2, 1) != ^^{ >> });
++static_assert((s.subseq(2, 1) + s.subseq(2, 1)).size() == 2);
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): subseq out of range — §4.1 gives the signature only.
++// Implemented, following std::basic_string::substr: a count that runs past
++// the end is clamped; pos > size() makes the evaluation fail.
++template <auto F>
++constexpr bool is_constant = requires { typename std::integral_constant<int, (F(), 0)>; };
++static_assert(s.subseq(4, 100) == ^^{ + c });
++static_assert(is_constant<[] { return (^^{ a b }).subseq(2).empty(); }>);
++static_assert(!is_constant<[] { return (^^{ a b }).subseq(3).empty(); }>);
+diff --git a/gcc/testsuite/g++.dg/token-injection/seq-value-semantics.C b/gcc/testsuite/g++.dg/token-injection/seq-value-semantics.C
+new file mode 100644
+index 00000000000..512a40946e4
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/seq-value-semantics.C
+@@ -0,0 +1,75 @@
++// P4380R1 §2 — token_sequence is a value type: every copy is independent
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <vector>
++
++using std::meta::token_sequence;
++
++consteval bool copy_then_modify() {
++  auto a = ^^{ x };
++  auto b = a;            // copy
++  b += ^^{ y };
++  return a == ^^{ x } && b == ^^{ x y };
++}
++static_assert(copy_then_modify());
++
++consteval bool assign_then_modify() {
++  token_sequence a = ^^{ x };
++  token_sequence b;
++  b = a;
++  a += ^^{ z };
++  return a == ^^{ x z } && b == ^^{ x };
++}
++static_assert(assign_then_modify());
++
++consteval token_sequence append_semicolon(token_sequence ts) {   // by value
++  ts += ^^{ ; };
++  return ts;
++}
++consteval bool by_value_parameter() {
++  auto a = ^^{ f() };
++  auto b = append_semicolon(a);
++  return a == ^^{ f() } && b == ^^{ f(); };
++}
++static_assert(by_value_parameter());
++
++// §3.12 passes `token_sequence& out` and appends to it.
++consteval void append_by_ref(token_sequence& out) { out += ^^{ ! }; }
++consteval bool by_reference_parameter() {
++  auto a = ^^{ ok };
++  append_by_ref(a);
++  return a == ^^{ ok ! };
++}
++static_assert(by_reference_parameter());
++
++// A constexpr object is not affected by what is built from it.
++constexpr auto base = ^^{ int };
++consteval bool from_constexpr() {
++  auto local = base;
++  local += ^^{ x; };
++  return base == ^^{ int } && local == ^^{ int x; };
++}
++static_assert(from_constexpr());
++
++// Self-append reads the old value.
++consteval bool self_append() {
++  auto a = ^^{ a b };
++  a += a;
++  return a == ^^{ a b a b } && a.size() == 4;
++}
++static_assert(self_append());
++
++// Elements copied out stay valid after the source changes or dies.
++consteval bool token_outlives_sequence() {
++  std::meta::token t = (^^{ kept dropped })[0];
++  std::vector<token_sequence> v;
++  {
++    auto tmp = ^^{ a };
++    v.push_back(tmp);
++    tmp += ^^{ b };
++  }
++  return t == ^^{ kept } && v[0] == ^^{ a };
++}
++static_assert(token_outlives_sequence());
+diff --git a/gcc/testsuite/g++.dg/token-injection/split-commas.C b/gcc/testsuite/g++.dg/token-injection/split-commas.C
+new file mode 100644
+index 00000000000..a943f068484
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/split-commas.C
+@@ -0,0 +1,133 @@
++// P4380R1 §3.12 — the user-written split_commas / is / expand helpers of the using_ example, as plain consteval functions over literals
++// The helpers are the paper's, verbatim.  They need only the M2 token API; the
++// `using_!` macro that calls them is m4/exit-using.C.  The body of that macro
++// is reproduced here as an ordinary function so the tokens can be compared.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <algorithm>
++#include <meta>
++#include <ranges>
++#include <vector>
++
++namespace using_detail {
++using namespace std::meta;
++
++consteval auto is(token t, punctuator p) -> bool {
++    return token_kind_of(t) == token_kind::punctuator
++        and punctuator_of(t) == p;
++}
++
++// Split at top-level commas.
++consteval auto split_commas(auto&& r) -> std::vector<token_sequence> {
++    auto out = std::vector<token_sequence>(1);
++    int depth = 0;
++    for (token t : r) {
++        if (token_kind_of(t) == token_kind::punctuator) {
++            switch (punctuator_of(t)) {
++            case punctuator::left_paren:
++            case punctuator::left_square:
++            case punctuator::left_brace:
++                ++depth;
++                break;
++            case punctuator::right_paren:
++            case punctuator::right_square:
++            case punctuator::right_brace:
++                --depth;
++                break;
++            case punctuator::comma:
++                if (depth == 0) {
++                    out.emplace_back();
++                    continue;
++                }
++                break;
++            default:
++                break;
++            }
++        }
++        out.back() += t;
++    }
++    return out;
++}
++
++consteval auto expand(token_sequence item,
++                      token_sequence prefix,
++                      token_sequence& out) -> void {
++    auto lb = std::ranges::find_if(item, [](token t) {
++        return is(t, punctuator::left_brace);
++    });
++    if (lb == item.end()) {
++        out += ^^{ using \(prefix) \(item); };
++        return;
++    }
++
++    // std::constexpr_error_str (P2758R5) is added to <meta> by this
++    // branch.  Neither error path is taken in this file.
++    if (lb == item.begin() or not is(lb[-1], punctuator::colon_colon)) {
++        std::constexpr_error_str("using_", "a group must follow '::'");
++    }
++    if (not is(item.back(), punctuator::right_brace)) {
++        std::constexpr_error_str("using_", "nothing may follow a group");
++    }
++
++    token_sequence head = prefix + token_sequence(std::ranges::subrange(item.begin(), lb));
++    for (token_sequence inner : split_commas(std::ranges::subrange(lb + 1, item.end() - 1))) {
++        expand(inner, head, out);
++    }
++}
++}  // namespace using_detail
++
++using std::meta::token_sequence;
++
++// The body of `__macro using_(std::meta::token_sequence names)`.
++consteval token_sequence using_tokens(token_sequence names) {
++    auto out = ^^{ };
++    for (auto item : using_detail::split_commas(names)) {
++        using_detail::expand(item, ^^{}, out);
++    }
++    return out;
++}
++
++// --- is ---
++static_assert(using_detail::is((^^{ :: })[0], std::meta::punctuator::colon_colon));
++static_assert(!using_detail::is((^^{ a })[0], std::meta::punctuator::colon_colon));
++
++// --- split_commas ---
++consteval bool split_is(token_sequence in, std::vector<token_sequence> expected) {
++    return using_detail::split_commas(in) == expected;
++}
++static_assert(split_is(^^{ a, b, c }, {^^{ a }, ^^{ b }, ^^{ c }}));
++static_assert(split_is(^^{ a }, {^^{ a }}));
++static_assert(split_is(^^{ }, {^^{ }}));                              // one empty piece
++static_assert(split_is(^^{ a, }, {^^{ a }, ^^{ }}));                  // trailing comma: empty last piece
++static_assert(split_is(^^{ , }, {^^{ }, ^^{ }}));
++// Commas inside ( ) [ ] { } are not split points.
++static_assert(split_is(^^{ f(a, b), c }, {^^{ f(a, b) }, ^^{ c }}));
++static_assert(split_is(^^{ x[i, j], {1, 2}, y }, {^^{ x[i, j] }, ^^{ {1, 2} }, ^^{ y }}));
++static_assert(split_is(^^{ inner::{c, d}, e }, {^^{ inner::{c, d} }, ^^{ e }}));
++// Angle brackets are not brackets for this purpose: a token-level splitter
++// cannot know that `<` opens a template argument list.
++static_assert(split_is(^^{ std::pair<int, int> }, {^^{ std::pair<int }, ^^{ int> }}));
++// It accepts any range of tokens, not only a token_sequence.
++consteval bool split_subrange() {
++    token_sequence item = ^^{ { a , b } };
++    auto parts = using_detail::split_commas(std::ranges::subrange(item.begin() + 1, item.end() - 1));
++    return parts.size() == 2 && parts[0] == ^^{ a } && parts[1] == ^^{ b };
++}
++static_assert(split_subrange());
++
++// --- the whole expansion, for the three invocations the paper shows ---
++static_assert(using_tokens(^^{ std::chrono::{nanoseconds, time_point, system_clock} }) == ^^{
++    using std::chrono::nanoseconds;
++    using std::chrono::time_point;
++    using std::chrono::system_clock;
++});
++static_assert(using_tokens(^^{ lib::{a, b} }) == ^^{ using lib::a; using lib::b; });
++static_assert(using_tokens(^^{ ::lib::{inner::{c, d}, e} }) == ^^{
++    using ::lib::inner::c;
++    using ::lib::inner::d;
++    using ::lib::e;
++});
++// No group: one using-declaration per top-level item.
++static_assert(using_tokens(^^{ lib::a }) == ^^{ using lib::a; });
++static_assert(using_tokens(^^{ lib::a, lib::b }) == ^^{ using lib::a; using lib::b; });
+diff --git a/gcc/testsuite/g++.dg/token-injection/str-lit.C b/gcc/testsuite/g++.dg/token-injection/str-lit.C
+new file mode 100644
+index 00000000000..e079fab110c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/str-lit.C
+@@ -0,0 +1,57 @@
++// P4380R1 §2.2 — std::meta::str_lit(Ts const&...) concatenates its arguments into one string-literal token
++// The prose of §2.2 says "returns a token sequence containing a single string
++// literal"; the signature there and in §4.1 returns `token`.  The signature
++// is followed.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::str_lit;
++using std::meta::token;
++using std::meta::token_sequence;
++
++// template <class... Ts> consteval auto str_lit(Ts const&...) -> token;
++static_assert(std::is_same_v<decltype(str_lit("a")), token>);
++
++static_assert(str_lit("hello") == ^^{ "hello" });
++static_assert(token_kind_of(str_lit("hello")) == std::meta::token_kind::literal);
++static_assert((^^{ \(str_lit("a", "b", "c")) }).size() == 1);
++
++// The §2.2 use: str_lit(".", identifier_of(nsdm), "={}").
++struct Config { int amount; };
++static_assert(str_lit(".", identifier_of(^^Config::amount), "={}") == ^^{ ".amount={}" });
++
++// The §2.7 / §2.8 use: one argument, a string_view.
++static_assert(str_lit(identifier_of(^^Config::amount)) == ^^{ "amount" });
++static_assert(str_lit(std::string_view("add")) == ^^{ "add" });
++
++// Like id(), integers take part in the concatenation.
++static_assert(str_lit("v", 1, ".", 2) == ^^{ "v1.2" });
++
++// One literal: nothing is left for a later phase-6 concatenation, unlike two
++// written literals joined after capture.
++static_assert(token_sequence{str_lit("ab", "cd")} == ^^{ "abcd" });
++static_assert(^^{ "ab" } + ^^{ "cd" } != str_lit("ab", "cd"));
++
++// The empty string is a valid literal.
++static_assert(str_lit("") == ^^{ "" });
++static_assert(str_lit() == ^^{ "" });     // TODO(api): zero arguments, assumed to be ""
++
++// Characters that need escaping in source form are escaped in the token.
++// Not stated in the paper.  The token denotes exactly the given characters;
++// it compares equal to the literal a user would write when that literal uses
++// the simple escapes (strings compare by spelling).
++static_assert(str_lit("say \"hi\"") == ^^{ "say \"hi\"" });
++static_assert(str_lit("a\\b") == ^^{ "a\\b" });
++static_assert(str_lit("line\n") == ^^{ "line\n" });
++
++// str_lit token versus an interpolated string value — `\(sv)` for a
++// string_view is dispatch case 4, "a token whose meaning is the value" (§2.2
++// interpolates display_string_of(ty) that way), while str_lit makes a real
++// string literal.  Here both are the same ordinary string literal token
++// (see IMPLEMENTATION_NOTES.md).
++static_assert(^^{ \(std::string_view("abc")) } == ^^{ "abc" });
++static_assert(^^{ \(str_lit("abc")) } == ^^{ "abc" });
+diff --git a/gcc/testsuite/g++.dg/token-injection/stray-backslash2.C b/gcc/testsuite/g++.dg/token-injection/stray-backslash2.C
+index ffa32b51558..5ed0372d667 100644
+--- a/gcc/testsuite/g++.dg/token-injection/stray-backslash2.C
++++ b/gcc/testsuite/g++.dg/token-injection/stray-backslash2.C
+@@ -3,6 +3,8 @@
+ // { dg-do compile { target c++26 } }
+ // { dg-additional-options "-freflection -ftoken-injection" }
+ 
++#include <meta>
++
+ constexpr auto t = ^^{ { \(1) } \(2) };
+ constexpr int y = \ 3;		// { dg-error "stray '\\\\' in program" }
+ int f () { return \ 4; }	// { dg-error "stray '\\\\' in program" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/stringize.C b/gcc/testsuite/g++.dg/token-injection/stringize.C
+new file mode 100644
+index 00000000000..dc5c072ddc8
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/stringize.C
+@@ -0,0 +1,56 @@
++// P4380R1 §2.3 — std::meta::stringize(token_sequence) and stringize(token) return the text as a char const*
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::token_sequence;
++using namespace std::literals;
++
++// consteval auto stringize(token_sequence) -> char const*;
++// consteval auto stringize(token) -> char const*;
++static_assert(std::is_same_v<decltype(stringize(^^{ a })), char const*>);
++static_assert(std::is_same_v<decltype(stringize((^^{ a })[0])), char const*>);
++
++// A single token is its spelling.
++static_assert(stringize((^^{ popcount })[0]) == "popcount"sv);
++static_assert(stringize((^^{ << })[0]) == "<<"sv);
++static_assert(stringize((^^{ 42ull })[0]) == "42ull"sv);
++static_assert(stringize((^^{ "text" })[0]) == "\"text\""sv);
++static_assert(stringize(std::meta::id("p", 0)) == "p0"sv);
++static_assert(stringize(std::meta::str_lit("a", 1)) == "\"a1\""sv);
++static_assert(stringize(^^{ return }) == "return"sv);          // one-token sequence
++
++// The §3.2 use: `char const* op = stringize(^^{ \(operator_of(cond)) });`
++static_assert(stringize(^^{ \(std::meta::operators::op_equals_equals) }) == "=="sv);
++static_assert(stringize(^^{ \(std::meta::operators::op_less_equals) }) == "<="sv);
++
++// The empty sequence gives the empty string.
++static_assert(stringize(^^{ }) == ""sv);
++
++// The result is usable as a null-terminated string after the call returns.
++constexpr char const* kept = stringize(^^{ kept });
++static_assert(kept[0] == 'k' && kept[4] == '\0');
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): stringize spacing — the format is shown by example only
++// and the examples disagree with any simple rule: §2.3 prints
++// `popcount(6238072747940578789ull)` (no spaces), §2.11 prints
++// `+[]( void const* obj , std::ostream & p0)-> void { return ... }`.
++// Implemented only what any format must satisfy: lexing the text again
++// gives the same tokens, and the §2.3 call shape has no spaces.
++constexpr auto sample = ^^{ auto f(int x) -> int { return x >> 1 > > 2; } };
++static_assert(std::meta::tokenize(stringize(sample)) == sample);
++static_assert(std::meta::tokenize(stringize(^^{ a + +b - -c })) == ^^{ a + +b - -c });
++static_assert(std::meta::tokenize(stringize(^^{ x < ::y })) == ^^{ x < ::y });
++static_assert(stringize(^^{ popcount(1ull) }) == "popcount(1ull)"sv);   // TODO(api): from the §2.3 output
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): stringize of artificial tokens — an entity token from
++// `\(info)` or a value token from `\(value)` has no spelling.  The AST dump
++// in §2.2 is not stringize output.  Implemented: something printable and
++// non-empty comes back (display_string_of for an entity, the value's digits
++// for an integer); the exact text is not tested, and round-tripping through
++// tokenize is not expected to reproduce the token.
++static_assert(stringize(^^{ \(^^int) })[0] != '\0');
++static_assert(stringize(^^{ \(42) }) == "42"sv);
+diff --git a/gcc/testsuite/g++.dg/token-injection/template.C b/gcc/testsuite/g++.dg/token-injection/template.C
+index 3f28de9e1d5..f81979fbcd2 100644
+--- a/gcc/testsuite/g++.dg/token-injection/template.C
++++ b/gcc/testsuite/g++.dg/token-injection/template.C
+@@ -8,25 +8,25 @@
+ using namespace std::meta;
+ 
+ template <int N, typename T>
+-consteval info decl (std::string_view s)
++consteval token_sequence decl (std::string_view s)
+ {
+   return ^^{ \(^^T) \(id ("v", N)) = \(N + 1) \(s) T N ; };
+ }
+-static_assert (decl<3, long> ("hi") == ^^{ \(^^long) v3 = 4 "hi" T N ; });
++static_assert (decl<3, long> ("hi") == ^^{ \(^^long) v3 = \(4) "hi" T N ; });
+ static_assert (decl<3, long> ("hi") != decl<4, long> ("hi"));
+ static_assert (decl<3, long> ("hi") != decl<3, int> ("hi"));
+ 
+ template <typename T>
+ struct A {
+-  static constexpr info plain = ^^{ T::nonexistent<<<>>> typename };
+-  static consteval info sized () { return ^^{ char buf [ \(sizeof (T)) ] ; }; }
++  static constexpr token_sequence plain = ^^{ T::nonexistent<<<>>> typename };
++  static consteval token_sequence sized () { return ^^{ char buf [ \(sizeof (T)) ] ; }; }
+   template <auto V>
+-  static consteval info val (info x) { return ^^{ \(V) \(x) \tokens(x) \id("n", V) }; }
++  static consteval token_sequence val (token_sequence x) { return ^^{ \(V) \(x) \tokens(x) \id("n", V) }; }
+ };
+ static_assert (A<int>::plain == ^^{ T::nonexistent<<<>>> typename });
+ static_assert (A<int>::plain == A<char>::plain);
+ static_assert (A<char[7]>::sized () == ^^{ char buf [ \(sizeof (char[7])) ] ; });
+-static_assert (A<int>::val<5> (^^{ z }) == ^^{ 5 z z n5 });
++static_assert (A<int>::val<5> (^^{ z }) == ^^{ \(5) z z n5 });
+ 
+ template <typename T>
+ constexpr bool same = ^^{ \(^^T) } == ^^{ \(^^int) };
+@@ -34,5 +34,5 @@ static_assert (same<int>);
+ static_assert (!same<long>);
+ 
+ template <typename T>
+-consteval info bad () { return ^^{ \(T ()) }; }	// { dg-error "cannot interpolate a value of type 'std::nullptr_t'" }
++consteval token_sequence bad () { return ^^{ \(T ()) }; }	// { dg-error "cannot become a token" }
+ constexpr auto b = bad<decltype (nullptr)> ();
+diff --git a/gcc/testsuite/g++.dg/token-injection/token-identifier-of.C b/gcc/testsuite/g++.dg/token-injection/token-identifier-of.C
+new file mode 100644
+index 00000000000..c78606b21db
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/token-identifier-of.C
+@@ -0,0 +1,69 @@
++// P4380R1 §4.1 — identifier_of(token) returns the spelling of an identifier token as a string_view
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <algorithm>
++#include <meta>
++#include <optional>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::token;
++using std::meta::token_sequence;
++
++// consteval auto identifier_of(token tok) -> string_view;  // must be an identifier
++static_assert(std::is_same_v<decltype(identifier_of((^^{ a })[0])), std::string_view>);
++
++static_assert(identifier_of((^^{ hello })[0]) == "hello");
++static_assert(identifier_of((^^{ std::vector })[2]) == "vector");
++static_assert(identifier_of((^^{ _1 })[0]) == "_1");
++static_assert(identifier_of((^^{ final })[0]) == "final");
++static_assert(identifier_of(std::meta::id("get_", "x", 1)) == "get_x1");
++static_assert(identifier_of(std::meta::tokenize("made_up")[0]) == "made_up");
++
++// It is an overload next to the P2996 identifier_of(info); both are usable
++// in one expression.
++struct S { int member; };
++static_assert(identifier_of(^^S::member) == identifier_of((^^{ member })[0]));
++static_assert(identifier_of(std::meta::id(identifier_of(^^S::member))) == "member");
++
++// The result outlives the sequence it was read from.
++consteval std::string_view first_name() {
++  auto tmp = ^^{ temporary + 1 };
++  return identifier_of(tmp[0]);
++}
++static_assert(first_name() == "temporary");
++
++// The §3.4 use: find the largest _N placeholder to get an arity.
++consteval auto placeholder_index(std::string_view id) -> std::optional<int> {
++  if (id.size() == 2 and id[0] == '_' and '1' <= id[1] and id[1] <= '9') {
++    return id[1] - '0';
++  }
++  return std::nullopt;
++}
++consteval int arity_of(token_sequence body) {
++  auto arity = std::optional<int>();
++  for (std::meta::token tok : body) {
++    if (token_kind_of(tok) == std::meta::token_kind::identifier) {
++      arity = std::max(arity, placeholder_index(identifier_of(tok)));
++    }
++  }
++  return arity.value_or(0);
++}
++static_assert(arity_of(^^{ _1.y < _2.y }) == 2);
++static_assert(arity_of(^^{ _3 }) == 3);
++static_assert(arity_of(^^{ x + 1 }) == 0);
++static_assert(arity_of(^^{ "_9" }) == 0);       // inside a string literal: not an identifier
++
++// The §3.13 use: the first token of `sometimes(y)` names a member.
++consteval bool names_member(token_sequence init, std::meta::info cls) {
++  std::string_view name = identifier_of(init[0]);
++  for (std::meta::info m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked())) {
++    if (has_identifier(m) && identifier_of(m) == name) return true;
++  }
++  return false;
++}
++static_assert(names_member(^^{ member(y) }, ^^S));
++static_assert(!names_member(^^{ sometimes(y) }, ^^S));
++
++// Wrong-kind arguments are in m2/token-queries-neg.C.
+diff --git a/gcc/testsuite/g++.dg/token-injection/token-kind.C b/gcc/testsuite/g++.dg/token-injection/token-kind.C
+new file mode 100644
+index 00000000000..47a9c095721
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/token-kind.C
+@@ -0,0 +1,103 @@
++// P4380R1 §4.1 — token_kind_of(token) classifies a token: identifier, keyword, literal, punctuator, annotation, unknown
++// Used by §3.4 (`== token_kind::identifier`), §3.6 and §3.12 (`== token_kind::punctuator`).
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++using std::meta::token_kind;
++using std::meta::token_sequence;
++
++// enum class token_kind { identifier, keyword, literal, punctuator, annotation, unknown };
++static_assert(std::is_scoped_enum_v<token_kind>);
++static_assert(std::is_same_v<decltype(token_kind_of((^^{ a })[0])), token_kind>);
++static_assert(token_kind::identifier != token_kind::keyword
++              && token_kind::keyword != token_kind::literal
++              && token_kind::literal != token_kind::punctuator
++              && token_kind::punctuator != token_kind::annotation
++              && token_kind::annotation != token_kind::unknown);
++
++consteval token_kind kind(token_sequence one) { return token_kind_of(one[0]); }
++
++// identifier
++static_assert(kind(^^{ x }) == token_kind::identifier);
++static_assert(kind(^^{ _1 }) == token_kind::identifier);
++static_assert(kind(^^{ std }) == token_kind::identifier);
++static_assert(kind(^^{ final }) == token_kind::identifier);       // contextual: an identifier
++static_assert(kind(^^{ override }) == token_kind::identifier);
++static_assert(kind(^^{ module }) == token_kind::identifier);
++static_assert(token_kind_of(std::meta::id("p", 0)) == token_kind::identifier);
++
++// keyword
++static_assert(kind(^^{ if }) == token_kind::keyword);
++static_assert(kind(^^{ int }) == token_kind::keyword);
++static_assert(kind(^^{ this }) == token_kind::keyword);
++static_assert(kind(^^{ consteval }) == token_kind::keyword);
++static_assert(kind(^^{ new }) == token_kind::keyword);
++static_assert(kind(^^{ true }) == token_kind::keyword);
++static_assert(kind(^^{ nullptr }) == token_kind::keyword);
++
++// literal
++static_assert(kind(^^{ 42 }) == token_kind::literal);
++static_assert(kind(^^{ 1.5e3f }) == token_kind::literal);
++static_assert(kind(^^{ "s" }) == token_kind::literal);
++static_assert(kind(^^{ u8"s" }) == token_kind::literal);
++static_assert(kind(^^{ 42_km }) == token_kind::literal);           // user-defined literal
++static_assert(token_kind_of(std::meta::str_lit("a")) == token_kind::literal);
++static_assert(kind(std::meta::tokenize(7, "ull")) == token_kind::literal);
++
++// punctuator: brackets, separators and every operator symbol.  There is no
++// `operator` kind; operator_of() works on a subset of these.
++static_assert(kind(^^{ ( }) == token_kind::punctuator);
++static_assert(kind(^^{ ] }) == token_kind::punctuator);
++static_assert(kind(^^{ , }) == token_kind::punctuator);
++static_assert(kind(^^{ ; }) == token_kind::punctuator);
++static_assert(kind(^^{ :: }) == token_kind::punctuator);
++static_assert(kind(^^{ ... }) == token_kind::punctuator);
++static_assert(kind(^^{ + }) == token_kind::punctuator);
++static_assert(kind(^^{ <=> }) == token_kind::punctuator);
++static_assert(kind(^^{ ->* }) == token_kind::punctuator);
++static_assert(kind(^^{ ^^ }) == token_kind::punctuator);
++constexpr auto braces = ^^{ { } };
++static_assert(token_kind_of(braces[0]) == token_kind::punctuator);
++static_assert(token_kind_of(braces[1]) == token_kind::punctuator);
++
++// The §3.6 test: is the first token of the pattern an identifier?
++consteval bool starts_with_identifier(token_sequence pattern) {
++  return token_kind_of(pattern[0]) == std::meta::token_kind::identifier;
++}
++static_assert(starts_with_identifier(^^{ x++ }));
++static_assert(!starts_with_identifier(^^{ -x }));
++
++// The poem of §2: "15 keywords and a comma".
++// Kind of alternative tokens — `or`, `bitor`, `and` are spelled like
++// keywords but are alternative spellings of punctuators ([lex.digraph]); the
++// paper counts them among the "15 keywords".  They are token_kind::keyword,
++// following the paper's prose; operator_of and punctuator_of still work on
++// them.
++static_assert(kind(^^{ or }) == token_kind::keyword);
++static_assert(kind(^^{ bitor }) == token_kind::keyword);
++static_assert(kind(^^{ and }) == token_kind::keyword);
++static_assert(kind(^^{ || }) == token_kind::punctuator);
++
++// Kind of artificial tokens — §4.1 lists `annotation`
++// without saying what it is.  Here it is the kind of the artificial
++// tokens that interpolation creates (an entity token from `\(info)`, a value
++// token from `\(value)`), after clang's "annotation tokens".  The alternative
++// reading (the tokens of an `[[=...]]` annotation) has nothing to attach to.
++static_assert(kind(^^{ \(^^int) }) == token_kind::annotation);
++static_assert(kind(^^{ \(^^std::meta::token_sequence) }) == token_kind::annotation);
++static_assert(kind(^^{ \(42) }) == token_kind::annotation);     // "not an integer literal"
++static_assert(kind(^^{ \(42) }) != token_kind::literal);
++// Interpolated tokens / operators / punctuators are the real token.
++static_assert(kind(^^{ \(std::meta::operators::op_plus) }) == token_kind::punctuator);
++static_assert(kind(^^{ \(std::meta::id("x")) }) == token_kind::identifier);
++
++// What token_kind::unknown covers is not stated.  Here: whatever is none of
++// the above.  A stray `@` or backquote is rejected by GCC's lexer before a
++// literal can capture it, so the only such token is the backslash of an
++// interpolator that belongs to a nested literal.
++constexpr auto nested = ^^{ ^^{ \(x) } };
++static_assert(token_kind_of(nested[2]) == token_kind::unknown);
++static_assert(token_kind_of(nested[0]) == token_kind::punctuator);
+diff --git a/gcc/testsuite/g++.dg/token-injection/token-operator-of.C b/gcc/testsuite/g++.dg/token-injection/token-operator-of.C
+new file mode 100644
+index 00000000000..29aa0e7fa38
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/token-operator-of.C
+@@ -0,0 +1,70 @@
++// P4380R1 §4.1 — operator_of(token) returns the std::meta::operators enumerator of an operator token
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <type_traits>
++
++using std::meta::token_sequence;
++using enum std::meta::operators;
++
++// consteval auto operator_of(token tok) -> operators;  // must be an operator
++static_assert(std::is_same_v<decltype(operator_of((^^{ + })[0])), std::meta::operators>);
++
++consteval std::meta::operators op(token_sequence one) { return operator_of(one[0]); }
++
++static_assert(op(^^{ + }) == op_plus);
++static_assert(op(^^{ - }) == op_minus);
++static_assert(op(^^{ * }) == op_star);
++static_assert(op(^^{ == }) == op_equals_equals);
++static_assert(op(^^{ != }) == op_exclamation_equals);
++static_assert(op(^^{ < }) == op_less);
++static_assert(op(^^{ <= }) == op_less_equals);
++static_assert(op(^^{ <=> }) == op_spaceship);
++static_assert(op(^^{ << }) == op_less_less);
++static_assert(op(^^{ += }) == op_plus_equals);
++static_assert(op(^^{ ++ }) == op_plus_plus);
++static_assert(op(^^{ | }) == op_pipe);
++static_assert(op(^^{ |= }) == op_pipe_equals);
++static_assert(op(^^{ && }) == op_ampersand_ampersand);
++static_assert(op(^^{ -> }) == op_arrow);
++static_assert(op(^^{ , }) == op_comma);
++
++// A token carries no arity: unary and binary uses are the same token.
++static_assert(operator_of((^^{ -x })[0]) == operator_of((^^{ a - b })[1]));
++
++// Round trip: an `operators` value interpolates to its token (dispatch case
++// 3, m2/interp-token-operators-punctuator.C).
++static_assert(^^{ \(op(^^{ << })) } == ^^{ << });
++static_assert(op(^^{ \(op_caret_equals) }) == op_caret_equals);
++
++// The §3.6 shape: pull the operator out of a three-token pattern and reuse it.
++consteval token_sequence apply_pattern(token_sequence pattern) {
++  if (pattern.size() != 3) return ^^{ };
++  return ^^{ l \(operator_of(pattern[1])) r };
++}
++static_assert(apply_pattern(^^{ x << y }) == ^^{ l << r });
++static_assert(apply_pattern(^^{ x <=> y }) == ^^{ l <=> r });
++
++// It is an overload next to the P2996 operator_of(info) (operator functions)
++// and the §4.1 operator_of(info) on a macro argument (M5).
++struct S { bool operator==(S const&) const; };
++static_assert(operator_of(^^S::operator==) == op(^^{ == }));
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): operator_of on alternative tokens — `and`, `or`, `not_eq`
++// and friends.  Implemented: they are operators and map to the same
++// enumerator as the symbol, even though the tokens compare unequal by
++// spelling (m2/equality-seq-token.C).
++static_assert(op(^^{ and }) == op_ampersand_ampersand);
++static_assert(op(^^{ bitor }) == op_pipe);
++static_assert(op(^^{ not_eq }) == op_exclamation_equals);
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): operator_of on operators that are not one token —
++// std::meta::operators also has op_parentheses, op_square_brackets, op_new,
++// op_delete, op_array_new, op_array_delete, op_co_await.  No single token
++// spells `()`, `[]`, `new[]` or `delete[]`.  Implemented: `new`, `delete`
++// and `co_await` map to op_new, op_delete, op_co_await; brackets are
++// punctuators only and are rejected by operator_of (m2/token-queries-neg.C).
++static_assert(op(^^{ new }) == op_new);
++static_assert(op(^^{ delete }) == op_delete);
++static_assert(op(^^{ co_await }) == op_co_await);
+diff --git a/gcc/testsuite/g++.dg/token-injection/token-punctuator.C b/gcc/testsuite/g++.dg/token-injection/token-punctuator.C
+new file mode 100644
+index 00000000000..9dd8597fc38
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/token-punctuator.C
+@@ -0,0 +1,102 @@
++// P4380R1 §4.1 — punctuator_of(token), enum class punctuator and symbol_of(punctuator)
++// §4.1 elides the enumerator list (`enum class punctuator { /* ... */ };`).
++// Only the eight enumerators that §3.12 uses are relied on here.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::punctuator;
++using std::meta::token;
++using std::meta::token_kind;
++using std::meta::token_sequence;
++
++static_assert(std::is_scoped_enum_v<punctuator>);
++static_assert(std::is_same_v<decltype(punctuator_of((^^{ , })[0])), punctuator>);
++static_assert(std::is_same_v<decltype(symbol_of(punctuator::comma)), std::string_view>);
++
++consteval punctuator punct(token_sequence one) { return punctuator_of(one[0]); }
++
++static_assert(punct(^^{ ( }) == punctuator::left_paren);
++static_assert(punct(^^{ ) }) == punctuator::right_paren);
++static_assert(punct(^^{ [ }) == punctuator::left_square);
++static_assert(punct(^^{ ] }) == punctuator::right_square);
++static_assert(punct(^^{ , }) == punctuator::comma);
++static_assert(punct(^^{ :: }) == punctuator::colon_colon);
++// Braces must be balanced inside a literal, so take them from a pair.
++constexpr auto braces = ^^{ { } };
++static_assert(punctuator_of(braces[0]) == punctuator::left_brace);
++static_assert(punctuator_of(braces[1]) == punctuator::right_brace);
++
++// symbol_of gives the spelling.
++static_assert(symbol_of(punctuator::left_paren) == "(");
++static_assert(symbol_of(punctuator::right_paren) == ")");
++static_assert(symbol_of(punctuator::left_square) == "[");
++static_assert(symbol_of(punctuator::right_square) == "]");
++static_assert(symbol_of(punctuator::left_brace) == "{");
++static_assert(symbol_of(punctuator::right_brace) == "}");
++static_assert(symbol_of(punctuator::comma) == ",");
++static_assert(symbol_of(punctuator::colon_colon) == "::");
++static_assert(symbol_of(punct(^^{ :: })) == stringize((^^{ :: })[0]));
++
++// The `is` helper of §3.12, verbatim.
++consteval auto is(token t, punctuator p) -> bool {
++  return token_kind_of(t) == token_kind::punctuator
++      and punctuator_of(t) == p;
++}
++static_assert(is((^^{ , })[0], punctuator::comma));
++static_assert(!is((^^{ , })[0], punctuator::colon_colon));
++static_assert(!is((^^{ comma })[0], punctuator::comma));       // an identifier: short-circuits
++static_assert(!is((^^{ "," })[0], punctuator::comma));         // a literal
++
++// Bracket depth, the core of §3.12's split_commas.
++consteval int max_depth(token_sequence r) {
++  int depth = 0, best = 0;
++  for (token t : r) {
++    if (token_kind_of(t) != token_kind::punctuator) continue;
++    switch (punctuator_of(t)) {
++    case punctuator::left_paren:
++    case punctuator::left_square:
++    case punctuator::left_brace:
++      if (++depth > best) best = depth;
++      break;
++    case punctuator::right_paren:
++    case punctuator::right_square:
++    case punctuator::right_brace:
++      --depth;
++      break;
++    default:
++      break;
++    }
++  }
++  return depth == 0 ? best : -1;
++}
++static_assert(max_depth(^^{ a, b }) == 0);
++static_assert(max_depth(^^{ f(a[0], {1, 2}) }) == 2);
++static_assert(max_depth(^^{ ( ( }) == -1);          // unbalanced ( ) are legal in a literal
++
++// A punctuator value interpolates to its token (dispatch case 3).
++static_assert(^^{ a \(punctuator::comma) b } == ^^{ a, b });
++static_assert(punct(^^{ \(punctuator::colon_colon) }) == punctuator::colon_colon);
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): the punctuator enumeration — which tokens are punctuators
++// for punctuator_of, and their enumerator names, are not given.  Assumed
++// here: every token of kind `punctuator` is accepted, operators included
++// (token_kind has no separate operator kind), with names in the style of the
++// eight known ones.  Only acceptance is tested, not names.
++template <auto F>
++constexpr bool is_constant = requires { typename std::integral_constant<int, (F(), 0)>; };
++static_assert(is_constant<[] { return symbol_of(punctuator_of((^^{ ; })[0])) == ";"; }>);
++static_assert(is_constant<[] { return symbol_of(punctuator_of((^^{ + })[0])) == "+"; }>);
++static_assert(is_constant<[] { return symbol_of(punctuator_of((^^{ ... })[0])) == "..."; }>);
++static_assert(symbol_of(punct(^^{ -> })) == "->");
++
++// DECIDED (see IMPLEMENTATION_NOTES.md): digraphs — `<%` `%>` `<:` `:>` are alternative spellings
++// of `{` `}` `[` `]`.  Whether they count as braces for the balance rule of a
++// literal, and what punctuator_of / symbol_of report for them, is not stated.
++// Implemented: same punctuator as the primary spelling; symbol_of gives the
++// primary spelling.  The balance rule is tested in m1.
++static_assert(punct(^^{ <: }) == punctuator::left_square);
++static_assert(punct(^^{ :> }) == punctuator::right_square);
+diff --git a/gcc/testsuite/g++.dg/token-injection/token-queries-neg.C b/gcc/testsuite/g++.dg/token-injection/token-queries-neg.C
+new file mode 100644
+index 00000000000..99b44fbcf15
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/token-queries-neg.C
+@@ -0,0 +1,66 @@
++// P4380R1 §4.1 — identifier_of / operator_of / punctuator_of on a token of the wrong kind
++// §4.1 only comments the requirement: "must be an identifier", "must be an
++// operator", "must be a punctuator".
++// DECIDED (see IMPLEMENTATION_NOTES.md): how wrong-kind token queries fail — not stated.  Assumed
++// here: like the P2996 queries, they throw std::meta::exception, so an
++// uncaught failure makes the evaluation non-constant and a caught one can be
++// handled during constant evaluation.
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <meta>
++
++using std::meta::token_sequence;
++
++constexpr auto ident = ^^{ name };
++constexpr auto kw    = ^^{ return };
++constexpr auto lit   = ^^{ 42 };
++constexpr auto str   = ^^{ "name" };
++constexpr auto plus  = ^^{ + };
++constexpr auto paren = ^^{ ( };
++constexpr auto semi  = ^^{ ; };
++constexpr auto ent   = ^^{ \(^^int) };
++
++// TODO(diag): the errors are "not a constant expression" at the initializer,
++// with a note naming the uncaught exception.
++
++// identifier_of: identifiers only.
++constexpr auto a1 = identifier_of(kw[0]);     // { dg-error "" }
++constexpr auto a2 = identifier_of(lit[0]);    // { dg-error "" }
++constexpr auto a3 = identifier_of(str[0]);    // { dg-error "" }
++constexpr auto a4 = identifier_of(plus[0]);   // { dg-error "" }
++constexpr auto a5 = identifier_of(ent[0]);    // { dg-error "" }
++
++// operator_of: operator tokens only.
++constexpr auto b1 = operator_of(ident[0]);    // { dg-error "" }
++constexpr auto b2 = operator_of(lit[0]);      // { dg-error "" }
++constexpr auto b3 = operator_of(kw[0]);       // { dg-error "" }
++constexpr auto b4 = operator_of(paren[0]);    // { dg-error "" }
++constexpr auto b5 = operator_of(semi[0]);     // { dg-error "" }
++
++// punctuator_of: punctuators only.
++constexpr auto c1 = punctuator_of(ident[0]);  // { dg-error "" }
++constexpr auto c2 = punctuator_of(kw[0]);     // { dg-error "" }
++constexpr auto c3 = punctuator_of(lit[0]);    // { dg-error "" }
++constexpr auto c4 = punctuator_of(ent[0]);    // { dg-error "" }
++
++// The failure can be caught and turned into a value.
++consteval bool has_identifier(std::meta::token t) {
++  try {
++    (void) identifier_of(t);
++    return true;
++  } catch (std::meta::exception const&) {
++    return false;
++  }
++}
++static_assert(has_identifier(ident[0]));
++static_assert(!has_identifier(kw[0]));
++static_assert(!has_identifier(lit[0]));
++
++// token_kind_of never fails: every token has a kind.
++static_assert(token_kind_of(ent[0]) == token_kind_of(ent[0]));
++static_assert(token_kind_of(semi[0]) == std::meta::token_kind::punctuator);
++
++// The queries take a token, not a sequence: a one-token sequence does not convert.
++constexpr auto d1 = token_kind_of(ident);     // { dg-error "" }
++constexpr auto d2 = punctuator_of(semi);      // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/tokenize.C b/gcc/testsuite/g++.dg/token-injection/tokenize.C
+new file mode 100644
+index 00000000000..f2927b717a9
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/tokenize.C
+@@ -0,0 +1,68 @@
++// P4380R1 §2.3 — std::meta::tokenize(Ts const&...) lexes text built from its arguments into a token_sequence
++// (the full §2.3 program, which injects the result, is m3/exit-literal-testing.C)
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++
++#include <cstdint>
++#include <meta>
++#include <string_view>
++#include <type_traits>
++
++using std::meta::tokenize;
++using std::meta::token_sequence;
++
++// template <class... Ts> consteval auto tokenize(Ts const&...) -> token_sequence;
++static_assert(std::is_same_v<decltype(tokenize("a")), token_sequence>);
++
++static_assert(tokenize("a + b") == ^^{ a + b });
++static_assert(tokenize("f(x, y);") == ^^{ f(x, y); });
++static_assert(tokenize("  spaced   out  ") == ^^{ spaced out });
++static_assert(tokenize("a /* comment */ b // tail").size() == 2);
++static_assert(tokenize("").empty());
++static_assert(tokenize().empty());           // TODO(api): zero arguments assumed to be ""
++
++// The arguments are concatenated first, then lexed (this is how §2.3 makes a
++// suffixed literal: one token, not a number followed by an identifier).
++constexpr std::uint64_t v = 6238072747940578789ull;
++static_assert(tokenize(v, "ull") == ^^{ 6238072747940578789ull });
++static_assert(tokenize(v, "ull").size() == 1);
++static_assert(token_kind_of(tokenize(v, "ull")[0]) == std::meta::token_kind::literal);
++static_assert(tokenize(1, "u") != ^^{ 1 u });
++static_assert(tokenize("get_", "x") == ^^{ get_x });
++static_assert(tokenize("a", "+", "b").size() == 3);
++static_assert(tokenize("x", 1, " ", 2) == ^^{ x1 2 });
++static_assert(tokenize(std::string_view("p->q")) == ^^{ p->q });
++
++// Maximal munch applies to the text, as in a source file.
++static_assert(tokenize(">>").size() == 1);
++static_assert(tokenize("> >").size() == 2);
++static_assert(tokenize("a+++b") == ^^{ a ++ + b });
++
++// Round trip with stringize.
++constexpr auto sample = ^^{ template <class T> auto f(T&& t) -> decltype(auto) { return t[0]; } };
++static_assert(tokenize(stringize(sample)) == sample);
++
++// The §2.3 shape, without the injection.
++consteval bool literal_testing_shape() {
++  constexpr auto fn = ^^{ popcount };
++  auto t2 = std::meta::tokenize(v, "ull");
++  auto q2 = ^^{ \(fn)(\(t2)) };
++  return q2 == ^^{ popcount(6238072747940578789ull) } && q2.size() == 4;
++}
++static_assert(literal_testing_shape());
++
++// tokenize and the preprocessor — "token sequences operate after
++// preprocessing" (§2), and tokenize runs during constant evaluation.  Here
++// the text goes through GCC's preprocessor like source text does, so macros
++// in it are expanded (see IMPLEMENTATION_NOTES.md).
++#define TWICE(x) x x
++static_assert(tokenize("TWICE(a)") == ^^{ a a });
++static_assert(tokenize("TWICE")[0] == std::meta::id("TWICE"));
++
++// tokenize of text a literal could not hold — a literal requires balanced
++// braces (§2); tokenize has no stated restriction.  Unbalanced braces are
++// accepted (the result simply cannot be written as one literal).  Text that
++// does not lex is a hard error from the lexer (KNOWN_ISSUES.md), not tested.
++static_assert(tokenize("{").size() == 1);
++static_assert(tokenize("{") + tokenize("}") == ^^{ { } });
++static_assert(tokenize("\"closed\"").size() == 1);
+-- 
+2.43.0
+

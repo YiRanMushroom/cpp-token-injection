@@ -1,0 +1,25 @@
+From f58c3b165be13a0edcb0f5258e07e61e4e9fdc85 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:20:36 -0800
+Subject: [PATCH 12/12] KNOWN_ISSUES.md: record the GC stress pass over the M2
+ tests
+
+---
+ KNOWN_ISSUES.md | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index 5681ad921ba..2ee2c358b62 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -156,3 +156,7 @@ by construction, see 19.
+ 25. **GC rooting is still unreviewed** (M1 item 1). New in M2:
+     `lex_text_into_tokens` and `cxx_eval_token_builtin` hold token vectors
+     in local variables across calls into libcpp and the constant evaluator.
++    One pass at the end of M2 over all 75 tests with
++    `--param ggc-min-expand=0 --param ggc-min-heapsize=0` (optimized
++    compiler, `-fsyntax-only`, about 21 minutes with 12 jobs) gave no
++    internal compiler error and no timeout. It only looked for ICEs.
+-- 
+2.43.0
+

@@ -1,0 +1,143 @@
+From ddbadba5daf52ad8881a9ce3ae51bb297a9a459d Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:09:39 -0800
+Subject: [PATCH 3/5] token injection M3: class name for the class being
+ defined, class-key before a type token
+
+In a class-scope injection the token for the class being defined becomes
+its name, so that it can declare a constructor or destructor.  A
+class-key, enum or typename written before a type token is dropped.
+---
+ gcc/cp/parser.cc                              | 59 ++++++++++++++-----
+ .../token-injection/inject-entity-more.C      | 26 ++++++++
+ 2 files changed, 69 insertions(+), 16 deletions(-)
+
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 9da3be07ab9..bf3774fad47 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -4975,20 +4975,6 @@ cp_lexer_forget_injection (cp_lexer *lexer)
+     injection_frames.pop ();
+ }
+ 
+-/* Return a fresh copy of the tokens of the TOKEN_SEQ SEQ for an injection
+-   queued at SITE, as a range that a lexer can be made from.
+-
+-   This is where an artificial token carrying a reflection gets its
+-   meaning "the entity itself", by being rewritten into tokens the parser
+-   knows:
+-     a type				one CPP_DECLTYPE token
+-     a class or alias template before <	typename [: r :]
+-     another template before <		template [: r :]
+-     anything else			[: r :]
+-   A template before < ... > :: gets template instead of typename, and
+-   none after a typename written in the sequence.
+-   In [: \(r) :] and ^^ \(r) the token stays the reflection.  */
+-
+ /* Return true if the tokens of SRC from index I on, the first of which
+    is a '<', are a balanced < ... > followed by '::'.  */
+ 
+@@ -5037,8 +5023,27 @@ injection_template_args_then_scope_p (vec<cp_token, va_gc> *src, unsigned i)
+   return false;
+ }
+ 
++/* Return a fresh copy of the tokens of the TOKEN_SEQ SEQ for an injection
++   queued at SITE, as a range that a lexer can be made from.  CLASS_SCOPE_P
++   is true if the tokens will be parsed as members of current_class_type.
++
++   This is where an artificial token carrying a reflection gets its
++   meaning "the entity itself", by being rewritten into tokens the parser
++   knows:
++     the class being defined, in it	its name (so that it can also name
++					a constructor or destructor)
++     another type			one CPP_DECLTYPE token; a class-key,
++					enum or typename before it is dropped
++     a function template		template [: r :]
++     a template before < ... > ::	template [: r :]
++     a class or alias template before <	typename [: r :]
++     another template before <		template [: r :]
++     anything else			[: r :]
++   No keyword is added after a typename written in the sequence.
++   In [: \(r) :] and ^^ \(r) the token stays the reflection.  */
++
+ static cp_token_cache *
+-cp_materialize_injection (tree seq, location_t site)
++cp_materialize_injection (tree seq, location_t site, bool class_scope_p)
+ {
+   vec<cp_token, va_gc> *src = TOKEN_SEQ_TOKENS (seq);
+   unsigned n = vec_safe_length (src);
+@@ -5075,6 +5080,27 @@ cp_materialize_injection (tree seq, location_t site)
+ 	  && h != unknown_type_node)
+ 	{
+ 	  cp_token nt = tok;
++	  if (class_scope_p
++	      && h == current_class_type
++	      && !TYPE_UNNAMED_P (h))
++	    {
++	      nt.type = CPP_NAME;
++	      nt.u.value = TYPE_IDENTIFIER (h);
++	      vec_safe_push (buf, nt);
++	      continue;
++	    }
++	  /* struct \(T), enum \(T), typename \(T): the type is known.  */
++	  if (prev == CPP_KEYWORD)
++	    {
++	      enum rid k = (*src)[i - 1].keyword;
++	      if (((k == RID_CLASS || k == RID_STRUCT || k == RID_UNION
++		    || k == RID_ENUM)
++		   && !(i > 1
++			&& (*src)[i - 2].type == CPP_KEYWORD
++			&& (*src)[i - 2].keyword == RID_USING))
++		  || (k == RID_TYPENAME && next != CPP_SCOPE))
++		buf->pop ();
++	    }
+ 	  nt.type = CPP_DECLTYPE;
+ 	  nt.u.tree_check_value = ggc_cleared_alloc<struct tree_check> ();
+ 	  nt.u.tree_check_value->value = h;
+@@ -5196,7 +5222,8 @@ cp_parser_drain_injections (cp_parser *parser, tree queue, bool member_p)
+       tree seq = TREE_OPERAND (e, 1);
+       if (vec_safe_is_empty (TOKEN_SEQ_TOKENS (seq)))
+ 	continue;
+-      cp_token_cache *cache = cp_materialize_injection (seq, EXPR_LOCATION (e));
++      cp_token_cache *cache
++	= cp_materialize_injection (seq, EXPR_LOCATION (e), !ns && member_p);
+       if (ns)
+ 	{
+ 	  cp_inject_into_namespace (ns, cache);
+diff --git a/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C b/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
+index 4f014a5a111..5e33f01390b 100644
+--- a/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
++++ b/gcc/testsuite/g++.dg/token-injection/inject-entity-more.C
+@@ -66,3 +66,29 @@ static_assert(h == 42 && i == ^^forty_two);
+ static_assert(std::is_base_of_v<Base, J> && j == sizeof(long) + 1);
+ static_assert(std::is_same_v<decltype(j2), const long> && j3 == 2);
+ static_assert(std::is_same_v<decltype(j4), int *const>);
++
++// In a class-scope injection the token for the class being defined is its
++// name: it can declare a constructor and a destructor.
++struct K {
++  int i;
++  consteval {
++    queue_injection(^^{
++      constexpr \(^^K)(int x) : i(x) { }
++      constexpr ~\(^^K)() { }
++      constexpr \(^^K) twice() const { return \(^^K)(2 * i); }
++    });
++  }
++};
++static_assert(K(3).twice().i == 6);
++
++// A class-key, enum or typename written before a type token is accepted.
++consteval {
++  queue_injection(^^{
++    constexpr struct \(^^Base) l1{1};
++    constexpr enum \(^^E) l2 = \(^^E)::one;
++    constexpr typename \(^^long) l3 = 3;
++    struct L4 { using enum \(^^E); friend struct \(^^Base); };
++    template <class T> constexpr typename \(^^Box<int>)::type l5(T) { return 5; }
++  });
++}
++static_assert(l1.b == 1 && l2 == E::one && l3 == 3 && L4::one == E::one && l5(0) == 5);
+-- 
+2.43.0
+
