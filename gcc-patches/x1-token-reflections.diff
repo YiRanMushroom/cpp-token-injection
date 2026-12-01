@@ -1,8 +1,8 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
-index dc7df67485a..92ce9c4ecc5 100644
+index dc7df67485a..20d958b4df4 100644
 --- a/IMPLEMENTATION_NOTES.md
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -9,6 +9,311 @@ not fixed are in `KNOWN_ISSUES.md`.
+@@ -9,6 +9,301 @@ not fixed are in `KNOWN_ISSUES.md`.
  Flag: `-ftoken-injection`. It implies `-freflection` (so it needs
  `-std=c++26`) and defines `__cpp_impl_token_injection=202410L`.
  
@@ -72,8 +72,6 @@ index dc7df67485a..92ce9c4ecc5 100644
 +  a dependent base type or `TYPE_PACK_EXPANSION` (resolved at the query),
 +  or null; value = the range of the initializer, where the whole
 +  mem-initializer starts and whether `...` follows.
-+  A fourth, `token_refl_delegation_targets`, maps a delegating constructor
-+  to the constructor it calls.
 +  A `TOKEN_SEQ` is only built when a metafunction asks
 +  (`token_reflection_of`, `token_reflection_mem_initializers`), by copying
 +  the range out of the pristine buffer.
@@ -104,15 +102,6 @@ index dc7df67485a..92ce9c4ecc5 100644
 +    the list) and the loop in `cp_parser_mem_initializer_list` (one entry
 +    per mem-initializer, from what `cp_parser_mem_initializer` /
 +    `expand_member_init` returned for it).
-+  - delegation target: `perform_target_ctor` in `init.cc`, after
-+    `build_aggr_init`, looks in the built initialization for the call to a
-+    constructor of the class and records its callee (the abstract
-+    constructor when the callee is a clone).
-+  - function body: `cp_parser_function_definition_after_declarator` (direct
-+    and late-parsed definitions both come through here) and
-+    `cp_parser_lambda_body`. The recorded range is everything that function
-+    parsed: `{ ... }`, `: inits { ... }` or `try ... handlers`; the query
-+    trims it.
 +- Redeclarations: `duplicate_decls` keeps the `PARM_DECL`s of one of the
 +  two declarations, so `merge_token_reflections` (called from both the
 +  template and the non-template path of `duplicate_decls`) copies the
@@ -249,13 +238,14 @@ index dc7df67485a..92ce9c4ecc5 100644
 +   - the reflection of the base class type, when that type is not
 +     dependent where the mem-initializer was parsed (`TBase(2)` naming the
 +     base by its injected-class-name gives `^^TBase<int>`);
-+   - **for a delegating constructor the reflection of the target
-+     constructor** (user decision). It is known once the delegating
-+     constructor's definition has been processed: for a non-template right
-+     after its body, for a member of a class template only after that
-+     definition has been instantiated. Until then, and for a constructor
-+     template queried as a template, `first` is the reflection of the
-+     class (cheapest fallback);
++   - **for a delegating constructor the reflection of the class that is
++     constructed** (user decision 2026-12-01, replacing "the target
++     constructor": the target is not known before the delegating
++     constructor's definition has been processed or instantiated). For a
++     constructor of `Box<long>` it is `^^Box<long>`. The parser marks the
++     entry (purpose = the delegating constructor) and the query replaces
++     the mark by the constructor's class. Nothing is recorded about the
++     target;
 +   - **a dependent base and a pack expansion are resolved when the body
 +     is that of a constructor of a class template specialization** (user
 +     decision). The parser keeps the dependent type (`TBase<T>`, or the
@@ -315,10 +305,10 @@ index dc7df67485a..92ce9c4ecc5 100644
  
  M2 replaces the M1 type model. Where this section and the M1 section below
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
-index 2ee2c358b62..10e99a86751 100644
+index 2ee2c358b62..1f8623ab0c2 100644
 --- a/KNOWN_ISSUES.md
 +++ b/KNOWN_ISSUES.md
-@@ -160,3 +160,187 @@ by construction, see 19.
+@@ -160,3 +160,180 @@ by construction, see 19.
      `--param ggc-min-expand=0 --param ggc-min-heapsize=0` (optimized
      compiler, `-fsyntax-only`, about 21 minutes with 12 jobs) gave no
      internal compiler error and no timeout. It only looked for ICEs.
@@ -365,7 +355,6 @@ index 2ee2c358b62..10e99a86751 100644
 +    defined in the class are parsed at the end of the outermost enclosing
 +    class. `struct S { void f() {} static constexpr auto b =
 +    function_body_of(^^f); };` is an uncaught exception.
-+    Same for the delegation target of item 38.
 +
 +30. **`#pragma` inside a body** comes back as pragma tokens that print as
 +    `<pragma>` (M1 item 2). `int f() {` / `#pragma GCC diagnostic push` /
@@ -417,18 +406,12 @@ index 2ee2c358b62..10e99a86751 100644
 +    (`exit-logging-wrapper.C`, `exit-move-initializers.C`); they do not
 +    compile the result.
 +
-+38. **Delegating constructor: the target is only known after the
-+    delegating constructor's definition has been processed.**
-+    `member_initializers_of(body)[0].first` is the target constructor for a
-+    non-template class once the constructor's body has been parsed. For
-+    `template <class T> struct Box { Box(); Box(int) : Box() {} };` it is
-+    `^^Box<long>` (the class) as long as `Box<long>::Box(int)` has not been
-+    instantiated, and the target constructor afterwards; so the answer
-+    changes during the translation unit. A constructor template queried as
-+    a template always gives the class. The target is taken from the
-+    initialization `perform_target_ctor` built (first call to a constructor
-+    of the class); a delegation whose initialization contains no such call
-+    (never seen) gives the class.
++38. **Delegating constructor: `member_initializers_of` gives the class,
++    never the target constructor** (user decision). Which constructor a
++    delegation selects is not available from the token reflections; a
++    caller that re-emits `: \(id(identifier_of(first))) \(second)` gets
++    the class name, which is the right mem-initializer-id for a delegation
++    only if the new class has that name.
 +
 +39. **`member_initializers_of`: dependent bases and pack expansions are
 +    substituted at the query, with the class's template arguments only.**
@@ -551,7 +534,7 @@ index 0eb2c127a31..c8977c01293 100644
  ObjC ObjC++ LTO Var(flag_replace_objc_classes)
  Used in Fix-and-Continue mode to indicate that object files may be swapped in at runtime.
 diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
-index b2ab1528874..76f4bd0fced 100644
+index b2ab1528874..d793767f6fb 100644
 --- a/gcc/cp/cp-tree.h
 +++ b/gcc/cp/cp-tree.h
 @@ -1984,7 +1984,13 @@ enum reflect_kind : addr_space_t {
@@ -579,7 +562,7 @@ index b2ab1528874..76f4bd0fced 100644
    /* True iff this is a template parameter pack.  */
    bool template_parameter_pack_p;
    /* Location within source.  */
-@@ -9616,6 +9625,16 @@ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
+@@ -9616,6 +9625,14 @@ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
  				    bool *, tree *);
  extern bool token_seqs_equal_p (tree, tree);
  extern tree token_seq_of_value (tree);
@@ -587,8 +570,6 @@ index b2ab1528874..76f4bd0fced 100644
 +					 bool = false);
 +extern tree token_reflection_of (location_t, tree, int);
 +extern tree token_reflection_mem_initializers (location_t, tree);
-+extern void note_delegation_target (tree, tree);
-+extern tree delegation_target (tree);
 +extern tree class_definition_pattern (tree);
 +extern int token_reflection_class_key (tree);
 +extern void merge_token_reflections (tree, tree);
@@ -639,56 +620,6 @@ index 95519977adf..98cee16c6cc 100644
  	  case REFLECT_TOKENS:
  	    pp_string (pp, "^^{ ");
  	    print_token_seq (pp, h);
-diff --git a/gcc/cp/init.cc b/gcc/cp/init.cc
-index e8958051656..25996ee9c72 100644
---- a/gcc/cp/init.cc
-+++ b/gcc/cp/init.cc
-@@ -550,6 +550,25 @@ build_value_init_noctor (tree type, tsubst_flags_t complain)
-   return build_zero_init (type, NULL_TREE, /*static_storage_p=*/false);
- }
- 
-+/* Callback for perform_target_ctor: find a direct call to a constructor of
-+   the class DATA.  Returns the address of the call.  */
-+
-+static tree
-+find_ctor_call_r (tree *tp, int *, void *data)
-+{
-+  if (TREE_CODE (*tp) != CALL_EXPR && TREE_CODE (*tp) != AGGR_INIT_EXPR)
-+    return NULL_TREE;
-+  tree fn = (TREE_CODE (*tp) == AGGR_INIT_EXPR
-+	     ? AGGR_INIT_EXPR_FN (*tp) : CALL_EXPR_FN (*tp));
-+  if (fn
-+      && TREE_CODE (fn) == ADDR_EXPR
-+      && TREE_CODE (TREE_OPERAND (fn, 0)) == FUNCTION_DECL
-+      && DECL_CONSTRUCTOR_P (TREE_OPERAND (fn, 0))
-+      && same_type_p (DECL_CONTEXT (TREE_OPERAND (fn, 0)), (tree) data))
-+    return (tree) tp;
-+  return NULL_TREE;
-+}
-+
- /* Initialize current class with INIT, a TREE_LIST of arguments for
-    a target constructor.  If TREE_LIST is void_type_node, an empty
-    initializer list was given.  Return the target constructor.  */
-@@ -562,6 +581,19 @@ perform_target_ctor (tree init)
- 
-   init = build_aggr_init (decl, init, LOOKUP_NORMAL|LOOKUP_DELEGATING_CONS,
- 			  tf_warning_or_error);
-+  /* For std::meta::member_initializers_of: the constructor that was
-+     selected.  */
-+  if (flag_token_reflections && current_function_decl)
-+    if (tree *callp = (tree *) cp_walk_tree_without_duplicates
-+			 (&init, find_ctor_call_r, type))
-+      {
-+	tree fn = (TREE_CODE (*callp) == AGGR_INIT_EXPR
-+		   ? AGGR_INIT_EXPR_FN (*callp) : CALL_EXPR_FN (*callp));
-+	fn = TREE_OPERAND (fn, 0);
-+	if (DECL_CLONED_FUNCTION_P (fn))
-+	  fn = DECL_CLONED_FUNCTION (fn);
-+	note_delegation_target (current_function_decl, fn);
-+      }
-   finish_expr_stmt (init);
-   if (type_build_dtor_call (type))
-     {
 diff --git a/gcc/cp/mangle.cc b/gcc/cp/mangle.cc
 index d2815354df6..974e34974bd 100644
 --- a/gcc/cp/mangle.cc
@@ -1943,10 +1874,10 @@ index f62f39f90fd..653e2e699ed 100644
 +  return 0;
  }
 diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
-index b9836d79add..76b0d690978 100644
+index b9836d79add..719e82b45b5 100644
 --- a/gcc/cp/parser.cc
 +++ b/gcc/cp/parser.cc
-@@ -760,6 +760,98 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
+@@ -760,6 +760,73 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
  static cp_parser *cp_parser_new (cp_lexer *);
  static GTY (()) cp_parser *the_parser;
  
@@ -1986,31 +1917,6 @@ index b9836d79add..76b0d690978 100644
 +   cp_parser_mem_initializer parsed last.  */
 +static cp_token *token_refl_minit_init;
 +
-+/* Delegating constructor -> the constructor it delegates to, recorded by
-+   perform_target_ctor.  */
-+static GTY (()) hash_map<tree, tree> *token_refl_delegation_targets;
-+
-+/* Record that the constructor FN delegates to TARGET.  */
-+
-+void
-+note_delegation_target (tree fn, tree target)
-+{
-+  if (!token_refl_delegation_targets)
-+    token_refl_delegation_targets = hash_map<tree, tree>::create_ggc (16);
-+  token_refl_delegation_targets->put (fn, target);
-+}
-+
-+/* The constructor FN delegates to, if that is known.  */
-+
-+tree
-+delegation_target (tree fn)
-+{
-+  if (token_refl_delegation_targets)
-+    if (tree *t = token_refl_delegation_targets->get (fn))
-+      return *t;
-+  return NULL_TREE;
-+}
-+
 +/* Record that the tokens [FIRST, LAST) of the pristine copy belong to
 +   DECL.  */
 +
@@ -2045,7 +1951,7 @@ index b9836d79add..76b0d690978 100644
  /* Create a new main C++ lexer, the lexer that gets tokens from the
     preprocessor, and also create the main parser.  */
  
-@@ -909,6 +1001,13 @@ cp_lexer_new_main (void)
+@@ -909,6 +976,13 @@ cp_lexer_new_main (void)
                        + lexer->buffer->length ()
  		      - 1;
  
@@ -2059,7 +1965,7 @@ index b9836d79add..76b0d690978 100644
    if (lexer->buffer->length () != 1)
      {
        /* Set the EOF token's location to be the just after the previous
-@@ -2191,6 +2290,7 @@ make_parameter_declarator (cp_decl_specifier_seq *decl_specifiers,
+@@ -2191,6 +2265,7 @@ make_parameter_declarator (cp_decl_specifier_seq *decl_specifiers,
      clear_decl_specs (&parameter->decl_specifiers);
    parameter->declarator = declarator;
    parameter->default_argument = default_argument;
@@ -2067,7 +1973,7 @@ index b9836d79add..76b0d690978 100644
    parameter->template_parameter_pack_p = template_parameter_pack_p;
    parameter->loc = loc;
  
-@@ -5732,6 +5832,8 @@ cp_parser_translation_unit (cp_parser* parser)
+@@ -5732,6 +5807,8 @@ cp_parser_translation_unit (cp_parser* parser)
    /* Get rid of the token array; we don't need it any more.  */
    cp_lexer_destroy (parser->lexer);
    parser->lexer = NULL;
@@ -2076,7 +1982,7 @@ index b9836d79add..76b0d690978 100644
  
    /* The EOF should have reset this. */
    gcc_checking_assert (!implicit_extern_c);
-@@ -10524,6 +10626,280 @@ token_seq_of_value (tree v)
+@@ -10524,6 +10601,280 @@ token_seq_of_value (tree v)
    return NULL_TREE;
  }
  
@@ -2357,7 +2263,7 @@ index b9836d79add..76b0d690978 100644
  /* Return a call to the function NAME that <meta> declares in std::meta,
     with ARGS.  */
  
-@@ -15084,7 +15460,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
+@@ -15084,7 +15435,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
      /* Originally C++11 required us to peek for 'return expr'; and
         process it specially here to deduce the return type.  N3638
         removed the need for that.  */
@@ -2368,7 +2274,7 @@ index b9836d79add..76b0d690978 100644
  
      /* We need to parse deferred contract conditions before we try to call
         finish_function (which will try to emit the contracts).  */
-@@ -21131,8 +21510,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
+@@ -21131,8 +21485,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
  
    /* Consume the `:' token.  */
    cp_lexer_consume_token (parser->lexer);
@@ -2381,7 +2287,7 @@ index b9836d79add..76b0d690978 100644
  }
  
  /* Parse a mem-initializer-list.
-@@ -21146,6 +21529,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21146,6 +21504,7 @@ cp_parser_mem_initializer_list (cp_parser* parser)
  {
    tree mem_initializer_list = NULL_TREE;
    tree target_ctor = error_mark_node;
@@ -2389,7 +2295,7 @@ index b9836d79add..76b0d690978 100644
    cp_token *token = cp_lexer_peek_token (parser->lexer);
  
    /* Let the semantic analysis code know that we are starting the
-@@ -21164,6 +21548,39 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21164,6 +21523,39 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        mem_initializer = cp_parser_mem_initializer (parser);
        /* If the next token is a `...', we're expanding member initializers. */
        bool ellipsis = cp_lexer_next_token_is (parser->lexer, CPP_ELLIPSIS);
@@ -2429,7 +2335,7 @@ index b9836d79add..76b0d690978 100644
        if (ellipsis
  	  || (mem_initializer != error_mark_node
  	      && check_for_bare_parameter_packs (TREE_PURPOSE
-@@ -21222,6 +21639,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
+@@ -21222,6 +21614,14 @@ cp_parser_mem_initializer_list (cp_parser* parser)
        cp_lexer_consume_token (parser->lexer);
      }
  
@@ -2444,7 +2350,7 @@ index b9836d79add..76b0d690978 100644
    /* Perform semantic analysis.  */
    if (DECL_CONSTRUCTOR_P (current_function_decl))
      finish_mem_initializers (mem_initializer_list);
-@@ -21267,6 +21692,7 @@ cp_parser_mem_initializer (cp_parser* parser)
+@@ -21267,6 +21667,7 @@ cp_parser_mem_initializer (cp_parser* parser)
    member = expand_member_init (mem_initializer_id);
    if (member && !DECL_P (member))
      in_base_initializer = 1;
@@ -2452,7 +2358,7 @@ index b9836d79add..76b0d690978 100644
  
    if (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_BRACE))
      {
-@@ -29722,6 +30148,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
+@@ -29722,6 +30123,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
  	  break;
  	}
  
@@ -2464,7 +2370,7 @@ index b9836d79add..76b0d690978 100644
        if (parameter->decl_specifiers.attributes)
  	cplus_decl_attributes (&decl,
  			       parameter->decl_specifiers.attributes,
-@@ -30121,6 +30552,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30121,6 +30527,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
       of the parameter, not to the default argument.  */
    parser->type_definition_forbidden_message = saved_message;
    cp_token *eq_token = nullptr;
@@ -2472,7 +2378,7 @@ index b9836d79add..76b0d690978 100644
    /* If the next token is `=', then process a default argument.  */
    if (has_defarg_p)
      {
-@@ -30156,6 +30588,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30156,6 +30563,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
  	default_argument
  	  = cp_parser_default_argument (parser, template_parm_p);
  
@@ -2481,7 +2387,7 @@ index b9836d79add..76b0d690978 100644
        if (!parser->default_arg_ok_p)
  	{
  	  permerror (token->location,
-@@ -30242,11 +30676,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
+@@ -30242,11 +30651,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
    if (declp && *declp != error_mark_node && param_loc != UNKNOWN_LOCATION)
      DECL_SOURCE_LOCATION (*declp) = param_loc;
  
@@ -2510,7 +2416,7 @@ index b9836d79add..76b0d690978 100644
  }
  
  /* Parse a default argument and return it.
-@@ -31245,8 +31691,14 @@ cp_parser_class_specifier (cp_parser* parser)
+@@ -31245,8 +31666,14 @@ cp_parser_class_specifier (cp_parser* parser)
      /* If the type is erroneous, skip the entire body of the class.  */
      cp_parser_skip_to_closing_brace (parser);
    else
@@ -2527,7 +2433,7 @@ index b9836d79add..76b0d690978 100644
  
    /* Register any "begin declare variant" functions in this class, since
       references to the base function can only be resolved after the
-@@ -32215,7 +32667,12 @@ cp_parser_class_head (cp_parser* parser,
+@@ -32215,7 +32642,12 @@ cp_parser_class_head (cp_parser* parser,
      {
        if (type)
  	pushclass (type);
@@ -2540,7 +2446,7 @@ index b9836d79add..76b0d690978 100644
        if (type)
  	popclass ();
      }
-@@ -32829,6 +33286,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -32829,6 +33261,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				   &decl_specifiers,
  				   width, initializer,
  				   attributes);
@@ -2557,7 +2463,7 @@ index b9836d79add..76b0d690978 100644
  	    }
  	  else
  	    {
-@@ -33085,6 +33552,16 @@ cp_parser_member_declaration (cp_parser* parser)
+@@ -33085,6 +33527,16 @@ cp_parser_member_declaration (cp_parser* parser)
  				    initializer, /*init_const_expr_p=*/true,
  				    asm_specification, attributes);
  
@@ -2574,7 +2480,7 @@ index b9836d79add..76b0d690978 100644
  		  if (parser->fully_implicit_function_template_p)
  		    {
  		      if (friend_p)
-@@ -37674,6 +38151,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -37674,6 +38126,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
       `__transaction_relaxed`, then we are looking at either function-try-block
       or function-transaction-block.  Note that all of these include the
       function-body.  */
@@ -2582,7 +2488,7 @@ index b9836d79add..76b0d690978 100644
    if (cp_lexer_next_token_is_keyword (parser->lexer, RID_TRANSACTION_ATOMIC))
      cp_parser_function_transaction (parser, RID_TRANSACTION_ATOMIC);
    else if (cp_lexer_next_token_is_keyword (parser->lexer,
-@@ -37684,6 +38162,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+@@ -37684,6 +38137,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
    else
      cp_parser_ctor_initializer_opt_and_function_body
        (parser, /*in_function_try_block=*/false);
@@ -2646,10 +2552,10 @@ index feb89839c30..c5d0ee2e72d 100644
 +
  #include "gt-cp-pt.h"
 diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
-index 38056c659e3..2ebaea383f9 100644
+index 38056c659e3..f25319c7efb 100644
 --- a/gcc/cp/reflect.cc
 +++ b/gcc/cp/reflect.cc
-@@ -3277,6 +3277,133 @@ eval_variable_of (location_t loc, const constexpr_ctx *ctx, tree r,
+@@ -3277,6 +3277,128 @@ eval_variable_of (location_t loc, const constexpr_ctx *ctx, tree r,
    return get_reflection_raw (loc, r, REFLECT_UNDEF);
  }
  
@@ -2759,14 +2665,9 @@ index 38056c659e3..2ebaea383f9 100644
 +	      if (m && TREE_CODE (m) == FIELD_DECL)
 +		who = m;
 +	    }
-+	  /* A delegation: the target constructor if it is known, else the
-+	     class.  */
++	  /* A delegation: the class.  */
 +	  if (who && TREE_CODE (who) == FUNCTION_DECL)
-+	    {
-+	      who = delegation_target (r);
-+	      if (!who)
-+		who = ctx_type;
-+	    }
++	    who = ctx_type;
 +	  CONSTRUCTOR_APPEND_ELT (elts, NULL_TREE,
 +				  who ? get_reflection_raw (loc, who)
 +				  : get_null_reflection ());
@@ -2783,7 +2684,7 @@ index 38056c659e3..2ebaea383f9 100644
  /* Process std::meta::return_type_of.
     Returns: The reflection of the return type of the function or function type
     represented by r.
-@@ -3840,6 +3967,10 @@ eval_display_string_of (location_t loc, const constexpr_ctx *ctx, tree r,
+@@ -3840,6 +3962,10 @@ eval_display_string_of (location_t loc, const constexpr_ctx *ctx, tree r,
      pp_printf (&pp, "<null reflection>");
    else if (kind == REFLECT_TOKENS)
      pp_printf (&pp, "^^{ %s }", token_seq_to_string (r));
@@ -2794,7 +2695,7 @@ index 38056c659e3..2ebaea383f9 100644
    else if (TYPE_P (r))
      pp_printf (&pp, "%T", r);
    else if (kind == REFLECT_PARM)
-@@ -8144,6 +8275,21 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
+@@ -8144,6 +8270,21 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
  	    *non_constant_p = true;
  	    return NULL_TREE;
  	  }
@@ -2816,7 +2717,7 @@ index 38056c659e3..2ebaea383f9 100644
  	if (METAFN_KIND_ARG (minfo, argno) == METAFN_KIND_ARG_TINFO
  	    && eval_is_type (ht) != boolean_true_node)
  	  return throw_exception_nontype (loc, ctx, fun, non_constant_p,
-@@ -8402,6 +8548,47 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
+@@ -8402,6 +8543,47 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
  			     fun);
      case METAFN_DEALIAS:
        return eval_dealias (loc, h, kind);
@@ -2864,7 +2765,7 @@ index 38056c659e3..2ebaea383f9 100644
      case METAFN_HAS_TEMPLATE_ARGUMENTS:
        return eval_has_template_arguments (h);
      case METAFN_TEMPLATE_OF:
-@@ -8861,6 +9048,17 @@ splice (tree refl)
+@@ -8861,6 +9043,17 @@ splice (tree refl)
        return error_mark_node;
      }
  
@@ -2882,7 +2783,7 @@ index 38056c659e3..2ebaea383f9 100644
    /* This isn't checked in check_splice_expr, because reflect_kind isn't
       available there and variable_of (parameters_of (...)[...]) can be
       spliced.  */
-@@ -9629,6 +9827,19 @@ reflection_mangle_prefix (tree refl, char prefix[3])
+@@ -9629,6 +9822,19 @@ reflection_mangle_prefix (tree refl, char prefix[3])
        sorry ("mangling a token sequence");
        h = unknown_type_node;
      }
@@ -4148,10 +4049,10 @@ index 00000000000..63a26a6ac05
 +constexpr auto t = member_initializers_of(^^D::f);   // { dg-error "uncaught exception" }
 diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
 new file mode 100755
-index 00000000000..cd571644c22
+index 00000000000..a56f7219af0
 --- /dev/null
 +++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,163 @@
 +// project extension X1 — member_initializers_of(body): one (what is initialized, initializer tokens) pair per mem-initializer, in source order
 +// { dg-do compile }
 +// { dg-options "-std=c++26 -ftoken-reflections" }
@@ -4204,13 +4105,14 @@ index 00000000000..cd571644c22
 +static_assert(inits(ctor(^^S, ^^void, 0))[3].first == ^^S::b);
 +static_assert(inits(ctor(^^S, ^^void, 0))[3].second == ^^{ {2} });
 +
-+// A delegating constructor: the constructor that the delegation selects.
++// A delegating constructor: the class that is constructed, not the target
++// constructor.
 +static_assert(inits(ctor(^^S, ^^int, 1)).size() == 1);
-+static_assert(inits(ctor(^^S, ^^int, 1))[0].first == ctor(^^S, ^^void, 0));
-+static_assert(inits(ctor(^^S, ^^int, 1))[0].first != ^^S);
-+static_assert(is_constructor(inits(ctor(^^S, ^^int, 1))[0].first));
++static_assert(inits(ctor(^^S, ^^int, 1))[0].first == ^^S);
++static_assert(inits(ctor(^^S, ^^int, 1))[0].first != ctor(^^S, ^^void, 0));
++static_assert(is_class_type(inits(ctor(^^S, ^^int, 1))[0].first));
 +static_assert(inits(ctor(^^S, ^^int, 1))[0].second == ^^{ () });
-+static_assert(inits(ctor(^^S, ^^char, 1))[0].first == ctor(^^S, ^^int, 2));
++static_assert(inits(ctor(^^S, ^^char, 1))[0].first == ^^S);
 +static_assert(inits(ctor(^^S, ^^char, 1))[0].second == ^^{ (c, 1) });
 +
 +static_assert(inits(ctor(^^S, ^^int, 2))[0].second == ^^{ {x} });
@@ -4308,11 +4210,12 @@ index 00000000000..cd571644c22
 +static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[0].first == ^^TBase<char>);
 +static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[0].second == ^^{ (T()) });
 +static_assert(inits(ctor(^^Wrapper<char*>, ^^void, 0))[1].first == ^^Base);
-+// DECIDED: a delegation in a class template gives the class until the
-+// constructor's definition has been instantiated, the target after that.
++// A delegation in a class template: the specialization, whether or not the
++// constructor's definition has been instantiated.
 +static_assert(inits(ctor(^^Box<long>, ^^int, 1))[0].first == ^^Box<long>);
++static_assert(inits(ctor(^^Box<long>, ^^int, 1))[0].second == ^^{ () });
 +constexpr Box<short> used(1);
-+static_assert(inits(ctor(^^Box<short>, ^^int, 1))[0].first == ctor(^^Box<short>, ^^void, 0));
++static_assert(inits(ctor(^^Box<short>, ^^int, 1))[0].first == ^^Box<short>);
 diff --git a/gcc/testsuite/g++.dg/token-reflections/misc.C b/gcc/testsuite/g++.dg/token-reflections/misc.C
 new file mode 100755
 index 00000000000..cfd4dba1bf9

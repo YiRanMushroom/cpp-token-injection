@@ -541,7 +541,8 @@ question.
 Each entry of \code{member\_initializers\_of} pairs what is initialized with
 the initializer's tokens including the outer parentheses or braces. For a
 member the first element reflects the member, for a base class the base
-type, and for a delegating constructor the target constructor. For a
+type, and for a delegating constructor the class itself (the target
+constructor may not be known yet). For a
 specialization of a class template, dependent bases and pack expansions are
 resolved, giving one entry per actual base.
 
