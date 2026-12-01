@@ -43,8 +43,9 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 | M2 | `std::meta::token`, `token_sequence`, library API (`id`, `str_lit`, `tokenize`, `stringize`, queries), pack interpolation, `${e}` / `$name` | `-ftoken-injection` | merged, verified |
 | M3 | `queue_injection(ts)` and `queue_injection(ns, ts)` in class, function and namespace scope | `-ftoken-injection` | merged, verified |
 | M4 | Raw-token macros `name!(...)` in statement, declaration and expression position; `immediate_injection` | `-fproc-macro` | merged, verified |
+| | Token sequence variables: `name!` expands a constant `token_sequence` | `-fproc-macro` | merged, verified |
 | M5 | Builtin helpers `split_commas`, `source_text_of`, `macro_expansion_context` | `-fproc-macro` | merged, verified |
-| M7 | Receiver form `expr.name!(...)` | `-fproc-macro` | merged, verified; lookup order being reworked (members first, `expr.ns::name!()`) |
+| M7 | Receiver form `expr.name!(...)` | `-fproc-macro` | merged, verified; members first, then raw-token macros; `expr.ns::name!()` |
 | M8 | Expression macros selected by overload resolution (`macro_expr`), operator form, `name<targs>!(...)` | `-fproc-macro` | merged, verified |
 | M6 | Injection inside templates, parsed at instantiation | `-ftoken-injection` | on a branch, verified (basic cases; packs, SFINAE and visibility rules open) |
 | M10 | Declaration cloning (`declaration_of`, `forwarding_call_for`, ...) | `-ftoken-injection` | on a branch, verified |
@@ -55,7 +56,7 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 | X3 | Template queries (template parameters, requires-clauses) | | on hold; feasibility experiment done |
 | X4 | Natively compiled metafunctions: `native_call(^^fn, ts)`, library named with `-fnative-macro-lib=`, CMake helper | | in progress |
 
-Mainline test subset at the last verified point (M1 to M5, M7, M8): 194 test files, 1388 passes, 0 failures. The `g++.dg/reflect` subset is unchanged from the baseline.
+Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test files, 1484 passes, 0 failures. The `g++.dg/reflect` subset is unchanged from the baseline.
 
 ## Repository layout
 
@@ -76,7 +77,7 @@ Base: `gcc-mirror/gcc` commit `871ec62eab32d9d079279b95aa308c837b3a3c95` (snapsh
 ```sh
 git clone https://github.com/gcc-mirror/gcc.git && cd gcc
 git checkout 871ec62eab32d9d079279b95aa308c837b3a3c95
-git apply /path/to/gcc-patches/merged-m1-m8.diff
+git apply /path/to/gcc-patches/merged-mainline.diff
 mkdir ../build && cd ../build
 ../gcc/configure --enable-languages=c++ --disable-bootstrap --disable-multilib \
     --enable-checking=yes,extra --disable-nls

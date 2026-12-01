@@ -317,7 +317,7 @@ list.
 
 \subsection{Sequence variables}
 
-A third, minimal form is being added: if \code{name} is a constant of type
+A third, minimal form: if \code{name} is a constant of type
 \code{token\_sequence}, then \code{name!} expands to its tokens, like a macro
 without parameters.
 
@@ -372,7 +372,7 @@ Which \code{name} a receiver call means needs a rule, because a raw-token
 macro is found by its name alone and knows nothing of the object's type. In
 the first implementation a raw-token macro in scope took every
 \code{x.name!()} regardless of \code{x}, even when the class of \code{x} had a
-member of that name. The rule now being implemented is: a member of the
+member of that name. The rule now is: a member of the
 object's class first; then a raw-token macro found by unqualified lookup;
 then annotated free functions with the object as first argument. A qualified
 name after the dot, \code{x.ns::name!()}, names a macro directly.
@@ -919,7 +919,7 @@ Natively compiled metafunctions (\code{native\_call}) & In progress \\
 \end{longtable}
 
 \noindent The branches have not been merged with each other. The test subset
-for this work on the main line has 194 files and 1388 passing checks, with no failures. GCC's existing reflection tests
+for this work on the main line has 198 files and 1484 passing checks, with no failures. GCC's existing reflection tests
 give the same results as before our changes.
 
 \subsection{How the work was done}
