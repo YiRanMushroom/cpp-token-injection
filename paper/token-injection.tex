@@ -1230,16 +1230,17 @@ Expression macros (call and operator form, template-ids) & Verified \\
 Injection in templates, lazy injected bodies & Verified \\
 Token reflections, declaration cloning, constructor and destructor splices & Verified \\
 \code{native\_call} (Linux and Windows hosts) & Verified \\
-Splicing for all macro kinds, rest-of-block deferral, bracketless calls & Implemented; verification in progress \\
-\code{class(metafn)}, non-template and template & Verified; hidden prototype scope in progress \\
+Splicing for all macro kinds, rest-of-block deferral, bracketless calls & Verified \\
+\code{class(metafn)}, non-template and template, hidden prototype scopes & Verified \\
 Annotation hooks & Not planned \\
 Template queries & On hold; experiment done \\
 \bottomrule
 \end{longtable}
 
-\noindent All verified parts are merged on one branch. Its test directory for
-this work has 1772 passing checks and no failures; the \code{class(metafn)}
-branch adds 75. GCC's existing reflection tests give the same results as
+\noindent All verified parts are merged on one branch. Its test directories for
+this work have 1706 (macros and injection), 81 (\code{class(metafn)}), 49
+(token reflections) and 59 (constructor and destructor splices) passing
+checks and no failures. GCC's existing reflection tests give the same results as
 before our changes. Prebuilt compilers for Linux and for Windows (UCRT) are
 published with the project.
 
