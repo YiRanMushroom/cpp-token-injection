@@ -820,7 +820,8 @@ machinery helps, because the missing capability is access to the outside
 world. For these cases:
 
 \begin{lstlisting}
-std::string_view embed_file(std::string_view text);   // declared, defined elsewhere
+std::meta::native_result embed_file(std::string_view text);  // declared, defined elsewhere
+// struct native_result { bool ok; const char* text; };   // text, or an error message
 
 constexpr auto ts = std::meta::native_call(^^embed_file, ^^{ "shader.glsl" });
 \end{lstlisting}
@@ -833,7 +834,9 @@ function. Inside, the semantics are those of run time; at the call site the
 call is a constant expression. The boundary is text: the argument must be one
 piece of source text, passed as written (no interpolation), and the returned
 text is lexed into a token sequence. Nothing bound crosses the boundary, and
-the native side cannot reflect. A CMake helper, \code{target\_native\_macros}, builds the library
+the native side cannot reflect. The function returns a flag and a string: on
+success the string is the result, on failure it is an error message, which
+\code{native\_call} reports by throwing, like a macro. A CMake helper, \code{target\_native\_macros}, builds the library
 and passes it to the compilations that use it. It works on Linux and Windows
 hosts; on Windows the macro DLL must be built by MinGW, because lookup uses
 the Itanium mangled name and the libstdc++ layout of \code{string\_view}.
@@ -1172,9 +1175,8 @@ we record it as the direction a standardized facility might need to take.
 \subsection{Native calls}
 
 \code{native\_call} passes text in and out, so the native side cannot reflect
-and entity tokens lose their identity. The function signature is fixed to
-\code{std::string\_view(std::string\_view)} and the call depends on the
-host's \code{string\_view} layout. The library is host code with all the
+and entity tokens lose their identity. The function signature is fixed and the call depends on the host's layout of
+\code{string\_view} and of the result structure. The library is host code with all the
 privileges of the compiler process. We are confident the capability is
 needed; we are not confident this is its shape.
 
