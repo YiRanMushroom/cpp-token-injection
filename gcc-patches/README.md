@@ -10,5 +10,6 @@ Base: `gcc-mirror/gcc` commit `871ec62eab32d9d079279b95aa308c837b3a3c95` (snapsh
 | `m3-queue-injection/` | patch 7 of `token-injection/` (M1 tip `b468bddbc67`) | M3 queued injection, written against the M1 representation; not yet merged with M2 |
 | `spike-late-parse/` | patch 2 of `token-injection/` (`11bd34f69fc`) | Experiment: parse saved tokens during template instantiation |
 | `spike-template-reflect/` | patch 7 of `token-injection/` (`b468bddbc67`) | Experiment: reflect template parameters and template patterns |
+| `merged-m1-m2-m3.diff` | the base commit | One combined diff of the merged tree at `d4c4835dc4a` (metalib patches, M1, M2, M3 merged onto the M2 type model). Use this, not the two series above, to get the current state: `git apply merged-m1-m2-m3.diff` |
 
 Apply a series with `git am <directory>/*.patch`.
