@@ -247,7 +247,9 @@ relationships. We therefore make the result of \code{stringize}
 implementation-defined: it is text for humans and diagnostics. Our
 implementation prints entity tokens as fully qualified names. When the text as
 written is wanted, \code{source\_text\_of} returns it for a sequence that is one
-piece of source text, such as the arguments of a macro.
+piece of source text, such as the arguments of a macro, and throws for a
+sequence that was assembled. Since the main use of the facility is to
+transform code the user wrote, we expect the second case to be rare.
 
 \code{tokenize} answers a question that came up in discussion: a single
 unbalanced bracket cannot be written in a literal, because literals are
