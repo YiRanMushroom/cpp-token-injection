@@ -58,6 +58,17 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 
 Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test files, 1484 passes, 0 failures. The `g++.dg/reflect` subset is unchanged from the baseline.
 
+## Prebuilt compilers
+
+The release [snapshot-2026-12-01](https://github.com/YiRanMushroom/gcc-token-injection/releases/tag/snapshot-2026-12-01) has two builds of mainline commit `ff7136df37f` (M1 to M5, M7, M8; not the branch features):
+
+- `gcc-token-injection-ff7136df37f-x86_64-linux.tar.xz`: Linux x86_64, built on Ubuntu 24.04 (glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
+- `gcc-token-injection-ff7136df37f-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Unzip anywhere; link with `-static`, or put `bin/` on `PATH` so programs find `libstdc++-6.dll` and friends. No LTO, OpenMP or gdb.
+
+Flags: `-std=c++26 -freflection -ftoken-injection -fproc-macro`.
+
+`scripts/build-win.sh <gcc-source-dir>` rebuilds the Windows package on Linux (Canadian cross with binutils 2.47 and mingw-w64 v14.0.0, which needs `scripts/mingw-w64-stack_chk_guard-uintptr.patch` with this GCC).
+
 ## Repository layout
 
 The GCC history is not in this repository. The compiler work lives in a local GCC tree and is exported here as patches.
