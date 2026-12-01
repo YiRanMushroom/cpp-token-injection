@@ -369,17 +369,35 @@ auto r = xs.stream!{}
 contains another macro call (\code{lambda!}), which is expanded in turn.
 
 Which \code{name} a receiver call means needs a rule, because a raw-token
-macro is found by its name alone and knows nothing of the object's type. In
-the first implementation a raw-token macro in scope took every
-\code{x.name!()} regardless of \code{x}, even when the class of \code{x} had a
-member of that name. The rule now is: a member of the
-object's class first; then a raw-token macro found by unqualified lookup;
-then annotated free functions with the object as first argument. A qualified
-name after the dot, \code{x.ns::name!()}, names a macro directly.
+macro is found by its name alone and knows nothing of the object's type. The
+rule we settled on is that \code{!} only ever matches macros: ordinary
+functions and data members never take part. Lookup first looks in the
+object's class and its bases for members that are macros (annotated member
+functions, or static \code{consteval} member functions of the raw-token
+shape), ignoring every other member of that name; if it finds any, it uses
+them and looks no further. Only then does it look outward: a raw-token macro
+found by unqualified lookup, then annotated free functions with the object as
+first argument. So \code{v.size!()} on a \code{std::vector} expands a
+\code{size} macro, because \code{vector::size} is an ordinary function. A
+qualified name after the dot, \code{x.ns::name!()}, names a macro directly.
+
+In a template, a call whose receiver is type-dependent is looked up and
+expanded at instantiation, in statement and in expression position, exactly
+as an ordinary call with a dependent argument would be resolved then; a call
+with a non-dependent receiver is expanded at the definition.
 
 The receiver is a sequence of tokens, not a value. That is what allows
-\code{map} to place it anywhere in its output, and it is also the source of
-the cost described in Section~\ref{sec:reparse}.
+\code{map} to place it anywhere in its output. It was also, at first, the
+source of the cost described in Section~\ref{sec:reparse}: the receiver had
+already been parsed once before the macro saw it, and its tokens were parsed
+again inside the expansion. The sequence handed to the macro now also carries
+the parsed expression. The macro can still index, slice and print it like any
+other sequence; when it pastes the receiver whole into its output, the parser
+reuses the parsed expression instead of parsing the tokens again. A receiver
+used whole therefore means what it meant at the call site; a receiver the
+macro takes apart is parsed again from its tokens. Arguments of expression
+macros, which are parsed once for overload resolution, get the same
+treatment.
 
 \subsection{Expression macros}
 \label{sec:macroexpr}
@@ -709,32 +727,48 @@ instantiated ones.
 \subsection{Compile-time cost of receiver chains}
 \label{sec:reparse}
 
-Each stage of a chain \code{a.f!().g!().h!()} receives the token text of
-everything to its left and places it in its expansion, where it is parsed
-again, including the macro calls inside it. The implementing session measured
-a chain of $n$ \code{.map!\{ v => v + 1 \}} stages with an unoptimized
-compiler with internal checking enabled:
+Each stage of a chain \code{a.f!().g!().h!()} receives the tokens of
+everything to its left and places them in its expansion. In the first
+implementation those tokens were parsed again there, including the macro
+calls inside them, and the left-hand side had already been parsed once before
+the stage was seen: two parses per stage, so the cost doubled with every
+stage. With the parse cache described in Section~\ref{sec:receiver} each
+stage is parsed once. A chain of $n$ \code{.map!\{ v => v + 1 \}} stages,
+unoptimized compiler with internal checking enabled:
 
 \begin{center}
-\begin{tabular}{rrr}
+\begin{tabular}{rrrrr}
 \toprule
-$n$ & user time & peak memory \\
+ & \multicolumn{2}{c}{without cache} & \multicolumn{2}{c}{with cache} \\
+$n$ & time & memory & time & memory \\
 \midrule
-0 & 6.9 s & 154 MB \\
-2 & 9.3 s & 164 MB \\
-4 & 17.0 s & 197 MB \\
-6 & 36.0 s & 336 MB \\
-8 & 81.7 s & 892 MB \\
+0 & 4.3 s & 155 MB & 3.0 s & 155 MB \\
+2 & 4.6 s & 164 MB & 3.3 s & 160 MB \\
+4 & 5.2 s & 198 MB & 3.6 s & 167 MB \\
+6 & 11.0 s & 337 MB & 4.0 s & 173 MB \\
+8 & 54.2 s & 893 MB & 4.3 s & 179 MB \\
+16 & & & 5.8 s & 203 MB \\
+32 & & & 8.5 s & 254 MB \\
+64 & & & 14.4 s & 358 MB \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\noindent The growth is a factor of about 1.6 to 2 per stage. The absolute
-numbers are inflated by the compiler's build options; the shape is not. This
-is inherent in passing the receiver as tokens. Possible remedies are to cache
-the expansion of a receiver so that it is expanded once and then carried as a
-single opaque token, or to give macros a way to ask for the receiver as an
-already-evaluated value. We have not tried either.
+\noindent With the cache the cost is linear, about 0.17 s and 3.2 MB per
+stage. Times vary by up to a factor of 1.5 between runs on this machine; the
+memory figures are reproducible.
+
+\subsection{Other super-linear operations}
+
+We measured the token operations at sizes 4k, 16k and 64k. Two were
+quadratic in the first implementation and are now linear: appending to a
+sequence in a loop (\code{s += piece} copied the whole sequence each time; at
+64k it exhausted 31\,GB of memory) and rebuilding a sequence by interpolating
+it into itself. Both now append in place to a shared token store. Iterating
+over a sequence and \code{split\_commas} were slowed by the cache of
+\code{consteval} calls comparing whole sequences; equality now has a fast
+path. One case is still quadratic: a macro call nested $n$ deep inside the
+arguments of other macro calls.
 
 \subsection{The variant switch}
 
@@ -837,7 +871,7 @@ needs a second parsing mechanism.
 
 \subsection{Cost}
 
-Besides the receiver chains of Section~\ref{sec:reparse}, every macro runs in
+Every macro runs in
 the constant evaluator, which is an interpreter. Rust compiles its macros.
 
 \subsection{What constant evaluation cannot do}
