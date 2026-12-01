@@ -83,3 +83,17 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - **`obj.ns::name!(...)`**（用户同意）：点号后的限定名后跟 `!` 时按普通限定查找找宏。
 - **token sequence 常量的 `name!`**（用户提出）：`name` 是 `token_sequence` 类型的常量时，`name!` 就地展开为它的 token。
 - **仓库**：`.agent-toolkit` 不进仓库（用户），已从历史中清除。论文作者写用户和 Claude。
+
+## 2026-12-01 追加决定（第二批，用户逐条答复）
+
+- M6：`break`/`continue` 与访问说明符两处要修；模板参数可按名字在 token 里用（保持）；注入出错一律硬错误，不做替换失败；不依赖模板参数的块仍按实例化运行，可在不改语义的前提下缓存求值结果。
+- 运算符形式：左操作数作 `receiver`，右操作数作 `args`（与 `a.f!(b)` 一致）；一元运算符操作数作 `receiver`。
+- 类里的静态 raw-token 宏只允许 `C::m!()`，不允许 `c.m!()`（用户：不想要更多歧义）。
+- `name!`：token sequence 常量优先于同名宏。`two! * 3;` 作语句报错可接受。
+- 表达式宏参数的第一次解析什么都允许，无副作用由用户保证，否则未定义。
+- X2 `class(metafn)`：模板和非模板版本都做。
+- M9 标注钩子：不需要，不做。
+- `member_initializers_of`：委托构造函数的条目第一项返回类的反射，不返回目标构造函数。
+- `base_clause_tokens_of` 对特化返回原文（保持）；新增 `class_key_of`（枚举）。
+- 接收者与表达式宏参数带解析缓存：仍是可读的 token，整段原样使用时复用解析结果。
+- 仓库公开；论文署名 Yiran Wang 与 Claude。
