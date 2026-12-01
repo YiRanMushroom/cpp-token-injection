@@ -1,0 +1,983 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\definecolor{codecomment}{gray}{0.40}
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\bfseries,
+  commentstyle=\color{codecomment},
+  backgroundcolor=\color{codebg},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=none,
+  xleftmargin=0.6em,
+  aboveskip=0.8em,
+  belowskip=0.6em,
+  morekeywords={consteval,constexpr,decltype,concept,requires,co_await,char8_t,nullptr,noexcept,static_assert,alignas,override,final}
+}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\paper}[1]{[#1]}
+\setlist{itemsep=0.2em,topsep=0.4em}
+
+\title{Code Generation in C++ with Token Injection\\[0.4em]
+\large An experimental implementation in GCC, and what it taught us\\[0.2em]
+\normalsize Draft for discussion, 1 December 2026}
+\author{Yiran Wang \and Claude\thanks{Claude is an AI model made by Anthropic.
+The design direction and every decision recorded here are the first author's;
+the compiler code, the tests and most of this text were written by Claude
+sessions working under that direction. See Section~\ref{sec:method}.}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+C++26 reflection can inspect a program but can generate very little of one.
+The most developed proposal for generation is token sequence injection
+(P3294, now P4380): code is built as a value made of tokens and handed back to
+the compiler to be parsed. We implemented that model in a fork of GCC trunk
+and then pushed it in directions the proposal does not go: macros that are
+ordinary \code{consteval} functions over raw tokens, a method-call form for
+them, a second kind of macro selected by overload resolution, injection that
+takes effect at once, token-level reflection of function bodies and class
+definitions, cloning of declarations, and injection inside templates. This
+draft records the design as it now stands, the decisions taken and the reasons
+for them, the experiments that failed or were set aside, and the problems we
+could not solve. The most important of those are that a token has no meaning
+until it is parsed somewhere, that parameter packs have no token-level form
+after instantiation, and that the method-call form re-parses its receiver at
+a cost exponential in the length of a call chain. Nothing here is a finished
+proposal. We publish it because we think the problems are worth discussing.
+\end{abstract}
+
+\tableofcontents
+
+%----------------------------------------------------------------------
+\section{Introduction}
+
+Reflection as adopted for C++26 \paper{P2996} lets a constant expression ask
+questions about the program: the members of a class, the parameters of a
+function, the enumerators of an enumeration. It offers one narrow way to
+create code, \code{define\_aggregate}, which can complete a class with data
+members. Anything else (a member function, a wrapper, a \code{switch}, a
+whole class derived from another) still has to be written by hand, produced
+by templates, or produced by the preprocessor.
+
+Token sequence injection \paper{P3294,P4380} fills that gap with a simple
+idea. A fragment of source text is captured as a value, a \emph{token
+sequence}. Values computed at compile time can be interpolated into it.
+Token sequences can be concatenated, stored and returned from functions.
+Finally a sequence is \emph{injected}: the compiler parses it at a chosen
+point as if it had been written there.
+
+We set out to implement P4380R1 in GCC, with three priorities in this order:
+get features running quickly, use the running features to test the design and
+record where the paper is ambiguous, and only then care about rigour. The
+project is experimental and is not aimed at upstream GCC.
+
+During the work the design moved away from the paper in several places, most
+of all for macros. This document describes the result. Its contributions are:
+
+\begin{itemize}
+\item A working implementation in GCC of token sequence literals, the token
+  library, queued and immediate injection, two kinds of macros, and injection
+  in templates (Sections \ref{sec:tokens} to \ref{sec:templates}).
+\item Extensions that are not in any paper we know of: reflection of function
+  bodies, member initializers and class definitions as tokens; splicing of
+  constructors and destructors; and a design for metaclass-style class
+  transformation built on the above (Sections \ref{sec:tokrefl} to
+  \ref{sec:metaclass}).
+\item A list of open problems that we believe are properties of the token
+  model and not accidents of our implementation (Section~\ref{sec:open}).
+\end{itemize}
+
+\paragraph{Reading the status claims.} When we write that something
+\emph{works}, a test in the tree exercises it and passes. When we write that
+a result was \emph{verified}, the coordinating session reran the tests
+itself after the implementing session reported. Section~\ref{sec:status}
+states which is which. Every part has known gaps; they are listed in
+\code{KNOWN\_ISSUES.md} in the GCC tree and summarized here only where they
+bear on the design.
+
+%----------------------------------------------------------------------
+\section{Background and related work}
+
+\paragraph{Reflection.} P2996 \paper{P2996} provides the reflection operator
+\lstinline|^^|, the type \code{std::meta::info}, splices \lstinline|[: r :]|,
+\code{consteval} blocks and the query functions in \code{<meta>}. GCC trunk
+implements it under \code{-freflection}; our work sits on top of that
+implementation.
+
+\paragraph{Token sequences.} P3294R2 \paper{P3294} compares the possible
+models for code injection (strings, fragments, an AST API, token sequences)
+and argues for tokens. P4380 \paper{P4380} is its successor and the paper we
+started from. It specifies token sequence literals, interpolation,
+\code{queue\_injection}, annotation hooks that run a function when a class
+is completed or a template is defined, cloning of declarations through
+\code{declaration\_of}, and a macro facility with typed parameters.
+
+\paragraph{Metaclasses.} P0707 \paper{P0707} proposes metaclass functions: a
+class is written as a prototype, and a compile-time function produces the real
+class from it. Our \code{class(metafn)} design (Section~\ref{sec:metaclass})
+is that idea with token sequences as the output format.
+
+\paragraph{Function bodies.} P4395R0 \paper{P4395} reflects function bodies
+semantically, as statements and expressions. We took the opposite, token-level
+route (Section~\ref{sec:tokrefl}) and regard semantic body reflection as out
+of scope. P3420 \paper{P3420} discussed reflection of templates and included
+token-level access to parts of declarations.
+
+\paragraph{Smaller pieces.} P2758 \paper{P2758} (compile-time diagnostics)
+matters because macros need a way to report errors. P2989 \paper{P2989}
+(universal template parameters) is relevant to passing arbitrary template
+arguments through generated code. P4313 \paper{P4313} is the source of one of
+our motivating examples, bitmask operators for enumerations.
+
+\paragraph{Rust.} Rust's procedural macros \paper{RustRef} were our main
+point of comparison. A procedural macro is a function from a token stream to
+a token stream, compiled ahead of time for the host machine and loaded by the
+compiler as a dynamic library. It sees only tokens, never types. Rust has
+three forms: function-like (\code{name!(...)}), attribute, and derive. The
+raw-token macros of Section~\ref{sec:rawmacro} are deliberately close to the
+function-like form, with two differences that turn out to matter: ours are
+interpreted by the constant evaluator and not compiled natively, and ours
+run inside a compiler that already has reflection, so a macro can ask
+semantic questions about entities it is given.
+
+%----------------------------------------------------------------------
+\section{Token sequences}
+\label{sec:tokens}
+
+\subsection{Literals and interpolation}
+
+A token sequence literal is \lstinline|^^{ ... }|. Its content is lexed and
+bracket-balanced but not parsed. Inside it, \lstinline|\(e)| interpolates the
+value of the constant expression \code{e}:
+
+\begin{lstlisting}
+constexpr auto name = std::meta::id("get_", "x");
+constexpr int  width = 8;
+constexpr auto ts = ^^{ int \(name)() const { return x << \(width); } };
+\end{lstlisting}
+
+\noindent What interpolation produces depends on the type of \code{e}:
+
+\begin{itemize}
+\item a token sequence is spliced in token by token;
+\item an arithmetic value, a string or another structural value becomes a
+  single opaque \emph{value token} that carries the value itself, not its
+  spelling;
+\item a reflection (\code{std::meta::info}) becomes an \emph{entity token}
+  that denotes that entity wherever the sequence is later parsed.
+\end{itemize}
+
+The last two are the important design point of the model: they are tokens
+that cannot be written in source. An entity token for a type is that type
+regardless of what its name would find at the injection point. This is the
+only hygiene mechanism the model has (Section~\ref{sec:hygiene}).
+
+We also accept \lstinline|${e}| and \lstinline|$name| as alternative
+spellings of interpolation, and interpolation of a pack of sequences.
+
+\subsection{The library}
+
+\code{std::meta::token\_sequence} is a regular value type: it can be compared,
+concatenated with \code{+} and \code{+=}, indexed, sliced with \code{subseq},
+and iterated. Its elements are \code{std::meta::token}, with queries for the
+kind, the spelling, the punctuator and the source location. Helper functions
+build single tokens:
+
+\begin{lstlisting}
+std::meta::id("get_", name)     // one identifier token from concatenated parts
+std::meta::str_lit("text")      // one string literal token
+std::meta::tokenize("a + b")    // lex a string at compile time
+std::meta::stringize(ts)        // back to text, for diagnostics
+\end{lstlisting}
+
+\code{tokenize} answers a question that came up in discussion: a single
+unbalanced bracket cannot be written in a literal, because literals are
+balanced, but \code{tokenize("(")} yields it.
+
+%----------------------------------------------------------------------
+\section{Injection}
+\label{sec:inject}
+
+\subsection{Queued injection}
+
+\code{std::meta::queue\_injection(ts)} is called during the evaluation of a
+\code{consteval} block. The sequence is queued; when the block's evaluation
+ends, the queue is parsed at the position of the block, in order. The block
+may be in a class, a function body or a namespace:
+
+\begin{lstlisting}
+struct P {
+    int x, y;
+    consteval {
+        for (auto m : nonstatic_data_members_of(^^P, std::meta::access_context::current()))
+            std::meta::queue_injection(
+                ^^{ auto \(std::meta::id("get_", identifier_of(m)))() const { return \(m); } });
+    }
+};
+\end{lstlisting}
+
+\noindent A second form, \code{queue\_injection(ns, ts)}, injects into a named
+namespace from anywhere. This is what lets a class-scope block generate free
+functions, for instance operators for an enumeration.
+
+\subsection{Immediate injection}
+
+Queued injection has a limitation that we hit early: code later in the
+\emph{same} block cannot see what the block has injected, because nothing has
+been parsed yet. We added
+
+\begin{lstlisting}
+std::meta::immediate_injection(ts);
+\end{lstlisting}
+
+\noindent which parses the sequence at once, in the middle of constant
+evaluation, so the next statement of the block can reflect on the result.
+This is not in P4380. It raises a real question for a specification, since it
+makes the parser re-entrant from the evaluator, and an implementation that
+caches the results of constant evaluation must not cache across it. We keep
+both functions: the queued form is the one with simple semantics, and the
+immediate form is the one that composes.
+
+%----------------------------------------------------------------------
+\section{Macros}
+\label{sec:macros}
+
+P4380 specifies macros as a new kind of declaration whose parameters are
+typed: the compiler parses each argument as an expression and binds it. We
+did not implement that. We have two kinds of macro, and neither needs a new
+declaration form.
+
+\subsection{Raw-token macros}
+\label{sec:rawmacro}
+
+A raw-token macro is an ordinary \code{consteval} function that can be called
+with two token sequences and returns one:
+
+\begin{lstlisting}
+consteval auto name(std::meta::token_sequence receiver,
+                    std::meta::token_sequence args) -> std::meta::token_sequence;
+\end{lstlisting}
+
+\noindent It is invoked with \code{name!(...)}, \code{name![...]} or
+\code{name!\{...\}}. The compiler collects the balanced tokens between the
+brackets, passes them as \code{args} without parsing or splitting them, and
+parses the returned sequence in place of the call. The call may stand where a
+statement, a declaration or an expression may stand. The function is found by
+ordinary name lookup, so macros live in namespaces, can be imported and
+exported with modules, and can be templates. Further parameters with default
+arguments are allowed.
+
+\begin{lstlisting}
+consteval auto assert_eq(std::meta::token_sequence, std::meta::token_sequence args)
+    -> std::meta::token_sequence
+{
+    auto p = std::meta::split_commas(args);
+    auto text = std::meta::str_lit(std::meta::source_text_of(args));
+    return ^^{ if (!((\(p[0])) == (\(p[1])))) fail(\(text)); };
+}
+assert_eq!(v.size(), 3);
+\end{lstlisting}
+
+\noindent Because the arguments are raw tokens, they need not be C++ at all.
+The example the first author most wanted is an arrow function in the style of
+TypeScript:
+
+\begin{lstlisting}
+auto add = lambda!{ a, b => a + b };
+// expands to: [&](auto&& a, auto&& b) -> decltype(auto) { return (a + b); }
+\end{lstlisting}
+
+\noindent An earlier idea, a Kotlin-style lambda with an implicit parameter
+\code{it}, was dropped: a macro that sees only tokens cannot know how many
+parameters the surrounding context expects, so it cannot write the parameter
+list.
+
+\subsection{Sequence variables}
+
+A third, minimal form is being added: if \code{name} is a constant of type
+\code{token\_sequence}, then \code{name!} expands to its tokens, like a macro
+without parameters.
+
+\begin{lstlisting}
+constexpr auto getter = ^^{ int get() const { return x; } };
+struct P { int x; getter! };
+\end{lstlisting}
+
+\subsection{Helpers}
+
+Three builtins exist because macros need them and writing them in the
+constant evaluator would be slow:
+
+\begin{itemize}
+\item \code{split\_commas(ts)} splits at top-level commas. Parentheses,
+  brackets and braces nest; angle brackets do not, as in the C preprocessor,
+  so \code{a<b, c>} is two parts. The option
+  \code{\{.angle\_brackets = true\}} balances angle brackets as well, for
+  macros whose arguments are known to be types.
+\item \code{source\_text\_of(ts)} returns the text as written, for messages.
+\item \code{macro\_expansion\_context()} returns a reflection of the function
+  or class in which the macro call appears. It is meant to be used as a
+  default argument of the macro, so that it is evaluated at the call.
+\end{itemize}
+
+\subsection{The receiver form}
+\label{sec:receiver}
+
+\code{expr.name!(...)} and \code{expr->name!(...)} call the macro with the
+tokens of \code{expr} as \code{receiver}. This allows macros to read like
+member functions and to be chained:
+
+\begin{lstlisting}
+consteval auto map(seq receiver, seq args) -> seq {
+    return ^^{ (\(receiver) | std::views::transform(lambda!{ \(args) })) };
+}
+consteval auto filter(seq receiver, seq args) -> seq {
+    return ^^{ (\(receiver) | std::views::filter(lambda!{ \(args) })) };
+}
+
+auto r = xs.stream!{}
+           .map!{ v => std::to_string(v) }
+           .filter!{ s => s.size() > 1 }
+           .collect<std::list>!{};
+// r is std::list<std::string>
+\end{lstlisting}
+
+\noindent This example compiles and runs. Note that a macro's expansion
+contains another macro call (\code{lambda!}), which is expanded in turn.
+
+Which \code{name} a receiver call means needs a rule, because a raw-token
+macro is found by its name alone and knows nothing of the object's type. In
+the first implementation a raw-token macro in scope took every
+\code{x.name!()} regardless of \code{x}, even when the class of \code{x} had a
+member of that name. The rule now being implemented is: a member of the
+object's class first; then a raw-token macro found by unqualified lookup;
+then annotated free functions with the object as first argument. A qualified
+name after the dot, \code{x.ns::name!()}, names a macro directly.
+
+The receiver is a sequence of tokens, not a value. That is what allows
+\code{map} to place it anywhere in its output, and it is also the source of
+the cost described in Section~\ref{sec:reparse}.
+
+\subsection{Expression macros}
+\label{sec:macroexpr}
+
+Raw-token macros cannot be overloaded on the types of their arguments,
+because there are no types yet when they run. For the cases where selection
+by type is the point, there is a second kind. A function \emph{declaration}
+is annotated with the implementation to expand:
+
+\begin{lstlisting}
+consteval auto debug_int(seq receiver, seq args) -> seq;
+consteval auto debug_str(seq receiver, seq args) -> seq;
+
+[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int);
+[[=std::meta::macro_expr(^^debug_str)]] decltype(auto) debug(std::string_view);
+
+debug!(compute());      // parsed as an expression, overload resolution
+                        // selects debug(int), then debug_int expands
+\end{lstlisting}
+
+\noindent A call \code{f!(a, b)} whose name finds annotated declarations is
+handled in two steps. First the arguments are parsed as expressions and
+ordinary overload resolution runs, including member lookup, argument-dependent
+lookup and template argument deduction. The annotated functions are never
+defined and never called; they exist to be selected. Then the implementation
+named by the selected declaration's annotation is called with the same two
+token sequences a raw-token macro would get, and its result is parsed as one
+expression that replaces the call.
+
+Three consequences follow from reusing overload resolution:
+
+\begin{itemize}
+\item \textbf{Template arguments.} \code{name<targs>!(...)} works, and the
+  annotation may depend on the template parameters. The annotation is read
+  from the selected specialization:
+\begin{lstlisting}
+template <template <class...> class C>
+consteval auto collect_impl(seq receiver, seq args) -> seq {
+    return ^^{ std::ranges::to<\(^^C)>(\(receiver.empty() ? args : receiver)) };
+}
+template <template <class...> class C, class R>
+[[=std::meta::macro_expr(^^collect_impl<C>)]] decltype(auto) collect(R&&);
+\end{lstlisting}
+\item \textbf{Operators.} An annotated \code{operator} declaration turns an
+  operator expression into a macro expansion on the operands' tokens. Binary
+  operators, compound assignment, prefix and postfix unary operators and
+  subscript are implemented. This part of the design is the least settled.
+\item \textbf{Templates.} A call with type-dependent arguments is kept as a
+  node and selected and expanded at instantiation.
+\end{itemize}
+
+The arguments are therefore parsed twice: once to select, once inside the
+expansion. The first parse is discarded apart from its types.
+
+\subsection{Why not typed macro parameters}
+
+The paper's macros bind parsed expressions to typed parameters. We see three
+difficulties with that, which is why we split the facility in two.
+
+\begin{enumerate}
+\item A macro whose argument is not an expression (the arrow function above,
+  a list of declarations, a domain-specific notation) cannot be expressed.
+\item Selection among macros by argument type needs rules. Writing a second
+  set of overloading rules for macros would be a large amount of
+  specification that could differ subtly from the rules for functions.
+  Reusing function declarations gets the existing rules exactly.
+\item A parsed expression has already had its names looked up at the call
+  site. Whether the macro may then move it into another context, and what its
+  names mean there, is the hard problem of Section~\ref{sec:hygiene}; typed
+  parameters meet it immediately.
+\end{enumerate}
+
+We do not claim the annotation syntax is good. Declaring a function that is
+never defined in order to attach an annotation to it is a workaround, and we
+expect this to be the part of the design that would change most on the way to
+any proposal.
+
+%----------------------------------------------------------------------
+\section{Templates}
+\label{sec:templates}
+
+A \code{consteval} block in a template cannot be evaluated when the template
+is defined, since it usually depends on the template parameters. In our
+implementation its injections are parsed when the template is instantiated:
+as members of the class specialization, or as statements of the instantiated
+function body.
+
+\begin{lstlisting}
+template <class F, class V>
+constexpr decltype(auto) visit1(F&& f, V&& v) {
+    consteval {
+        std::meta::token_sequence cases = ^^{ };
+        for (std::size_t i = 0; i < std::variant_size_v<std::remove_cvref_t<V>>; ++i)
+            cases += ^^{ case \(i):
+                return std::forward<F>(f)(std::get<\(i)>(std::forward<V>(v))); };
+        std::meta::queue_injection(
+            ^^{ switch (v.index()) { \(cases) default: std::unreachable(); } });
+    }
+}
+\end{lstlisting}
+
+\noindent This generates a \code{switch} with one case per alternative for
+any \code{std::variant}, which standard library implementations today
+approximate with large hand-written or preprocessor-generated tables. It
+compiles and runs for 1, 3 and 40 alternatives.
+
+Inside the injected tokens, template parameters can be used by name; the
+implementation binds each name to the corresponding argument around the
+parse. That is convenient and not hygienic, and it does not extend to packs
+(Section~\ref{sec:packs}).
+
+Parsing at instantiation has consequences that need decisions we have not
+made:
+
+\begin{itemize}
+\item The template's own code cannot name a declaration that an injection
+  will create, because of two-phase lookup. P4380 notes this and offers the
+  workaround of injecting the users as well.
+\item An ill-formed injection is a hard error, never a substitution failure.
+\item Injected member function bodies are checked for every specialization,
+  whereas a member written in the template is instantiated only when used.
+\item A block that depends on no template parameter still runs once per
+  instantiation and not once at the definition.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\section{Token reflections}
+\label{sec:tokrefl}
+
+To transform existing code a metafunction has to get at the code. P2996
+gives the declaration; we add the definition, as tokens. The functions are
+guarded by \code{-ftoken-reflections}.
+
+\begin{lstlisting}
+// functions
+info  function_body_of(info fn);            // throws if defaulted, deleted or not defined
+token_sequence  body_tokens_of(info body);  // the compound statement, with its braces
+std::vector<std::pair<info, token_sequence>>
+      member_initializers_of(info body);    // constructors only
+
+// classes
+info  class_definition_of(info cls);
+token_sequence  member_specification_tokens_of(info def);
+
+// pieces of declarations
+token_sequence  default_argument_tokens_of(info parameter);
+token_sequence  default_member_initializer_tokens_of(info member);
+\end{lstlisting}
+
+\noindent The interface is in two layers. \code{function\_body\_of} returns a
+reflection of the \emph{function-body} in the grammar's sense, and token
+access is a query on that reflection. An earlier version returned tokens
+directly and had to decide whether the braces and the constructor's
+initializer list were part of them; following the grammar removed the
+question.
+
+Each entry of \code{member\_initializers\_of} pairs what is initialized with
+the initializer's tokens including the outer parentheses or braces. For a
+member the first element reflects the member, for a base class the base
+type, and for a delegating constructor the target constructor. For a
+specialization of a class template, dependent bases and pack expansions are
+resolved, giving one entry per actual base.
+
+A general \code{declaration\_tokens\_of} was implemented and then removed
+when declaration cloning (Section~\ref{sec:clone}) covered its uses. A
+function returning each member declaration of a class as a separate sequence
+was discussed and deliberately not done: it raises, for every kind of member,
+the question of where a declaration starts and ends.
+
+These reflections give tokens as written. What those tokens mean somewhere
+else is the subject of Section~\ref{sec:hygiene}.
+
+%----------------------------------------------------------------------
+\section{Declaration cloning}
+\label{sec:clone}
+
+P4380 observes that the common task ``declare the same function again, with
+a different body'' is error-prone when done by assembling tokens from
+individual queries, and specifies \code{declaration\_of}, which returns an
+opaque reflection describing a declaration (name, parameters, qualifiers,
+constraints, template head). The description can be modified and then
+interpolated as a declaration head, and a companion produces the call that
+forwards all parameters to the original.
+
+We implemented this on a branch. The implementing session's exit examples
+were a wrapper class that logs every call to a wrapped container, and a mock
+generated from an interface. The mechanism is a prefabricated answer to one
+instance of the problem in Section~\ref{sec:hygiene}: the cloned head carries
+entity tokens for the types it mentions, so it means the same thing wherever
+it is injected. The first author's position, which this draft adopts, is that
+\emph{wrapping and forwarding} is the transformation that can be made
+reliable, and that moving a block of code into a different context is the one
+that cannot.
+
+%----------------------------------------------------------------------
+\section{Splicing constructors and destructors}
+
+P2996 leaves the splicing of constructors and destructors for later. Wrapper
+generation needs it, so we added it under \code{-fsplice-ctor-dtor}:
+
+\begin{lstlisting}
+S a = [:ctor:](1, 2);     // direct-initialization with that constructor
+S b = [:ctor:]{1, 2};     // list-initialization, with its evaluation order
+obj.[:dtor:]();           // destructor call
+\end{lstlisting}
+
+\noindent The braced form is real list-initialization. A first version
+treated braces as parentheses; that was wrong because list-initialization
+guarantees left-to-right evaluation of its elements.
+
+%----------------------------------------------------------------------
+\section{A metaclass syntax}
+\label{sec:metaclass}
+
+This part is designed and not yet implemented.
+
+\begin{lstlisting}
+class(interface) Shape {
+    int  area() const;
+    void scale_by(double factor);
+};
+\end{lstlisting}
+
+\noindent The class written by the user is a \emph{prototype}. It is
+completed as a class of its own, hidden from name lookup. Then
+\code{interface}, a function \code{info -> token\_sequence}, is called with a
+reflection of the prototype, and the tokens it returns become the body of the
+real class \code{Shape}. The decisions taken so far:
+
+\begin{itemize}
+\item The prototype is a distinct type. Reflections of it are not redirected
+  to the final class. The metafunction asks questions of the prototype and
+  writes the final class; the two are never confused.
+\item \code{class(a, b) Name} applies \code{a}, then \code{b} to the result.
+\item The parenthesized part is any constant expression callable with
+  \code{info} and returning a token sequence, so
+  \code{struct(with\_mixins<A, B, C>) Name \{\}} works without a special rule.
+\item A metafunction that receives the class body as raw tokens instead of a
+  reflection was considered and rejected: it would have to parse C++ itself.
+\item For class templates the transformation would run once per
+  instantiation. This is deferred.
+\end{itemize}
+
+Mixins are the use that prompted the discussion. Compared with inheritance,
+generating the members into the class gives no base-class subobject, no
+change to aggregate-ness or layout, and members that can refer to the final
+class without CRTP; the price is that the mixin's source must be available as
+tokens (Section~\ref{sec:tokrefl}).
+
+%----------------------------------------------------------------------
+\section{Implementation notes}
+
+The base is GCC trunk at commit \code{871ec62eab32}. All work is in the C++
+front end and \code{<meta>}.
+
+\begin{itemize}
+\item \textbf{Representation.} A token sequence is a tree node holding the
+  lexer's tokens. A reflection of kind ``tokens'' wraps it, so sequences
+  travel through the constant evaluator as ordinary \code{info} values, and
+  \code{std::meta::token\_sequence} is a library class around one. Value and
+  entity tokens reuse the lexer's existing token kind for pre-parsed
+  expressions.
+\item \textbf{Parsing a sequence.} GCC's C++ parser reads from a lexer object
+  holding a buffer of tokens. Injection pushes a new lexer over the
+  sequence's tokens, parses, and pops. Queued injections are drained when the
+  \code{consteval} block ends.
+\item \textbf{Macros.} A macro call is recognized in the parser by the
+  \code{!} followed by a bracket after a name that lookup resolves to a
+  suitable function. The collected tokens are wrapped as values, the function
+  is called through the constant evaluator, and the result is pushed as a
+  lexer.
+\item \textbf{Templates.} Tokens that must wait for instantiation are stored
+  with the template. At instantiation a fresh parser parses them with the
+  template parameter names bound to the arguments. A preliminary experiment
+  had shown that GCC can run a new parser during instantiation; the only
+  surprise in the real implementation was that a member template declared
+  inside an implicit instantiation was silently dropped by a check intended
+  for explicit specializations.
+\item \textbf{Metafunctions.} New functions in \code{std::meta} are entries
+  in the front end's table of builtin metafunctions, generated with
+  \code{gperf}.
+\end{itemize}
+
+\noindent Each part is behind its own command-line option:
+\begin{itemize}
+\item \code{-ftoken-injection}: literals, the library, injection;
+\item \code{-fproc-macro}: both kinds of macro;
+\item \code{-ftoken-reflections}: Section~\ref{sec:tokrefl};
+\item \code{-fsplice-ctor-dtor}: constructor and destructor splices;
+\item \code{-fmetaclass}: reserved for Section~\ref{sec:metaclass}.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\section{Experiments and measurements}
+
+\subsection{Late parsing}
+
+Before committing to injection in templates we ran a small experiment: save
+tokens in a function template and parse them when it is instantiated. It
+worked with two schemes. In the \emph{bind} scheme the tokens are parsed as
+non-dependent code with the parameter names bound to the arguments. In the
+\emph{retemplate} scheme they are parsed as a template again and substituted
+at once. The first is what the implementation uses. The second would allow
+template parameter packs by name and substitution failure for ill-formed
+injections, at roughly twice the cost and with \code{typename} and
+\code{template} required in the tokens.
+
+\subsection{Reflecting templates}
+
+A second experiment added reflection of template parameters, of
+requires-clauses and of the members of a template's pattern. The queries were
+small. The idea behind it was to make templates first-class for
+metafunctions: ``template in, template out''. It is on hold. Enumerating the
+members of a pattern is unsound in the presence of specializations: the
+pattern of the primary template says nothing about a specialization that
+replaces it. Everything in this project that touches uninstantiated templates
+has turned out to be much harder than the corresponding thing for
+instantiated ones.
+
+\subsection{Compile-time cost of receiver chains}
+\label{sec:reparse}
+
+Each stage of a chain \code{a.f!().g!().h!()} receives the token text of
+everything to its left and places it in its expansion, where it is parsed
+again, including the macro calls inside it. The implementing session measured
+a chain of $n$ \code{.map!\{ v => v + 1 \}} stages with an unoptimized
+compiler with internal checking enabled:
+
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$n$ & user time & peak memory \\
+\midrule
+0 & 6.9 s & 154 MB \\
+2 & 9.3 s & 164 MB \\
+4 & 17.0 s & 197 MB \\
+6 & 36.0 s & 336 MB \\
+8 & 81.7 s & 892 MB \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The growth is a factor of about 1.6 to 2 per stage. The absolute
+numbers are inflated by the compiler's build options; the shape is not. This
+is inherent in passing the receiver as tokens. Possible remedies are to cache
+the expansion of a receiver so that it is expanded once and then carried as a
+single opaque token, or to give macros a way to ask for the receiver as an
+already-evaluated value. We have not tried either.
+
+\subsection{The variant switch}
+
+For a 40-alternative variant visited from three functions, the injected
+\code{switch} of Section~\ref{sec:templates} compiled in about 9.6 s against
+10 to 12 s for \code{std::visit}, with a 4.2 s baseline for the headers alone
+(same compiler build, machine under load, roughly $\pm 20\%$). We claim only
+that generating the switch is not slower to compile than the library
+technique in this one case.
+
+%----------------------------------------------------------------------
+\section{Decisions, and where they differ from P4380R1}
+
+\begin{longtable}{@{}p{0.27\linewidth}p{0.30\linewidth}p{0.36\linewidth}@{}}
+\toprule
+Topic & P4380R1 & This project \\
+\midrule
+\endhead
+Macro declaration & A new declaration form with typed parameters & An ordinary \code{consteval} function over two token sequences \\
+Macro arguments & Parsed as expressions and bound & Raw tokens; the macro splits them itself \\
+Selection by type & Part of the macro facility & A separate mechanism: annotated function declarations and ordinary overload resolution \\
+Method-call form & Not present & \code{expr.name!(...)}, receiver passed as tokens \\
+Injection during evaluation & Queued only & Also \code{immediate\_injection} \\
+Function bodies & Not addressed (P4395 goes the semantic way) & Token-level, two layers: body reflection, then tokens \\
+Class definitions & Not addressed & \code{class\_definition\_of}, tokens of the member specification \\
+Declaration cloning & \code{declaration\_of} & Implemented on a branch, as specified as far as we could tell \\
+Annotation hooks & \code{on\_complete}, \code{inject\_members}, and others & On hold: no decision yet on whether \code{class(metafn)} replaces them \\
+Constructor and destructor splices & Not addressed & \code{[:ctor:](...)}, \code{obj.[:dtor:]()} \\
+Adjacent string literals across sequences & An error & Concatenated when parsed \\
+\bottomrule
+\end{longtable}
+
+\noindent Ideas considered and rejected or set aside, with the reason:
+
+\begin{itemize}
+\item \emph{A metafunction taking the class body as tokens}: the function
+  would need its own C++ parser.
+\item \emph{Implicit-parameter lambdas}: the macro cannot know the arity.
+\item \emph{Enumerating members of a template pattern}: unsound with
+  specializations.
+\item \emph{One sequence per member declaration}: an open-ended catalogue of
+  declaration kinds.
+\item \emph{A general \code{declaration\_tokens\_of}}: superseded by
+  declaration cloning.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\section{Open problems}
+\label{sec:open}
+
+\subsection{Tokens mean nothing until parsed}
+\label{sec:hygiene}
+
+A token sequence obtained from a function body contains names. When it is
+injected elsewhere, those names are looked up again, in the new context. They
+may find different entities, or nothing. Even the grammar may change: whether
+\code{a < b > (c)} is a comparison or a template-id depends on what \code{a}
+is at the point of parsing.
+
+Entity tokens solve this for names the metafunction controls, since it can
+interpolate a reflection instead of writing a name. They do not solve it for
+tokens taken from existing code, because those were never resolved as tokens;
+the compiler resolved them while building its internal representation and
+kept no mapping back.
+
+One might ask for token sequences in which every name is already bound. That
+gives up what tokens are good for. Argument-dependent lookup, overload
+resolution and operator lookup are \emph{supposed} to happen at the point of
+use and depend on types the metafunction may not know. In a template the
+compiler itself does not know what a dependent name means until
+instantiation. We do not see how one representation can be both as precise as
+an abstract syntax tree and as late-bound as source text. Our working answer
+is a matter of practice and not of mechanism: generate code that wraps and
+forwards, and treat the relocation of code blocks as unsupported.
+
+\subsection{Packs}
+\label{sec:packs}
+
+P2996 answers questions about instantiated entities. In an instantiation a
+pack no longer exists: \code{Bases...} has become three base classes. But the
+tokens of the definition still say \code{Bases(args)...}. A metafunction that
+combines the two views gets tokens that mention a pack and reflections that
+do not.
+
+For \code{member\_initializers\_of} we resolve this in favour of the
+instantiation, returning one entry per actual base. There is no equivalent
+move for a function body that contains a pack expansion in an arbitrary
+expression, and injected tokens cannot name a function parameter pack at all
+in our implementation. This problem is open, and it is entangled with the
+previous one.
+
+\subsection{Rules for templates}
+
+Section~\ref{sec:templates} lists the questions: visibility of injected names
+to the template's own code, hard errors versus substitution failure, eager
+checking of injected members, when a non-dependent block runs, and whether
+template parameters should be nameable in tokens at all. Each has a cheap
+answer that the implementation currently gives and a principled answer that
+needs a second parsing mechanism.
+
+\subsection{Cost}
+
+Besides the receiver chains of Section~\ref{sec:reparse}, every macro runs in
+the constant evaluator, which is an interpreter. Rust compiles its macros.
+We have discussed a facility of the form
+
+\begin{lstlisting}
+std::meta::native_call(^^make_getters, ^^{ ... })
+\end{lstlisting}
+
+\noindent in which the named function is compiled for the host and loaded by
+the compiler, with ordinary run-time semantics inside and a token sequence
+at the boundary. The motivating use is work that is hopeless in an
+interpreter, such as compiling a shader at build time and embedding the
+result. Rust's experience applies directly: such functions are built for the
+host and not for the target, which separates a project into two compilation
+worlds, and they can do anything the compiler process can do. This is an idea
+only.
+
+\subsection{What stands between this and a proposal}
+
+We think the set of features is close to complete in the sense that the
+examples we wanted can be written. We do not think it is close to
+standardizable. The concerns we would expect, roughly in order of weight:
+
+\begin{enumerate}
+\item The \code{macro\_expr} annotation on undefined functions is a
+  workaround for the absence of a way to say ``overload set of macros''.
+\item Arguments of expression macros are parsed twice, and what the first
+  parse may do (instantiate templates, capture in lambdas, produce
+  diagnostics) needs rules.
+\item \code{name!} takes a token, \code{!}, that already has a meaning after
+  an expression: \code{a < b > !(c)} is currently misread.
+\item \code{immediate\_injection} makes parsing and constant evaluation
+  mutually recursive.
+\item Everything in Sections \ref{sec:hygiene} and \ref{sec:packs}.
+\end{enumerate}
+
+%----------------------------------------------------------------------
+\section{Status}
+\label{sec:status}
+
+As of 1 December 2026. ``Verified'' has the meaning given in the
+introduction.
+
+\begin{longtable}{@{}p{0.52\linewidth}p{0.42\linewidth}@{}}
+\toprule
+Part & State \\
+\midrule
+\endhead
+Literals, interpolation, token library & Merged, verified \\
+Queued injection (class, function, namespace) & Merged, verified \\
+Raw-token macros, \code{immediate\_injection}, helpers & Merged, verified \\
+Receiver form & Merged, verified \\
+Expression macros, operator form, template-ids & Merged, verified \\
+Injection in templates & On a branch; basic cases pass in the implementing session's run \\
+Declaration cloning & On a branch, verified \\
+Token reflections: bodies, initializers, default arguments & On a branch, verified \\
+Token reflections: class definitions & On a branch, verified \\
+Constructor and destructor splices & On a branch, verified \\
+\code{class(metafn)} & Designed, not started \\
+Annotation hooks & On hold \\
+Template queries & On hold; experiment done \\
+Natively compiled metafunctions & Idea \\
+\bottomrule
+\end{longtable}
+
+\noindent The branches have not been merged with each other. The test subset
+for this work on the main line has 194 files and 1388 passing checks, with no failures. GCC's existing reflection tests
+give the same results as before our changes.
+
+\subsection{How the work was done}
+\label{sec:method}
+
+The implementation was written in about two days by sessions of Claude, an
+AI model, coordinated by one main session: several implementing sessions
+worked in parallel in separate checkouts of GCC, each on one part, and
+reported back; the main session reran the tests, merged, and kept the record
+of decisions. The first author set the goals, made every design decision
+recorded here, and rejected several of the second author's proposals, as the
+text notes where it happened. We state this plainly because it bears on how
+the results should be read: the code is a prototype that passes its own
+tests, it has not been reviewed by a GCC maintainer, and breadth was chosen
+over depth throughout.
+
+%----------------------------------------------------------------------
+\section{Conclusion}
+
+Token sequences are a small idea that goes a long way. With literals,
+interpolation and one injection function, plus the rule that a macro is a
+function from tokens to tokens, we could write accessors, operators for
+enumerations, wrappers, a variant \code{switch}, arrow functions and a
+method-chaining notation, none of which C++26 can generate. The cost of the
+idea is in the same place as its strength: tokens are not yet code. Where
+generated code is new text that refers to existing entities through
+reflections, the model is sound and pleasant. Where existing code is to be
+taken apart and reassembled, the model has no answer for what the pieces
+mean, and we have come to think no token-based model will have one.
+
+We would like to hear from people who have thought about these problems:
+about the macro syntax, about packs, and about whether the wrap-and-forward
+restriction is acceptable as a principle.
+
+%----------------------------------------------------------------------
+\begin{thebibliography}{99}
+
+\bibitem[P2996]{P2996}
+W.~Childers, P.~Dimov, D.~Katz, B.~Revzin, A.~Sutton, F.~Vali, D.~Vandevoorde.
+\newblock \emph{Reflection for C++26}. WG21 paper P2996.
+
+\bibitem[P3294]{P3294}
+B.~Revzin, A.~Alexandrescu, D.~Vandevoorde.
+\newblock \emph{Code Injection with Token Sequences}. WG21 paper P3294R2, 2024.
+
+\bibitem[P4380]{P4380}
+B.~Revzin, D.~Vandevoorde, A.~Alexandrescu.
+\newblock \emph{Token Sequence Injection}. WG21 paper P4380R1, 2026.
+
+\bibitem[P0707]{P0707}
+H.~Sutter.
+\newblock \emph{Metaclass functions for generative C++}. WG21 paper P0707R5, 2024.
+
+\bibitem[P4395]{P4395}
+\newblock \emph{Reflecting Function Bodies}. WG21 paper P4395R0, 2026.
+
+\bibitem[P3420]{P3420}
+A.~Alexandrescu, B.~Revzin, D.~Vandevoorde.
+\newblock \emph{Reflection of Templates}. WG21 paper P3420.
+
+\bibitem[P2758]{P2758}
+B.~Revzin.
+\newblock \emph{Emitting messages at compile time}. WG21 paper P2758R5, 2025.
+
+\bibitem[P2989]{P2989}
+C.~Jabot, G.~A\v{z}man.
+\newblock \emph{A Simple Approach to Universal Template Parameters}. WG21 paper P2989R2.
+
+\bibitem[P4313]{P4313}
+Guterman, Williams.
+\newblock \emph{Bitmask operations for enums}. WG21 paper P4313R1.
+
+\bibitem[RustRef]{RustRef}
+The Rust Project.
+\newblock \emph{The Rust Reference}, chapter ``Procedural Macros''.
+\newblock \url{https://doc.rust-lang.org/reference/procedural-macros.html}
+
+\bibitem[GCC]{GCC}
+Free Software Foundation.
+\newblock \emph{GCC, the GNU Compiler Collection}. \url{https://gcc.gnu.org/}
+
+\end{thebibliography}
+
+\end{document}
