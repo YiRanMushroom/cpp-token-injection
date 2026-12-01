@@ -18,5 +18,6 @@ Base: `gcc-mirror/gcc` commit `871ec62eab32d9d079279b95aa308c837b3a3c95` (snapsh
 | `m10-declaration-cloning.diff` | the mainline at `c082a3d789d` (`merged-m1-m4.diff`) | M10 declaration cloning at `12efeeebd79`; not yet merged into the mainline |
 | `merged-mainline.diff` | the base commit | One combined diff of the mainline at `8f23c33b6f8`: M1 to M5, M7 receiver form (members first, qualified names), M8 expression macros, token sequence variables `name!`. The current state of the mainline. The release binary of 2026-12-01 is the earlier commit `ff7136df37f` |
 | `m6-templates.diff` | the mainline at `c082a3d789d` (`merged-m1-m4.diff`) | M6 at `133e63d22bb`: injection in class and function templates, parsed at instantiation; not yet merged into the mainline |
+| `x4-native-call.diff` | the mainline at `ff7136df37f` | X4 at `1cdce44f553`: `std::meta::native_call`, `-fnative-macro-lib=`, `contrib/token-injection/cmake/NativeMacros.cmake` and a CMake example; not yet merged into the mainline |
 
 Apply a series with `git am <directory>/*.patch`.

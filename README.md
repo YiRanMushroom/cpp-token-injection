@@ -54,7 +54,7 @@ void f(P p) { assert_eq!(p.get_x(), 1); }
 | X2 | `class(metafn) Name { }` | `-fmetaclass` | designed, not started |
 | M9 | Annotation hooks (`on_complete`, `inject_members`, ...) | | on hold |
 | X3 | Template queries (template parameters, requires-clauses) | | on hold; feasibility experiment done |
-| X4 | Natively compiled metafunctions: `native_call(^^fn, ts)`, library named with `-fnative-macro-lib=`, CMake helper | | in progress |
+| X4 | Natively compiled metafunctions: `native_call(^^fn, ts)`, library named with `-fnative-macro-lib=`, CMake helper | `-fnative-call` | on a branch, verified (CMake example builds and runs; host only) |
 
 Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test files, 1484 passes, 0 failures. The `g++.dg/reflect` subset is unchanged from the baseline.
 

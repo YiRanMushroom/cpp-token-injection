@@ -1,0 +1,755 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index 4cdc814478c..f8c94f983e0 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -1145,3 +1145,112 @@ per added stage.
+   body, `cp_macro_evaluate` to call a function with token sequences and
+   get a sequence back, `cp_materialize_injection` + push lexer to parse
+   the result.
++
++## X4 native_call: natively compiled metafunctions
++
++User design of 2026-12-01. A native metafunction is ordinary run-time
++code in a shared library that the compiler loads; at the call site it is
++a compile-time call. It can do what constant evaluation cannot (read
++files, run a shader compiler, call a C library).
++
++    // only a declaration is needed in the translation unit that uses it
++    std::string_view make_getters(std::string_view tokens_text);
++    struct P { int x, y;
++      consteval { std::meta::queue_injection(
++        std::meta::native_call(^^make_getters, ^^{ x y })); } };
++
++    g++ -std=c++26 -fnative-macro-lib=./libmacros.so use.cpp
++
++- `consteval token_sequence std::meta::native_call(info fn, token_sequence args)`
++  in `<meta>`. Implementation: `__builtin_token_seq (7, fn, seq)`, i.e. one
++  more operation of the existing token builtin (no new builtin code, no
++  `metafns.gperf` entry: the token functions never were in that table).
++  `native_call ()` in `gcc/cp/parser.cc` does the work.
++- Flags: `-fnative-macro-lib=PATH` (C++/ObjC++, repeatable, kept in
++  `native_macro_libs`) and `-fnative-call`. `-fnative-macro-lib=` implies
++  `-fnative-call`, which implies `-ftoken-injection`. Without
++  `-fnative-call` a call of `native_call` is an error; with it and no
++  library the call is an error too ("no native macro library is loaded").
++  `-fproc-macro` is not involved.
++- Loading: at the first evaluated `native_call`, every library is
++  `dlopen`ed (`RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND`) and never closed. A
++  library that cannot be loaded is an error at that call (not at startup:
++  a translation unit that never calls pays nothing). `PATH` goes to
++  `dlopen` as written: without a slash it is searched like a system
++  library, so write `./libm.so`.
++- dlopen availability: build-b is configured with plugins enabled
++  (`ENABLE_PLUGIN`, `HAVE_DLFCN_H` in `auto-host.h`), `parser.cc` defines
++  `INCLUDE_DLFCN_H`, glibc has `dlopen` in libc. Nothing else was needed.
++  A configuration without `<dlfcn.h>` would not compile `parser.cc`.
++- Lookup: `dlsym` of the function's mangled name (`DECL_ASSEMBLER_NAME`)
++  in the libraries in command-line order. Namespaces and `extern "C"`
++  work. Not found: error naming the function and the symbol.
++- Signature check: one non-member function, return type and the only
++  parameter both `std::basic_string_view<char>`; anything else is an error
++  ("does not have the signature"). The call uses a
++  `struct { size_t len; const char *str; }` in place of
++  `std::string_view`: same layout as libstdc++'s and passed and returned
++  the same way by the psABI (two registers on x86-64 and AArch64).
++- Argument text: what `source_text_of(args)` gives, i.e. the source text
++  as written (whitespace, newlines and comments between the first and the
++  last token kept) when the sequence is one piece of source, otherwise
++  `stringize(args)`. A preprocessor macro in the literal (the example's
++  `SHADER_PATH`) is expanded and gives the `stringize` form. Tokens
++  without a spelling are passed in their printed form: an entity token
++  `\(^^forty)` as `^^forty`, a type as `^^int`, a value token as the value
++  (`7`). The native function cannot turn those back into the entity.
++- Result: the returned text is copied at once (the memory stays owned by
++  the library; a `static std::string` per function is enough) and lexed
++  exactly like `std::meta::tokenize` (`lex_text_into_tokens`:
++  preprocessor macros in it are expanded, tokens are located at the call).
++- One evaluation of `native_call` is one call of the function:
++  - calls that take a token sequence are not memoized (M4), so two equal
++    calls are two calls;
++  - `native_call` marks the evaluation `state_dependent`, so a consteval
++    wrapper without token arguments (`consteval auto f() { return
++    native_call(...); }`) is not memoized either;
++  - speculative evaluations do not call. GCC folds an immediate invocation
++    several times before the real evaluation (`fold_for_warn` and
++    `cp_fully_fold` on a `return` operand, for instance), and inside the
++    call of a consteval function `manifestly_const_eval` is already
++    `mce_true`, so the builtin cannot tell from its own context.
++    `constexpr_global_ctx::outermost_manifestly_p` records whether the
++    outermost evaluation is manifestly constant-evaluated;
++    `cxx_constexpr_begin_native_call` makes the builtin non-constant
++    otherwise. Measured with a counting function: constexpr variable,
++    `static_assert`, consteval block, immediate invocation in an ordinary
++    function: one call each; a static member of a class template: one per
++    instantiation. Before the fix: up to three.
++- An exception that leaves the native function is not handled: cc1plus is
++  built with `-fno-exceptions`, so `std::terminate` runs and the compiler
++  dies with "internal compiler error: Aborted" after the `what()` line.
++
++### CMake
++
++`contrib/token-injection/cmake/NativeMacros.cmake`:
++`target_native_macros(<target> <PRIVATE|PUBLIC|INTERFACE> <lib>...)` adds
++`-fnative-macro-lib=$<TARGET_FILE:lib>` for each library, a build-order
++dependency, and (not for `INTERFACE`) makes the target's objects depend on
++a stamp file that is touched when a library is relinked, so users
++recompile when a macro changes (checked with Ninja and Makefiles).
++`contrib/token-injection/example/`: MODULE library with `embed_file`
++(file content as one string literal token) and `make_getters`, and an
++executable with a CTest. With the uninstalled compiler of a build tree:
++
++    B=/opt/p3294/build-b; S=$B/x86_64-pc-linux-gnu/libstdc++-v3
++    INC="-B$B/gcc/ -nostdinc++ -I$S/include/x86_64-pc-linux-gnu -I$S/include -I<src>/libstdc++-v3/libsupc++"
++    LD="-L$S/src/experimental/.libs -L$S/src/.libs -B$S/src/.libs -Wl,-rpath,$S/src/.libs -L$B/x86_64-pc-linux-gnu/libgcc -Wl,-rpath,$B/gcc"
++    cmake -G Ninja -S contrib/token-injection/example -B <dir> \
++      -DCMAKE_CXX_COMPILER=$B/gcc/xg++ "-DCMAKE_CXX_FLAGS=$INC" \
++      "-DCMAKE_EXE_LINKER_FLAGS=$LD" "-DCMAKE_MODULE_LINKER_FLAGS=$LD"
++    cmake --build <dir> && ctest --test-dir <dir>
++
++The rpath matters for the macro library too: the compiler process loads
++it, and it must find the libstdc++ it was linked against.
++
++### Tests
++
++`g++.dg/token-injection/native-call-*.C` cover the error paths (flag off,
++no library, library that cannot be loaded, wrong signature, not a
++function). The positive path needs a prebuilt shared library, which dg
++does not make; it is covered by the CMake example (CTest) only.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index d7b09232473..4ba5dc8c70b 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -529,3 +529,53 @@ above.
+     before the function.
+ 83. **`obj.template name!(...)` on a raw-token macro** is accepted (the
+     keyword is skipped) since the template-id work; M7 rejected it.
++
++## X4 native_call
++
++84. **No positive dg test.** A working `native_call` needs a shared
++    library built before the test; only the error paths are in
++    `g++.dg/token-injection/native-call-*.C`. The positive path is the
++    CMake example in `contrib/token-injection/example` (CTest), run by
++    hand.
++85. **An exception leaving a native function kills the compiler**
++    (`terminate`, then "internal compiler error: Aborted"). So does a
++    crash in it; it runs in the compiler process with no isolation.
++86. **A failing evaluation can call again.** When the constant evaluation
++    around a `native_call` fails for another reason, GCC evaluates the
++    expression again to print diagnostics (up to three times), and the
++    native function runs each time. Errors of `native_call` itself are
++    printed up to three times for the same reason.
++87. **Host only.** The library runs in the compiler: it must be built for
++    the host. Cross compilers need a second, native toolchain for the
++    macro library; `NativeMacros.cmake` does not handle that.
++88. **libstdc++ of the macro library.** cc1plus has its own libstdc++
++    linked statically and exports some of its symbols; libraries are
++    loaded with `RTLD_DEEPBIND` so that they use the libstdc++.so they
++    were linked against, which must be found at load time (rpath or
++    `LD_LIBRARY_PATH`). Two libstdc++ copies in one process: fine for
++    strings and file streams, untested for `std::cout`/locale use.
++89. **`std::string_view` ABI is assumed**, not taken from the library:
++    `{ size_t len; const char *ptr; }` in registers. Right for libstdc++
++    on x86-64 and AArch64; a macro library built against another
++    standard library with a different layout would break silently.
++90. **Entity and value tokens lose their identity**: they reach the
++    native function as printed text (`^^forty`, `^^int`, `7`), and
++    returning that text does not give the entity back (`^^forty` is lexed
++    as a reflect-expression of the name).
++91. **Not tracked as a dependency by the compiler.** `-M` output does not
++    list the macro libraries or the files a native function reads; the
++    CMake helper adds the library dependency, the example adds the
++    embedded file by hand (`OBJECT_DEPENDS`).
++92. **Libraries are loaded at the first call**, so a wrong path in
++    `-fnative-macro-lib=` is silent in a translation unit that never
++    calls `native_call`. A path without a slash is searched like a system
++    library.
++93. **`PUBLIC`/`INTERFACE` in `target_native_macros`** propagate the
++    option only; consumers get neither the build-order dependency nor the
++    recompile-on-change dependency.
++94. **Speculative folds see a non-constant.** A `native_call` reached from
++    an evaluation that is not manifestly constant-evaluated is treated as
++    non-constant so that the function is not run twice; no case was found
++    where that is the only evaluation, but if there is one the diagnostic
++    will be "call to consteval function is not a constant expression".
++95. **Modules and PCH**: untested. No `invoke.texi` entry for the flags.
+diff --git a/contrib/token-injection/cmake/NativeMacros.cmake b/contrib/token-injection/cmake/NativeMacros.cmake
+new file mode 100644
+index 00000000000..e65905609f9
+--- /dev/null
++++ b/contrib/token-injection/cmake/NativeMacros.cmake
+@@ -0,0 +1,44 @@
++# Native metafunctions (std::meta::native_call) for CMake.
++#
++#   include(NativeMacros)
++#   add_library(my_macros MODULE macros.cpp)
++#   target_native_macros(app PRIVATE my_macros)
++#
++# target_native_macros(<target> <PRIVATE|PUBLIC|INTERFACE> <macro-lib>...)
++#
++# Every <macro-lib> is a MODULE (or SHARED) library target built with the
++# same compiler (host == target).  The call
++#   - adds -fnative-macro-lib=$<TARGET_FILE:lib> to the compile options of
++#     <target> (and of its consumers for PUBLIC and INTERFACE),
++#   - makes <target> build after the libraries,
++#   - makes the objects of <target> recompile when a library file changes
++#     (not for INTERFACE; consumers of a PUBLIC use get the option but not
++#     the dependency).
++
++function(target_native_macros target scope)
++  set(libs ${ARGN})
++  foreach(lib IN LISTS libs)
++    target_compile_options(${target} ${scope}
++      "-fnative-macro-lib=$<TARGET_FILE:${lib}>")
++  endforeach()
++  if(scope STREQUAL "INTERFACE")
++    return()
++  endif()
++  add_dependencies(${target} ${libs})
++
++  # OBJECT_DEPENDS takes plain paths, so the libraries are represented by
++  # a stamp file that is rewritten whenever one of them is relinked.
++  set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${target}.native-macros.stamp")
++  set(files)
++  foreach(lib IN LISTS libs)
++    list(APPEND files "$<TARGET_FILE:${lib}>")
++  endforeach()
++  add_custom_command(OUTPUT "${stamp}"
++    COMMAND ${CMAKE_COMMAND} -E touch "${stamp}"
++    DEPENDS ${libs} ${files}
++    COMMENT "Native macro libraries of ${target} changed")
++  add_custom_target(${target}-native-macros DEPENDS "${stamp}")
++  add_dependencies(${target} ${target}-native-macros)
++  get_target_property(srcs ${target} SOURCES)
++  set_property(SOURCE ${srcs} APPEND PROPERTY OBJECT_DEPENDS "${stamp}")
++endfunction()
+diff --git a/contrib/token-injection/example/CMakeLists.txt b/contrib/token-injection/example/CMakeLists.txt
+new file mode 100644
+index 00000000000..5176a547859
+--- /dev/null
++++ b/contrib/token-injection/example/CMakeLists.txt
+@@ -0,0 +1,25 @@
++cmake_minimum_required(VERSION 3.20)
++project(native_macros_example CXX)
++
++set(CMAKE_CXX_STANDARD 26)
++set(CMAKE_CXX_STANDARD_REQUIRED ON)
++
++list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake")
++include(NativeMacros)
++
++# The native metafunctions: ordinary run-time code, loaded by the compiler.
++add_library(example_macros MODULE macros.cpp)
++
++add_executable(app main.cpp)
++target_compile_options(app PRIVATE -ftoken-injection)
++target_compile_definitions(app PRIVATE
++  "SHADER_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/shader.glsl\"")
++# Recompile when the embedded file changes.
++set_property(SOURCE main.cpp APPEND PROPERTY
++  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shader.glsl")
++target_native_macros(app PRIVATE example_macros)
++
++enable_testing()
++add_test(NAME app COMMAND app)
++set_tests_properties(app PROPERTIES PASS_REGULAR_EXPRESSION
++  "void main\\(\\) { gl_FragColor = vec4\\(1\\.0\\); }\n.*point: 1 2 3\n")
+diff --git a/contrib/token-injection/example/macros.cpp b/contrib/token-injection/example/macros.cpp
+new file mode 100644
+index 00000000000..aa441982ed0
+--- /dev/null
++++ b/contrib/token-injection/example/macros.cpp
+@@ -0,0 +1,41 @@
++// The macro library: run-time code that the compiler loads and calls.
++#include "macros.h"
++#include <fstream>
++#include <sstream>
++#include <string>
++
++// The compiler reads the result right after the call returns, so one
++// buffer per function is enough.
++std::string_view
++embed_file (std::string_view tokens_text)
++{
++  static std::string out;
++  // The argument is one string literal token: strip the quotes.
++  std::string path (tokens_text.substr (1, tokens_text.size () - 2));
++  std::ifstream in (path, std::ios::binary);
++  std::stringstream content;
++  content << in.rdbuf ();
++  out = "\"";
++  for (char c : content.str ())
++    switch (c)
++      {
++      case '\n': out += "\\n"; break;
++      case '\r': break;
++      case '"': out += "\\\""; break;
++      case '\\': out += "\\\\"; break;
++      default: out += c;
++      }
++  out += '"';
++  return out;
++}
++
++std::string_view
++make_getters (std::string_view tokens_text)
++{
++  static std::string out;
++  out.clear ();
++  std::istringstream names {std::string (tokens_text)};
++  for (std::string name; names >> name;)
++    out += "int get_" + name + "() const { return " + name + "; }\n";
++  return out;
++}
+diff --git a/contrib/token-injection/example/macros.h b/contrib/token-injection/example/macros.h
+new file mode 100644
+index 00000000000..0c683a36391
+--- /dev/null
++++ b/contrib/token-injection/example/macros.h
+@@ -0,0 +1,10 @@
++// Native metafunctions of the example.  A translation unit that uses them
++// needs only these declarations; the definitions are in the library given
++// with -fnative-macro-lib=.
++#include <string_view>
++
++// "path" -> one string literal token with the content of that file.
++std::string_view embed_file (std::string_view tokens_text);
++
++// a b c -> int get_a() const { return a; } ...
++std::string_view make_getters (std::string_view tokens_text);
+diff --git a/contrib/token-injection/example/main.cpp b/contrib/token-injection/example/main.cpp
+new file mode 100644
+index 00000000000..7eaf8cef465
+--- /dev/null
++++ b/contrib/token-injection/example/main.cpp
+@@ -0,0 +1,29 @@
++#include <meta>
++#include <cstdio>
++#include "macros.h"
++
++// The file is read while compiling; SHADER_PATH comes from CMake.
++// embed_file returns one string literal token.
++consteval
++{
++  auto text = std::meta::native_call (^^embed_file, ^^{ SHADER_PATH });
++  std::meta::queue_injection (^^{ constexpr char shader[] = \(text); });
++}
++
++struct Point
++{
++  int x, y, z;
++  consteval
++  {
++    std::meta::queue_injection (std::meta::native_call (^^make_getters,
++							^^{ x y z }));
++  }
++};
++
++int
++main ()
++{
++  Point p {1, 2, 3};
++  std::printf ("%s", shader);
++  std::printf ("point: %d %d %d\n", p.get_x (), p.get_y (), p.get_z ());
++}
+diff --git a/contrib/token-injection/example/shader.glsl b/contrib/token-injection/example/shader.glsl
+new file mode 100644
+index 00000000000..fdf8c258326
+--- /dev/null
++++ b/contrib/token-injection/example/shader.glsl
+@@ -0,0 +1 @@
++void main() { gl_FragColor = vec4(1.0); }
+diff --git a/gcc/c-family/c-common.h b/gcc/c-family/c-common.h
+index c572b637a94..d5925bf456c 100644
+--- a/gcc/c-family/c-common.h
++++ b/gcc/c-family/c-common.h
+@@ -765,6 +765,9 @@ extern enum cxx_dialect cxx_dialect;
+ 
+ extern int max_tinst_depth;
+ 
++/* The arguments of -fnative-macro-lib=, in order.  */
++extern vec<const char *> native_macro_libs;
++
+ /* Nonzero means that we should not issue warnings about problems that
+    occur when the code is executed, because the code being processed
+    is not expected to be executed.  This is set during parsing.  This
+diff --git a/gcc/c-family/c-opts.cc b/gcc/c-family/c-opts.cc
+index c10da6c0118..f115968a62a 100644
+--- a/gcc/c-family/c-opts.cc
++++ b/gcc/c-family/c-opts.cc
+@@ -46,6 +46,9 @@ along with GCC; see the file COPYING3.  If not see
+ #include "context.h"
+ #include "diagnostics/text-sink.h"
+ 
++/* The arguments of -fnative-macro-lib=, in order.  */
++vec<const char *> native_macro_libs;
++
+ #ifndef DOLLARS_IN_IDENTIFIERS
+ # define DOLLARS_IN_IDENTIFIERS true
+ #endif
+@@ -570,6 +573,11 @@ c_common_handle_option (size_t scode, const char *arg, HOST_WIDE_INT value,
+       max_tinst_depth = value;
+       break;
+ 
++    case OPT_fnative_macro_lib_:
++      native_macro_libs.safe_push (arg);
++      flag_native_call = 1;
++      break;
++
+     case OPT_fvisibility_inlines_hidden:
+       visibility_options.inlines_hidden = value;
+       break;
+@@ -1281,8 +1289,9 @@ c_common_post_options (const char **pfilename)
+   if (flag_immediate_escalation && cxx_dialect < cxx20)
+     flag_immediate_escalation = 0;
+ 
+-  /* -fproc-macro (name!(...)) is built on token injection.  */
+-  if (flag_proc_macro)
++  /* -fproc-macro (name!(...)) and -fnative-call (std::meta::native_call)
++     are built on token injection.  */
++  if (flag_proc_macro || flag_native_call)
+     flag_token_injection = 1;
+ 
+   /* -ftoken-injection (P3294) is built on reflection.  */
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+index c50b0b631e8..a528e5c6a87 100644
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -2116,6 +2116,14 @@ fimplicit-templates
+ C++ ObjC++ Var(flag_implicit_templates) Init(1)
+ Emit implicit instantiations of templates.
+ 
++fnative-call
++C++ ObjC++ Var(flag_native_call) Init(0)
++Enable experimental std::meta::native_call.  Implies -ftoken-injection.
++
++fnative-macro-lib=
++C++ ObjC++ Joined RejectNegative
++-fnative-macro-lib=<path>	Load a library of native metafunctions for std::meta::native_call.  Implies -fnative-call.
++
+ fnew-inheriting-ctors
+ C++ ObjC++ Var(flag_new_inheriting_ctors) Init(1)
+ Implement C++17 inheriting constructor semantics.
+diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
+index 2a7119ed668..e1856eed5d4 100644
+--- a/gcc/cp/constexpr.cc
++++ b/gcc/cp/constexpr.cc
+@@ -1237,6 +1237,9 @@ public:
+      recent first: a TREE_LIST whose values are COMPOUND_EXPRs (target
+      namespace or NULL_TREE, TOKEN_SEQ) located at the call.  */
+   tree injection_queue = NULL_TREE;
++  /* X4: whether the outermost evaluation is manifestly constant-evaluated
++     (not a speculative fold).  */
++  bool outermost_manifestly_p = false;
+ 
+   /* Constructor.  */
+   constexpr_global_ctx ()
+@@ -1391,6 +1394,22 @@ cxx_constexpr_quiet_p (const constexpr_ctx *ctx)
+   return ctx->quiet;
+ }
+ 
++/* X4: std::meta::native_call is about to call native code.  Return false
++   if this is a speculative evaluation (folding for a warning and the
++   like, also when it is inside the call of an immediate function, where
++   ctx->manifestly_const_eval is already mce_true): the call must then not
++   happen.  Otherwise note that the evaluation depends on state, so the
++   constexpr calls around it are not memoized.  */
++
++bool
++cxx_constexpr_begin_native_call (const constexpr_ctx *ctx)
++{
++  if (!ctx->global->outermost_manifestly_p)
++    return false;
++  ctx->global->state_dependent = true;
++  return true;
++}
++
+ /* Return ctx->manifestly_const_eval.  For use in reflect.cc.  */
+ 
+ mce_value
+@@ -11904,6 +11923,7 @@ cxx_eval_outermost_constant_expr (tree t, bool allow_non_constant,
+   constexpr_ctx ctx = { &global_ctx, NULL, NULL, NULL, NULL, NULL, NULL,
+ 			allow_non_constant, strict,
+ 			!allow_non_constant ? mce_true : manifestly_const_eval };
++  global_ctx.outermost_manifestly_p = ctx.manifestly_const_eval == mce_true;
+ 
+   /* Turn off -frounding-math for manifestly constant evaluation.  */
+   warning_sentinel rm (flag_rounding_math,
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 5cea530d9dd..0c018f59c4a 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -9552,6 +9552,7 @@ extern tree cxx_eval_constant_expression	(const constexpr_ctx *, tree,
+ 						 tree *);
+ extern bool cxx_constexpr_quiet_p		(const constexpr_ctx *);
+ extern mce_value cxx_constexpr_manifestly_const_eval (const constexpr_ctx *);
++extern bool cxx_constexpr_begin_native_call (const constexpr_ctx *);
+ extern tree cxx_constexpr_caller		(const constexpr_ctx *);
+ extern tree cxx_constexpr_consteval_block	(const constexpr_ctx *);
+ extern bool cxx_constexpr_in_eval_lifetime_p	(const constexpr_ctx *, tree);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 16e148b4479..680a6d55cb0 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -21,6 +21,7 @@ along with GCC; see the file COPYING3.  If not see
+ #include "config.h"
+ #include "omp-selectors.h"
+ #define INCLUDE_STRING
++#define INCLUDE_DLFCN_H
+ #include "system.h"
+ #include "coretypes.h"
+ #include "cp-tree.h"
+@@ -13061,6 +13062,91 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+   return 2;
+ }
+ 
++/* std::meta::native_call: call the native function that the reflection FN
++   represents, std::string_view FN (std::string_view), with TEXT and store
++   the text it returns in RESULT.  The function is looked up by its
++   mangled name in the libraries given with -fnative-macro-lib=, which are
++   loaded at the first call.  Return false after an error.  */
++
++static bool
++native_call (location_t loc, tree fn, const std::string &text,
++	     std::string &result)
++{
++  if (!flag_native_call)
++    {
++      error_at (loc, "%<std::meta::native_call%> is only available with "
++		"%<-fnative-call%> or %<-fnative-macro-lib=%>");
++      return false;
++    }
++
++  if (REFLECT_EXPR_P (fn))
++    fn = MAYBE_BASELINK_FUNCTIONS (REFLECT_EXPR_HANDLE (fn));
++  if (TREE_CODE (fn) == OVERLOAD && OVL_SINGLE_P (fn))
++    fn = OVL_FIRST (fn);
++  if (TREE_CODE (fn) != FUNCTION_DECL)
++    {
++      error_at (loc, "%<native_call%>: %qE is not a function", fn);
++      return false;
++    }
++  tree ftype = TREE_TYPE (fn);
++  tree sv = TYPE_MAIN_VARIANT (TREE_TYPE (ftype));
++  tree parms = TYPE_ARG_TYPES (ftype);
++  if (TREE_CODE (ftype) != FUNCTION_TYPE
++      || !CLASS_TYPE_P (sv)
++      || !decl_in_std_namespace_p (TYPE_NAME (sv))
++      || !id_equal (TYPE_IDENTIFIER (sv), "basic_string_view")
++      || TREE_VEC_ELT (CLASSTYPE_TI_ARGS (sv), 0) != char_type_node
++      || !parms
++      || !same_type_p (TREE_VALUE (parms), sv)
++      || TREE_CHAIN (parms) != void_list_node)
++    {
++      error_at (loc, "%<native_call%>: %qD does not have the signature "
++		"%<std::string_view(std::string_view)%>", fn);
++      return false;
++    }
++
++  static vec<void *> handles;
++  static bool loaded;
++  if (!loaded)
++    {
++      loaded = true;
++      for (const char *path : native_macro_libs)
++	{
++	  /* RTLD_DEEPBIND: the library uses its own libstdc++, not the
++	     symbols of the one linked into the compiler.  */
++	  void *h = dlopen (path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
++	  if (h)
++	    handles.safe_push (h);
++	  else
++	    error_at (loc, "cannot load native macro library: %s",
++		      dlerror ());
++	}
++    }
++
++  const char *sym = IDENTIFIER_POINTER (DECL_ASSEMBLER_NAME (fn));
++  /* A std::string_view as the psABI passes and returns it.  */
++  struct sv_abi { size_t len; const char *str; };
++  union { void *p; sv_abi (*f) (sv_abi); } u = { NULL };
++  for (void *h : handles)
++    if ((u.p = dlsym (h, sym)))
++      break;
++  if (!u.p)
++    {
++      if (native_macro_libs.is_empty ())
++	error_at (loc, "%<native_call%>: no native macro library is loaded; "
++		  "use %<-fnative-macro-lib=%>");
++      else
++	error_at (loc, "%<native_call%>: %qD (symbol %qs) is not defined in "
++		  "a library given with %<-fnative-macro-lib=%>", fn, sym);
++      return false;
++    }
++
++  sv_abi arg = { text.length (), text.data () };
++  sv_abi r = u.f (arg);
++  result.assign (r.str, r.len);
++  return true;
++}
++
+ /* Constant-evaluate the call T to one of the token builtins, CODE.  A
+    token sequence argument or result is a reflection of kind
+    REFLECT_TOKENS; a token is a sequence of one.  <meta> wraps them in
+@@ -13084,6 +13170,9 @@ eval_token_piece (const constexpr_ctx *ctx, location_t loc, tree arg,
+        3, pieces...: the pieces concatenated and lexed
+        4, int: the token(s) of that std::meta::operators
+        5, int: the token of that std::meta::punctuator
++       7, info fn, info: std::meta::native_call: the text of the tokens is
++	  passed to the native function FN found in the libraries given
++	  with -fnative-macro-lib=, and the text it returns is lexed
+      long __builtin_token_query (int op, info)
+        0: the number of tokens
+        1: the std::meta::token_kind of the first token
+@@ -13289,6 +13378,38 @@ cxx_eval_token_builtin (const constexpr_ctx *ctx, tree t, int code,
+       return build_token_seq_reflection (loc, dst);
+     }
+ 
++  if (code == CP_BUILT_IN_TOKEN_SEQ && op == 7)
++    {
++      tree fn = cxx_eval_constant_expression (ctx, CALL_EXPR_ARG (t, 1),
++					      vc_prvalue, non_constant_p,
++					      overflow_p, jump_target);
++      RETURN_IF_FAILED;
++      vec<cp_token, va_gc> *v = seq_arg (2);
++      RETURN_IF_FAILED;
++      std::string text;
++      if (!token_seq_source_text (loc, v, text))
++	{
++	  tree seq = make_node (TOKEN_SEQ);
++	  TOKEN_SEQ_TOKENS (seq) = v;
++	  text = token_seq_to_string (seq);
++	}
++      /* Not during a speculative evaluation: the call may have effects
++	 and its result may change.  */
++      if (!cxx_constexpr_begin_native_call (ctx))
++	{
++	  *non_constant_p = true;
++	  return t;
++	}
++      std::string result;
++      if (!native_call (loc, fn, text, result))
++	{
++	  *non_constant_p = true;
++	  return t;
++	}
++      lex_text_into_tokens (loc, result, dst);
++      return build_token_seq_reflection (loc, dst);
++    }
++
+   if (code == CP_BUILT_IN_TOKEN_SEQ && (op == 4 || op == 5))
+     {
+       HOST_WIDE_INT v;
+diff --git a/gcc/testsuite/g++.dg/token-injection/native-call-bad-lib.C b/gcc/testsuite/g++.dg/token-injection/native-call-bad-lib.C
+new file mode 100644
+index 00000000000..251b3421cef
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/native-call-bad-lib.C
+@@ -0,0 +1,12 @@
++// X4: a library that cannot be loaded is reported at the first call
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-fnative-macro-lib=/nonexistent/libx4-no-such.so" }
++
++#include <meta>
++#include <string_view>
++
++std::string_view f (std::string_view);
++
++constexpr auto t = std::meta::native_call (^^f, ^^{ a b });
++// { dg-error "cannot load native macro library: \[^\n\]*libx4-no-such.so" "" { target *-*-* } .-1 }
++// { dg-error "\\(symbol '_Z1fSt17basic_string_viewIcSt11char_traitsIcEE'\\) is not defined in a library" "" { target *-*-* } .-2 }
+diff --git a/gcc/testsuite/g++.dg/token-injection/native-call-flag-off.C b/gcc/testsuite/g++.dg/token-injection/native-call-flag-off.C
+new file mode 100644
+index 00000000000..8b5d4d8a4b2
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/native-call-flag-off.C
+@@ -0,0 +1,10 @@
++// X4: std::meta::native_call needs -fnative-call or -fnative-macro-lib=
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-ftoken-injection" }
++
++#include <meta>
++#include <string_view>
++
++std::string_view f (std::string_view);
++
++constexpr auto t = std::meta::native_call (^^f, ^^{ a b }); // { dg-error "is only available with" }
+diff --git a/gcc/testsuite/g++.dg/token-injection/native-call-no-lib.C b/gcc/testsuite/g++.dg/token-injection/native-call-no-lib.C
+new file mode 100644
+index 00000000000..83114a246be
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/native-call-no-lib.C
+@@ -0,0 +1,18 @@
++// X4: std::meta::native_call without a library; -fnative-call implies
++// -ftoken-injection
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-fnative-call" }
++
++#include <meta>
++#include <string_view>
++
++std::string_view f (std::string_view);
++
++constexpr auto t = std::meta::native_call (^^f, ^^{ a b }); // { dg-error "no native macro library is loaded" }
++
++// The declaration alone is fine, and so is a call that is never evaluated.
++consteval std::meta::token_sequence
++g ()
++{
++  return std::meta::native_call (^^f, ^^{ });
++}
+diff --git a/gcc/testsuite/g++.dg/token-injection/native-call-signature.C b/gcc/testsuite/g++.dg/token-injection/native-call-signature.C
+new file mode 100644
+index 00000000000..9890a7d3455
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/native-call-signature.C
+@@ -0,0 +1,28 @@
++// X4: the function must be std::string_view (std::string_view)
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-fnative-call" }
++
++#include <meta>
++#include <string>
++#include <string_view>
++
++using std::meta::native_call;
++
++int f1 (std::string_view);
++std::string_view f2 (std::string_view, int);
++std::string_view f3 ();
++std::string f4 (std::string);
++std::wstring_view f5 (std::wstring_view);
++std::string_view f6 (const std::string_view &);
++struct S { std::string_view m (std::string_view); };
++int v;
++
++constexpr auto t1 = native_call (^^f1, ^^{ }); // { dg-error "'int f1\\(std::string_view\\)' does not have the signature 'std::string_view\\(std::string_view\\)'" }
++constexpr auto t2 = native_call (^^f2, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t3 = native_call (^^f3, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t4 = native_call (^^f4, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t5 = native_call (^^f5, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t6 = native_call (^^f6, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t7 = native_call (^^S::m, ^^{ }); // { dg-error "does not have the signature" }
++constexpr auto t8 = native_call (^^v, ^^{ }); // { dg-error "is not a function" }
++constexpr auto t9 = native_call (^^int, ^^{ }); // { dg-error "is not a function" }
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index 744018c4b54..ad9acce3d76 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -948,6 +948,16 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+ 			      __builtin_token_seq(3, __pieces...));
+       }
+ 
++    /// The tokens of the text that the native function __fn, declared
++    /// std::string_view __fn(std::string_view) and defined in a library
++    /// given with -fnative-macro-lib=, returns for the text of __args.
++    consteval token_sequence
++    native_call(info __fn, token_sequence __args)
++    {
++      return token_sequence(__token_tag(),
++			    __builtin_token_seq(7, __fn, __args._M_info()));
++    }
++
+     consteval const char*
+     stringize(token_sequence __s)
+     { return __builtin_token_stringize(__s._M_info()); }

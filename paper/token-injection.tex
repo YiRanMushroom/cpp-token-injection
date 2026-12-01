@@ -867,8 +867,9 @@ and not for the target, which separates a project into two compilation
 worlds; they can do anything the compiler process can do; and their results
 depend on things the compiler cannot track, so incremental builds rely on
 the build system. We think this is a separate proposal from token injection,
-not a part of it. It needs token sequences only as its result type. Its
-implementation here is in progress.
+not a part of it. It needs token sequences only as its result type. A first
+implementation exists on a branch, with a CMake example that embeds a file
+and generates accessors.
 
 \subsection{What stands between this and a proposal}
 
@@ -914,7 +915,7 @@ Constructor and destructor splices & On a branch, verified \\
 \code{class(metafn)} & Designed, not started \\
 Annotation hooks & On hold \\
 Template queries & On hold; experiment done \\
-Natively compiled metafunctions (\code{native\_call}) & In progress \\
+Natively compiled metafunctions (\code{native\_call}) & On a branch, verified \\
 \bottomrule
 \end{longtable}
 
