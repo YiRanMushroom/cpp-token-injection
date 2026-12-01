@@ -1,0 +1,911 @@
+From 9c330b4f3e55afcc79953e85b0dfd181ad6631e4 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:55:53 -0800
+Subject: [PATCH 3/5] testsuite: token-reflections tests for X1
+
+---
+ .../token-reflections/default-argument-neg.C  | 27 +++++++
+ .../default-argument-redecl.C                 | 34 ++++++++
+ .../token-reflections/default-argument.C      | 67 +++++++++++++++
+ .../default-initializer-neg.C                 | 31 +++++++
+ .../token-reflections/default-initializer.C   | 58 +++++++++++++
+ .../token-reflections/exit-logging-wrapper.C  | 28 +++++++
+ .../exit-move-initializers.C                  | 41 ++++++++++
+ .../g++.dg/token-reflections/flag-implies.C   | 18 +++++
+ .../g++.dg/token-reflections/flag-off.C       | 17 ++++
+ .../token-reflections/function-body-neg.C     | 58 +++++++++++++
+ .../function-body-try-block.C                 | 31 +++++++
+ .../g++.dg/token-reflections/function-body.C  | 72 +++++++++++++++++
+ .../token-reflections/lambdas-and-headers.C   | 29 +++++++
+ .../member-initializers-neg.C                 | 43 ++++++++++
+ .../token-reflections/member-initializers.C   | 63 +++++++++++++++
+ gcc/testsuite/g++.dg/token-reflections/misc.C | 81 +++++++++++++++++++
+ .../g++.dg/token-reflections/templates.C      | 66 +++++++++++++++
+ 17 files changed, 764 insertions(+)
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/default-argument.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/default-initializer.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/flag-implies.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/flag-off.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/function-body-neg.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/function-body.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/member-initializers.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/misc.C
+ create mode 100755 gcc/testsuite/g++.dg/token-reflections/templates.C
+
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C b/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C
+new file mode 100755
+index 00000000000..fc41eb718bd
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument-neg.C
+@@ -0,0 +1,27 @@
++// project extension X1 — default_argument_of throws std::meta::exception when there is no default argument, and for non-parameters
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++void f(int a, int b = 1);
++struct S { int m = 1; };
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval bool throws(std::meta::info r) {
++  try { (void)default_argument_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++static_assert(throws(parm(^^f, 0)));
++static_assert(!throws(parm(^^f, 1)));
++static_assert(throws(^^f));
++static_assert(throws(^^int));
++static_assert(throws(^^S::m));            // a member initializer is not a default argument
++static_assert(throws(std::meta::info{}));
++
++// An error when it escapes.
++constexpr auto t = default_argument_of(parm(^^f, 0));   // { dg-error "uncaught exception" }
++
++// A token sequence is not a reflection: a type error, not an exception.
++constexpr auto u = default_argument_of(^^{ = 1 });      // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C b/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C
+new file mode 100755
+index 00000000000..07f53106dbb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument-redecl.C
+@@ -0,0 +1,34 @@
++// project extension X1 — default arguments added by later redeclarations
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++void f(int a, int b);
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval bool has_none(std::meta::info p) {
++  try { (void)default_argument_of(p); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++static_assert(has_none(parm(^^f, 1)));
++
++void f(int a, int b = 7);
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++static_assert(has_none(parm(^^f, 0)));
++
++void f(int a = 6, int b);
++static_assert(default_argument_of(parm(^^f, 0)) == ^^{ 6 });
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++
++// A reflection of the parameter taken before the definition still works after it.
++constexpr auto early = parm(^^f, 0);
++
++void f(int a, int b) {}      // the definition repeats neither
++static_assert(default_argument_of(parm(^^f, 0)) == ^^{ 6 });
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 7 });
++static_assert(default_argument_of(early) == ^^{ 6 });
++
++template <class T> T g(T a, T b = T());
++template <class T> T g(T a, T b) { return a + b; }
++static_assert(default_argument_of(parm(^^g<int>, 1)) == ^^{ T() });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-argument.C b/gcc/testsuite/g++.dg/token-reflections/default-argument.C
+new file mode 100755
+index 00000000000..f6dfd96d7a0
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-argument.C
+@@ -0,0 +1,67 @@
++// project extension X1 — default_argument_of(p): the tokens after the `=', without the `='
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++
++#define FORTY 40
++constexpr int two = 2;
++
++void f(int plain,
++       int sum = 1 + two,
++       const char* s = "ab" "cd",
++       int m = FORTY + 2,
++       std::pair<int, int> braced = {1, 2},
++       int call = (two, 3),
++       std::pair<int, int> tmpl = std::pair<int, int>(1, 2),
++       int (*fp)(int) = [](int v) { return v + 1; });
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++
++static_assert(!has_default_argument(parm(^^f, 0)));
++static_assert(has_default_argument(parm(^^f, 1)));
++static_assert(default_argument_of(parm(^^f, 1)) == ^^{ 1 + two });
++static_assert(default_argument_of(parm(^^f, 1)) != ^^{ = 1 + two });       // `=' is not included
++static_assert(default_argument_of(parm(^^f, 1)) != ^^{ 3 });               // tokens, not the value
++// Adjacent string literals are separate tokens in GCC (see the M1 notes).
++static_assert(default_argument_of(parm(^^f, 2)) == ^^{ "ab" "cd" });
++static_assert(default_argument_of(parm(^^f, 2)).size() == 2);
++static_assert(default_argument_of(parm(^^f, 3)) == ^^{ 40 + 2 });          // macros already expanded
++static_assert(default_argument_of(parm(^^f, 4)) == ^^{ {1, 2} });          // braces are part of it
++static_assert(default_argument_of(parm(^^f, 5)) == ^^{ (two, 3) });        // stops at the right comma
++// The parser turns `std::pair<int, int>' into one internal token; the
++// reflection has the tokens as written.
++static_assert(default_argument_of(parm(^^f, 6)) == ^^{ std::pair<int, int>(1, 2) });
++static_assert(default_argument_of(parm(^^f, 6)).size() == 13);
++static_assert(default_argument_of(parm(^^f, 7)) == ^^{ [](int v) { return v + 1; } });   // last one stops at `)'
++
++// The result is an ordinary token sequence.
++static_assert(std::is_same_v<decltype(default_argument_of(parm(^^f, 1))), std::meta::token_sequence>);
++static_assert(default_argument_of(parm(^^f, 1)).size() == 3);
++static_assert(default_argument_of(parm(^^f, 1))[1] == ^^{ + });
++static_assert(^^{ x = \(default_argument_of(parm(^^f, 1))); } == ^^{ x = 1 + two; });
++static_assert(^^{ x = } + default_argument_of(parm(^^f, 1)) + ^^{ ; } == ^^{ x = 1 + two; });
++static_assert(std::string_view(stringize(default_argument_of(parm(^^f, 6)))) == "std::pair<int, int>(1, 2)");
++
++// Member functions: default arguments are parsed late (complete-class context),
++// their tokens are still recorded.
++struct S {
++  int g(int a = later + 1, std::pair<int, int> p = std::pair<int, int>{}) const;
++  static constexpr int later = 5;
++  S(int x = sizeof(S)) {}
++};
++static_assert(default_argument_of(parm(^^S::g, 0)) == ^^{ later + 1 });
++static_assert(default_argument_of(parm(^^S::g, 1)) == ^^{ std::pair<int, int>{} });
++// Still there after the out-of-class definition.
++int S::g(int a, std::pair<int, int>) const { return a; }
++static_assert(default_argument_of(parm(^^S::g, 0)) == ^^{ later + 1 });
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(default_argument_of(parm(ctor(^^S), 0)) == ^^{ sizeof(S) });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C b/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C
+new file mode 100755
+index 00000000000..7208e6de094
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-initializer-neg.C
+@@ -0,0 +1,31 @@
++// project extension X1 — default_initializer_of throws when the member has no initializer or is not a non-static data member
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++struct S {
++  int none;
++  int with = 1;
++  static constexpr int stat = 2;
++  static inline int stat_inline = 3;
++  void f(int p = 4);
++};
++int global = 5;
++
++consteval bool throws(std::meta::info r) {
++  try { (void)default_initializer_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++static_assert(!throws(^^S::with));
++static_assert(throws(^^S::none));
++// DECIDED: static data members and namespace-scope variables are rejected.
++static_assert(throws(^^S::stat));
++static_assert(throws(^^S::stat_inline));
++static_assert(throws(^^global));
++static_assert(throws(parameters_of(^^S::f)[0]));
++static_assert(throws(^^S));
++static_assert(throws(^^S::f));
++
++constexpr auto t = default_initializer_of(^^S::none);   // { dg-error "uncaught exception" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/default-initializer.C b/gcc/testsuite/g++.dg/token-reflections/default-initializer.C
+new file mode 100755
+index 00000000000..4b8633ada49
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/default-initializer.C
+@@ -0,0 +1,58 @@
++// project extension X1 — default_initializer_of(m): `= e' gives e; `{ ... }' gives the braces and all
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <utility>
++
++#define SEVEN 7
++
++struct S {
++  int none;
++  int eq = 1 + 2;
++  int braced{3};
++  int eq_braced = {4};
++  int empty_braces{};
++  int macro = SEVEN;
++  std::string_view str = "ab" "cd";
++  int uses_later = later * 2;        // complete-class context
++  int bits : 4 = 5;
++  int arr[2] = {1, 2};
++  std::pair<int, int> tmpl = std::pair<int, int>(1, 2);
++  int (*fp)(int) = [](int v) { return v + 1; };
++  static constexpr int later = 21;
++};
++
++static_assert(!has_default_member_initializer(^^S::none));
++static_assert(has_default_member_initializer(^^S::eq));
++static_assert(default_initializer_of(^^S::eq) == ^^{ 1 + 2 });
++static_assert(default_initializer_of(^^S::braced) == ^^{ {3} });
++static_assert(default_initializer_of(^^S::braced) != ^^{ 3 });
++static_assert(default_initializer_of(^^S::braced).size() == 3);       // `{', `3', `}'
++// `= {4}': the `= e' rule with e being `{4}'.  Indistinguishable from `{4}' written directly.
++static_assert(default_initializer_of(^^S::eq_braced) == ^^{ {4} });
++static_assert(default_initializer_of(^^S::empty_braces) == ^^{ {} });
++static_assert(default_initializer_of(^^S::macro) == ^^{ 7 });
++static_assert(default_initializer_of(^^S::str) == ^^{ "ab" "cd" });
++static_assert(default_initializer_of(^^S::uses_later) == ^^{ later * 2 });
++static_assert(default_initializer_of(^^S::bits) == ^^{ 5 });         // not the width
++static_assert(default_initializer_of(^^S::arr) == ^^{ {1, 2} });
++static_assert(default_initializer_of(^^S::tmpl) == ^^{ std::pair<int, int>(1, 2) });
++static_assert(default_initializer_of(^^S::fp) == ^^{ [](int v) { return v + 1; } });
++
++// Reached through nonstatic_data_members_of as well.
++consteval int count_with_initializer(std::meta::info cls) {
++  int n = 0;
++  for (auto m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked()))
++    if (has_default_member_initializer(m) && !default_initializer_of(m).empty()) ++n;
++  return n;
++}
++static_assert(count_with_initializer(^^S) == 11);
++
++// Available as soon as the member is declared, before the class is complete.
++struct Early {
++  int a = 1 + 1;
++  static constexpr auto toks = default_initializer_of(^^a);
++};
++static_assert(Early::toks == ^^{ 1 + 1 });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C b/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C
+new file mode 100755
+index 00000000000..bea3226a742
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/exit-logging-wrapper.C
+@@ -0,0 +1,28 @@
++// project extension X1 — exit example, without injection: take a function's body and default arguments and wrap the body in logging as the text of another function
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++
++int compute(int x, int y = 10) { int r = x * y; return r + 1; }
++
++consteval std::meta::token_sequence logged(std::meta::info fn, std::string_view name) {
++  std::meta::list_builder params(^^{ , });
++  for (auto p : parameters_of(fn)) {
++    auto one = ^^{ \(type_of(p)) \(std::meta::id(identifier_of(p))) };
++    if (has_default_argument(p))
++      one += ^^{ = \(default_argument_of(p)) };
++    params += one;
++  }
++  return ^^{
++    \(return_type_of(fn)) \(std::meta::id(name))(\(params)) {
++      log_enter(\(identifier_of(fn)));
++      struct guard { ~guard() { log_exit(); } } g;
++      \(function_body_of(fn))
++    }
++  };
++}
++
++consteval { std::constexpr_print_str(stringize(logged(^^compute, "compute_logged"))); }
++// { dg-message "constexpr message: ..int compute_logged...int x ?, ..int y = 10. . log_enter..compute..; struct guard . ~guard.. . log_exit..; . . g; int r = x . y; return r . 1; ." "" { target *-*-* } .-1 }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C b/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C
+new file mode 100755
+index 00000000000..637693eba76
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/exit-move-initializers.C
+@@ -0,0 +1,41 @@
++// project extension X1 — exit example, without injection: carry a class's default member initializers and a constructor's mem-initializer-list and body over into the text of another class
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++
++struct Src {
++  int a = 1 + 2;
++  double b{0.5};
++  int c;
++  Src(int x) : a(x), c{x * 2} { c += a; }
++};
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++
++consteval std::meta::token_sequence clone(std::meta::info cls, std::string_view name) {
++  std::meta::token_sequence body;
++  for (auto m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked())) {
++    body += ^^{ \(type_of(m)) \(std::meta::id(identifier_of(m))) };
++    if (has_default_member_initializer(m)) {
++      auto init = default_initializer_of(m);
++      if (token_kind_of(init.front()) == std::meta::token_kind::punctuator
++	  && punctuator_of(init.front()) == std::meta::punctuator::left_brace)
++	body += init;
++      else
++	body += ^^{ = \(init) };
++    }
++    body += ^^{ ; };
++  }
++  auto c = ctor(cls);
++  body += ^^{ \(std::meta::id(name))(int x) : \(member_initializers_of(c)) { \(function_body_of(c)) } };
++  return ^^{ struct \(std::meta::id(name)) { \(body) }; };
++}
++
++consteval { std::constexpr_print_str(stringize(clone(^^Src, "Dst"))); }
++// { dg-message "constexpr message: struct Dst . ..int a = 1 . 2 ?; ..double b.\[0-9.e-\]*. ?; ..int c ?; Dst.int x. : a.x., c.x . 2. . c .= a; . .;" "" { target *-*-* } .-1 }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/flag-implies.C b/gcc/testsuite/g++.dg/token-reflections/flag-implies.C
+new file mode 100755
+index 00000000000..d5b1122ba94
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/flag-implies.C
+@@ -0,0 +1,18 @@
++// project extension X1 — -ftoken-reflections implies -ftoken-injection and -freflection
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++#ifndef __cpp_impl_token_reflections
++#error "no __cpp_impl_token_reflections"
++#endif
++#ifndef __cpp_impl_token_injection
++#error "no __cpp_impl_token_injection"
++#endif
++#ifndef __cpp_impl_reflection
++#error "no __cpp_impl_reflection"
++#endif
++
++int f() { return 1; }
++static_assert(function_body_of(^^f) == ^^{ return 1; });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/flag-off.C b/gcc/testsuite/g++.dg/token-reflections/flag-off.C
+new file mode 100755
+index 00000000000..35d35da7986
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/flag-off.C
+@@ -0,0 +1,17 @@
++// project extension X1 — the four token-reflection functions exist only with -ftoken-reflections
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-injection" }
++
++#include <meta>
++
++#ifdef __cpp_impl_token_reflections
++#error "macro defined without the flag"
++#endif
++
++int f(int a = 1) { return a; }
++struct S { int m = 1; S() : m(2) {} };
++
++constexpr auto t1 = function_body_of(^^f);                              // { dg-error "" }
++constexpr auto t2 = default_argument_of(parameters_of(^^f)[0]);         // { dg-error "" }
++constexpr auto t3 = default_initializer_of(^^S::m);                     // { dg-error "" }
++constexpr auto t4 = std::meta::member_initializers_of(^^S);             // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C b/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C
+new file mode 100755
+index 00000000000..69d6cf06258
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body-neg.C
+@@ -0,0 +1,58 @@
++// project extension X1 — function_body_of throws for functions without a written body (declared only, = default, = delete, implicit) and for non-functions
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++int declared_only(int);
++int deleted(int) = delete;
++int defined_later(int);
++
++struct S {
++  int v;
++  S() = default;
++  S(const S&) = delete;
++  bool operator==(const S&) const = default;
++  void pure_like();                     // no definition in this TU
++};
++struct Implicit { int v; };
++struct Abstract { virtual void pv() = 0; };
++
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++consteval bool all_functions_throw(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_function(m) && !throws(m)) return false;
++  return true;
++}
++
++static_assert(throws(^^declared_only));
++static_assert(throws(^^deleted));
++static_assert(all_functions_throw(^^S));          // defaulted, deleted, undefined
++static_assert(all_functions_throw(^^Implicit));   // implicit special members
++static_assert(throws(^^Abstract::pv));
++static_assert(throws(^^S));
++static_assert(throws(^^S::v));
++static_assert(throws(^^int));
++static_assert(throws(std::meta::info{}));
++
++// Availability follows the point of the query.
++static_assert(throws(^^defined_later));
++int defined_later(int x) { return x; }
++static_assert(!throws(^^defined_later));
++
++// The body of an in-class member function is recorded when it is parsed,
++// which is at the end of the class.
++struct Late {
++  void f() {}
++  static constexpr bool inside = throws(^^f);
++};
++static_assert(Late::inside);
++static_assert(!throws(^^Late::f));
++
++constexpr auto t = function_body_of(^^declared_only);   // { dg-error "uncaught exception" }
++
++// A token sequence is not a reflection: a type error, not an exception.
++constexpr auto u = function_body_of(^^{ { } });         // { dg-error "" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C b/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C
+new file mode 100755
+index 00000000000..9b94d603dfc
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body-try-block.C
+@@ -0,0 +1,31 @@
++// project extension X1 — function-try-block: function_body_of returns `try' through the last handler, without the mem-initializer-list
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++int f(int x) try { return x; } catch (int) { return 1; } catch (...) { return 2; }
++
++static_assert(function_body_of(^^f)
++	      == ^^{ try { return x; } catch (int) { return 1; } catch (...) { return 2; } });
++
++struct S {
++  int a, b;
++  S(int v) try : a(v), b{v} { a += 1; } catch (...) { throw; }
++  S() try { a = b = 0; } catch (...) { }
++  void m() try { a = 1; } catch (...) { }
++};
++
++consteval std::meta::info ctor(std::meta::info cls, unsigned arity) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m) && parameters_of(m).size() == arity) return m;
++  throw "no constructor";
++}
++
++// DECIDED: the ctor-initializer is cut out, so that { \(body) } is always a
++// valid function body; the list is available separately.
++static_assert(function_body_of(ctor(^^S, 1)) == ^^{ try { a += 1; } catch (...) { throw; } });
++static_assert(member_initializers_of(ctor(^^S, 1)) == ^^{ a(v), b{v} });
++static_assert(function_body_of(ctor(^^S, 0)) == ^^{ try { a = b = 0; } catch (...) { } });
++static_assert(member_initializers_of(ctor(^^S, 0)).empty());
++static_assert(function_body_of(^^S::m) == ^^{ try { a = 1; } catch (...) { } });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/function-body.C b/gcc/testsuite/g++.dg/token-reflections/function-body.C
+new file mode 100755
+index 00000000000..536c60fdeaa
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/function-body.C
+@@ -0,0 +1,72 @@
++// project extension X1 — function_body_of(f): the tokens between the outer braces of the function body
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++#include <type_traits>
++#include <vector>
++
++#define TWICE(x) ((x) * 2)
++
++int add_one(int x) { return x + 1; }
++void empty() {}
++int with_macro(int x) { return TWICE(x); /* comment */ }
++constexpr int nested(int x) { if (x) { return 1; } return 0; }
++consteval int immediate() { return 7; }
++auto trailing(int x) noexcept -> int { return x; }
++int declared_first(int);
++int declared_first(int y) { return y; }
++// Tokens the parser rewrites in place: template-ids, nested-name-specifiers, decltype.
++int rewritten(int z) { std::vector<int> v; decltype(z) w = std::vector<int>::size_type(); return w + v.size(); }
++
++static_assert(function_body_of(^^add_one) == ^^{ return x + 1; });
++static_assert(function_body_of(^^add_one) != ^^{ { return x + 1; } });   // braces not included
++static_assert(function_body_of(^^empty) == ^^{ });
++static_assert(function_body_of(^^empty).empty());
++static_assert(std::is_same_v<decltype(function_body_of(^^empty)), std::meta::token_sequence>);
++static_assert(function_body_of(^^with_macro) == ^^{ return ((x) * 2); });
++static_assert(function_body_of(^^nested) == ^^{ if (x) { return 1; } return 0; });
++static_assert(function_body_of(^^immediate) == ^^{ return 7; });
++static_assert(function_body_of(^^trailing) == ^^{ return x; });
++static_assert(function_body_of(^^declared_first) == ^^{ return y; });
++static_assert(function_body_of(^^rewritten)
++	      == ^^{ std::vector<int> v; decltype(z) w = std::vector<int>::size_type(); return w + v.size(); });
++static_assert(std::string_view(stringize(function_body_of(^^add_one))) == "return x + 1;");
++
++struct S {
++  int v;
++  int get() const { return v + later; }            // body parsed late; tokens still recorded
++  static int stat() { return 1; }
++  int out_of_class(int);
++  S(int a) : v(a) { v += 1; }           // body only, not the mem-initializer-list
++  ~S() { v = 0; }
++  operator int() const { return v; }
++  S& operator+=(int d) { v += d; return *this; }
++  static constexpr int later = 1;
++};
++int S::out_of_class(int k) { return v * k; }
++
++enum class Kind { ctor, dtor, conversion };
++consteval std::meta::info find(std::meta::info cls, Kind k) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked())) {
++    if (k == Kind::ctor && is_constructor(m) && is_user_provided(m)) return m;
++    if (k == Kind::dtor && is_destructor(m)) return m;
++    if (k == Kind::conversion && is_conversion_function(m)) return m;
++  }
++  throw "not found";
++}
++
++static_assert(function_body_of(^^S::get) == ^^{ return v + later; });
++static_assert(function_body_of(^^S::stat) == ^^{ return 1; });
++static_assert(function_body_of(^^S::out_of_class) == ^^{ return v * k; });
++static_assert(function_body_of(^^S::operator+=) == ^^{ v += d; return *this; });
++static_assert(function_body_of(find(^^S, Kind::ctor)) == ^^{ v += 1; });
++static_assert(function_body_of(find(^^S, Kind::dtor)) == ^^{ v = 0; });
++static_assert(function_body_of(find(^^S, Kind::conversion)) == ^^{ return v; });
++
++// Wrapping a body: { \(body) } is again a function body.
++static_assert(^^{ int g(int x) { log(); \(function_body_of(^^add_one)) } }
++	      == ^^{ int g(int x) { log(); return x + 1; } });
++
++consteval { __report_tokens (function_body_of (^^S::operator+=)); }  // { dg-message "token sequence: v \\+= d; return \\*this;" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+new file mode 100755
+index 00000000000..380cad4a35b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+@@ -0,0 +1,29 @@
++// project extension X1 — text of an included header counts; lambdas; bodies that contain token sequence literals
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++#include <utility>
++
++consteval bool has_body(std::meta::info f) {
++  try { return !function_body_of(f).empty(); }
++  catch (const std::meta::exception&) { return false; }
++}
++
++// A function from a textually included header has a body in this TU.
++static_assert(has_body(^^std::exchange<int, int>));
++
++// DECIDED: the operator() of a closure type is a function like any other.
++constexpr auto lam = [](int x) { return x + 1; };
++static_assert(function_body_of(^^decltype(lam)::operator()) == ^^{ return x + 1; });
++
++// A lambda in a template: the instantiated closure gives the tokens as written.
++template <class T> constexpr auto tlam = [](T x) { return x + T(2); };
++static_assert(function_body_of(^^decltype(tlam<int>)::operator()) == ^^{ return x + T(2); });
++
++// A body containing a token sequence literal with an interpolation: the
++// tokens are returned as written, the interpolation has not happened.
++consteval std::meta::token_sequence gen(int n) { return ^^{ int v = \(n); }; }
++static_assert(has_body(^^gen));
++static_assert(function_body_of(^^gen).size() == 13);
++static_assert(function_body_of(^^gen)[1] == ^^{ ^^ });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C
+new file mode 100755
+index 00000000000..5b7f7ae7572
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers-neg.C
+@@ -0,0 +1,43 @@
++// project extension X1 — member_initializers_of: non-constructors and constructors without a written definition throw
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++struct D {
++  int v = 0;
++  D() = default;
++  D(const D&) = delete;
++  D(int);                   // never defined in this TU
++  ~D() {}
++  void f() {}
++};
++struct Implicit { int v; };
++
++consteval bool throws(std::meta::info r) {
++  try { (void)member_initializers_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++consteval bool all_ctors_throw(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && !throws(m)) return false;
++  return true;
++}
++
++static_assert(all_ctors_throw(^^D));          // defaulted, deleted, declared-only
++static_assert(all_ctors_throw(^^Implicit));   // implicitly declared
++static_assert(throws(^^D::f));                // not a constructor
++static_assert(throws(^^D::~D));
++static_assert(throws(^^D));
++static_assert(throws(^^int));
++
++struct One { int v; One() : v(1) {} };
++consteval std::meta::info the_ctor() {
++  for (auto m : members_of(^^One, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(!throws(the_ctor()));
++
++constexpr auto t = member_initializers_of(^^D::f);   // { dg-error "uncaught exception" }
+diff --git a/gcc/testsuite/g++.dg/token-reflections/member-initializers.C b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
+new file mode 100755
+index 00000000000..a5c30db7684
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/member-initializers.C
+@@ -0,0 +1,63 @@
++// project extension X1 — member_initializers_of(ctor): the mem-initializer-list after `:', without the `:' and the body; empty when there is none
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <cstddef>
++#include <meta>
++#include <string_view>
++
++struct Base { constexpr Base(int) {} };
++template <class T> struct TBase { constexpr TBase(T) {} };
++
++struct S : Base, TBase<int> {
++  int a, b;
++  constexpr S() : Base(0), TBase<int>(0), a(1), b{2} {}
++  constexpr S(int v) : S() { a = v; }                 // delegating
++  constexpr S(int x, int y) : Base{x}, TBase<int>{y}, a(x + y), b((x, y)) { int unused = 0; (void)unused; }
++  constexpr S(char) : Base(1), TBase<int>(1), a(later), b(0) { a = b = 0; }
++  constexpr S(long) noexcept(true) : Base(2), TBase(2), a(), b() {}
++  S(double);                                          // defined out of class below
++  constexpr S(float, int = 3) try : Base(3), TBase<int>(3), a(4), b(5) {} catch (...) {}
++  static constexpr int later = 3;
++};
++S::S(double d) : Base(9), TBase<int>(9), a(static_cast<int>(d)), b(0) {}
++
++template <class... Bs>
++struct Many : Bs... {
++  constexpr Many() : Bs()... {}
++};
++
++consteval std::meta::info ctor(std::meta::info cls, std::meta::info first_param_type, std::size_t arity) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked())) {
++    if (!is_constructor(m) || !is_user_provided(m)) continue;
++    auto ps = parameters_of(m);
++    if (ps.size() != arity) continue;
++    if (arity == 0 || type_of(ps[0]) == first_param_type) return m;
++  }
++  throw "no such constructor";
++}
++
++static_assert(member_initializers_of(ctor(^^S, ^^void, 0)) == ^^{ Base(0), TBase<int>(0), a(1), b{2} });
++static_assert(member_initializers_of(ctor(^^S, ^^int, 1)) == ^^{ S() });
++static_assert(member_initializers_of(ctor(^^S, ^^int, 2)) == ^^{ Base{x}, TBase<int>{y}, a(x + y), b((x, y)) });
++static_assert(member_initializers_of(ctor(^^S, ^^char, 1)) == ^^{ Base(1), TBase<int>(1), a(later), b(0) });
++static_assert(member_initializers_of(ctor(^^S, ^^long, 1)) == ^^{ Base(2), TBase(2), a(), b() });
++static_assert(member_initializers_of(ctor(^^S, ^^double, 1))
++	      == ^^{ Base(9), TBase<int>(9), a(static_cast<int>(d)), b(0) });
++// function-try-block: still just the list
++static_assert(member_initializers_of(ctor(^^S, ^^float, 2)) == ^^{ Base(3), TBase<int>(3), a(4), b(5) });
++static_assert(std::string_view(stringize(member_initializers_of(ctor(^^S, ^^void, 0))))
++	      == "Base(0), TBase<int>(0), a(1), b{2}");
++
++// No mem-initializer-list: empty, no exception.
++struct Plain {
++  int v;
++  constexpr Plain() { v = 1; }
++  constexpr Plain(int) try { v = 2; } catch (...) {}
++};
++static_assert(member_initializers_of(ctor(^^Plain, ^^void, 0)).empty());
++static_assert(member_initializers_of(ctor(^^Plain, ^^int, 1)) == ^^{ });
++
++// Pack expansion in the pattern is returned as written.
++struct B1 {}; struct B2 {};
++static_assert(member_initializers_of(ctor(^^Many<B1, B2>, ^^void, 0)) == ^^{ Bs()... });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/misc.C b/gcc/testsuite/g++.dg/token-reflections/misc.C
+new file mode 100755
+index 00000000000..8663cf4c5cb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/misc.C
+@@ -0,0 +1,81 @@
++// project extension X1 — friends, nested and local classes, member templates, a function asking for its own body
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++
++namespace N {
++  struct Outer {
++    int v = 1;
++    friend int befriended(Outer o, int k) { return o.v + k; }
++    struct Inner {
++      int w{4};
++      Inner() : w(5) { ++w; }
++      int get(int d = 6) const { return w + d; }
++    };
++    template <class U> Outer(U u) : v(static_cast<int>(u)) { v -= 1; }
++    template <class U> static U stat(U u = U{7}) { return u; }
++  };
++  int befriended(Outer o, int k = 2 * 3);
++}
++
++static_assert(function_body_of(^^N::befriended) == ^^{ return o.v + k; });
++static_assert(default_argument_of(parm(^^N::befriended, 1)) == ^^{ 2 * 3 });
++static_assert(default_initializer_of(^^N::Outer::Inner::w) == ^^{ {4} });
++static_assert(function_body_of(^^N::Outer::Inner::get) == ^^{ return w + d; });
++static_assert(default_argument_of(parm(^^N::Outer::Inner::get, 0)) == ^^{ 6 });
++static_assert(function_body_of(^^N::Outer::stat<int>) == ^^{ return u; });
++static_assert(default_argument_of(parm(^^N::Outer::stat<int>, 0)) == ^^{ U{7} });
++
++consteval std::meta::info ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(member_initializers_of(ctor(^^N::Outer::Inner)) == ^^{ w(5) });
++static_assert(function_body_of(ctor(^^N::Outer::Inner)) == ^^{ ++w; });
++
++consteval std::meta::info ctor_template(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor_template(m)) return m;
++  throw "no constructor template";
++}
++static_assert(member_initializers_of(ctor_template(^^N::Outer)) == ^^{ v(static_cast<int>(u)) });
++static_assert(function_body_of(ctor_template(^^N::Outer)) == ^^{ v -= 1; });
++
++// A local class and a lambda inside a function.
++consteval bool local() {
++  struct L {
++    int m = 8;
++    int f(int a = 9) { return a + m; }
++  };
++  auto lam = [](int x) { return x * 2; };
++  return function_body_of(^^L::f) == ^^{ return a + m; }
++	 && default_argument_of(parameters_of(^^L::f)[0]) == ^^{ 9 }
++	 && default_initializer_of(^^L::m) == ^^{ 8 }
++	 && function_body_of(^^decltype(lam)::operator()) == ^^{ return x * 2; };
++}
++static_assert(local());
++
++// DECIDED: a function's body is recorded when its closing brace has been
++// parsed; inside the body it is not available yet.
++void self() { static_assert(throws(^^self)); }
++static_assert(!throws(^^self));
++
++// Operators and conversion functions defined out of class.
++struct Ops {
++  int v;
++  int operator()(int a, int b = -1) const;
++  explicit operator bool() const;
++};
++int Ops::operator()(int a, int b) const { return a + b + v; }
++Ops::operator bool() const { return v != 0; }
++static_assert(function_body_of(^^Ops::operator()) == ^^{ return a + b + v; });
++static_assert(default_argument_of(parm(^^Ops::operator(), 1)) == ^^{ -1 });
++static_assert(function_body_of(^^Ops::operator bool) == ^^{ return v != 0; });
+diff --git a/gcc/testsuite/g++.dg/token-reflections/templates.C b/gcc/testsuite/g++.dg/token-reflections/templates.C
+new file mode 100755
+index 00000000000..23669a16b6a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-reflections/templates.C
+@@ -0,0 +1,66 @@
++// project extension X1 — for a template specialization the tokens of the template definition are returned unsubstituted
++// { dg-do compile }
++// { dg-options "-std=c++26 -ftoken-reflections" }
++
++#include <meta>
++
++template <class T>
++T twice(T v = T{1}) { T r = v + v; return r; }
++
++template <class T, int N = 3>
++struct Box {
++  T value = T(N);
++  T other{};
++  Box() : value(N), other() {}
++  T get(T fallback = T()) const { return value ? value : fallback; }
++  T out_of_class(T a = T{2});
++  template <class U> U conv(U u = U(N)) const { return u + value; }
++};
++template <class T, int N>
++T Box<T, N>::out_of_class(T a) { return a + value; }
++
++consteval std::meta::info parm(std::meta::info fn, int i) { return parameters_of(fn)[i]; }
++
++static_assert(function_body_of(^^twice<int>) == ^^{ T r = v + v; return r; });
++static_assert(function_body_of(^^twice<int>) == function_body_of(^^twice<double>));
++static_assert(default_argument_of(parm(^^twice<int>, 0)) == ^^{ T{1} });
++
++static_assert(default_initializer_of(^^Box<int>::value) == ^^{ T(N) });       // not `int(3)'
++static_assert(default_initializer_of(^^Box<long, 5>::other) == ^^{ {} });
++static_assert(function_body_of(^^Box<int>::get) == ^^{ return value ? value : fallback; });
++static_assert(default_argument_of(parm(^^Box<int>::get, 0)) == ^^{ T() });
++static_assert(function_body_of(^^Box<int>::out_of_class) == ^^{ return a + value; });
++static_assert(default_argument_of(parm(^^Box<int>::out_of_class, 0)) == ^^{ T{2} });
++// A member template of a class template.
++static_assert(function_body_of(^^Box<int>::conv<long>) == ^^{ return u + value; });
++static_assert(default_argument_of(parm(^^Box<int>::conv<long>, 0)) == ^^{ U(N) });
++
++// The `T' in the returned tokens is the plain identifier.
++static_assert(token_kind_of(default_argument_of(parm(^^twice<int>, 0))[0])
++	      == std::meta::token_kind::identifier);
++
++consteval std::meta::info default_ctor(std::meta::info cls) {
++  for (auto m : members_of(cls, std::meta::access_context::unchecked()))
++    if (is_constructor(m) && is_user_provided(m)) return m;
++  throw "no constructor";
++}
++static_assert(member_initializers_of(default_ctor(^^Box<int>)) == ^^{ value(N), other() });
++
++// Querying a member does not need its definition to have been instantiated.
++template <class T> struct Lazy { void f() { T::does_not_exist(); } };
++static_assert(function_body_of(^^Lazy<int>::f) == ^^{ T::does_not_exist(); });
++
++// DECIDED: the template itself can be queried too and gives the same tokens.
++static_assert(function_body_of(^^twice) == function_body_of(^^twice<int>));
++
++// Explicit specializations have their own tokens.
++template <> char twice<char>(char v) { return v; }
++static_assert(function_body_of(^^twice<char>) == ^^{ return v; });
++
++// An explicit specialization that is only declared has no body.
++template <> short twice<short>(short v);
++consteval bool throws(std::meta::info r) {
++  try { (void)function_body_of(r); return false; }
++  catch (const std::meta::exception&) { return true; }
++}
++static_assert(throws(^^twice<short>));
+-- 
+2.43.0
+

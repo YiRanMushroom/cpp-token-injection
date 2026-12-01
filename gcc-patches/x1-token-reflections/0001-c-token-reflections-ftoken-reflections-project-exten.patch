@@ -1,0 +1,1629 @@
+From 275b081c3becc27be63085abf2111b5c1b806fe1 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:55:52 -0800
+Subject: [PATCH 1/5] c++: token reflections (-ftoken-reflections), project
+ extension X1
+
+With the flag the main lexer buffer is copied right after lexing; the
+parser records index ranges into that copy for default arguments, default
+member initializers, mem-initializer-lists and function bodies, keyed by
+the declaration.  Four internal metafunctions std::meta::__*_tokens return
+the tokens as a reflection of kind REFLECT_TOKENS or throw
+std::meta::exception.  -ftoken-reflections implies -ftoken-injection and
+defines __cpp_impl_token_reflections.
+---
+ gcc/c-family/c-cppbuiltin.cc |   2 +
+ gcc/c-family/c-opts.cc       |   5 +
+ gcc/c-family/c.opt           |   4 +
+ gcc/cp/cp-tree.h             |   8 +
+ gcc/cp/decl.cc               |   4 +
+ gcc/cp/metafns.gperf         |   8 +
+ gcc/cp/metafns.h             | 655 +++++++++++++++++------------------
+ gcc/cp/parser.cc             | 295 +++++++++++++++-
+ gcc/cp/pt.cc                 |   3 +
+ gcc/cp/reflect.cc            |  69 ++++
+ 10 files changed, 713 insertions(+), 340 deletions(-)
+
+diff --git a/gcc/c-family/c-cppbuiltin.cc b/gcc/c-family/c-cppbuiltin.cc
+index c840b0be219..73351c5954f 100644
+--- a/gcc/c-family/c-cppbuiltin.cc
++++ b/gcc/c-family/c-cppbuiltin.cc
+@@ -1133,6 +1133,8 @@ c_cpp_builtins (cpp_reader *pfile)
+ 	    cpp_warn (pfile, "__cpp_impl_reflection");
+ 	  if (flag_token_injection)
+ 	    cpp_define (pfile, "__cpp_impl_token_injection=202410L");
++	  if (flag_token_reflections)
++	    cpp_define (pfile, "__cpp_impl_token_reflections=202611L");
+ 	  cpp_define (pfile, "__cpp_trivial_union=202603L");
+ 	}
+       if (cxx_dialect > cxx26)
+diff --git a/gcc/c-family/c-opts.cc b/gcc/c-family/c-opts.cc
+index 3ef7f1f6e3e..283bcbd8d10 100644
+--- a/gcc/c-family/c-opts.cc
++++ b/gcc/c-family/c-opts.cc
+@@ -1281,6 +1281,11 @@ c_common_post_options (const char **pfilename)
+   if (flag_immediate_escalation && cxx_dialect < cxx20)
+     flag_immediate_escalation = 0;
+ 
++  /* -ftoken-reflections (project extension X1) is built on token
++     sequences.  */
++  if (flag_token_reflections)
++    flag_token_injection = 1;
++
+   /* -ftoken-injection (P3294) is built on reflection.  */
+   if (flag_token_injection)
+     flag_reflection = 1;
+diff --git a/gcc/c-family/c.opt b/gcc/c-family/c.opt
+index 0eb2c127a31..c8977c01293 100644
+--- a/gcc/c-family/c.opt
++++ b/gcc/c-family/c.opt
+@@ -2377,6 +2377,10 @@ ftoken-injection
+ C++ ObjC++ Var(flag_token_injection) Init(0)
+ Enable experimental P3294 token sequences and token injection.  Implies -freflection.
+ 
++ftoken-reflections
++C++ ObjC++ Var(flag_token_reflections) Init(0)
++Enable experimental token reflections (std::meta::function_body_of and friends).  Implies -ftoken-injection.
++
+ freplace-objc-classes
+ ObjC ObjC++ LTO Var(flag_replace_objc_classes)
+ Used in Fix-and-Continue mode to indicate that object files may be swapped in at runtime.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index b2ab1528874..89589cb9aa2 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -7096,6 +7096,9 @@ struct cp_parameter_declarator {
+   cp_declarator *declarator;
+   /* The default-argument expression, or NULL_TREE, if none.  */
+   tree default_argument;
++  /* With -ftoken-reflections, the tokens of the default argument: a range
++     for note_token_reflection_range.  Both zero if there is none.  */
++  unsigned defarg_tok_first, defarg_tok_last;
+   /* True iff this is a template parameter pack.  */
+   bool template_parameter_pack_p;
+   /* Location within source.  */
+@@ -9616,6 +9619,11 @@ extern tree cxx_eval_token_builtin (const constexpr_ctx *, tree, int, bool *,
+ 				    bool *, tree *);
+ extern bool token_seqs_equal_p (tree, tree);
+ extern tree token_seq_of_value (tree);
++extern void note_token_reflection_range (tree, unsigned, unsigned,
++					 bool = false);
++extern tree token_reflection_of (location_t, tree, int);
++extern void merge_token_reflections (tree, tree);
++extern void copy_token_reflections (tree, tree);
+ /* In reflect.cc.  */
+ extern int meta_operator_from_symbol (location_t, const char *);
+ extern const char *meta_operator_symbol (location_t, unsigned HOST_WIDE_INT);
+diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
+index e5f4cf23d68..0c36e126433 100644
+--- a/gcc/cp/decl.cc
++++ b/gcc/cp/decl.cc
+@@ -2842,6 +2842,9 @@ duplicate_decls (tree newdecl, tree olddecl, bool hiding, bool was_hidden)
+ 	    }
+ 	}
+ 
++      if (DECL_FUNCTION_TEMPLATE_P (newdecl))
++	merge_token_reflections (new_result, old_result);
++
+       /* If the new declaration is a definition, update the file and
+ 	 line information on the declaration, and also make
+ 	 the old declaration the same definition.  */
+@@ -3298,6 +3301,7 @@ duplicate_decls (tree newdecl, tree olddecl, bool hiding, bool was_hidden)
+       for (tree parm = DECL_ARGUMENTS (newdecl); parm;
+ 	   parm = DECL_CHAIN (parm))
+ 	DECL_CONTEXT (parm) = olddecl;
++      merge_token_reflections (newdecl, olddecl);
+ 
+       if (! types_match)
+ 	{
+diff --git a/gcc/cp/metafns.gperf b/gcc/cp/metafns.gperf
+index 7e766c0a318..d92139bb5da 100644
+--- a/gcc/cp/metafns.gperf
++++ b/gcc/cp/metafns.gperf
+@@ -114,6 +114,10 @@ enum metafn_code {
+   METAFN_TEMPLATE_ARGUMENTS_OF,
+   METAFN_PARAMETERS_OF,
+   METAFN_VARIABLE_OF,
++  METAFN_DEFAULT_ARGUMENT_TOKENS,
++  METAFN_DEFAULT_INITIALIZER_TOKENS,
++  METAFN_MEMBER_INITIALIZER_TOKENS,
++  METAFN_FUNCTION_BODY_TOKENS,
+   METAFN_RETURN_TYPE_OF,
+   METAFN_IS_ACCESSIBLE,
+   METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS,
+@@ -562,6 +566,10 @@ template_of, METAFN_TEMPLATE_OF, METAFN_KIND_INFO_INFO,
+ template_arguments_of, METAFN_TEMPLATE_ARGUMENTS_OF, METAFN_KIND_VECTOR_INFO_INFO,
+ parameters_of, METAFN_PARAMETERS_OF, METAFN_KIND_VECTOR_INFO_INFO,
+ variable_of, METAFN_VARIABLE_OF, METAFN_KIND_INFO_INFO,
++__default_argument_tokens, METAFN_DEFAULT_ARGUMENT_TOKENS, METAFN_KIND_INFO_INFO,
++__default_initializer_tokens, METAFN_DEFAULT_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,
++__member_initializer_tokens, METAFN_MEMBER_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,
++__function_body_tokens, METAFN_FUNCTION_BODY_TOKENS, METAFN_KIND_INFO_INFO,
+ return_type_of, METAFN_RETURN_TYPE_OF, METAFN_KIND_INFO_INFO,
+ is_accessible, METAFN_IS_ACCESSIBLE, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,
+ has_inaccessible_nonstatic_data_members, METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,
+diff --git a/gcc/cp/metafns.h b/gcc/cp/metafns.h
+index f62f39f90fd..b44d2c57f2a 100644
+--- a/gcc/cp/metafns.h
++++ b/gcc/cp/metafns.h
+@@ -1,4 +1,4 @@
+-/* C++ code produced by gperf version 3.2.1 */
++/* C++ code produced by gperf version 3.1 */
+ /* Command-line: gperf -o -C -E -k '1,4,5,11,14,$' -D -N find -L C++ --output-file metafns.h metafns.gperf  */
+ 
+ #if !((' ' == 32) && ('!' == 33) && ('"' == 34) && ('#' == 35) \
+@@ -142,6 +142,10 @@ enum metafn_code {
+   METAFN_TEMPLATE_ARGUMENTS_OF,
+   METAFN_PARAMETERS_OF,
+   METAFN_VARIABLE_OF,
++  METAFN_DEFAULT_ARGUMENT_TOKENS,
++  METAFN_DEFAULT_INITIALIZER_TOKENS,
++  METAFN_MEMBER_INITIALIZER_TOKENS,
++  METAFN_FUNCTION_BODY_TOKENS,
+   METAFN_RETURN_TYPE_OF,
+   METAFN_IS_ACCESSIBLE,
+   METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS,
+@@ -485,7 +489,7 @@ enum metafn_kind {
+     = (METAFN_KIND_ARGS_INPUT_RANGE << METAFN_KIND_SHIFT)
+       | METAFN_KIND_RET_U8STRING_VIEW
+ };
+-#line 461 "metafns.gperf"
++#line 465 "metafns.gperf"
+ struct metafn_info
+ {
+   /* A name within "std::meta::" (or "std::meta::access_context::").  */
+@@ -524,7 +528,7 @@ metafn_lookup::hash (const char *str, size_t len)
+       821, 821, 821, 821, 821,   5,  10, 145,  10,  45,
+       190,   5,  55,  35, 154,  20, 253,   0,  60, 110,
+         0, 219,   0,  40,  35,  20,  25, 160,   5, 253,
+-        0, 200,  20, 821, 821, 821, 821, 821, 821, 821,
++        0, 200, 100, 821, 821, 821, 821, 821, 821, 821,
+       821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+       821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+       821, 821, 821, 821, 821, 821, 821, 821, 821, 821,
+@@ -545,21 +549,11 @@ metafn_lookup::hash (const char *str, size_t len)
+     {
+       default:
+         hval += asso_values[static_cast<unsigned char>(str[13])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 13:
+       case 12:
+       case 11:
+         hval += asso_values[static_cast<unsigned char>(str[10])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 10:
+       case 9:
+@@ -568,19 +562,9 @@ metafn_lookup::hash (const char *str, size_t len)
+       case 6:
+       case 5:
+         hval += asso_values[static_cast<unsigned char>(str[4]+1)];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 4:
+         hval += asso_values[static_cast<unsigned char>(str[3])];
+-#if (defined __cplusplus && (__cplusplus >= 201703L || (__cplusplus >= 201103L && defined __clang__ && __clang_major__ + (__clang_minor__ >= 9) > 3))) || (defined __STDC_VERSION__ && __STDC_VERSION__ >= 202000L && ((defined __GNUC__ && __GNUC__ >= 10) || (defined __clang__ && __clang_major__ >= 9)))
+-      [[fallthrough]];
+-#elif (defined __GNUC__ && __GNUC__ >= 7) || (defined __clang__ && __clang_major__ >= 10)
+-      __attribute__ ((__fallthrough__));
+-#endif
+       /*FALLTHROUGH*/
+       case 3:
+       case 2:
+@@ -596,497 +580,498 @@ metafn_lookup::find (const char *str, size_t len)
+ {
+   enum
+     {
+-      TOTAL_KEYWORDS = 237,
++      TOTAL_KEYWORDS = 241,
+       MIN_WORD_LENGTH = 4,
+       MAX_WORD_LENGTH = 40,
+       MIN_HASH_VALUE = 39,
+       MAX_HASH_VALUE = 820
+     };
+ 
+-#if (defined __GNUC__ && __GNUC__ + (__GNUC_MINOR__ >= 6) > 4) || (defined __clang__ && __clang_major__ >= 3)
+-#pragma GCC diagnostic push
+-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+-#endif
+   static const struct metafn_info wordlist[] =
+     {
+-#line 664 "metafns.gperf"
++#line 672 "metafns.gperf"
+       {"rank", METAFN_RANK, METAFN_KIND_SIZE_T_TINFO,},
+-#line 594 "metafns.gperf"
++#line 602 "metafns.gperf"
+       {"is_void_type", METAFN_IS_VOID_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 599 "metafns.gperf"
++#line 607 "metafns.gperf"
+       {"is_pointer_type", METAFN_IS_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 502 "metafns.gperf"
++#line 506 "metafns.gperf"
+       {"is_volatile", METAFN_IS_VOLATILE, METAFN_KIND_BOOL_INFO,},
+-#line 548 "metafns.gperf"
++#line 552 "metafns.gperf"
+       {"is_value", METAFN_IS_VALUE, METAFN_KIND_BOOL_INFO,},
+-#line 555 "metafns.gperf"
++#line 559 "metafns.gperf"
+       {"is_base", METAFN_IS_BASE, METAFN_KIND_BOOL_INFO,},
+-#line 487 "metafns.gperf"
++#line 491 "metafns.gperf"
+       {"is_private", METAFN_IS_PRIVATE, METAFN_KIND_BOOL_INFO,},
+-#line 516 "metafns.gperf"
++#line 520 "metafns.gperf"
+       {"is_variable", METAFN_IS_VARIABLE, METAFN_KIND_BOOL_INFO,},
+-#line 670 "metafns.gperf"
++#line 678 "metafns.gperf"
+       {"is_nothrow_convertible_type", METAFN_IS_NOTHROW_CONVERTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 649 "metafns.gperf"
++#line 657 "metafns.gperf"
+       {"is_nothrow_constructible_type", METAFN_IS_NOTHROW_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 675 "metafns.gperf"
++#line 683 "metafns.gperf"
+       {"is_nothrow_invocable_type", METAFN_IS_NOTHROW_INVOCABLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 654 "metafns.gperf"
++#line 662 "metafns.gperf"
+       {"is_nothrow_copy_assignable_type", METAFN_IS_NOTHROW_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 676 "metafns.gperf"
++#line 684 "metafns.gperf"
+       {"is_nothrow_invocable_r_type", METAFN_IS_NOTHROW_INVOCABLE_R_TYPE, METAFN_KIND_BOOL_TINFO_TINFO_REFLECTION_RANGET,},
+-#line 651 "metafns.gperf"
++#line 659 "metafns.gperf"
+       {"is_nothrow_copy_constructible_type", METAFN_IS_NOTHROW_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 667 "metafns.gperf"
++#line 675 "metafns.gperf"
+       {"is_base_of_type", METAFN_IS_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 655 "metafns.gperf"
++#line 663 "metafns.gperf"
+       {"is_nothrow_move_assignable_type", METAFN_IS_NOTHROW_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 666 "metafns.gperf"
++#line 674 "metafns.gperf"
+       {"is_same_type", METAFN_IS_SAME_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 652 "metafns.gperf"
++#line 660 "metafns.gperf"
+       {"is_nothrow_move_constructible_type", METAFN_IS_NOTHROW_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 540 "metafns.gperf"
++#line 544 "metafns.gperf"
+       {"is_variable_template", METAFN_IS_VARIABLE_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 702 "metafns.gperf"
+-      {"variant_size", METAFN_VARIANT_SIZE, METAFN_KIND_SIZE_T_TINFO,},
+-#line 595 "metafns.gperf"
++#line 603 "metafns.gperf"
+       {"is_null_pointer_type", METAFN_IS_NULL_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 653 "metafns.gperf"
++#line 661 "metafns.gperf"
+       {"is_nothrow_assignable_type", METAFN_IS_NOTHROW_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 517 "metafns.gperf"
+-      {"is_type", METAFN_IS_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 658 "metafns.gperf"
++#line 571 "metafns.gperf"
++      {"__member_initializer_tokens", METAFN_MEMBER_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 666 "metafns.gperf"
+       {"is_nothrow_destructible_type", METAFN_IS_NOTHROW_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 485 "metafns.gperf"
++#line 489 "metafns.gperf"
+       {"is_public", METAFN_IS_PUBLIC, METAFN_KIND_BOOL_INFO,},
+-#line 497 "metafns.gperf"
++#line 501 "metafns.gperf"
+       {"is_noexcept", METAFN_IS_NOEXCEPT, METAFN_KIND_BOOL_INFO,},
+-#line 583 "metafns.gperf"
++#line 591 "metafns.gperf"
+       {"extract", METAFN_EXTRACT, METAFN_KIND_TEMPLATE_PARM_INFO,},
+-#line 703 "metafns.gperf"
++#line 711 "metafns.gperf"
+       {"variant_alternative", METAFN_VARIANT_ALTERNATIVE, METAFN_KIND_INFO_SIZE_T_TINFO,},
+-#line 704 "metafns.gperf"
++#line 712 "metafns.gperf"
+       {"type_order", METAFN_TYPE_ORDER, METAFN_KIND_STRONG_ORDERING_TINFO_TINFO,},
+-#line 621 "metafns.gperf"
++#line 629 "metafns.gperf"
+       {"is_polymorphic_type", METAFN_IS_POLYMORPHIC_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 521 "metafns.gperf"
++#line 525 "metafns.gperf"
+       {"is_function", METAFN_IS_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 518 "metafns.gperf"
++#line 522 "metafns.gperf"
+       {"is_namespace", METAFN_IS_NAMESPACE, METAFN_KIND_BOOL_INFO,},
+-#line 474 "metafns.gperf"
++#line 478 "metafns.gperf"
+       {"symbol_of", METAFN_SYMBOL_OF, METAFN_KIND_STRING_VIEW_OPERATORS,},
+-#line 672 "metafns.gperf"
++#line 680 "metafns.gperf"
+       {"is_pointer_interconvertible_base_of_type", METAFN_IS_POINTER_INTERCONVERTIBLE_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 628 "metafns.gperf"
++#line 636 "metafns.gperf"
+       {"is_bounded_array_type", METAFN_IS_BOUNDED_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 580 "metafns.gperf"
++#line 588 "metafns.gperf"
+       {"size_of", METAFN_SIZE_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 501 "metafns.gperf"
++#line 505 "metafns.gperf"
+       {"is_const", METAFN_IS_CONST, METAFN_KIND_BOOL_INFO,},
+-#line 547 "metafns.gperf"
++#line 551 "metafns.gperf"
+       {"is_concept", METAFN_IS_CONCEPT, METAFN_KIND_BOOL_INFO,},
+-#line 482 "metafns.gperf"
++#line 486 "metafns.gperf"
+       {"type_of", METAFN_TYPE_OF, METAFN_KIND_INFO_INFO,},
+-#line 574 "metafns.gperf"
++#line 582 "metafns.gperf"
+       {"bases_of", METAFN_BASES_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 539 "metafns.gperf"
++#line 543 "metafns.gperf"
+       {"is_function_template", METAFN_IS_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 522 "metafns.gperf"
++#line 526 "metafns.gperf"
+       {"is_conversion_function", METAFN_IS_CONVERSION_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 636 "metafns.gperf"
++#line 644 "metafns.gperf"
+       {"is_copy_assignable_type", METAFN_IS_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 669 "metafns.gperf"
++#line 677 "metafns.gperf"
+       {"is_convertible_type", METAFN_IS_CONVERTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 659 "metafns.gperf"
++#line 667 "metafns.gperf"
+       {"is_implicit_lifetime_type", METAFN_IS_IMPLICIT_LIFETIME_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 519 "metafns.gperf"
+-      {"is_type_alias", METAFN_IS_TYPE_ALIAS, METAFN_KIND_BOOL_INFO,},
+-#line 538 "metafns.gperf"
++#line 542 "metafns.gperf"
+       {"is_template", METAFN_IS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 650 "metafns.gperf"
++#line 658 "metafns.gperf"
+       {"is_nothrow_default_constructible_type", METAFN_IS_NOTHROW_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 584 "metafns.gperf"
++#line 592 "metafns.gperf"
+       {"can_substitute", METAFN_CAN_SUBSTITUTE, METAFN_KIND_BOOL_INFO_REFLECTION_RANGE,},
+-#line 543 "metafns.gperf"
++#line 547 "metafns.gperf"
+       {"is_conversion_function_template", METAFN_IS_CONVERSION_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 531 "metafns.gperf"
++#line 535 "metafns.gperf"
+       {"is_copy_assignment", METAFN_IS_COPY_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+-#line 633 "metafns.gperf"
++#line 641 "metafns.gperf"
+       {"is_copy_constructible_type", METAFN_IS_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 631 "metafns.gperf"
+-      {"is_constructible_type", METAFN_IS_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
++#line 570 "metafns.gperf"
++      {"__default_initializer_tokens", METAFN_DEFAULT_INITIALIZER_TOKENS, METAFN_KIND_INFO_INFO,},
+ #line 639 "metafns.gperf"
++      {"is_constructible_type", METAFN_IS_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
++#line 647 "metafns.gperf"
+       {"is_swappable_type", METAFN_IS_SWAPPABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 537 "metafns.gperf"
++#line 710 "metafns.gperf"
++      {"variant_size", METAFN_VARIANT_SIZE, METAFN_KIND_SIZE_T_TINFO,},
++#line 541 "metafns.gperf"
+       {"is_vararg_function", METAFN_IS_VARARG_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 528 "metafns.gperf"
++#line 532 "metafns.gperf"
+       {"is_copy_constructor", METAFN_IS_COPY_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 700 "metafns.gperf"
++#line 708 "metafns.gperf"
+       {"tuple_size", METAFN_TUPLE_SIZE, METAFN_KIND_SIZE_T_TINFO,},
+-#line 564 "metafns.gperf"
++#line 568 "metafns.gperf"
+       {"variable_of", METAFN_VARIABLE_OF, METAFN_KIND_INFO_INFO,},
+-#line 608 "metafns.gperf"
++#line 521 "metafns.gperf"
++      {"is_type", METAFN_IS_TYPE, METAFN_KIND_BOOL_INFO,},
++#line 616 "metafns.gperf"
+       {"is_reflection_type", METAFN_IS_REFLECTION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 582 "metafns.gperf"
++#line 590 "metafns.gperf"
+       {"bit_size_of", METAFN_BIT_SIZE_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 611 "metafns.gperf"
++#line 619 "metafns.gperf"
+       {"is_fundamental_type", METAFN_IS_FUNDAMENTAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 671 "metafns.gperf"
++#line 679 "metafns.gperf"
+       {"is_layout_compatible_type", METAFN_IS_LAYOUT_COMPATIBLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 707 "metafns.gperf"
++#line 715 "metafns.gperf"
+       {"current", METAFN_ACCESS_CONTEXT_CURRENT, METAFN_KIND_ACCESS_CONTEXT_VOID,},
+-#line 570 "metafns.gperf"
++#line 578 "metafns.gperf"
+       {"current_function", METAFN_CURRENT_FUNCTION, METAFN_KIND_INFO_VOID,},
+-#line 546 "metafns.gperf"
++#line 550 "metafns.gperf"
+       {"is_constructor_template", METAFN_IS_CONSTRUCTOR_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 694 "metafns.gperf"
++#line 702 "metafns.gperf"
+       {"common_type", METAFN_COMMON_TYPE, METAFN_KIND_INFO_REFLECTION_RANGET,},
+-#line 637 "metafns.gperf"
++#line 645 "metafns.gperf"
+       {"is_move_assignable_type", METAFN_IS_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 695 "metafns.gperf"
++#line 703 "metafns.gperf"
+       {"common_reference", METAFN_COMMON_REFERENCE, METAFN_KIND_INFO_REFLECTION_RANGET,},
+-#line 701 "metafns.gperf"
++#line 709 "metafns.gperf"
+       {"tuple_element", METAFN_TUPLE_ELEMENT, METAFN_KIND_INFO_SIZE_T_TINFO,},
+-#line 588 "metafns.gperf"
++#line 596 "metafns.gperf"
+       {"reflect_function", METAFN_REFLECT_FUNCTION, METAFN_KIND_INFO_TEMPLATE_PARM_REF,},
+-#line 510 "metafns.gperf"
++#line 514 "metafns.gperf"
+       {"has_module_linkage", METAFN_HAS_MODULE_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 532 "metafns.gperf"
++#line 536 "metafns.gperf"
+       {"is_move_assignment", METAFN_IS_MOVE_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+-#line 526 "metafns.gperf"
++#line 530 "metafns.gperf"
+       {"is_constructor", METAFN_IS_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 634 "metafns.gperf"
++#line 642 "metafns.gperf"
+       {"is_move_constructible_type", METAFN_IS_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 657 "metafns.gperf"
++#line 523 "metafns.gperf"
++      {"is_type_alias", METAFN_IS_TYPE_ALIAS, METAFN_KIND_BOOL_INFO,},
++#line 665 "metafns.gperf"
+       {"is_nothrow_swappable_type", METAFN_IS_NOTHROW_SWAPPABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 618 "metafns.gperf"
++#line 626 "metafns.gperf"
+       {"is_trivially_copyable_type", METAFN_IS_TRIVIALLY_COPYABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 609 "metafns.gperf"
++#line 617 "metafns.gperf"
+       {"is_reference_type", METAFN_IS_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 656 "metafns.gperf"
++#line 664 "metafns.gperf"
+       {"is_nothrow_swappable_with_type", METAFN_IS_NOTHROW_SWAPPABLE_WITH_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 641 "metafns.gperf"
++#line 649 "metafns.gperf"
+       {"is_trivially_constructible_type", METAFN_IS_TRIVIALLY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 646 "metafns.gperf"
++#line 654 "metafns.gperf"
+       {"is_trivially_copy_assignable_type", METAFN_IS_TRIVIALLY_COPY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 696 "metafns.gperf"
++#line 704 "metafns.gperf"
+       {"underlying_type", METAFN_UNDERLYING_TYPE, METAFN_KIND_INFO_TINFO,},
+-#line 643 "metafns.gperf"
++#line 651 "metafns.gperf"
+       {"is_trivially_copy_constructible_type", METAFN_IS_TRIVIALLY_COPY_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 615 "metafns.gperf"
++#line 623 "metafns.gperf"
+       {"is_member_pointer_type", METAFN_IS_MEMBER_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 585 "metafns.gperf"
++#line 593 "metafns.gperf"
+       {"substitute", METAFN_SUBSTITUTE, METAFN_KIND_INFO_INFO_REFLECTION_RANGE,},
+-#line 563 "metafns.gperf"
++#line 567 "metafns.gperf"
+       {"parameters_of", METAFN_PARAMETERS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 529 "metafns.gperf"
++#line 533 "metafns.gperf"
+       {"is_move_constructor", METAFN_IS_MOVE_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 525 "metafns.gperf"
++#line 529 "metafns.gperf"
+       {"is_special_member_function", METAFN_IS_SPECIAL_MEMBER_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 635 "metafns.gperf"
++#line 643 "metafns.gperf"
+       {"is_assignable_type", METAFN_IS_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 508 "metafns.gperf"
++#line 512 "metafns.gperf"
+       {"has_automatic_storage_duration", METAFN_HAS_AUTOMATIC_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
+-#line 698 "metafns.gperf"
++#line 706 "metafns.gperf"
+       {"unwrap_reference", METAFN_UNWRAP_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 530 "metafns.gperf"
++#line 534 "metafns.gperf"
+       {"is_assignment", METAFN_IS_ASSIGNMENT, METAFN_KIND_BOOL_INFO,},
+-#line 557 "metafns.gperf"
++#line 561 "metafns.gperf"
+       {"has_parent", METAFN_HAS_PARENT, METAFN_KIND_BOOL_INFO,},
+-#line 551 "metafns.gperf"
++#line 555 "metafns.gperf"
+       {"is_class_member", METAFN_IS_CLASS_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 610 "metafns.gperf"
++#line 618 "metafns.gperf"
+       {"is_arithmetic_type", METAFN_IS_ARITHMETIC_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 552 "metafns.gperf"
++#line 556 "metafns.gperf"
+       {"is_namespace_member", METAFN_IS_NAMESPACE_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 573 "metafns.gperf"
++#line 581 "metafns.gperf"
+       {"members_of", METAFN_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 620 "metafns.gperf"
++#line 628 "metafns.gperf"
+       {"is_empty_type", METAFN_IS_EMPTY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 486 "metafns.gperf"
++#line 490 "metafns.gperf"
+       {"is_protected", METAFN_IS_PROTECTED, METAFN_KIND_BOOL_INFO,},
+-#line 617 "metafns.gperf"
++#line 625 "metafns.gperf"
+       {"is_volatile_type", METAFN_IS_VOLATILE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 477 "metafns.gperf"
++#line 481 "metafns.gperf"
+       {"identifier_of", METAFN_IDENTIFIER_OF, METAFN_KIND_STRING_VIEW_INFO,},
+-#line 685 "metafns.gperf"
++#line 693 "metafns.gperf"
+       {"add_rvalue_reference", METAFN_ADD_RVALUE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 561 "metafns.gperf"
++#line 565 "metafns.gperf"
+       {"template_of", METAFN_TEMPLATE_OF, METAFN_KIND_INFO_INFO,},
+-#line 520 "metafns.gperf"
++#line 524 "metafns.gperf"
+       {"is_namespace_alias", METAFN_IS_NAMESPACE_ALIAS, METAFN_KIND_BOOL_INFO,},
+-#line 556 "metafns.gperf"
++#line 560 "metafns.gperf"
+       {"has_default_member_initializer", METAFN_HAS_DEFAULT_MEMBER_INITIALIZER, METAFN_KIND_BOOL_INFO,},
+-#line 665 "metafns.gperf"
++#line 673 "metafns.gperf"
+       {"extent", METAFN_EXTENT, METAFN_KIND_SIZE_T_TINFO_UNSIGNED,},
+-#line 604 "metafns.gperf"
++#line 612 "metafns.gperf"
+       {"is_enum_type", METAFN_IS_ENUM_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 541 "metafns.gperf"
++#line 545 "metafns.gperf"
+       {"is_class_template", METAFN_IS_CLASS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 625 "metafns.gperf"
++#line 633 "metafns.gperf"
+       {"is_structural_type", METAFN_IS_STRUCTURAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 572 "metafns.gperf"
++#line 580 "metafns.gperf"
+       {"current_namespace", METAFN_CURRENT_NAMESPACE, METAFN_KIND_INFO_VOID,},
+-#line 536 "metafns.gperf"
++#line 540 "metafns.gperf"
+       {"has_default_argument", METAFN_HAS_DEFAULT_ARGUMENT, METAFN_KIND_BOOL_INFO,},
+-#line 691 "metafns.gperf"
++#line 699 "metafns.gperf"
+       {"add_pointer", METAFN_ADD_POINTER, METAFN_KIND_INFO_TINFO,},
+-#line 647 "metafns.gperf"
++#line 655 "metafns.gperf"
+       {"is_trivially_move_assignable_type", METAFN_IS_TRIVIALLY_MOVE_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 644 "metafns.gperf"
++#line 652 "metafns.gperf"
+       {"is_trivially_move_constructible_type", METAFN_IS_TRIVIALLY_MOVE_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 613 "metafns.gperf"
++#line 621 "metafns.gperf"
+       {"is_scalar_type", METAFN_IS_SCALAR_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 489 "metafns.gperf"
++#line 493 "metafns.gperf"
+       {"is_pure_virtual", METAFN_IS_PURE_VIRTUAL, METAFN_KIND_BOOL_INFO,},
+-#line 534 "metafns.gperf"
++#line 538 "metafns.gperf"
+       {"is_function_parameter", METAFN_IS_FUNCTION_PARAMETER, METAFN_KIND_BOOL_INFO,},
+-#line 515 "metafns.gperf"
++#line 519 "metafns.gperf"
+       {"is_enumerable_type", METAFN_IS_ENUMERABLE_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 616 "metafns.gperf"
++#line 624 "metafns.gperf"
+       {"is_const_type", METAFN_IS_CONST_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 496 "metafns.gperf"
++#line 500 "metafns.gperf"
+       {"is_explicit", METAFN_IS_EXPLICIT, METAFN_KIND_BOOL_INFO,},
+-#line 558 "metafns.gperf"
++#line 562 "metafns.gperf"
+       {"parent_of", METAFN_PARENT_OF, METAFN_KIND_INFO_INFO,},
+-#line 553 "metafns.gperf"
++#line 557 "metafns.gperf"
+       {"is_nonstatic_data_member", METAFN_IS_NONSTATIC_DATA_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 513 "metafns.gperf"
++#line 517 "metafns.gperf"
+       {"has_linkage", METAFN_HAS_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 514 "metafns.gperf"
++#line 518 "metafns.gperf"
+       {"is_complete_type", METAFN_IS_COMPLETE_TYPE, METAFN_KIND_BOOL_INFO,},
+-#line 550 "metafns.gperf"
++#line 554 "metafns.gperf"
+       {"is_structured_binding", METAFN_IS_STRUCTURED_BINDING, METAFN_KIND_BOOL_INFO,},
+-#line 607 "metafns.gperf"
++#line 615 "metafns.gperf"
+       {"is_function_type", METAFN_IS_FUNCTION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 503 "metafns.gperf"
++#line 507 "metafns.gperf"
+       {"is_mutable_member", METAFN_IS_MUTABLE_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 645 "metafns.gperf"
++#line 653 "metafns.gperf"
+       {"is_trivially_assignable_type", METAFN_IS_TRIVIALLY_ASSIGNABLE_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 632 "metafns.gperf"
++#line 640 "metafns.gperf"
+       {"is_default_constructible_type", METAFN_IS_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 571 "metafns.gperf"
++#line 579 "metafns.gperf"
+       {"current_class", METAFN_CURRENT_CLASS, METAFN_KIND_INFO_VOID,},
+-#line 578 "metafns.gperf"
++#line 586 "metafns.gperf"
+       {"enumerators_of", METAFN_ENUMERATORS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 499 "metafns.gperf"
++#line 503 "metafns.gperf"
+       {"is_enumerator", METAFN_IS_ENUMERATOR, METAFN_KIND_BOOL_INFO,},
+-#line 549 "metafns.gperf"
++#line 553 "metafns.gperf"
+       {"is_object", METAFN_IS_OBJECT, METAFN_KIND_BOOL_INFO,},
+-#line 480 "metafns.gperf"
++#line 484 "metafns.gperf"
+       {"u8display_string_of", METAFN_U8DISPLAY_STRING_OF, METAFN_KIND_U8STRING_VIEW_INFO,},
+-#line 603 "metafns.gperf"
++#line 611 "metafns.gperf"
+       {"is_member_function_pointer_type", METAFN_IS_MEMBER_FUNCTION_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 535 "metafns.gperf"
++#line 539 "metafns.gperf"
+       {"is_explicit_object_parameter", METAFN_IS_EXPLICIT_OBJECT_PARAMETER, METAFN_KIND_BOOL_INFO,},
+-#line 527 "metafns.gperf"
++#line 531 "metafns.gperf"
+       {"is_default_constructor", METAFN_IS_DEFAULT_CONSTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 687 "metafns.gperf"
++#line 695 "metafns.gperf"
+       {"make_unsigned", METAFN_MAKE_UNSIGNED, METAFN_KIND_INFO_TINFO,},
+-#line 668 "metafns.gperf"
++#line 676 "metafns.gperf"
+       {"is_virtual_base_of_type", METAFN_IS_VIRTUAL_BASE_OF_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 612 "metafns.gperf"
++#line 620 "metafns.gperf"
+       {"is_object_type", METAFN_IS_OBJECT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 586 "metafns.gperf"
++#line 594 "metafns.gperf"
+       {"reflect_constant", METAFN_REFLECT_CONSTANT, METAFN_KIND_INFO_TEMPLATE_PARM,},
+-#line 533 "metafns.gperf"
++#line 537 "metafns.gperf"
+       {"is_destructor", METAFN_IS_DESTRUCTOR, METAFN_KIND_BOOL_INFO,},
+-#line 626 "metafns.gperf"
++#line 634 "metafns.gperf"
+       {"is_signed_type", METAFN_IS_SIGNED_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 663 "metafns.gperf"
++#line 671 "metafns.gperf"
+       {"reference_converts_from_temporary", METAFN_REFERENCE_CONVERTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 565 "metafns.gperf"
++#line 573 "metafns.gperf"
+       {"return_type_of", METAFN_RETURN_TYPE_OF, METAFN_KIND_INFO_INFO,},
+-#line 684 "metafns.gperf"
++#line 692 "metafns.gperf"
+       {"add_lvalue_reference", METAFN_ADD_LVALUE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 484 "metafns.gperf"
+-      {"constant_of", METAFN_CONSTANT_OF, METAFN_KIND_INFO_INFO,},
+ #line 488 "metafns.gperf"
++      {"constant_of", METAFN_CONSTANT_OF, METAFN_KIND_INFO_INFO,},
++#line 492 "metafns.gperf"
+       {"is_virtual", METAFN_IS_VIRTUAL, METAFN_KIND_BOOL_INFO,},
+-#line 648 "metafns.gperf"
++#line 656 "metafns.gperf"
+       {"is_trivially_destructible_type", METAFN_IS_TRIVIALLY_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 682 "metafns.gperf"
++#line 690 "metafns.gperf"
+       {"add_cv", METAFN_ADD_CV, METAFN_KIND_INFO_TINFO,},
+-#line 589 "metafns.gperf"
++#line 597 "metafns.gperf"
+       {"reflect_constant_string", METAFN_REFLECT_CONSTANT_STRING, METAFN_KIND_INFO_INPUT_RANGE,},
+-#line 562 "metafns.gperf"
++#line 566 "metafns.gperf"
+       {"template_arguments_of", METAFN_TEMPLATE_ARGUMENTS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 577 "metafns.gperf"
++#line 585 "metafns.gperf"
+       {"subobjects_of", METAFN_SUBOBJECTS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 579 "metafns.gperf"
++#line 587 "metafns.gperf"
+       {"offset_of", METAFN_OFFSET_OF, METAFN_KIND_MEMBER_OFFSET_INFO,},
+-#line 642 "metafns.gperf"
++#line 650 "metafns.gperf"
+       {"is_trivially_default_constructible_type", METAFN_IS_TRIVIALLY_DEFAULT_CONSTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 662 "metafns.gperf"
++#line 670 "metafns.gperf"
+       {"reference_constructs_from_temporary", METAFN_REFERENCE_CONSTRUCTS_FROM_TEMPORARY, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 542 "metafns.gperf"
++#line 546 "metafns.gperf"
+       {"is_alias_template", METAFN_IS_ALIAS_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 673 "metafns.gperf"
++#line 681 "metafns.gperf"
+       {"is_invocable_type", METAFN_IS_INVOCABLE_TYPE, METAFN_KIND_BOOL_TINFO_REFLECTION_RANGET,},
+-#line 630 "metafns.gperf"
++#line 638 "metafns.gperf"
+       {"is_scoped_enum_type", METAFN_IS_SCOPED_ENUM_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 554 "metafns.gperf"
++#line 558 "metafns.gperf"
+       {"is_static_member", METAFN_IS_STATIC_MEMBER, METAFN_KIND_BOOL_INFO,},
+-#line 680 "metafns.gperf"
++#line 688 "metafns.gperf"
+       {"add_const", METAFN_ADD_CONST, METAFN_KIND_INFO_TINFO,},
+-#line 640 "metafns.gperf"
++#line 648 "metafns.gperf"
+       {"is_destructible_type", METAFN_IS_DESTRUCTIBLE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 545 "metafns.gperf"
++#line 549 "metafns.gperf"
+       {"is_literal_operator_template", METAFN_IS_LITERAL_OPERATOR_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 601 "metafns.gperf"
++#line 609 "metafns.gperf"
+       {"is_rvalue_reference_type", METAFN_IS_RVALUE_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 674 "metafns.gperf"
++#line 682 "metafns.gperf"
+       {"is_invocable_r_type", METAFN_IS_INVOCABLE_R_TYPE, METAFN_KIND_BOOL_TINFO_TINFO_REFLECTION_RANGET,},
+-#line 638 "metafns.gperf"
++#line 646 "metafns.gperf"
+       {"is_swappable_with_type", METAFN_IS_SWAPPABLE_WITH_TYPE, METAFN_KIND_BOOL_TINFO_TINFO,},
+-#line 566 "metafns.gperf"
++#line 574 "metafns.gperf"
+       {"is_accessible", METAFN_IS_ACCESSIBLE, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 473 "metafns.gperf"
++#line 477 "metafns.gperf"
+       {"operator_of", METAFN_OPERATOR_OF, METAFN_KIND_OPERATORS_INFO,},
+-#line 624 "metafns.gperf"
++#line 632 "metafns.gperf"
+       {"is_aggregate_type", METAFN_IS_AGGREGATE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 606 "metafns.gperf"
++#line 614 "metafns.gperf"
+       {"is_class_type", METAFN_IS_CLASS_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 491 "metafns.gperf"
++#line 569 "metafns.gperf"
++      {"__default_argument_tokens", METAFN_DEFAULT_ARGUMENT_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 495 "metafns.gperf"
+       {"is_final", METAFN_IS_FINAL, METAFN_KIND_BOOL_INFO,},
+-#line 524 "metafns.gperf"
++#line 528 "metafns.gperf"
+       {"is_literal_operator", METAFN_IS_LITERAL_OPERATOR, METAFN_KIND_BOOL_INFO,},
+-#line 600 "metafns.gperf"
++#line 608 "metafns.gperf"
+       {"is_lvalue_reference_type", METAFN_IS_LVALUE_REFERENCE_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 598 "metafns.gperf"
++#line 606 "metafns.gperf"
+       {"is_array_type", METAFN_IS_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 500 "metafns.gperf"
++#line 504 "metafns.gperf"
+       {"is_annotation", METAFN_IS_ANNOTATION, METAFN_KIND_BOOL_INFO,},
+-#line 592 "metafns.gperf"
++#line 600 "metafns.gperf"
+       {"is_data_member_spec", METAFN_IS_DATA_MEMBER_SPEC, METAFN_KIND_BOOL_INFO,},
+-#line 506 "metafns.gperf"
++#line 510 "metafns.gperf"
+       {"has_static_storage_duration", METAFN_HAS_STATIC_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
+-#line 591 "metafns.gperf"
++#line 599 "metafns.gperf"
+       {"data_member_spec", METAFN_DATA_MEMBER_SPEC, METAFN_KIND_INFO_TINFO_DATA_MEMBER_OPTIONS,},
+-#line 479 "metafns.gperf"
++#line 483 "metafns.gperf"
+       {"display_string_of", METAFN_DISPLAY_STRING_OF, METAFN_KIND_STRING_VIEW_INFO,},
+-#line 602 "metafns.gperf"
++#line 610 "metafns.gperf"
+       {"is_member_object_pointer_type", METAFN_IS_MEMBER_OBJECT_POINTER_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 511 "metafns.gperf"
++#line 515 "metafns.gperf"
+       {"has_external_linkage", METAFN_HAS_EXTERNAL_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 622 "metafns.gperf"
++#line 630 "metafns.gperf"
+       {"is_abstract_type", METAFN_IS_ABSTRACT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 492 "metafns.gperf"
++#line 496 "metafns.gperf"
+       {"is_deleted", METAFN_IS_DELETED, METAFN_KIND_BOOL_INFO,},
+-#line 597 "metafns.gperf"
++#line 605 "metafns.gperf"
+       {"is_floating_point_type", METAFN_IS_FLOATING_POINT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 587 "metafns.gperf"
++#line 595 "metafns.gperf"
+       {"reflect_object", METAFN_REFLECT_OBJECT, METAFN_KIND_INFO_TEMPLATE_PARM_REF,},
+-#line 699 "metafns.gperf"
++#line 707 "metafns.gperf"
+       {"unwrap_ref_decay", METAFN_UNWRAP_REF_DECAY, METAFN_KIND_INFO_TINFO,},
+-#line 493 "metafns.gperf"
++#line 497 "metafns.gperf"
+       {"is_defaulted", METAFN_IS_DEFAULTED, METAFN_KIND_BOOL_INFO,},
+-#line 661 "metafns.gperf"
++#line 669 "metafns.gperf"
+       {"has_unique_object_representations", METAFN_HAS_UNIQUE_OBJECT_REPRESENTATIONS, METAFN_KIND_BOOL_TINFO,},
+-#line 614 "metafns.gperf"
++#line 622 "metafns.gperf"
+       {"is_compound_type", METAFN_IS_COMPOUND_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 483 "metafns.gperf"
++#line 487 "metafns.gperf"
+       {"object_of", METAFN_OBJECT_OF, METAFN_KIND_INFO_INFO,},
+-#line 681 "metafns.gperf"
++#line 689 "metafns.gperf"
+       {"add_volatile", METAFN_ADD_VOLATILE, METAFN_KIND_INFO_TINFO,},
+-#line 475 "metafns.gperf"
++#line 479 "metafns.gperf"
+       {"u8symbol_of", METAFN_U8SYMBOL_OF, METAFN_KIND_U8STRING_VIEW_OPERATORS,},
+-#line 568 "metafns.gperf"
++#line 576 "metafns.gperf"
+       {"has_inaccessible_bases", METAFN_HAS_INACCESSIBLE_BASES, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 569 "metafns.gperf"
++#line 577 "metafns.gperf"
+       {"has_inaccessible_subobjects", METAFN_HAS_INACCESSIBLE_SUBOBJECTS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 495 "metafns.gperf"
++#line 499 "metafns.gperf"
+       {"is_user_declared", METAFN_IS_USER_DECLARED, METAFN_KIND_BOOL_INFO,},
+-#line 523 "metafns.gperf"
++#line 527 "metafns.gperf"
+       {"is_operator_function", METAFN_IS_OPERATOR_FUNCTION, METAFN_KIND_BOOL_INFO,},
+-#line 697 "metafns.gperf"
++#line 705 "metafns.gperf"
+       {"invoke_result", METAFN_INVOKE_RESULT, METAFN_KIND_INFO_TINFO_REFLECTION_RANGET,},
+-#line 708 "metafns.gperf"
++#line 716 "metafns.gperf"
+       {"_S_exception_cvt_to_utf8", METAFN_EXCEPTION__S_EXCEPTION_CVT_TO_UTF8, METAFN_KIND_U8STRING_VIEW_INPUT_RANGE,},
+-#line 709 "metafns.gperf"
++#line 717 "metafns.gperf"
+       {"_S_exception_cvt_from_utf8", METAFN_EXCEPTION__S_EXCEPTION_CVT_FROM_UTF8, METAFN_KIND_STRING_VIEW_INPUT_RANGE,},
+-#line 567 "metafns.gperf"
++#line 575 "metafns.gperf"
+       {"has_inaccessible_nonstatic_data_members", METAFN_HAS_INACCESSIBLE_NONSTATIC_DATA_MEMBERS, METAFN_KIND_BOOL_INFO_ACCESS_CONTEXT,},
+-#line 544 "metafns.gperf"
++#line 548 "metafns.gperf"
+       {"is_operator_function_template", METAFN_IS_OPERATOR_FUNCTION_TEMPLATE, METAFN_KIND_BOOL_INFO,},
+-#line 490 "metafns.gperf"
++#line 494 "metafns.gperf"
+       {"is_override", METAFN_IS_OVERRIDE, METAFN_KIND_BOOL_INFO,},
+-#line 686 "metafns.gperf"
++#line 694 "metafns.gperf"
+       {"make_signed", METAFN_MAKE_SIGNED, METAFN_KIND_INFO_TINFO,},
+-#line 590 "metafns.gperf"
++#line 598 "metafns.gperf"
+       {"reflect_constant_array", METAFN_REFLECT_CONSTANT_ARRAY, METAFN_KIND_INFO_INPUT_RANGE,},
+-#line 679 "metafns.gperf"
++#line 687 "metafns.gperf"
+       {"remove_cv", METAFN_REMOVE_CV, METAFN_KIND_INFO_TINFO,},
+-#line 575 "metafns.gperf"
++#line 583 "metafns.gperf"
+       {"static_data_members_of", METAFN_STATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 559 "metafns.gperf"
++#line 563 "metafns.gperf"
+       {"dealias", METAFN_DEALIAS, METAFN_KIND_INFO_INFO,},
+-#line 560 "metafns.gperf"
++#line 564 "metafns.gperf"
+       {"has_template_arguments", METAFN_HAS_TEMPLATE_ARGUMENTS, METAFN_KIND_BOOL_INFO,},
+-#line 683 "metafns.gperf"
++#line 691 "metafns.gperf"
+       {"remove_reference", METAFN_REMOVE_REFERENCE, METAFN_KIND_INFO_TINFO,},
+-#line 660 "metafns.gperf"
++#line 668 "metafns.gperf"
+       {"has_virtual_destructor", METAFN_HAS_VIRTUAL_DESTRUCTOR, METAFN_KIND_BOOL_TINFO,},
+-#line 596 "metafns.gperf"
++#line 604 "metafns.gperf"
+       {"is_integral_type", METAFN_IS_INTEGRAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 512 "metafns.gperf"
++#line 516 "metafns.gperf"
+       {"has_c_language_linkage", METAFN_HAS_C_LANGUAGE_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 498 "metafns.gperf"
++#line 502 "metafns.gperf"
+       {"is_bit_field", METAFN_IS_BIT_FIELD, METAFN_KIND_BOOL_INFO,},
+-#line 623 "metafns.gperf"
++#line 631 "metafns.gperf"
+       {"is_final_type", METAFN_IS_FINAL_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 688 "metafns.gperf"
++#line 696 "metafns.gperf"
+       {"remove_extent", METAFN_REMOVE_EXTENT, METAFN_KIND_INFO_TINFO,},
+-#line 476 "metafns.gperf"
++#line 480 "metafns.gperf"
+       {"has_identifier", METAFN_HAS_IDENTIFIER, METAFN_KIND_BOOL_INFO,},
+-#line 693 "metafns.gperf"
+-      {"decay", METAFN_DECAY, METAFN_KIND_INFO_TINFO,},
+-#line 619 "metafns.gperf"
++#line 627 "metafns.gperf"
+       {"is_standard_layout_type", METAFN_IS_STANDARD_LAYOUT_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 677 "metafns.gperf"
++#line 685 "metafns.gperf"
+       {"remove_const", METAFN_REMOVE_CONST, METAFN_KIND_INFO_TINFO,},
+-#line 505 "metafns.gperf"
++#line 509 "metafns.gperf"
+       {"is_rvalue_reference_qualified", METAFN_IS_RVALUE_REFERENCE_QUALIFIED, METAFN_KIND_BOOL_INFO,},
+-#line 507 "metafns.gperf"
++#line 511 "metafns.gperf"
+       {"has_thread_storage_duration", METAFN_HAS_THREAD_STORAGE_DURATION, METAFN_KIND_BOOL_INFO,},
+-#line 689 "metafns.gperf"
++#line 697 "metafns.gperf"
+       {"remove_all_extents", METAFN_REMOVE_ALL_EXTENTS, METAFN_KIND_INFO_TINFO,},
+-#line 629 "metafns.gperf"
++#line 637 "metafns.gperf"
+       {"is_unbounded_array_type", METAFN_IS_UNBOUNDED_ARRAY_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 692 "metafns.gperf"
++#line 700 "metafns.gperf"
+       {"remove_cvref", METAFN_REMOVE_CVREF, METAFN_KIND_INFO_TINFO,},
+-#line 690 "metafns.gperf"
++#line 698 "metafns.gperf"
+       {"remove_pointer", METAFN_REMOVE_POINTER, METAFN_KIND_INFO_TINFO,},
+-#line 504 "metafns.gperf"
++#line 508 "metafns.gperf"
+       {"is_lvalue_reference_qualified", METAFN_IS_LVALUE_REFERENCE_QUALIFIED, METAFN_KIND_BOOL_INFO,},
+-#line 576 "metafns.gperf"
++#line 584 "metafns.gperf"
+       {"nonstatic_data_members_of", METAFN_NONSTATIC_DATA_MEMBERS_OF, METAFN_KIND_VECTOR_INFO_INFO_ACCESS_CONTEXT,},
+-#line 605 "metafns.gperf"
++#line 613 "metafns.gperf"
+       {"is_union_type", METAFN_IS_UNION_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 706 "metafns.gperf"
++#line 572 "metafns.gperf"
++      {"__function_body_tokens", METAFN_FUNCTION_BODY_TOKENS, METAFN_KIND_INFO_INFO,},
++#line 714 "metafns.gperf"
+       {"annotations_of_with_type", METAFN_ANNOTATIONS_OF_WITH_TYPE, METAFN_KIND_VECTOR_INFO_INFO_INFO,},
+-#line 593 "metafns.gperf"
++#line 601 "metafns.gperf"
+       {"define_aggregate", METAFN_DEFINE_AGGREGATE, METAFN_KIND_INFO_INFO_REFLECTION_RANGE,},
+-#line 509 "metafns.gperf"
++#line 701 "metafns.gperf"
++      {"decay", METAFN_DECAY, METAFN_KIND_INFO_TINFO,},
++#line 513 "metafns.gperf"
+       {"has_internal_linkage", METAFN_HAS_INTERNAL_LINKAGE, METAFN_KIND_BOOL_INFO,},
+-#line 705 "metafns.gperf"
++#line 713 "metafns.gperf"
+       {"annotations_of", METAFN_ANNOTATIONS_OF, METAFN_KIND_VECTOR_INFO_INFO,},
+-#line 481 "metafns.gperf"
++#line 485 "metafns.gperf"
+       {"source_location_of", METAFN_SOURCE_LOCATION_OF, METAFN_KIND_SOURCE_LOCATION_INFO,},
+-#line 581 "metafns.gperf"
++#line 589 "metafns.gperf"
+       {"alignment_of", METAFN_ALIGNMENT_OF, METAFN_KIND_SIZE_T_INFO,},
+-#line 478 "metafns.gperf"
++#line 482 "metafns.gperf"
+       {"u8identifier_of", METAFN_U8IDENTIFIER_OF, METAFN_KIND_U8STRING_VIEW_INFO,},
+-#line 678 "metafns.gperf"
++#line 686 "metafns.gperf"
+       {"remove_volatile", METAFN_REMOVE_VOLATILE, METAFN_KIND_INFO_TINFO,},
+-#line 627 "metafns.gperf"
++#line 635 "metafns.gperf"
+       {"is_unsigned_type", METAFN_IS_UNSIGNED_TYPE, METAFN_KIND_BOOL_TINFO,},
+-#line 494 "metafns.gperf"
++#line 498 "metafns.gperf"
+       {"is_user_provided", METAFN_IS_USER_PROVIDED, METAFN_KIND_BOOL_INFO,}
+     };
+-#if (defined __GNUC__ && __GNUC__ + (__GNUC_MINOR__ >= 6) > 4) || (defined __clang__ && __clang_major__ >= 3)
+-#pragma GCC diagnostic pop
+-#endif
+ 
+   static const short lookup[] =
+     {
+@@ -1097,73 +1082,73 @@ metafn_lookup::find (const char *str, size_t len)
+        -1,  -1,   1,  -1,  -1,   2,   3,  -1,   4,  -1,
+        -1,  -1,   5,  -1,  -1,   6,   7,   8,  -1,   9,
+        10,  11,  12,  -1,  13,  14,  15,  16,  -1,  17,
+-       18,  -1,  19,  -1,  -1,  20,  21,  22,  23,  24,
+-       -1,  25,  26,  -1,  27,  28,  -1,  -1,  -1,  29,
+-       -1,  30,  31,  -1,  32,  33,  34,  35,  36,  -1,
+-       37,  -1,  38,  39,  -1,  -1,  -1,  -1,  -1,  -1,
+-       40,  -1,  41,  42,  43,  44,  -1,  -1,  45,  -1,
+-       -1,  46,  47,  -1,  48,  -1,  49,  -1,  50,  -1,
+-       -1,  51,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  52,  53,  -1,  -1,
+-       -1,  -1,  -1,  54,  55,  56,  57,  -1,  58,  -1,
+-       -1,  59,  -1,  -1,  60,  61,  -1,  62,  -1,  -1,
+-       -1,  63,  -1,  64,  -1,  -1,  65,  -1,  66,  -1,
+-       -1,  67,  -1,  68,  -1,  -1,  69,  70,  -1,  -1,
+-       -1,  -1,  -1,  71,  72,  -1,  73,  -1,  -1,  -1,
+-       74,  75,  76,  -1,  -1,  77,  78,  -1,  79,  -1,
+-       80,  81,  82,  -1,  -1,  83,  -1,  -1,  84,  85,
+-       -1,  86,  -1,  -1,  -1,  -1,  -1,  -1,  87,  88,
+-       -1,  89,  -1,  90,  91,  92,  -1,  -1,  93,  94,
+-       95,  -1,  -1,  96,  -1,  -1,  -1,  97,  -1,  -1,
+-       -1,  98,  -1,  99,  -1, 100, 101,  -1, 102, 103,
+-      104, 105, 106, 107,  -1,  -1,  -1, 108,  -1, 109,
+-       -1, 110,  -1, 111,  -1,  -1, 112,  -1,  -1, 113,
+-      114, 115, 116, 117,  -1,  -1, 118,  -1, 119, 120,
+-      121, 122,  -1,  -1,  -1,  -1, 123,  -1,  -1,  -1,
+-       -1, 124, 125, 126, 127,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1, 128, 129,  -1,  -1, 130, 131, 132,
+-       -1, 133,  -1, 134,  -1,  -1,  -1, 135, 136,  -1,
+-       -1, 137,  -1, 138,  -1,  -1, 139,  -1, 140,  -1,
+-       -1,  -1, 141, 142, 143, 144, 145,  -1, 146,  -1,
+-      147, 148,  -1, 149,  -1,  -1, 150, 151, 152, 153,
+-      154,  -1, 155,  -1,  -1,  -1, 156,  -1,  -1, 157,
+-       -1, 158,  -1,  -1, 159, 160, 161, 162, 163,  -1,
+-      164,  -1,  -1, 165,  -1, 166,  -1,  -1,  -1,  -1,
+-       -1, 167,  -1, 168,  -1,  -1, 169, 170,  -1,  -1,
+-       -1,  -1, 171, 172,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1, 173,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 174,
+-       -1,  -1,  -1,  -1,  -1, 175,  -1,  -1,  -1,  -1,
+-       -1, 176, 177, 178, 179,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1, 180,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1, 181, 182, 183,  -1,  -1,
+-       -1, 184, 185,  -1,  -1, 186, 187,  -1, 188,  -1,
+-      189, 190,  -1,  -1, 191,  -1,  -1,  -1,  -1, 192,
+-       -1, 193,  -1,  -1, 194,  -1,  -1, 195, 196,  -1,
+-      197, 198,  -1,  -1,  -1,  -1,  -1,  -1, 199,  -1,
+-       -1,  -1,  -1, 200,  -1,  -1, 201, 202,  -1,  -1,
+-       -1, 203,  -1,  -1,  -1, 204,  -1,  -1,  -1,  -1,
+-      205, 206,  -1, 207, 208,  -1,  -1,  -1,  -1,  -1,
+-      209, 210,  -1,  -1,  -1, 211, 212,  -1,  -1,  -1,
+-      213, 214,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      215,  -1,  -1, 216, 217,  -1,  -1, 218,  -1,  -1,
+-      219,  -1,  -1,  -1,  -1, 220,  -1, 221,  -1, 222,
++       18,  -1,  -1,  -1,  -1,  19,  20,  21,  22,  23,
++       -1,  24,  25,  -1,  26,  27,  -1,  -1,  -1,  28,
++       -1,  29,  30,  -1,  31,  32,  33,  34,  35,  -1,
++       36,  -1,  37,  38,  -1,  -1,  -1,  -1,  -1,  -1,
++       39,  -1,  40,  41,  42,  43,  -1,  -1,  -1,  -1,
++       -1,  44,  45,  -1,  46,  -1,  47,  -1,  48,  -1,
++       -1,  49,  -1,  -1,  -1,  -1,  -1,  -1,  50,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  51,  52,  -1,  -1,
++       -1,  -1,  53,  54,  55,  56,  57,  58,  59,  -1,
++       -1,  60,  -1,  -1,  61,  62,  -1,  63,  -1,  -1,
++       -1,  64,  -1,  65,  -1,  -1,  66,  -1,  67,  -1,
++       -1,  68,  -1,  69,  -1,  -1,  70,  71,  -1,  -1,
++       -1,  -1,  -1,  72,  73,  -1,  74,  -1,  75,  -1,
++       76,  77,  78,  -1,  -1,  79,  80,  -1,  81,  -1,
++       82,  83,  84,  -1,  -1,  85,  -1,  -1,  86,  87,
++       -1,  88,  -1,  -1,  -1,  -1,  -1,  -1,  89,  90,
++       -1,  91,  -1,  92,  93,  94,  -1,  -1,  95,  96,
++       97,  -1,  -1,  98,  -1,  -1,  -1,  99,  -1,  -1,
++       -1, 100,  -1, 101,  -1, 102, 103,  -1, 104, 105,
++      106, 107, 108, 109,  -1,  -1,  -1, 110,  -1, 111,
++       -1, 112,  -1, 113,  -1,  -1, 114,  -1,  -1, 115,
++      116, 117, 118, 119,  -1,  -1, 120,  -1, 121, 122,
++      123, 124,  -1,  -1,  -1,  -1, 125,  -1,  -1,  -1,
++       -1, 126, 127, 128, 129,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1, 130, 131,  -1,  -1, 132, 133, 134,
++       -1, 135,  -1, 136,  -1,  -1,  -1, 137, 138,  -1,
++       -1, 139,  -1, 140,  -1,  -1, 141,  -1, 142,  -1,
++       -1,  -1, 143, 144, 145, 146, 147,  -1, 148,  -1,
++      149, 150,  -1, 151,  -1,  -1, 152, 153, 154, 155,
++      156,  -1, 157,  -1,  -1,  -1, 158,  -1,  -1, 159,
++       -1, 160,  -1,  -1, 161, 162, 163, 164, 165,  -1,
++      166,  -1,  -1, 167,  -1, 168,  -1,  -1,  -1,  -1,
++       -1, 169,  -1, 170,  -1, 171, 172, 173,  -1,  -1,
++       -1,  -1, 174, 175,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1, 176,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 177,
++       -1,  -1,  -1,  -1,  -1, 178,  -1,  -1,  -1,  -1,
++       -1, 179, 180, 181, 182,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1, 183,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1, 184, 185, 186,  -1,  -1,
++       -1, 187, 188,  -1,  -1, 189, 190,  -1, 191,  -1,
++      192, 193,  -1,  -1, 194,  -1,  -1,  -1,  -1, 195,
++       -1, 196,  -1,  -1, 197,  -1,  -1, 198, 199,  -1,
++      200, 201,  -1,  -1,  -1,  -1,  -1,  -1, 202,  -1,
++       -1,  -1,  -1, 203,  -1,  -1, 204, 205,  -1,  -1,
++       -1, 206,  -1,  -1,  -1, 207,  -1,  -1,  -1,  -1,
++      208, 209,  -1, 210, 211,  -1,  -1,  -1,  -1,  -1,
++      212, 213,  -1,  -1,  -1, 214, 215,  -1,  -1,  -1,
++      216, 217,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1, 218, 219,  -1,  -1, 220,  -1,  -1,
++      221,  -1,  -1,  -1,  -1, 222,  -1, 223,  -1, 224,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1, 223, 224,  -1,  -1, 225,  -1,  -1,  -1,  -1,
++       -1, 225, 226,  -1,  -1, 227,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1, 226,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 227,  -1,
+-      228,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 229,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1, 228,  -1,  -1,
++       -1, 229,  -1,  -1,  -1,  -1,  -1,  -1, 230,  -1,
++      231,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++      232,  -1, 233,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 230,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 234,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 231,  -1,  -1, 232,  -1,  -1,  -1,  -1,
+-       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 233,
++       -1,  -1, 235,  -1,  -1, 236,  -1,  -1,  -1,  -1,
++       -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1, 237,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-       -1,  -1, 234,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++       -1,  -1, 238,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+@@ -1171,8 +1156,8 @@ metafn_lookup::find (const char *str, size_t len)
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+        -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      235,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
+-      236
++      239,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,
++      240
+     };
+ 
+   if (len <= MAX_WORD_LENGTH && len >= MIN_WORD_LENGTH)
+@@ -1192,5 +1177,5 @@ metafn_lookup::find (const char *str, size_t len)
+             }
+         }
+     }
+-  return static_cast<struct metafn_info *> (0);
++  return 0;
+ }
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index b9836d79add..a428bebb8e0 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -760,6 +760,61 @@ cp_lexer_handle_early_pragma (cp_lexer *lexer)
+ static cp_parser *cp_parser_new (cp_lexer *);
+ static GTY (()) cp_parser *the_parser;
+ 
++/* Token reflections (project extension X1, -ftoken-reflections).
++
++   The parser rewrites the tokens of the main lexer in place and frees
++   them at the end of the translation unit, so with the flag a copy of the
++   whole buffer is taken right after lexing.  A default argument, default
++   member initializer, mem-initializer-list or function body is then only
++   a pair of indices into that copy, recorded when the parser has gone
++   over it.  */
++
++/* The copy of the main lexer's buffer.  */
++static GTY (()) vec<cp_token, va_gc> *token_refl_pristine;
++
++/* The bounds of the main lexer's buffer, for turning a token pointer
++   into an index.  Only compared, never dereferenced.  */
++static cp_token *token_refl_first, *token_refl_last;
++
++/* PARM_DECL, FIELD_DECL or FUNCTION_DECL -> TREE_LIST (first, last), the
++   range of the default argument, default member initializer or function
++   body.  */
++static GTY (()) hash_map<tree, tree> *token_refl_ranges;
++
++/* Constructor -> range of its mem-initializer-list.  */
++static GTY (()) hash_map<tree, tree> *token_refl_minit_ranges;
++
++/* Record that the tokens [FIRST, LAST) of the pristine copy belong to
++   DECL.  */
++
++void
++note_token_reflection_range (tree decl, unsigned first, unsigned last,
++			     bool minit)
++{
++  hash_map<tree, tree> *&map
++    = minit ? token_refl_minit_ranges : token_refl_ranges;
++  if (!map)
++    map = hash_map<tree, tree>::create_ggc (64);
++  map->put (decl, build_tree_list (size_int (first), size_int (last)));
++}
++
++/* Likewise for the tokens [FIRST, LAST) of the main lexer's buffer.  Tokens
++   of any other buffer are not recorded.  */
++
++static void
++cp_parser_note_tokens (tree decl, cp_token *first, cp_token *last,
++		       bool minit = false)
++{
++  if (!flag_token_reflections
++      || !decl
++      || first < token_refl_first
++      || last > token_refl_last
++      || last < first)
++    return;
++  note_token_reflection_range (decl, first - token_refl_first,
++			       last - token_refl_first, minit);
++}
++
+ /* Create a new main C++ lexer, the lexer that gets tokens from the
+    preprocessor, and also create the main parser.  */
+ 
+@@ -909,6 +964,13 @@ cp_lexer_new_main (void)
+                       + lexer->buffer->length ()
+ 		      - 1;
+ 
++  if (flag_token_reflections)
++    {
++      token_refl_pristine = vec_safe_copy (lexer->buffer);
++      token_refl_first = lexer->buffer->address ();
++      token_refl_last = token_refl_first + lexer->buffer->length ();
++    }
++
+   if (lexer->buffer->length () != 1)
+     {
+       /* Set the EOF token's location to be the just after the previous
+@@ -2191,6 +2253,7 @@ make_parameter_declarator (cp_decl_specifier_seq *decl_specifiers,
+     clear_decl_specs (&parameter->decl_specifiers);
+   parameter->declarator = declarator;
+   parameter->default_argument = default_argument;
++  parameter->defarg_tok_first = parameter->defarg_tok_last = 0;
+   parameter->template_parameter_pack_p = template_parameter_pack_p;
+   parameter->loc = loc;
+ 
+@@ -10524,6 +10587,177 @@ token_seq_of_value (tree v)
+   return NULL_TREE;
+ }
+ 
++/* Token reflections: the queries.  */
++
++/* DECL is a field or function for which no tokens are recorded.  Return
++   the declaration it was instantiated from, or NULL_TREE.  */
++
++static tree
++token_refl_more_general (tree decl)
++{
++  if (!DECL_LANG_SPECIFIC (decl) || !DECL_TEMPLATE_INFO (decl))
++    return NULL_TREE;
++  if (TREE_CODE (decl) == FUNCTION_DECL && DECL_TEMPLATE_SPECIALIZATION (decl))
++    return NULL_TREE;
++  tree tmpl = DECL_TI_TEMPLATE (decl);
++  /* An instantiated FIELD_DECL with an NSDMI points at the field of the
++     pattern.  */
++  if (TREE_CODE (tmpl) == FIELD_DECL)
++    return tmpl;
++  if (TREE_CODE (tmpl) != TEMPLATE_DECL)
++    return NULL_TREE;
++  tree res = DECL_TEMPLATE_RESULT (tmpl);
++  if (res != decl)
++    return res;
++  /* DECL is the pattern of a partial instantiation of a member template.  */
++  if (!DECL_TEMPLATE_INFO (tmpl))
++    return NULL_TREE;
++  tree gen = DECL_TI_TEMPLATE (tmpl);
++  if (!gen || gen == tmpl || TREE_CODE (gen) != TEMPLATE_DECL)
++    return NULL_TREE;
++  return DECL_TEMPLATE_RESULT (gen);
++}
++
++/* Look DECL up in MAP, going from an instantiation to its pattern.  Set
++   *WHERE to the declaration that was found.  */
++
++static tree
++token_refl_lookup (hash_map<tree, tree> *map, tree decl, tree *where)
++{
++  for (; decl; decl = token_refl_more_general (decl))
++    if (tree *v = map->get (decl))
++      {
++	*where = decl;
++	return *v;
++      }
++  return NULL_TREE;
++}
++
++/* A new token sequence: LEAD if nonnull, then the tokens [FIRST, LAST) of
++   the pristine copy.  */
++
++static tree
++token_refl_build (location_t loc, unsigned first, unsigned last,
++		  cp_token *lead = NULL)
++{
++  vec<cp_token, va_gc> *v = NULL;
++  vec_alloc (v, last - first + 2);
++  if (lead)
++    v->quick_push (*lead);
++  for (unsigned i = first; i < last; i++)
++    v->quick_push ((*token_refl_pristine)[i]);
++  return build_token_seq_reflection (loc, v);
++}
++
++/* The tokens of a part of DECL as a reflection of kind REFLECT_TOKENS, or
++   NULL_TREE if none are recorded.  KIND is 0 for the default argument of
++   the PARM_DECL DECL, 1 for the default member initializer of the
++   FIELD_DECL DECL, 2 for the mem-initializer-list and 3 for the body of
++   the FUNCTION_DECL DECL.  */
++
++tree
++token_reflection_of (location_t loc, tree decl, int kind)
++{
++  if (!token_refl_ranges)
++    return NULL_TREE;
++  tree r = NULL_TREE, where = NULL_TREE;
++  if (kind == 0)
++    {
++      tree fn = DECL_CONTEXT (decl);
++      int idx = 0;
++      for (tree p = DECL_ARGUMENTS (fn); p && p != decl; p = DECL_CHAIN (p))
++	idx++;
++      for (; fn && !r; fn = token_refl_more_general (fn))
++	{
++	  tree p = DECL_ARGUMENTS (fn);
++	  for (int i = 0; p && i < idx; i++)
++	    p = DECL_CHAIN (p);
++	  if (!p)
++	    break;
++	  if (tree *v = token_refl_ranges->get (p))
++	    r = *v;
++	}
++    }
++  else
++    r = token_refl_lookup (token_refl_ranges, decl, &where);
++  if (!r)
++    return NULL_TREE;
++  unsigned first = tree_to_uhwi (TREE_PURPOSE (r));
++  unsigned last = tree_to_uhwi (TREE_VALUE (r));
++  cp_token *tok = &(*token_refl_pristine)[first];
++  if (kind == 0)
++    return token_refl_build (loc, first, last);
++  if (kind == 1)
++    /* `= e' gives e, `{ ... }' gives the braces too.  */
++    return token_refl_build (loc, first + (tok->type == CPP_EQ), last);
++
++  tree *m = (token_refl_minit_ranges
++	     ? token_refl_minit_ranges->get (where) : NULL);
++  if (kind == 2)
++    {
++      if (!m)
++	return token_refl_build (loc, 0, 0);
++      return token_refl_build (loc, tree_to_uhwi (TREE_PURPOSE (*m)),
++			       tree_to_uhwi (TREE_VALUE (*m)));
++    }
++  /* The range of a constructor's body starts at the `:'.  */
++  if (m && tok->type == CPP_COLON)
++    {
++      first = tree_to_uhwi (TREE_VALUE (*m));
++      tok = &(*token_refl_pristine)[first];
++    }
++  /* The contents of the compound-statement.  */
++  if (tok->type == CPP_OPEN_BRACE)
++    return token_refl_build (loc, first + 1, last - 1);
++  /* A function-try-block: `try', the compound-statement and the handlers,
++     without the ctor-initializer.  */
++  if (tok->keyword == RID_TRY)
++    return token_refl_build (loc, (m ? tree_to_uhwi (TREE_VALUE (*m))
++				   : first + 1), last, tok);
++  return token_refl_build (loc, first, last);
++}
++
++/* The function TO is the instantiation of the body of FROM, the call
++   operator of a lambda in a template; nothing else links the two.  */
++
++void
++copy_token_reflections (tree from, tree to)
++{
++  if (token_refl_ranges)
++    if (tree *v = token_refl_ranges->get (from))
++      {
++	tree r = *v;
++	token_refl_ranges->put (to, r);
++      }
++}
++
++/* NEWFN is a redeclaration of OLDFN and duplicate_decls keeps the
++   parameters of one of them.  Make the default argument tokens recorded
++   for a parameter of either known for both.  */
++
++void
++merge_token_reflections (tree newfn, tree oldfn)
++{
++  if (!token_refl_ranges)
++    return;
++  for (tree n = DECL_ARGUMENTS (newfn), o = DECL_ARGUMENTS (oldfn);
++       n && o; n = DECL_CHAIN (n), o = DECL_CHAIN (o))
++    {
++      tree *nv = token_refl_ranges->get (n);
++      tree *ov = token_refl_ranges->get (o);
++      if (nv && !ov)
++	{
++	  tree v = *nv;
++	  token_refl_ranges->put (o, v);
++	}
++      else if (ov && !nv)
++	{
++	  tree v = *ov;
++	  token_refl_ranges->put (n, v);
++	}
++    }
++}
++
+ /* Return a call to the function NAME that <meta> declares in std::meta,
+    with ARGS.  */
+ 
+@@ -15084,7 +15318,10 @@ cp_parser_lambda_body (cp_parser* parser, tree lambda_expr)
+     /* Originally C++11 required us to peek for 'return expr'; and
+        process it specially here to deduce the return type.  N3638
+        removed the need for that.  */
++    cp_token *body_first = parser->lexer->next_token;
+     cp_parser_function_body (parser, false);
++    /* For std::meta::function_body_of.  */
++    cp_parser_note_tokens (fco, body_first, parser->lexer->next_token);
+ 
+     /* We need to parse deferred contract conditions before we try to call
+        finish_function (which will try to emit the contracts).  */
+@@ -21131,8 +21368,12 @@ cp_parser_ctor_initializer_opt (cp_parser* parser)
+ 
+   /* Consume the `:' token.  */
+   cp_lexer_consume_token (parser->lexer);
++  cp_token *minit_first = parser->lexer->next_token;
+   /* And the mem-initializer-list.  */
+   cp_parser_mem_initializer_list (parser);
++  /* For std::meta::member_initializers_of.  */
++  cp_parser_note_tokens (current_function_decl, minit_first,
++			 parser->lexer->next_token, /*minit=*/true);
+ }
+ 
+ /* Parse a mem-initializer-list.
+@@ -29722,6 +29963,11 @@ cp_parser_parameter_declaration_list (cp_parser* parser,
+ 	  break;
+ 	}
+ 
++      /* For std::meta::default_argument_of.  */
++      if (parameter->defarg_tok_last)
++	note_token_reflection_range (decl, parameter->defarg_tok_first,
++				     parameter->defarg_tok_last);
++
+       if (parameter->decl_specifiers.attributes)
+ 	cplus_decl_attributes (&decl,
+ 			       parameter->decl_specifiers.attributes,
+@@ -30121,6 +30367,7 @@ cp_parser_parameter_declaration (cp_parser *parser,
+      of the parameter, not to the default argument.  */
+   parser->type_definition_forbidden_message = saved_message;
+   cp_token *eq_token = nullptr;
++  cp_token *defarg_last = nullptr;
+   /* If the next token is `=', then process a default argument.  */
+   if (has_defarg_p)
+     {
+@@ -30156,6 +30403,8 @@ cp_parser_parameter_declaration (cp_parser *parser,
+ 	default_argument
+ 	  = cp_parser_default_argument (parser, template_parm_p);
+ 
++      defarg_last = parser->lexer->next_token;
++
+       if (!parser->default_arg_ok_p)
+ 	{
+ 	  permerror (token->location,
+@@ -30242,11 +30491,23 @@ cp_parser_parameter_declaration (cp_parser *parser,
+   if (declp && *declp != error_mark_node && param_loc != UNKNOWN_LOCATION)
+     DECL_SOURCE_LOCATION (*declp) = param_loc;
+ 
+-  return make_parameter_declarator (&decl_specifiers,
+-				    declarator,
+-				    default_argument,
+-				    param_loc,
+-				    template_parameter_pack_p);
++  cp_parameter_declarator *parm
++    = make_parameter_declarator (&decl_specifiers,
++				 declarator,
++				 default_argument,
++				 param_loc,
++				 template_parameter_pack_p);
++  /* For std::meta::default_argument_of: the tokens after the `='.  */
++  if (flag_token_reflections
++      && default_argument
++      && !xobj_param_p
++      && eq_token >= token_refl_first
++      && defarg_last <= token_refl_last)
++    {
++      parm->defarg_tok_first = eq_token + 1 - token_refl_first;
++      parm->defarg_tok_last = defarg_last - token_refl_first;
++    }
++  return parm;
+ }
+ 
+ /* Parse a default argument and return it.
+@@ -32829,6 +33090,16 @@ cp_parser_member_declaration (cp_parser* parser)
+ 				   &decl_specifiers,
+ 				   width, initializer,
+ 				   attributes);
++
++	      /* For std::meta::default_initializer_of.  */
++	      if (flag_token_reflections
++	          && initializer
++	          && TREE_CODE (initializer) == DEFERRED_PARSE
++	          && decl
++	          && TREE_CODE (decl) == FIELD_DECL)
++	        cp_parser_note_tokens (decl,
++				       DEFPARSE_TOKENS (initializer)->first,
++				       DEFPARSE_TOKENS (initializer)->last);
+ 	    }
+ 	  else
+ 	    {
+@@ -33085,6 +33356,16 @@ cp_parser_member_declaration (cp_parser* parser)
+ 				    initializer, /*init_const_expr_p=*/true,
+ 				    asm_specification, attributes);
+ 
++		  /* For std::meta::default_initializer_of.  */
++		  if (flag_token_reflections
++		      && initializer
++		      && TREE_CODE (initializer) == DEFERRED_PARSE
++		      && decl
++		      && TREE_CODE (decl) == FIELD_DECL)
++		    cp_parser_note_tokens (decl,
++					   DEFPARSE_TOKENS (initializer)->first,
++					   DEFPARSE_TOKENS (initializer)->last);
++
+ 		  if (parser->fully_implicit_function_template_p)
+ 		    {
+ 		      if (friend_p)
+@@ -37674,6 +37955,7 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+      `__transaction_relaxed`, then we are looking at either function-try-block
+      or function-transaction-block.  Note that all of these include the
+      function-body.  */
++  cp_token *body_first = parser->lexer->next_token;
+   if (cp_lexer_next_token_is_keyword (parser->lexer, RID_TRANSACTION_ATOMIC))
+     cp_parser_function_transaction (parser, RID_TRANSACTION_ATOMIC);
+   else if (cp_lexer_next_token_is_keyword (parser->lexer,
+@@ -37684,6 +37966,9 @@ cp_parser_function_definition_after_declarator (cp_parser* parser,
+   else
+     cp_parser_ctor_initializer_opt_and_function_body
+       (parser, /*in_function_try_block=*/false);
++  /* For std::meta::function_body_of.  */
++  cp_parser_note_tokens (current_function_decl, body_first,
++			 parser->lexer->next_token);
+ 
+   /* Finish the function.  */
+   fn = finish_function (inline_p);
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index feb89839c30..02e162a2453 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -21483,6 +21483,9 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 
+       tree fn = oldtmpl ? DECL_TEMPLATE_RESULT (inst) : inst;
+ 
++      /* For std::meta::function_body_of.  */
++      copy_token_reflections (oldfn, fn);
++
+       /* Let finish_function set this.  */
+       DECL_DECLARED_CONSTEXPR_P (fn) = false;
+ 
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 38056c659e3..717cd8997b4 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -3277,6 +3277,67 @@ eval_variable_of (location_t loc, const constexpr_ctx *ctx, tree r,
+   return get_reflection_raw (loc, r, REFLECT_UNDEF);
+ }
+ 
++/* Token reflections (project extension X1): process
++   std::meta::__default_argument_tokens (WHICH 0),
++   __default_initializer_tokens (1), __member_initializer_tokens (2) and
++   __function_body_tokens (3), the functions behind default_argument_of,
++   default_initializer_of, member_initializers_of and function_body_of.
++   Returns: a reflection of kind REFLECT_TOKENS holding the tokens as
++   written.
++   Throws: meta::exception if R is not the right kind of entity or no such
++   tokens were written in this translation unit.  */
++
++static tree
++eval_token_reflection (location_t loc, const constexpr_ctx *ctx, tree r,
++		       reflect_kind kind, int which, bool *non_constant_p,
++		       tree *jump_target, tree fun)
++{
++  const char *msg;
++  bool ok;
++  switch (which)
++    {
++    case 0:
++      ok = eval_is_function_parameter (r, kind) == boolean_true_node;
++      if (ok)
++	r = maybe_update_function_parm (r);
++      msg = (ok
++	     ? "parameter has no default argument written in this "
++	       "translation unit"
++	     : "reflection does not represent a function parameter");
++      break;
++    case 1:
++      ok = (kind == REFLECT_UNDEF
++	    && eval_is_nonstatic_data_member (r) == boolean_true_node);
++      msg = (ok
++	     ? "member has no default member initializer written in this "
++	       "translation unit"
++	     : "reflection does not represent a non-static data member");
++      break;
++    default:
++      ok = false;
++      msg = "reflection does not represent a function";
++      if (kind != REFLECT_UNDEF)
++	break;
++      r = maybe_get_first_fn (r);
++      if (DECL_FUNCTION_TEMPLATE_P (r))
++	r = DECL_TEMPLATE_RESULT (r);
++      if (TREE_CODE (r) != FUNCTION_DECL)
++	break;
++      if (which == 2 && !DECL_CONSTRUCTOR_P (r))
++	{
++	  msg = "reflection does not represent a constructor";
++	  break;
++	}
++      ok = true;
++      msg = "function has no body written in this translation unit";
++      break;
++    }
++  if (ok)
++    if (tree t = token_reflection_of (loc, r, which))
++      return t;
++  return throw_exception (loc, ctx, msg, fun, non_constant_p, jump_target);
++}
++
+ /* Process std::meta::return_type_of.
+    Returns: The reflection of the return type of the function or function type
+    represented by r.
+@@ -8402,6 +8463,14 @@ process_metafunction (const constexpr_ctx *ctx, tree fun, tree call,
+ 			     fun);
+     case METAFN_DEALIAS:
+       return eval_dealias (loc, h, kind);
++    case METAFN_DEFAULT_ARGUMENT_TOKENS:
++    case METAFN_DEFAULT_INITIALIZER_TOKENS:
++    case METAFN_MEMBER_INITIALIZER_TOKENS:
++    case METAFN_FUNCTION_BODY_TOKENS:
++      return eval_token_reflection (loc, ctx, h, kind,
++				    minfo->code
++				    - METAFN_DEFAULT_ARGUMENT_TOKENS,
++				    non_constant_p, jump_target, fun);
+     case METAFN_HAS_TEMPLATE_ARGUMENTS:
+       return eval_has_template_arguments (h);
+     case METAFN_TEMPLATE_OF:
+-- 
+2.43.0
+

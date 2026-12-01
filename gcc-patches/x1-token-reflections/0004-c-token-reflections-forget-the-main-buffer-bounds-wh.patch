@@ -1,0 +1,38 @@
+From d9ca49f55b8f73a8e195c5a9c500a4b4a9c152a6 Mon Sep 17 00:00:00 2001
+From: YiRanMushroom <114495322+YiRanMushroom@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 23:10:40 -0800
+Subject: [PATCH 4/5] c++: token reflections: forget the main buffer bounds
+ when it is freed; nested literal test
+
+---
+ gcc/cp/parser.cc                                             | 2 ++
+ gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C | 3 +++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index a428bebb8e0..70d4e4754d6 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -5795,6 +5795,8 @@ cp_parser_translation_unit (cp_parser* parser)
+   /* Get rid of the token array; we don't need it any more.  */
+   cp_lexer_destroy (parser->lexer);
+   parser->lexer = NULL;
++  /* No token is in the main buffer from here on (token reflections).  */
++  token_refl_first = token_refl_last = NULL;
+ 
+   /* The EOF should have reset this. */
+   gcc_checking_assert (!implicit_extern_c);
+diff --git a/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+index 380cad4a35b..4e199a02882 100755
+--- a/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
++++ b/gcc/testsuite/g++.dg/token-reflections/lambdas-and-headers.C
+@@ -27,3 +27,6 @@ consteval std::meta::token_sequence gen(int n) { return ^^{ int v = \(n); }; }
+ static_assert(has_body(^^gen));
+ static_assert(function_body_of(^^gen).size() == 13);
+ static_assert(function_body_of(^^gen)[1] == ^^{ ^^ });
++// The same body written as a nested literal: its inner interpolator is left
++// for the inner literal (M2, innermost rule), so the two are equal.
++static_assert(function_body_of(^^gen) == ^^{ return ^^{ int v = \(n); }; });
+-- 
+2.43.0
+
