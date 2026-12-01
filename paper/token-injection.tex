@@ -524,6 +524,7 @@ std::vector<std::pair<info, token_sequence>>
 info  class_definition_of(info cls);
 token_sequence  member_specification_tokens_of(info def);
 token_sequence  base_clause_tokens_of(info def);    // as written, without the colon
+class_key  class_key_of(info def);                  // class_, struct_ or union_
 
 // pieces of declarations
 token_sequence  default_argument_tokens_of(info parameter);
