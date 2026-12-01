@@ -543,6 +543,18 @@ receiver used whole therefore means what it meant at the call site; one the
 macro takes apart is parsed again from its tokens. Chains are now linear
 (Section~\ref{sec:measure}).
 
+\subsection{Order of expansion}
+
+The preprocessor runs before everything described here; macro arguments and
+\code{source\_text\_of} see preprocessed text. Our macros expand outside-in, as
+Rust's do: a macro receives its arguments as raw tokens, so in
+\code{outer!(inner!(1))} the outer macro sees \code{inner!(1)}; calls in an
+expansion are expanded when the expansion is parsed, in the context of the
+call. Text produced during compilation (\code{tokenize}, the result of a
+native call) is lexed but never preprocessed: preprocessor macros named in it
+are ordinary names. A native call is, in this sense, one expansion of the same
+kind as a macro's.
+
 \subsection{Helpers}
 
 Three builtins exist because macros need them and writing them in the
