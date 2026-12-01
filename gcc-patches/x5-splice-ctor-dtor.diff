@@ -1,8 +1,8 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
-index cf3b829a827..e4761903f2f 100644
+index cf3b829a827..e0918abf2a9 100644
 --- a/IMPLEMENTATION_NOTES.md
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -662,3 +662,128 @@ Added on the M3 branch: `inject-entity-more.C`, `inject-diag-chain.C`,
+@@ -662,3 +662,151 @@ Added on the M3 branch: `inject-entity-more.C`, `inject-diag-chain.C`,
    `cp_parser_class_specifier` run after `finish_struct_1`
    (`recon/spike-late-parse.md`). `injection_parser_frames` roots such
    parsers.
@@ -26,7 +26,7 @@ index cf3b829a827..e4761903f2f 100644
 +| Construct | Status |
 +|---|---|
 +| `[:ctor:](args)` | prvalue of the constructor's class, direct-initialized by a call to exactly that constructor |
-+| `[:ctor:]{args}` | the same call, the elements being the arguments; only when the splice is not dependent |
++| `[:ctor:]{args}` | direct-list-initialization with exactly that constructor (ordered evaluation, no narrowing, `initializer_list` formed for an initializer-list constructor); only when the splice is not dependent |
 +| `[:ctor_tmpl:](args)`, `template [:ctor_tmpl:]<targs>(args)` | constructor templates, with deduction or explicit template arguments |
 +| `obj.[:dtor:]()`, `ptr->[:dtor:]()` | explicit destructor call, type `void` |
 +| dependent `[:R:](args)`, `template [:R:]<targs>(args)`, `p->[:R:]()` | checked at instantiation; work when `R` turns out to be a constructor or destructor |
@@ -75,14 +75,36 @@ index cf3b829a827..e4761903f2f 100644
 +   indeterminate; `build_value_init` zero-initializes first. With a
 +   user-provided default constructor it is a plain call.
 +7. **Abstract class**: error "cannot construct an object of abstract type".
-+8. **Braces.** `[:ctor:]{a, b}` is `[:ctor:](a, b)`: the elements are the
-+   arguments. It is not list-initialization: no narrowing check, an
-+   `initializer_list` constructor receives N arguments, not a list (write
-+   `[:c:]({1, 2, 3})`), designators are ignored. It is parsed inside
-+   `cp_parser_splice_expression`, only when the splice is already known to
-+   designate a constructor: after a dependent splice `{` cannot be taken,
-+   because `requires [:R:] { ... }` (a requires-clause followed by a
-+   function body) has the same shape.
++8. **Braces are direct-list-initialization with the spliced constructor**
++   (user correction; the first version treated `{a, b}` as `(a, b)`).
++   `[:ctor:]{a, b}` keeps every rule of `T{a, b}` except the choice of the
++   constructor: the elements are evaluated strictly left to right, a
++   narrowing conversion is ill-formed (same diagnostic as `T{2.5}`: an
++   error for a constant, the `-Wnarrowing` warning for a non-constant, as
++   GCC does everywhere), and when the spliced constructor is an
++   initializer-list constructor the elements form the `initializer_list`
++   (`[:il_ctor:]{1, 2, 3}`); for any other constructor the elements are
++   the arguments, even if the class has an initializer-list constructor
++   that `T{...}` would have preferred. A designated list is an error.
++   Mechanism: the parser passes the list as the single argument with
++   `CONSTRUCTOR_IS_DIRECT_INIT` set, exactly what `T{...}` hands to
++   `build_special_member_call`; `build_new_method_call` then runs
++   `add_list_candidates` on the one-candidate set, which gives the two
++   phases, `LOOKUP_NO_NARROWING`, and `LOOKUP_LIST_INIT_CTOR` (from which
++   `build_over_call` sets `CALL_EXPR_ORDERED_ARGS`). Two cases where that
++   code would not call the spliced constructor are unpacked into plain
++   arguments in `build_spliced_ctor_call` first: an empty list (it would
++   value-initialize whatever the constructor is; now `[:default_ctor:]{}`
++   is `[:default_ctor:]()`, decision 6, and `{}` with any other constructor
++   is a call with no arguments) and an aggregate class (it would do
++   aggregate initialization; only the implicit default/copy/move
++   constructors exist there). `[:il_ctor:]{}` therefore passes no
++   arguments, where `T{}` would not pick that constructor at all.
++   The braced list is parsed inside `cp_parser_splice_expression`, only
++   when the splice is already known to designate a constructor: after a
++   dependent splice `{` cannot be taken, because `requires [:R:] { ... }`
++   (a requires-clause followed by a function body) has the same shape.
++   Dependent elements after a non-dependent splice are fine.
 +9. **Constructor templates** work with deduction and with explicit
 +   arguments; a reflection of a specialization from `substitute` also
 +   works. The template-id is not resolved to a specialization up front
@@ -129,13 +151,14 @@ index cf3b829a827..e4761903f2f 100644
 +
 +Tests: `gcc/testsuite/g++.dg/splice-ctor-dtor/` (`ctor1.C` forms and
 +elision, `ctor2.C` constant expressions and special cases, `ctor3.C`
-+templates, `dtor1.C`, `dtor2.C` constant evaluation, `template1.C`
-+dependent splices, `error1.C`, `noflag1.C`).
++templates, `brace1.C` and `brace2.C` the braced form and its errors,
++`dtor1.C`, `dtor2.C` constant evaluation, `template1.C` dependent splices,
++`error1.C`, `noflag1.C`).
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
-index 24d855f42cb..45cf3a0b84b 100644
+index 24d855f42cb..fdfb5ba1684 100644
 --- a/KNOWN_ISSUES.md
 +++ b/KNOWN_ISSUES.md
-@@ -326,3 +326,44 @@ above.
+@@ -326,3 +326,49 @@ above.
  45. **`queue_injection(token)` does not compile**; write
      `queue_injection(token_sequence{t})`. The paper has only the
      `token_sequence` overloads and `token` has no implicit conversion here.
@@ -150,10 +173,15 @@ index 24d855f42cb..45cf3a0b84b 100644
 +    splice already known to designate a constructor; see X5 decision 8.
 +    Use parentheses in templates.
 +
-+47. **The braced form is not list-initialization.** No narrowing check, no
-+    `initializer_list` constructor selection (`[:il_ctor:]{1, 2, 3}` is "no
-+    matching function for call to 'L::L(int, int, int)'"), designators are
-+    silently dropped.
++47. **Corners of the braced form** (it is list-initialization with the
++    spliced constructor, X5 decision 8). An empty list and a list for an
++    aggregate class are passed as plain arguments: `[:il_ctor:]{}` is a call
++    with no arguments ("no matching function"; write `[:il_ctor:]({})` for
++    an empty list), and `[:copy_ctor_of_aggregate:]{a}` is
++    `[:copy_ctor_of_aggregate:](a)`. A mismatch names the list, not the
++    elements (`no matching function for call to
++    'S::S(<brace-enclosed initializer list>)'`). Narrowing of a non-constant is the `-Wnarrowing` warning,
++    not an error, as for `T{x}` in GCC.
 +
 +48. **Access is checked for a destructor splice.** `p->[:private_dtor:]()`
 +    is "is private within this context", although a constructor splice does
@@ -253,7 +281,7 @@ index 0c938c74147..3b0cfbaf52e 100644
  extern bool dependent_splice_p (const_tree) ATTRIBUTE_PURE;
  extern tree reflection_mangle_prefix (tree, char [3]);
 diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
-index d7c0e799ed6..1825ba3ced4 100644
+index d7c0e799ed6..10914ab2fce 100644
 --- a/gcc/cp/parser.cc
 +++ b/gcc/cp/parser.cc
 @@ -6796,7 +6796,18 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
@@ -284,7 +312,7 @@ index d7c0e799ed6..1825ba3ced4 100644
        return t;
      }
  
-@@ -6818,9 +6830,27 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
+@@ -6818,9 +6830,28 @@ cp_parser_splice_expression (cp_parser *parser, bool template_p,
    /* Make sure this splice-expression produces an expression.  */
    if (!check_splice_expr (loc, expr.get_start (), t, address_p,
  			  member_access_p, template_p, targs_p,
@@ -296,16 +324,17 @@ index d7c0e799ed6..1825ba3ced4 100644
 +    {
 +      /* [:ctor:](args): the postfix-expression loop sees the constructor
 +	 as the callee and finish_call_expr does the rest.  [:ctor:]{args}
-+	 is the same call with the elements as the arguments.  */
++	 is direct-list-initialization with that constructor: the list is
++	 the one argument, marked as T{...} marks it.  */
 +      if (cp_lexer_next_token_is_not (parser->lexer, CPP_OPEN_BRACE))
 +	return t;
 +      bool non_constant_p;
 +      tree init = cp_parser_braced_list (parser, &non_constant_p);
 +      if (init == error_mark_node)
 +	return error_mark_node;
++      CONSTRUCTOR_IS_DIRECT_INIT (init) = 1;
 +      releasing_vec args;
-+      for (constructor_elt &e : CONSTRUCTOR_ELTS (init))
-+	vec_safe_push (args, e.value);
++      vec_safe_push (args, init);
 +      return finish_call_expr (t, &args, /*disallow_virtual=*/false,
 +			       /*koenig_p=*/false, tf_warning_or_error);
 +    }
@@ -337,10 +366,10 @@ index 6f2579b2565..64f88901be6 100644
  
    /* For the template-id case, we have to substitute only after checking, to
 diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
-index da6472f5fd8..586afdecf3d 100644
+index da6472f5fd8..3b7bec549cb 100644
 --- a/gcc/cp/reflect.cc
 +++ b/gcc/cp/reflect.cc
-@@ -9319,6 +9319,87 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
+@@ -9319,6 +9319,104 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
  	  || TREE_CODE (t) == TREE_BINFO);
  }
  
@@ -400,6 +429,23 @@ index da6472f5fd8..586afdecf3d 100644
 +  tree type = DECL_CONTEXT (fn);
 +  if (abstract_virtuals_error (NULL_TREE, type, complain))
 +    return error_mark_node;
++  /* [:ctor:]{...} arrives as one list marked CONSTRUCTOR_IS_DIRECT_INIT, and
++     build_new_method_call does for it what it does for T{...}
++     (add_list_candidates: an initializer-list constructor takes the list,
++     any other one the elements, no narrowing, left-to-right evaluation).
++     Two cases it would not give to FN are unpacked here: an empty list
++     (value-initialization whatever FN is) and an aggregate class
++     (aggregate initialization); for those the elements are plain
++     arguments.  */
++  vec<tree, va_gc> *unpacked = NULL;
++  if (vec_safe_length (*args) == 1
++      && DIRECT_LIST_INIT_P ((**args)[0])
++      && (CONSTRUCTOR_NELTS ((**args)[0]) == 0 || CP_AGGREGATE_TYPE_P (type)))
++    {
++      unpacked = make_tree_vector ();
++      unpacked = append_ctor_to_tree_vector (unpacked, (**args)[0]);
++      args = &unpacked;
++    }
 +  /* As for T(), an implicit or defaulted default constructor
 +     value-initializes; calling a trivial one would leave nothing to read.  */
 +  if (vec_safe_is_empty (*args)
@@ -428,7 +474,7 @@ index da6472f5fd8..586afdecf3d 100644
  /* Check if T is a valid result of splice-expression.  ADDRESS_P is true if
     we are taking the address of the splice.  MEMBER_ACCESS_P is true if this
     splice is used in foo.[: bar :] or foo->[: bar :] context.  TEMPLATE_P is
-@@ -9329,7 +9410,7 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
+@@ -9329,7 +9427,7 @@ valid_splice_for_member_access_p (const_tree t, bool decls_only_p/*=true*/)
  bool
  check_splice_expr (location_t loc, location_t start_loc, tree t,
  		   bool address_p, bool member_access_p, bool template_p,
@@ -437,7 +483,7 @@ index da6472f5fd8..586afdecf3d 100644
  {
    t = MAYBE_BASELINK_FUNCTIONS (t);
    tree expr = t;
-@@ -9375,10 +9456,33 @@ check_splice_expr (location_t loc, location_t start_loc, tree t,
+@@ -9375,10 +9473,33 @@ check_splice_expr (location_t loc, location_t start_loc, tree t,
    if (TREE_CODE (STRIP_TEMPLATE (t)) == FUNCTION_DECL
        && (DECL_CONSTRUCTOR_P (t) || DECL_DESTRUCTOR_P (t)))
      {
@@ -532,9 +578,197 @@ index 67efc00eb8f..5e468081dbc 100644
    if (BASELINK_P (name))
      /* A member function that has already been looked up.  */
      member = name;
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/brace1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/brace1.C
+new file mode 100755
+index 00000000000..c2a5967202d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/brace1.C
+@@ -0,0 +1,111 @@
++// X5: [:ctor:]{args} is direct-list-initialization, except that the
++// constructor is the spliced one.
++// { dg-do run }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++#include <initializer_list>
++using namespace std::meta;
++
++int order[8], norder;
++int note (int i) { order[norder++] = i; return i; }
++
++struct S
++{
++  int a, b, c;
++  S (int a, int b, int c = 9) : a (a), b (b), c (c) {}
++  S (const S &) = delete;
++};
++
++struct L
++{
++  int n, sum, which;
++  constexpr L (std::initializer_list<int> l, int extra = 0)
++    : n (l.size ()), sum (extra), which (0)
++  { for (int i : l) sum += i; }
++  constexpr L (int a, int b) : n (2), sum (a + b), which (1) {}
++  constexpr L (int a, int b, int c) : n (3), sum (a + b + c), which (2) {}
++};
++
++struct Agg { int a, b; };
++struct D { int a; D () = default; constexpr D (int a) : a (a) {} };
++
++consteval info
++ctor (info cls, std::size_t n)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (is_constructor (m) && is_user_provided (m)
++	&& parameters_of (m).size () == n)
++      return m;
++  return info ();
++}
++consteval info
++special (info cls, bool (*pred) (info))
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if (pred (m))
++      return m;
++  return info ();
++}
++
++constexpr info s3 = ctor (^^S, 3);
++// The first two-parameter constructor of L is the initializer_list one.
++constexpr info l_il = ctor (^^L, 2);
++constexpr info l_3 = ctor (^^L, 3);
++
++// The initializer_list constructor takes the list, as L{1, 2, 3} does.
++static_assert ([:l_il:]{1, 2, 3}.n == 3);
++static_assert ([:l_il:]{1, 2, 3}.sum == 6);
++static_assert ([:l_il:]{1, 2}.which == 0);
++static_assert ([:l_il:]{1, 2, 3, 4, 5}.n == 5);
++static_assert ([:l_il:]{7}.n == 1);
++// A nested list is the first argument; the rest are arguments.
++static_assert ([:l_il:]{{1, 2, 3}, 10}.sum == 16);
++static_assert ([:l_il:]({1, 2, 3}, 10).sum == 16);
++// Any other constructor takes the elements, even when the class has an
++// initializer_list constructor that L{1, 2, 3} would prefer.
++static_assert (L{1, 2, 3}.which == 0);
++static_assert ([:l_3:]{1, 2, 3}.which == 2);
++static_assert ([:l_3:](1, 2, 3).which == 2);
++
++// An empty list with a default constructor: value-initialization.
++static_assert ([:special (^^D, is_default_constructor):]{}.a == 0);
++static_assert ([:special (^^Agg, is_default_constructor):]{}.b == 0);
++// An aggregate: still the spliced constructor, not aggregate initialization.
++constexpr Agg agg = { 1, 2 };
++static_assert ([:special (^^Agg, is_copy_constructor):]{agg}.b == 2);
++
++template <typename T>
++constexpr int
++tmpl (T t)
++{
++  return [:l_il:]{t, t, t}.sum + [:l_3:]{t, t, t}.which + [:l_il:]{1, 2}.n;
++}
++static_assert (tmpl (2) == 6 + 2 + 2);
++
++int
++main ()
++{
++  // Strict left-to-right evaluation of the elements.
++  S x = [:s3:]{note (1), note (2), note (3)};
++  if (x.a != 1 || x.b != 2 || x.c != 3)
++    __builtin_abort ();
++  if (norder != 3 || order[0] != 1 || order[1] != 2 || order[2] != 3)
++    __builtin_abort ();
++  norder = 0;
++  auto y = [:s3:]{note (5), note (4)};
++  if (y.a != 5 || y.b != 4 || y.c != 9)
++    __builtin_abort ();
++  if (norder != 2 || order[0] != 5 || order[1] != 4)
++    __builtin_abort ();
++  norder = 0;
++  int i = 0;
++  S z = [:s3:]{i++, i++, i++};
++  if (z.a != 0 || z.b != 1 || z.c != 2)
++    __builtin_abort ();
++  L l = [:l_il:]{note (3), note (2), note (1)};
++  if (l.n != 3 || l.sum != 6 || order[0] != 3 || order[1] != 2 || order[2] != 1)
++    __builtin_abort ();
++  if (tmpl (short (1)) != 3 + 2 + 2)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/brace2.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/brace2.C
+new file mode 100755
+index 00000000000..8aad097209f
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/brace2.C
+@@ -0,0 +1,65 @@
++// X5: [:ctor:]{args} follows the rules of list-initialization.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
++
++#include <meta>
++#include <initializer_list>
++using namespace std::meta;
++
++struct S
++{
++  int a;
++  S (int a, int b = 0);
++};
++struct L
++{
++  L (std::initializer_list<int>);
++};
++struct T
++{
++  template <typename U> T (U, int);
++};
++
++consteval info
++ctor (info cls)
++{
++  for (info m : members_of (cls, access_context::unchecked ()))
++    if ((is_constructor (m) && is_user_provided (m))
++	|| is_constructor_template (m))
++      return m;
++  return info ();
++}
++
++void
++f (double d, long l)
++{
++  S a = [:ctor (^^S):]{2.5};		// { dg-error "narrowing conversion of .2.5e\\+0. from .double. to .int." }
++  S b = [:ctor (^^S):]{1, d};		// { dg-warning "narrowing conversion of .d. from .double. to .int." }
++  S c = [:ctor (^^S):]{l};		// { dg-warning "narrowing conversion of .l. from .long int. to .int." }
++  S d1 = [:ctor (^^S):](2.5);		// OK, parentheses.
++  S d2 = [:ctor (^^S):]{2};
++  S d3 = [:ctor (^^S):]{2L};		// OK, a constant that fits.
++  L e = [:ctor (^^L):]{1, 2.5};		// { dg-error "narrowing conversion of .2.5e\\+0. from .double. to .int." }
++  L g = [:ctor (^^L):]{1, 2, 3};
++  T h = [:ctor (^^T):]{'a', 2.5};	// { dg-error "narrowing conversion" }
++  T i = template [:ctor (^^T):]<char>{'a', 2};
++  S j = [:ctor (^^S):]{1, 2, 3};	// { dg-error "no matching function for call to .S::S\\(<brace-enclosed initializer list>\\)." }
++  S k = [:ctor (^^S):]{};		// { dg-error "no matching function" }
++  S m = [:ctor (^^S):]{.a = 1};		// { dg-error "designated initializers cannot be used with a non-aggregate type .S." }
++  // { dg-error "no matching function" "" { target *-*-* } .-1 }
++}
++
++template <info R, typename U>
++void
++t (U u)
++{
++  // Not a constant: narrowing is a warning, as for S{u}.
++  auto x = [:ctor (^^S):]{u};		// { dg-warning "narrowing conversion of .u. from .double. to .int." }
++}
++
++void
++inst ()
++{
++  t<^^int> (1);
++  t<^^int> (1.5);
++}
 diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C
 new file mode 100755
-index 00000000000..69a04d40110
+index 00000000000..3da3526fb82
 --- /dev/null
 +++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor1.C
 @@ -0,0 +1,126 @@
@@ -654,7 +888,7 @@ index 00000000000..69a04d40110
 +  if (n != 8)
 +    __builtin_abort ();
 +
-+  // Braces: the elements are the arguments.
++  // Braces: list-initialization with that constructor (see brace1.C).
 +  S j = [:c_ii:]{1, 2};
 +  if (j.a != 1 || j.b != 2 || j.which != 1)
 +    __builtin_abort ();
@@ -666,10 +900,10 @@ index 00000000000..69a04d40110
 +}
 diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C
 new file mode 100755
-index 00000000000..c31d6e8eced
+index 00000000000..f2f1837fe64
 --- /dev/null
 +++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/ctor2.C
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,105 @@
 +// X5: constructor splices in constant expressions.
 +// { dg-do compile }
 +// { dg-options "-std=c++26 -fsplice-ctor-dtor" }
@@ -758,8 +992,7 @@ index 00000000000..c31d6e8eced
 +  constexpr L (std::initializer_list<int> l) : n (l.size ()) {}
 +};
 +static_assert ([:ctor (^^L, 1):]({1, 2, 3}).n == 3);
-+// The elements of a braced list are the arguments, not an initializer_list.
-+auto l3 = [:ctor (^^L, 1):]{1, 2, 3};	// { dg-error "no matching function for call to .L::L.int, int, int." }
++static_assert ([:ctor (^^L, 1):]{1, 2, 3}.n == 3);
 +
 +struct I
 +{
@@ -1190,7 +1423,7 @@ index 00000000000..3b1e751d46a
 +}
 diff --git a/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C b/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C
 new file mode 100755
-index 00000000000..e0cbc9535be
+index 00000000000..703a0e43688
 --- /dev/null
 +++ b/gcc/testsuite/g++.dg/splice-ctor-dtor/template1.C
 @@ -0,0 +1,141 @@
@@ -1319,7 +1552,7 @@ index 00000000000..e0cbc9535be
 +  S s = call<ctor (^^S)> (4, 5);
 +  if (s.a != 4 || s.b != 5)
 +    __builtin_abort ();
-+  if (make<S> ().b != 3 || nondep (1.5) != 4 || nondep2<char> () != 7)
++  if (make<S> ().b != 3 || nondep ('a') != 'a' + 3 || nondep2<char> () != 7)
 +    __builtin_abort ();
 +  if (tmpl<ctor_template (^^S)> (short (1)) != sizeof (short) + 1)
 +    __builtin_abort ();
