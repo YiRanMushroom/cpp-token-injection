@@ -300,3 +300,7 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - （用户，取代“`@` 只为好看”）宏装饰器的最终语义：宏用默认参数 `std::meta::info target = std::meta::macro_target()` 拿到被装饰的声明；不在 `@` 后调用时为空反射。顺序：先把声明解析一次成原型；展开所有宏装饰器（都以同一个原型为 target），展开结果放回原位，新出现的宏继续展开直到没有（有深度上限）；元函数不能给同一个声明带入更多元函数，宏可以；最后把元函数装饰器 stable sort：void 的放到后面，其它保持相对顺序；然后和原声明一起重新解析。实现（Claude）：“void 写在替换型下面”的警告只对手写的装饰器保留；元函数结果里新声明的实体可以带自己的装饰器，独立处理。
 - （用户，修订）装饰器宏是一种独立的宏，不是普通宏：`consteval token_sequence m(token_sequence args, info target)`，参数分别是括号里的 token 和被装饰的声明；不用 macro_target()。`@` 后面的宏可以省略 `!`（这时查找不会有问题），元函数和宏看起来一样：名字查找到装饰器宏签名的函数就是宏，括号内容作为原始 token；否则按元函数装饰器解析。用户同意元函数结果里新声明的实体可以带自己的装饰器。
 - （用户）替换型元函数装饰器可以返回 `std::optional<token_sequence>`：有值则替换；`nullopt` 表示不替换，声明保持原样，其余装饰器继续作用于它。排序时算作替换型。
+
+## 2026-12-02 决定：结构化的装饰器结果（用户）
+
+- 元函数装饰器可以返回 `std::meta::decorator_result`：种类 keep / redefine / add_members / define_outside / then；成员 `next`（info，下一个 result 的 reflect_constant）串成链表，不需要 sequence。redefine 和 add_members 带 `when::now` / `when::deferred`：now 立即生效（后面的装饰器看得到，代价是重新解析原型），deferred 等所有装饰器跑完后按顺序作为 token 编辑统一应用，只解析一次。then(metafn) 在声明定型后在最终实体上运行（metafn 是 info），只能再返回 keep / define_outside / then。取代 stable sort。原有返回类型保留为简写（token_sequence = redefine now，nullopt = keep，void 照旧）。支持库提供拼链辅助函数。由 gcc-int 的代理在 decorator-grammar 分支实现。

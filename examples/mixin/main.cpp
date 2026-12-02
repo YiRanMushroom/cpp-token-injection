@@ -13,58 +13,59 @@
 template <class T>
 @mixin::mixin_class
 class vector_mixin {
-  // Members of a class template take annotations, [[=marker]]; decorators,
-  // @marker, are not implemented on members of templates yet (see
-  // counter_mixin below for the decorator spelling).
+  // The markers are written as decorators, @marker; on a member of a class
+  // template a decorator runs for each instantiation, on the instantiated
+  // member. Annotations, [[=marker]], work too: the decorator only adds the
+  // same annotation (see broken_mixin below).
 
 public:
   // @Accessor: a getter for a member std::vector does not expose.
-  [[=mixin::accessor{ .target = "_M_impl._M_end_of_storage" }]]
+  @mixin::accessor{ .target = "_M_impl._M_end_of_storage" }
   T* storage_end() const;
 
   // @Invoker: a private static member function of std::vector.
-  [[=mixin::accessor{ .target = "_S_use_relocate" }]]
+  @mixin::accessor{ .target = "_S_use_relocate" }
   static bool uses_relocate();
 
 private:
   // @Shadow: `first` and `last` in the bodies below mean these members of
   // the target.
-  [[=mixin::shadow{ .target = "_M_impl._M_start" }]]  T* first;
-  [[=mixin::shadow{ .target = "_M_impl._M_finish" }]] T* last;
+  @mixin::shadow{ .target = "_M_impl._M_start" }  T* first;
+  @mixin::shadow{ .target = "_M_impl._M_finish" } T* last;
 
   // @Inject(at = RETURN) into the named functions.
-  [[=mixin::inject{ .predicate = mixin::named{"push_back", "emplace_back", "pop_back", "clear"},
-                    .at = mixin::at::tail }]]
+  @mixin::inject{ .predicate = mixin::named{"push_back", "emplace_back", "pop_back", "clear"},
+                    .at = mixin::at::tail }
   void log_call(std::string_view fn) const {
     std::println("  [log] {} -> size {}", fn, last - first);
   }
 
   // @Inject(at = HEAD) with a predicate written as a lambda.
-  [[=mixin::inject{ .predicate = [](std::meta::info f) consteval {
+  @mixin::inject{ .predicate = [](std::meta::info f) consteval {
                       return mixin::name_of(f) == "operator[]" && !is_const(f);
                     },
-                    .at = mixin::at::front }]]
+                    .at = mixin::at::front }
   void count_subscript() { ++subscripts; }
 
   // A data member without @Shadow is a new field.
   std::size_t subscripts = 0;
 
   // @Redirect: vector::at calls _M_range_check(__n); call this instead.
-  [[=mixin::redirect{ .method = "at", .call = "_M_range_check" }]]
+  @mixin::redirect{ .method = "at", .call = "_M_range_check" }
   void check_index(std::size_t n) const {
     if (n >= std::size_t(last - first))
       throw std::out_of_range(std::format("log_vec::at({}) but size is {}", n, last - first));
   }
 
   // Token replacement in vector::resize: shrinking does nothing.
-  [[=mixin::replace_token{
+  @mixin::replace_token{
       .function = "resize",
       .match = "_M_erase_at_end(this->_M_impl._M_start + __new_size)",
-      .with = "std::println(\"  [resize] refusing to shrink to {}\", __new_size)" }]]
+      .with = "std::println(\"  [resize] refusing to shrink to {}\", __new_size)" }
   static constexpr bool never_shrink = true;
 
   // @Overwrite.
-  [[=mixin::overwrite]]
+  @mixin::overwrite
   void shrink_to_fit() {
     // T: the body is copied as tokens, so T means the alias's parameter T.
     std::println("  [shrink_to_fit] ignored, capacity stays {} ({} bytes)",
