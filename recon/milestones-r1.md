@@ -163,3 +163,11 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 预处理在我们所有东西之前，返回之后不再预处理（用户）：`tokenize` 与 `native_call` 返回的文本只做纯词法分析，不展开预处理宏（原实现会展开，且用的是文件末尾的宏状态——`LIMIT` 在两处分别为 1、2，结果都是 3）。
 - `native_call` 返回值（用户，12-02）：原生函数返回 bool 和 C 字符串；true 则把文本拼回，false 则 throw，异常信息为该文本。实现决定（主会话）：`<meta>` 中 `struct native_result { bool ok; const char* text; };`，签名 `std::meta::native_result fn(std::string_view)`；文本以 NUL 结尾、归库所有、编译器立即复制。
 - 原生函数参数也用 C 字符串（用户）：签名 `std::meta::native_result fn(const char* arg)`。实现决定（主会话）：声明为 `extern "C"` 时按不带修饰的名字查找符号，使 MSVC 或其它语言编出的库也能用；C++ 链接的声明仍按修饰名查找。
+
+## 2026-12-02 决定：@ 装饰器（取代 class(metafn)）
+
+- 用户提议用 Python 式的 `@` 表示对声明应用元函数，适用于类、函数、变量、using 等。
+- `@` 直接取代 `class(metafn)` 写法（用户）。类模板沿用已实现的做法，实例化时执行变换。
+- 区分“变换实例化出来的内容”与“变换模板本身”：先只做前者，后者以后讨论（用户）。
+- 函数模板放第二轮：按类模板方式在实例化时变换，限制为变换后的函数与原来产生相同的重载决议（用户）。
+- 主会话的决定：替换语义（与 class(metafn) 一致）；多个 `@` 像 Python 一样自下而上应用；加回 `declaration_tokens_of(proto)` 以便原样重新输出原声明（实现“追加”）。第一轮：类（含类模板）、非模板函数、非模板 using 别名；变量（需要不求值的原型变量）与函数模板第二轮。
