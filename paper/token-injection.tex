@@ -104,6 +104,13 @@ it is unclear, and only then care about rigour. The project is experimental
 and not aimed at upstream GCC. The design moved away from the paper in several
 places, most of all for macros, and grew parts the paper does not have.
 
+\paragraph{Scope.} This draft provides basic tools: building, inspecting and
+injecting code, macros, decorators, and reflections that give code back as
+tokens. Transforming templates themselves, or processing them directly before
+instantiation, is outside its scope. We expect library authors to build a
+great deal on top of these tools, and we see that as the right division of
+labour: the language supplies the mechanisms, libraries supply the policies.
+
 \paragraph{How to read this draft.} Section~\ref{sec:tour} is a one-page tour
 by example. Sections \ref{sec:tokens} to \ref{sec:native} describe the design
 piece by piece. Section~\ref{sec:weak} collects what we consider weak, and
@@ -758,8 +765,10 @@ Before the template head, the decorator transforms the template
 itself.\designed{} We keep this minimal: the decorator runs once at the
 definition, receives a reflection of the template, can read the declaration
 back with \code{declaration\_tokens\_of}, and its result replaces it. How a
-metafunction should inspect and transform template parameters is left for
-later work.
+metafunction should inspect and transform a template (its parameters, its
+pattern, its specializations) is outside the scope of this draft; these basic
+operations are meant as the ground on which libraries can build such
+transformations.
 
 \subsection{Mixins}
 
