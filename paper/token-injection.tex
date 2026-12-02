@@ -654,10 +654,18 @@ P2996 leaves the splicing of constructors and destructors for later. Wrapper
 generation needs it, so we added it:
 
 \begin{lstlisting}
-S a = [:ctor:](1, 2);     // direct-initialization with that constructor
-S b = [:ctor:]{1, 2};     // list-initialization, with its evaluation order
-obj.[:dtor:]();           // destructor call
+S a = [:ctor:](1, 2);              // direct-initialization with that constructor
+S b = [:ctor:]{1, 2};              // list-initialization, with its evaluation order
+S* p = new [:ctor:](1, 2);         // also in new-expressions
+S* q = new (buf) [:ctor:](1, 2);   // and placement new
+q->[:dtor:]();                     // destructor call
 \end{lstlisting}
+
+\noindent The constructor is the reflected one, with no overload resolution;
+the braced form is real list-initialization. In a new-expression the allocated
+type is the constructor's class and the allocation function is chosen as
+usual; the array form is an error, since an array new-expression cannot pass
+constructor arguments.\designed
 
 %======================================================================
 \section{Decorators}
@@ -1066,8 +1074,9 @@ lookup, and the two problems above.
 
 As of 2 December 2026. \emph{Verified}: the implementation passes its tests
 and the coordinating session reran them after the implementing session
-reported. \emph{Designed}: decided, not yet implemented (marked \designed{} in
-the text).
+reported. \emph{On a branch}: verified, not yet merged with the rest.
+\emph{In progress} and \emph{Designed}: decided, being implemented or not yet
+started (all marked \designed{} in the text).
 
 \begin{longtable}{@{}p{0.62\linewidth}p{0.32\linewidth}@{}}
 \toprule
@@ -1080,14 +1089,17 @@ Splicing, receiver form, bracketless calls, parse cache & Verified \\
 Injection in templates, macro calls in templates, operator macros re-parsed at instantiation & Verified \\
 Token reflections, \code{has\_definition}, declaration cloning, constructor and destructor splices & Verified \\
 \code{native\_call} with \code{native\_result} and \code{extern "C"} & Verified on Linux \\
-Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified, being merged \\
-Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; hidden-friend expression macros; decorators that transform a template; decorators on member templates & Designed \\
+Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
+Delegating constructors give the target constructor & On a branch \\
+Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & In progress \\
+Decorators on member templates; decorators that transform a template & In progress \\
+Stable mangling of macro calls in signatures; \code{new} with constructor splices & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
 
 \noindent The test directories for this work have about 1,830 (macros and
-injection), 120 (decorators), 57 (token reflections) and 59 (constructor and
+injection), 124 (decorators), 57 (token reflections) and 59 (constructor and
 destructor splices) passing checks and no failures; GCC's own reflection tests
 give the same results as before our changes. Prebuilt compilers for Linux and
 Windows are published with the project.
