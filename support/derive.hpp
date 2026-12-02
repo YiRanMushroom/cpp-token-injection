@@ -126,15 +126,18 @@ namespace ti {
     }
 
     /// @ti::hashable: annotate the class hash_tag and add  friend std::size_t hash(const C&),  combining std::hash of
-    /// every non-static data member. On a plain class; on a class template after the template-head (per
-    /// instantiation: the friend is added to each specialization, the annotation by a `then` on it); before the
-    /// template-head (the decorator runs once on the template and attaches the same work to each specialization
-    /// when it is completed, on_instantiation).
+    /// every non-static data member. On a plain class (the decorator runs on a prototype: the friend names the class
+    /// by its identifier, the annotation is made by an `on_finalize` on the final class); on a class template after
+    /// the template-head (per instantiation, on the completed specialization: annotated and the friend added to it);
+    /// before the template-head (the decorator runs once on the template and attaches the same work to each
+    /// specialization when it is completed, on_instantiation).
     consteval std::meta::decorator_result hashable(std::meta::info r) {
         if (std::meta::is_class_template(r))
             return std::meta::on_instantiation(^^detail::hash_specialization);
+        if (std::meta::has_template_arguments(r))
+            return detail::hash_specialization(r);
         return std::meta::add_members(detail::hash_friend(^^{ \id(identifier_of(r)) }, r))
-                .with_next(std::meta::then(^^detail::annotate_with<hash_tag>));
+                .with_next(std::meta::on_finalize(^^detail::annotate_with<hash_tag>));
     }
 
     /// @ti::formattable: annotate the class format_tag and add  friend std::string to_string(const C&),
@@ -142,8 +145,10 @@ namespace ti {
     consteval std::meta::decorator_result formattable(std::meta::info r) {
         if (std::meta::is_class_template(r))
             return std::meta::on_instantiation(^^detail::format_specialization);
+        if (std::meta::has_template_arguments(r))
+            return detail::format_specialization(r);
         return std::meta::add_members(detail::format_friend(^^{ \id(identifier_of(r)) }, r))
-                .with_next(std::meta::then(^^detail::annotate_with<format_tag>));
+                .with_next(std::meta::on_finalize(^^detail::annotate_with<format_tag>));
     }
 #endif
 }

@@ -41,11 +41,14 @@ struct name {
 
 // Every marker is a struct. Written as an annotation, [[=mixin::unique]],
 // it is the annotation value. Written as a decorator, @mixin::unique, its
-// call operator adds the same annotation; on a member of a class template
-// the decorator runs for each instantiation, on its member.
+// call operator adds the same annotation and keeps the declaration (the
+// annotation of the prototype carries over to the final member); on a
+// member of a class template the decorator runs for each instantiation, on
+// its member.
 #define MIXIN_MARKER_                                                   \
-  consteval void operator()(info member) const {                       \
+  consteval std::meta::decorator_result operator()(info member) const { \
     std::meta::annotate(member, std::meta::reflect_constant(*this));   \
+    return std::meta::keep();                                          \
   }
 
 // @Mixin: the class is a mixin. mixin::with refuses classes without it.
@@ -87,20 +90,29 @@ struct accessor { name target; MIXIN_MARKER_ };
 // class template, once per specialization, on that specialization's member
 // template, so the record is on the specialization weave is given.
 enum class at { front, tail };
+
+// The record of a handler template, made on the final member template (in a
+// plain class the decorator runs on a prototype in a reserved class, whose
+// parent is not the mixin class).
+template <auto Entry>
+consteval void record_handler(info member) {
+  auto entry = Entry;
+  entry.handler = member;
+  std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
+}
+
 template <class Pred>
 struct inject {
   Pred predicate;
   mixin::at at = mixin::at::front;
   info handler = {};  // set by the decorator for a handler template
 
-  consteval void operator()(info member) const {
-    if (is_function_template(member)) {
-      inject entry = *this;
-      entry.handler = member;
-      std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
-    } else {
-      std::meta::annotate(member, std::meta::reflect_constant(*this));
-    }
+  consteval std::meta::decorator_result operator()(info member) const {
+    if (is_function_template(member))
+      return std::meta::on_finalize(
+          substitute(^^record_handler, {std::meta::reflect_constant(*this)}));
+    std::meta::annotate(member, std::meta::reflect_constant(*this));
+    return std::meta::keep();
   }
 };
 
