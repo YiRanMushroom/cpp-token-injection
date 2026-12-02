@@ -761,12 +761,14 @@ constant expression callable with a \code{std::meta::info}: a function, a
 function object, a template-id such as \code{@with\_mixins<A, B>}, or a call
 returning a callable such as \code{@make(1, 2)}. Grammatically \code{E} is a
 name, possibly qualified, possibly with template arguments, possibly followed by
-one call; anything else is written in parentheses, \code{@(table[2])}. This
+one call or one braced initializer list; anything else is written in
+parentheses, \code{@(table[2])}. The braced form constructs the decorator, so a
+decorator with options reads like a struct with designated initializers,
+\code{@mixin::inject\{ .predicate = p, .at = mixin::at::tail \}}. The restriction
 keeps the end of the decorator obvious to the reader and to the parser, which
 would otherwise have to guess whether \code{@ns::d ::T f();} continues the
 decorator; a declaration that starts with \code{::} needs a parenthesized
-decorator before it. Attributes may stand before or after
-decorators.\designed{} Several decorators apply
+decorator before it. Attributes may stand before or after decorators. Several decorators apply
 bottom-up, as in Python: \code{@a @b decl} means \code{a(b(decl))}.
 Decorators work on classes, functions, variables and alias declarations, and
 on class, function and variable templates as described below.
@@ -814,6 +816,61 @@ consteval void formattable(std::meta::info cls) {
 \noindent When both kinds are stacked, the replacing decorators run first and
 the void ones afterwards on the final entity; a void decorator written below a
 replacing one gets a warning, since it does not run where it is written.
+
+\subsection{Structured results}
+
+Returning a whole new declaration is the most general result and the most
+expensive: with $n$ replacing decorators the declaration is parsed $n+1$ times.
+Most decorators do not want to rewrite the declaration; they want to add
+members, add something outside, or run more code once the declaration is
+final. A decorator may therefore return \code{std::meta::decorator\_result}, a
+value that describes what to do:
+
+\begin{lstlisting}
+keep()                                // no change
+redefine(tokens, when::now)           // replace the declaration
+add_members(tokens, when::deferred)   // add members before the class's closing brace
+define_outside(tokens, ns = {})       // after the final declaration, in ns or the enclosing namespace
+then(^^metafn)                        // run metafn on the final entity
+on_instantiation(^^metafn)            // templates: attach a per-instantiation decorator
+r.with_next(r2)                       // results form a list through a member `next`
+\end{lstlisting}
+
+\noindent A \code{now} edit takes effect before the next decorator runs, which
+then sees it, at the price of parsing the prototype again. \code{deferred} edits
+are recorded and applied in order, as token edits, after all decorators of the
+declaration have run, and the declaration is parsed once. So any number of
+decorators that only add members cost one prototype and one final parse. A
+\code{then} metafunction sees the final entity and replaces the old rule that
+void decorators run last. Returning \code{token\_sequence} remains a shorthand
+for \code{redefine(ts, now)}. Annotations of the prototype, written or added by
+\code{annotate}, are carried to the final entity of the same name, whatever the
+decorators replaced.
+
+On a template, the same result describes the template: \code{redefine}
+replaces the whole template, \code{add\_members} adds to the pattern,
+\code{define\_outside} writes once after the template's definition (a partial
+specialization, for instance), and \code{on\_instantiation} attaches a
+per-instantiation decorator without parsing the template again. On a
+specialization, \code{define\_outside} is refused, by the rule below that a
+per-instantiation decorator changes only its own class. With these, one
+decorator before the template head can do all of the derive pattern described
+below: write the partial specialization once and give every specialization its
+hidden friend.
+
+\subsection{Decorator macros}
+
+A decorator can also be a macro of a dedicated kind,
+\code{consteval token\_sequence m(token\_sequence args, info target)}, written
+\code{@m(...)}, \code{@m\{...\}} or \code{@m}; the \code{!} may be omitted
+because name lookup at this point decides whether \code{m} is a macro. The
+declaration is parsed once as a prototype, every decorator macro receives its
+raw argument tokens and a reflection of that prototype, and its expansion takes
+its place in the list of decorators: it may produce no decorator, one or
+several, or further decorator macros, which are expanded until none are left.
+Then the metafunction decorators run as above. A macro thus decides, from the
+declaration, which decorators it gets; it never sees what the metafunctions
+later do to it.
 
 \subsection{Templates}
 
@@ -900,6 +957,17 @@ metafunction should inspect and transform a template (its parameters, its
 pattern, its specializations) is outside the scope of this draft; these basic
 operations are meant as the ground on which libraries can build such
 transformations.
+
+Members of a class template follow the same rule one level down. A void
+decorator on a member runs for each specialization of the class, on that
+specialization's member, and its expression may depend on the class's
+parameters. A decorator before the head of a member template runs once for
+each such member template, that is, once per specialization of the enclosing
+class, because \code{M<int>::h} and \code{M<long>::h} are different templates.
+Templates themselves carry no annotations, since an annotation's value may
+depend on the template parameters (\lstinline|template <class T> struct [[=tag{sizeof(T)}]] S|
+gives each specialization its own value); a decorator that wants to record a
+member template annotates the class specialization instead.
 
 \subsection{Mixins}
 
@@ -1610,8 +1678,9 @@ Structured native interface (handles, C function table, \code{invoke}, \code{loo
 Interpolation converts handles to \code{info} & Verified \\
 \code{annotate}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
 Support library (dual-mode \code{metalib}, \code{cppsyn}, derive-style customization points); mixin example & Verified \\
-Decorator grammar; decorator macros; structured decorator results; decorated function templates parsed as template code & In progress \\
-Decorators on members of class templates & In progress \\
+Decorator grammar (incl. braced initializer lists); decorator macros; structured decorator results incl. templates and \code{on\_instantiation}; annotations kept across replacement; decorated function templates parsed as template code & On a branch \\
+Void decorators on members and member templates of class templates; spliced member function calls not access-checked; fix for an upstream ICE in expansion statements & On a branch \\
+\code{deannotate}; \code{annotate} with duplicates; \code{at\_runtime} & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
@@ -1621,7 +1690,11 @@ Annotation hooks of P4380 & Not planned \\
 (constructor and destructor splices) passing checks and no unexpected
 failures, GCC's module tests give 12,639 passes with none failing, and the
 support library passes its nine tests with one compiler; GCC's own reflection tests
-give the same results as before our changes. Prebuilt compilers for Linux and
+give the same results as before our changes except for one diagnostic: a patch
+we carry from \code{metalib} compares dependent splice types structurally, so a
+repeated \lstinline|typename [:R:] r;| is now reported as a redeclaration, as
+\code{T r;} twice would be. While testing we also found and fixed an internal
+compiler error in upstream GCC's expansion statements (PR127131). Prebuilt compilers for Linux and
 Windows are published with the project.
 
 \subsection{How the work was done}
