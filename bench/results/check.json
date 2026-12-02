@@ -1,0 +1,85 @@
+{
+ "w1_accessors": {
+  "same": true,
+  "last_line": "5850",
+  "variants": [
+   "H",
+   "P",
+   "T-cb",
+   "T-dec"
+  ]
+ },
+ "w2_enum": {
+  "same": true,
+  "last_line": "342",
+  "variants": [
+   "H",
+   "P",
+   "T-ns",
+   "T-tmpl"
+  ]
+ },
+ "w3_macro": {
+  "same": true,
+  "last_line": "338350",
+  "variants": [
+   "F",
+   "H",
+   "T-expr",
+   "T-raw"
+  ]
+ },
+ "w3c_chain": {
+  "same": true,
+  "last_line": "135",
+  "variants": [
+   "F",
+   "H",
+   "T"
+  ]
+ },
+ "w3p_println": {
+  "same": true,
+  "last_line": "1",
+  "variants": [
+   "H",
+   "T"
+  ]
+ },
+ "w4_template": {
+  "same": true,
+  "last_line": "5050",
+  "variants": [
+   "H",
+   "T"
+  ]
+ },
+ "w5_body": {
+  "same": true,
+  "last_line": "5650 100",
+  "variants": [
+   "H",
+   "T-cb",
+   "T-dec"
+  ]
+ },
+ "w6_visit": {
+  "same": true,
+  "last_line": "6700",
+  "variants": [
+   "H",
+   "P",
+   "T"
+  ]
+ },
+ "w7_hash": {
+  "same": true,
+  "last_line": "58000",
+  "variants": [
+   "H",
+   "P",
+   "T",
+   "T-lib"
+  ]
+ }
+}

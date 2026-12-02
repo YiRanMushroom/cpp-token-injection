@@ -1,0 +1,987 @@
+{
+ "w1_accessors/T-cb": {
+  "n": 10000,
+  "total": 38.01,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 11.16,
+    "mem": "2237M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.1,
+    "mem": "9134k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 26.75,
+    "mem": "3723M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 5.1,
+    "mem": "920M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 4.7,
+    "mem": "2118M"
+   },
+   {
+    "phase": "parser struct body",
+    "wall": 2.7,
+    "mem": "827M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 2.6,
+    "mem": "13M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 2.21,
+    "mem": "186M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 2.14,
+    "mem": "216M"
+   },
+   {
+    "phase": "final",
+    "wall": 2.02,
+    "mem": "147M"
+   },
+   {
+    "phase": "expand",
+    "wall": 1.77,
+    "mem": "276M"
+   }
+  ],
+  "file": "w1_accessors_T-cb_10000.txt",
+  "load_before": 2.0
+ },
+ "w1_accessors/T-dec": {
+  "n": 10000,
+  "total": 37.79,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 11.07,
+    "mem": "2255M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.09,
+    "mem": "9143k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 26.63,
+    "mem": "3849M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 6.21,
+    "mem": "1277M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 4.74,
+    "mem": "2118M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 2.6,
+    "mem": "13M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 2.18,
+    "mem": "216M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 2.13,
+    "mem": "186M"
+   },
+   {
+    "phase": "final",
+    "wall": 2.03,
+    "mem": "147M"
+   },
+   {
+    "phase": "expand",
+    "wall": 1.81,
+    "mem": "278M"
+   },
+   {
+    "phase": "parser function body",
+    "wall": 1.36,
+    "mem": "304M"
+   }
+  ],
+  "file": "w1_accessors_T-dec_10000.txt",
+  "load_before": 2.0
+ },
+ "w2_enum/T-ns": {
+  "n": 10000,
+  "total": 29.67,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 10.61,
+    "mem": "1859M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.1,
+    "mem": "10162k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 18.96,
+    "mem": "1912M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 5.9,
+    "mem": "1087M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 3.42,
+    "mem": "473M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 1.84,
+    "mem": "3438k"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 1.61,
+    "mem": "455M"
+   },
+   {
+    "phase": "expand",
+    "wall": 1.61,
+    "mem": "336M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 1.55,
+    "mem": "107M"
+   },
+   {
+    "phase": "parser inl. func. body",
+    "wall": 1.49,
+    "mem": "208M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 1.35,
+    "mem": "0"
+   }
+  ],
+  "file": "w2_enum_T-ns_10000.txt",
+  "load_before": 2.0
+ },
+ "w2_enum/T-tmpl": {
+  "n": 10000,
+  "total": 34.8,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 15.29,
+    "mem": "2285M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.11,
+    "mem": "10M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 19.4,
+    "mem": "1913M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 7.99,
+    "mem": "1370M"
+   },
+   {
+    "phase": "template instantiation",
+    "wall": 4.75,
+    "mem": "654M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 3.41,
+    "mem": "473M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 1.88,
+    "mem": "3438k"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 1.69,
+    "mem": "0"
+   },
+   {
+    "phase": "expand",
+    "wall": 1.62,
+    "mem": "337M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 1.57,
+    "mem": "107M"
+   },
+   {
+    "phase": "final",
+    "wall": 1.32,
+    "mem": "78M"
+   }
+  ],
+  "file": "w2_enum_T-tmpl_10000.txt",
+  "load_before": 2.0
+ },
+ "w3_macro/T-expr": {
+  "n": 10000,
+  "total": 1.39,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 0.79,
+    "mem": "229M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.06,
+    "mem": "9176k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 0.54,
+    "mem": "62M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "parser function body",
+    "wall": 0.33,
+    "mem": "112M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 0.13,
+    "mem": "18M"
+   },
+   {
+    "phase": "constant expression evaluation",
+    "wall": 0.12,
+    "mem": "41M"
+   },
+   {
+    "phase": "template instantiation",
+    "wall": 0.11,
+    "mem": "19M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 0.09,
+    "mem": "14k"
+   },
+   {
+    "phase": "preprocessing",
+    "wall": 0.06,
+    "mem": "3925k"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 0.06,
+    "mem": "32M"
+   },
+   {
+    "phase": "parser struct body",
+    "wall": 0.06,
+    "mem": "11M"
+   }
+  ],
+  "file": "w3_macro_T-expr_10000.txt",
+  "load_before": 2.0
+ },
+ "w3_macro/T-raw": {
+  "n": 10000,
+  "total": 1.27,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 0.69,
+    "mem": "217M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.06,
+    "mem": "9176k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 0.51,
+    "mem": "62M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "parser function body",
+    "wall": 0.27,
+    "mem": "99M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 0.12,
+    "mem": "18M"
+   },
+   {
+    "phase": "constant expression evaluation",
+    "wall": 0.11,
+    "mem": "40M"
+   },
+   {
+    "phase": "template instantiation",
+    "wall": 0.1,
+    "mem": "19M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 0.09,
+    "mem": "14k"
+   },
+   {
+    "phase": "preprocessing",
+    "wall": 0.06,
+    "mem": "3925k"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 0.06,
+    "mem": "32M"
+   },
+   {
+    "phase": "parser inl. meth. body",
+    "wall": 0.06,
+    "mem": "12M"
+   }
+  ],
+  "file": "w3_macro_T-raw_10000.txt",
+  "load_before": 2.0
+ },
+ "w3c_chain/T": {
+  "n": 10000,
+  "total": 0.66,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 0.55,
+    "mem": "185M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.07,
+    "mem": "9129k"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 0.04,
+    "mem": "3682k"
+   }
+  ],
+  "top": [
+   {
+    "phase": "parser function body",
+    "wall": 0.17,
+    "mem": "78M"
+   },
+   {
+    "phase": "template instantiation",
+    "wall": 0.1,
+    "mem": "19M"
+   },
+   {
+    "phase": "constant expression evaluation",
+    "wall": 0.08,
+    "mem": "30M"
+   },
+   {
+    "phase": "parser inl. meth. body",
+    "wall": 0.06,
+    "mem": "12M"
+   },
+   {
+    "phase": "preprocessing",
+    "wall": 0.05,
+    "mem": "3485k"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 0.05,
+    "mem": "32M"
+   },
+   {
+    "phase": "parser struct body",
+    "wall": 0.05,
+    "mem": "11M"
+   },
+   {
+    "phase": "parser inl. func. body",
+    "wall": 0.03,
+    "mem": "4066k"
+   }
+  ],
+  "file": "w3c_chain_T_10000.txt",
+  "load_before": 2.0
+ },
+ "w3p_println/T": {
+  "n": 10000,
+  "total": 62.72,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 60.46,
+    "mem": "7828M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.33,
+    "mem": "43M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 1.93,
+    "mem": "275M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 57.16,
+    "mem": "7532M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 1.65,
+    "mem": "0"
+   },
+   {
+    "phase": "parser function body",
+    "wall": 1.12,
+    "mem": "160M"
+   },
+   {
+    "phase": "template instantiation",
+    "wall": 0.41,
+    "mem": "62M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 0.36,
+    "mem": "34M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 0.22,
+    "mem": "144k"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 0.14,
+    "mem": "25M"
+   },
+   {
+    "phase": "expand",
+    "wall": 0.14,
+    "mem": "46M"
+   }
+  ],
+  "file": "w3p_println_T_10000.txt",
+  "load_before": 2.0
+ },
+ "w4_template/T": {
+  "n": 10000,
+  "total": 4.2,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 0.63,
+    "mem": "174M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.64,
+    "mem": "166M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 2.92,
+    "mem": "466M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "template instantiation",
+    "wall": 0.6,
+    "mem": "178M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 0.52,
+    "mem": "244M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 0.3,
+    "mem": "1657k"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 0.24,
+    "mem": "22M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 0.23,
+    "mem": "27M"
+   },
+   {
+    "phase": "final",
+    "wall": 0.21,
+    "mem": "15M"
+   },
+   {
+    "phase": "parser function body",
+    "wall": 0.2,
+    "mem": "44M"
+   },
+   {
+    "phase": "expand",
+    "wall": 0.2,
+    "mem": "46M"
+   }
+  ],
+  "file": "w4_template_T_10000.txt",
+  "load_before": 2.080078125
+ },
+ "w5_body/T-cb": {
+  "n": 10000,
+  "total": 14.56,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 7.95,
+    "mem": "1177M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.08,
+    "mem": "10M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 6.53,
+    "mem": "877M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 3.7,
+    "mem": "494M"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 2.09,
+    "mem": "469M"
+   },
+   {
+    "phase": "parser function body",
+    "wall": 1.53,
+    "mem": "166M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 1.19,
+    "mem": "476M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 0.73,
+    "mem": "2812k"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 0.52,
+    "mem": "45M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 0.47,
+    "mem": "44M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 0.44,
+    "mem": "0"
+   }
+  ],
+  "file": "w5_body_T-cb_10000.txt",
+  "load_before": 2.0732421875
+ },
+ "w5_body/T-dec": {
+  "n": 10000,
+  "total": 17.28,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 7.79,
+    "mem": "1447M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 0.08,
+    "mem": "10M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 9.4,
+    "mem": "1283M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "constant expression evaluation",
+    "wall": 4.34,
+    "mem": "681M"
+   },
+   {
+    "phase": "parser function body",
+    "wall": 1.89,
+    "mem": "378M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 1.75,
+    "mem": "711M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 1.02,
+    "mem": "4218k"
+   },
+   {
+    "phase": "parser (global)",
+    "wall": 0.89,
+    "mem": "341M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 0.76,
+    "mem": "68M"
+   },
+   {
+    "phase": "final",
+    "wall": 0.66,
+    "mem": "45M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 0.62,
+    "mem": "65M"
+   }
+  ],
+  "file": "w5_body_T-dec_10000.txt",
+  "load_before": 2.05615234375
+ },
+ "w6_visit/T": {
+  "n": 10000,
+  "total": 292.44,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 111.2,
+    "mem": "18853M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 1.32,
+    "mem": "57M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 179.91,
+    "mem": "25681M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "template instantiation",
+    "wall": 87.06,
+    "mem": "15355M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 29.25,
+    "mem": "10359M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 24.44,
+    "mem": "0"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 23.3,
+    "mem": "4153M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 15.53,
+    "mem": "56M"
+   },
+   {
+    "phase": "expand",
+    "wall": 11.92,
+    "mem": "2622M"
+   },
+   {
+    "phase": "final",
+    "wall": 11.52,
+    "mem": "796M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 11.17,
+    "mem": "934M"
+   }
+  ],
+  "file": "w6_visit_T_10000.txt",
+  "load_before": 2.04296875
+ },
+ "w7_hash/T": {
+  "n": 1000,
+  "total": 75.3,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 11.26,
+    "mem": "1446M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 20.36,
+    "mem": "1532M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 43.67,
+    "mem": "4494M"
+   }
+  ],
+  "top": [
+   {
+    "phase": "template instantiation",
+    "wall": 26.36,
+    "mem": "2710M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 6.61,
+    "mem": "1834M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 5.37,
+    "mem": "464M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 3.73,
+    "mem": "0"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 3.63,
+    "mem": "12M"
+   },
+   {
+    "phase": "final",
+    "wall": 3.05,
+    "mem": "158M"
+   },
+   {
+    "phase": "expand",
+    "wall": 3.02,
+    "mem": "426M"
+   },
+   {
+    "phase": "rest of compilation",
+    "wall": 2.85,
+    "mem": "185M"
+   }
+  ],
+  "file": "w7_hash_T_1000.txt",
+  "load_before": 2.00048828125
+ },
+ "w7_hash/T-lib": {
+  "n": 1000,
+  "total": 78.91,
+  "phases": [
+   {
+    "phase": "phase setup",
+    "wall": 0.0,
+    "mem": "1873k"
+   },
+   {
+    "phase": "phase parsing",
+    "wall": 15.06,
+    "mem": "2003M"
+   },
+   {
+    "phase": "phase lang. deferred",
+    "wall": 20.64,
+    "mem": "1573M"
+   },
+   {
+    "phase": "phase opt and generate",
+    "wall": 43.21,
+    "mem": "4510M"
+   },
+   {
+    "phase": "phase finalize",
+    "wall": 0.01,
+    "mem": "0"
+   }
+  ],
+  "top": [
+   {
+    "phase": "template instantiation",
+    "wall": 26.34,
+    "mem": "2781M"
+   },
+   {
+    "phase": "integrated RA",
+    "wall": 6.49,
+    "mem": "1834M"
+   },
+   {
+    "phase": "callgraph ipa passes",
+    "wall": 5.4,
+    "mem": "592M"
+   },
+   {
+    "phase": "garbage collection",
+    "wall": 4.35,
+    "mem": "0"
+   },
+   {
+    "phase": "constant expression evaluation",
+    "wall": 4.15,
+    "mem": "510M"
+   },
+   {
+    "phase": "LRA non-specific",
+    "wall": 3.53,
+    "mem": "12M"
+   },
+   {
+    "phase": "expand",
+    "wall": 2.99,
+    "mem": "433M"
+   },
+   {
+    "phase": "final",
+    "wall": 2.99,
+    "mem": "158M"
+   }
+  ],
+  "file": "w7_hash_T-lib_1000.txt",
+  "load_before": 1.974609375
+ }
+}

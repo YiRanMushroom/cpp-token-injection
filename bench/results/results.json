@@ -1,0 +1,2233 @@
+[
+ {
+  "workload": "w1_accessors",
+  "variant": "H",
+  "n": 100,
+  "file": "w1_accessors/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "hand-written getters/setters",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.29,
+  "cpu": 0.29000000000000004,
+  "rss_mb": 54.64453125,
+  "walls": [
+   0.3,
+   0.29,
+   0.28
+  ],
+  "cpus": [
+   0.3,
+   0.29,
+   0.29000000000000004
+  ],
+  "load_before": 1.9951171875,
+  "load": 1.9951171875
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "H",
+  "n": 1000,
+  "file": "w1_accessors/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "hand-written getters/setters",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.91,
+  "cpu": 2.9,
+  "rss_mb": 257.26953125,
+  "walls": [
+   2.82,
+   4.11,
+   2.91
+  ],
+  "cpus": [
+   2.8899999999999997,
+   2.95,
+   2.9
+  ],
+  "load_before": 1.9951171875,
+  "load": 1.99609375
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "H",
+  "n": 10000,
+  "file": "w1_accessors/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "hand-written getters/setters",
+  "status": "ok",
+  "runs": 3,
+  "wall": 30.53,
+  "cpu": 30.34,
+  "rss_mb": 1576.9609375,
+  "walls": [
+   30.53,
+   29.01,
+   31.74
+  ],
+  "cpus": [
+   30.51,
+   30.119999999999997,
+   30.34
+  ],
+  "load_before": 1.99609375,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "P",
+  "n": 100,
+  "file": "w1_accessors/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "get<I>() via splice of define_static_array (named accessors impossible)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.59,
+  "cpu": 0.64,
+  "rss_mb": 123.4765625,
+  "walls": [
+   0.62,
+   0.59,
+   0.59
+  ],
+  "cpus": [
+   0.6699999999999999,
+   0.6399999999999999,
+   0.64
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "P",
+  "n": 1000,
+  "file": "w1_accessors/P_1000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "get<I>() via splice of define_static_array (named accessors impossible)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 3.0,
+  "cpu": 3.26,
+  "rss_mb": 313.66796875,
+  "walls": [
+   3.0,
+   3.0,
+   3.01
+  ],
+  "cpus": [
+   3.26,
+   3.25,
+   3.2600000000000002
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "P",
+  "n": 10000,
+  "file": "w1_accessors/P_10000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "get<I>() via splice of define_static_array (named accessors impossible)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 31.41,
+  "cpu": 31.42,
+  "rss_mb": 1480.6328125,
+  "walls": [
+   31.41,
+   31.31,
+   31.54
+  ],
+  "cpus": [
+   31.42,
+   31.2,
+   31.46
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-cb",
+  "n": 100,
+  "file": "w1_accessors/T-cb_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block + queue_injection in the class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.71,
+  "cpu": 0.7100000000000001,
+  "rss_mb": 138.6328125,
+  "walls": [
+   0.71,
+   0.71,
+   0.7
+  ],
+  "cpus": [
+   0.6900000000000001,
+   0.7100000000000001,
+   0.72
+  ],
+  "load_before": 2.0390625,
+  "load": 2.03564453125
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-cb",
+  "n": 1000,
+  "file": "w1_accessors/T-cb_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block + queue_injection in the class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.02,
+  "cpu": 4.07,
+  "rss_mb": 368.74609375,
+  "walls": [
+   3.94,
+   4.13,
+   4.02
+  ],
+  "cpus": [
+   4.06,
+   4.140000000000001,
+   4.07
+  ],
+  "load_before": 2.03564453125,
+  "load": 2.02978515625
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-cb",
+  "n": 10000,
+  "file": "w1_accessors/T-cb_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block + queue_injection in the class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 39.74,
+  "cpu": 39.71,
+  "rss_mb": 2037.51171875,
+  "walls": [
+   40.11,
+   39.74,
+   39.58
+  ],
+  "cpus": [
+   40.0,
+   39.71,
+   39.56
+  ],
+  "load_before": 2.02978515625,
+  "load": 2.001953125
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-dec",
+  "n": 100,
+  "file": "w1_accessors/T-dec_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "replacing decorator @accessors",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.7,
+  "cpu": 0.72,
+  "rss_mb": 140.2890625,
+  "walls": [
+   0.7,
+   0.7,
+   0.71
+  ],
+  "cpus": [
+   0.72,
+   0.7000000000000001,
+   0.7300000000000001
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-dec",
+  "n": 1000,
+  "file": "w1_accessors/T-dec_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "replacing decorator @accessors",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.08,
+  "cpu": 4.12,
+  "rss_mb": 351.5546875,
+  "walls": [
+   4.04,
+   4.08,
+   4.95
+  ],
+  "cpus": [
+   4.11,
+   4.12,
+   4.15
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-dec",
+  "n": 10000,
+  "file": "w1_accessors/T-dec_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "replacing decorator @accessors",
+  "status": "ok",
+  "runs": 3,
+  "wall": 40.03,
+  "cpu": 40.15,
+  "rss_mb": 2140.27734375,
+  "walls": [
+   40.03,
+   39.86,
+   40.07
+  ],
+  "cpus": [
+   40.050000000000004,
+   40.269999999999996,
+   40.15
+  ],
+  "load_before": 2.0,
+  "load": 2.0390625
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "H",
+  "n": 100,
+  "file": "w2_enum/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "switch per enum",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.48,
+  "cpu": 0.47,
+  "rss_mb": 104.75,
+  "walls": [
+   0.48,
+   0.48,
+   0.47
+  ],
+  "cpus": [
+   0.48,
+   0.47,
+   0.46
+  ],
+  "load_before": 2.001953125,
+  "load": 2.00146484375
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "H",
+  "n": 1000,
+  "file": "w2_enum/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "switch per enum",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.38,
+  "cpu": 2.37,
+  "rss_mb": 250.48046875,
+  "walls": [
+   2.33,
+   2.38,
+   3.15
+  ],
+  "cpus": [
+   2.3400000000000003,
+   2.37,
+   2.43
+  ],
+  "load_before": 2.00146484375,
+  "load": 2.0009765625
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "H",
+  "n": 10000,
+  "file": "w2_enum/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "switch per enum",
+  "status": "ok",
+  "runs": 3,
+  "wall": 22.33,
+  "cpu": 22.51,
+  "rss_mb": 1499.61328125,
+  "walls": [
+   21.69,
+   22.81,
+   22.33
+  ],
+  "cpus": [
+   22.39,
+   22.580000000000002,
+   22.51
+  ],
+  "load_before": 2.0009765625,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "P",
+  "n": 100,
+  "file": "w2_enum/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over enumerators_of",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.66,
+  "cpu": 0.65,
+  "rss_mb": 128.6484375,
+  "walls": [
+   0.66,
+   0.67,
+   0.65
+  ],
+  "cpus": [
+   0.65,
+   0.6599999999999999,
+   0.64
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "P",
+  "n": 1000,
+  "file": "w2_enum/P_1000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over enumerators_of",
+  "status": "ok",
+  "runs": 3,
+  "wall": 3.43,
+  "cpu": 3.41,
+  "rss_mb": 317.37109375,
+  "walls": [
+   3.43,
+   3.41,
+   4.24
+  ],
+  "cpus": [
+   3.41,
+   3.4,
+   3.47
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "P",
+  "n": 10000,
+  "file": "w2_enum/P_10000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over enumerators_of",
+  "status": "ok",
+  "runs": 3,
+  "wall": 33.71,
+  "cpu": 33.69,
+  "rss_mb": 1355.60546875,
+  "walls": [
+   33.7,
+   33.71,
+   33.9
+  ],
+  "cpus": [
+   33.69,
+   33.69,
+   33.9
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-ns",
+  "n": 100,
+  "file": "w2_enum/T-ns_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block per enum injects a non-template to_string",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.65,
+  "cpu": 0.65,
+  "rss_mb": 133.67578125,
+  "walls": [
+   0.7,
+   0.65,
+   0.65
+  ],
+  "cpus": [
+   0.7000000000000001,
+   0.65,
+   0.6499999999999999
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-ns",
+  "n": 1000,
+  "file": "w2_enum/T-ns_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block per enum injects a non-template to_string",
+  "status": "ok",
+  "runs": 3,
+  "wall": 3.05,
+  "cpu": 3.32,
+  "rss_mb": 325.76953125,
+  "walls": [
+   3.25,
+   3.05,
+   3.03
+  ],
+  "cpus": [
+   3.32,
+   3.32,
+   3.3
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-ns",
+  "n": 10000,
+  "file": "w2_enum/T-ns_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block per enum injects a non-template to_string",
+  "status": "ok",
+  "runs": 3,
+  "wall": 31.41,
+  "cpu": 31.23,
+  "rss_mb": 1732.53125,
+  "walls": [
+   31.61,
+   31.41,
+   31.36
+  ],
+  "cpus": [
+   31.430000000000003,
+   31.23,
+   31.18
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-tmpl",
+  "n": 100,
+  "file": "w2_enum/T-tmpl_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "function template whose instantiation injects a switch",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.63,
+  "cpu": 0.6900000000000001,
+  "rss_mb": 140.3359375,
+  "walls": [
+   0.61,
+   0.63,
+   0.66
+  ],
+  "cpus": [
+   0.66,
+   0.6900000000000001,
+   0.7100000000000001
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-tmpl",
+  "n": 1000,
+  "file": "w2_enum/T-tmpl_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "function template whose instantiation injects a switch",
+  "status": "ok",
+  "runs": 3,
+  "wall": 3.63,
+  "cpu": 3.76,
+  "rss_mb": 328.9140625,
+  "walls": [
+   3.48,
+   3.63,
+   3.77
+  ],
+  "cpus": [
+   3.7800000000000002,
+   3.73,
+   3.76
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w2_enum",
+  "variant": "T-tmpl",
+  "n": 10000,
+  "file": "w2_enum/T-tmpl_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "function template whose instantiation injects a switch",
+  "status": "ok",
+  "runs": 3,
+  "wall": 36.69,
+  "cpu": 36.57,
+  "rss_mb": 1965.19140625,
+  "walls": [
+   36.23,
+   36.69,
+   37.31
+  ],
+  "cpus": [
+   36.14,
+   36.69,
+   36.57
+  ],
+  "load_before": 2.0,
+  "load": 2.1376953125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "F",
+  "n": 100,
+  "file": "w3_macro/F_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "constexpr function call",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.01,
+  "rss_mb": 33.328125,
+  "walls": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "cpus": [
+   0.01,
+   0.01,
+   0.02
+  ],
+  "load_before": 2.12646484375,
+  "load": 2.12646484375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "F",
+  "n": 1000,
+  "file": "w3_macro/F_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "constexpr function call",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.08,
+  "cpu": 0.06999999999999999,
+  "rss_mb": 38.33984375,
+  "walls": [
+   0.08,
+   0.08,
+   0.08
+  ],
+  "cpus": [
+   0.06,
+   0.07,
+   0.06999999999999999
+  ],
+  "load_before": 2.12646484375,
+  "load": 2.12646484375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "F",
+  "n": 10000,
+  "file": "w3_macro/F_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "constexpr function call",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.65,
+  "cpu": 0.65,
+  "rss_mb": 85.3046875,
+  "walls": [
+   0.64,
+   0.67,
+   0.65
+  ],
+  "cpus": [
+   0.62,
+   0.66,
+   0.65
+  ],
+  "load_before": 2.12646484375,
+  "load": 2.12646484375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "H",
+  "n": 100,
+  "file": "w3_macro/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.02,
+  "rss_mb": 33.21875,
+  "walls": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "cpus": [
+   0.01,
+   0.02,
+   0.02
+  ],
+  "load_before": 2.1376953125,
+  "load": 2.1376953125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "H",
+  "n": 1000,
+  "file": "w3_macro/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.08,
+  "cpu": 0.07,
+  "rss_mb": 39.16015625,
+  "walls": [
+   0.08,
+   0.08,
+   0.08
+  ],
+  "cpus": [
+   0.08,
+   0.06999999999999999,
+   0.07
+  ],
+  "load_before": 2.1376953125,
+  "load": 2.1376953125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "H",
+  "n": 10000,
+  "file": "w3_macro/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.71,
+  "cpu": 0.6900000000000001,
+  "rss_mb": 97.06640625,
+  "walls": [
+   0.71,
+   0.71,
+   0.72
+  ],
+  "cpus": [
+   0.6900000000000001,
+   0.69,
+   0.7
+  ],
+  "load_before": 2.1376953125,
+  "load": 2.12646484375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-expr",
+  "n": 100,
+  "file": "w3_macro/T-expr_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "expression macro sqe!(x), 3 overloads",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.35,
+  "cpu": 0.38,
+  "rss_mb": 109.4921875,
+  "walls": [
+   0.35,
+   0.34,
+   0.38
+  ],
+  "cpus": [
+   0.38,
+   0.36000000000000004,
+   0.38
+  ],
+  "load_before": 2.1162109375,
+  "load": 2.1064453125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-expr",
+  "n": 1000,
+  "file": "w3_macro/T-expr_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "expression macro sqe!(x), 3 overloads",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.46,
+  "cpu": 0.45999999999999996,
+  "rss_mb": 123.015625,
+  "walls": [
+   0.48,
+   0.46,
+   0.46
+  ],
+  "cpus": [
+   0.45999999999999996,
+   0.45,
+   0.45999999999999996
+  ],
+  "load_before": 2.1064453125,
+  "load": 2.1064453125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-expr",
+  "n": 10000,
+  "file": "w3_macro/T-expr_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "expression macro sqe!(x), 3 overloads",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.34,
+  "cpu": 1.37,
+  "rss_mb": 274.48828125,
+  "walls": [
+   1.32,
+   1.34,
+   1.35
+  ],
+  "cpus": [
+   1.3599999999999999,
+   1.37,
+   1.37
+  ],
+  "load_before": 2.1064453125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-raw",
+  "n": 100,
+  "file": "w3_macro/T-raw_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "raw-token macro sq!(x)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.34,
+  "cpu": 0.36,
+  "rss_mb": 110.5546875,
+  "walls": [
+   0.34,
+   0.35,
+   0.34
+  ],
+  "cpus": [
+   0.36,
+   0.38,
+   0.36
+  ],
+  "load_before": 2.12646484375,
+  "load": 2.12646484375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-raw",
+  "n": 1000,
+  "file": "w3_macro/T-raw_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "raw-token macro sq!(x)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.42,
+  "cpu": 0.44,
+  "rss_mb": 120.6875,
+  "walls": [
+   0.41,
+   0.42,
+   0.42
+  ],
+  "cpus": [
+   0.44,
+   0.45999999999999996,
+   0.44
+  ],
+  "load_before": 2.12646484375,
+  "load": 2.1162109375
+ },
+ {
+  "workload": "w3_macro",
+  "variant": "T-raw",
+  "n": 10000,
+  "file": "w3_macro/T-raw_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "raw-token macro sq!(x)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.22,
+  "cpu": 1.32,
+  "rss_mb": 258.6875,
+  "walls": [
+   1.22,
+   1.24,
+   1.21
+  ],
+  "cpus": [
+   1.32,
+   1.35,
+   1.31
+  ],
+  "load_before": 2.1162109375,
+  "load": 2.1162109375
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "F",
+  "n": 100,
+  "file": "w3c_chain/F_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "nested constexpr function calls",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.01,
+  "rss_mb": 32.46875,
+  "walls": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "cpus": [
+   0.01,
+   0.01,
+   0.02
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "F",
+  "n": 1000,
+  "file": "w3c_chain/F_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "nested constexpr function calls",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.04,
+  "cpu": 0.03,
+  "rss_mb": 39.41796875,
+  "walls": [
+   0.04,
+   0.04,
+   0.04
+  ],
+  "cpus": [
+   0.03,
+   0.02,
+   0.04
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "F",
+  "n": 10000,
+  "file": "w3c_chain/F_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "nested constexpr function calls",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.26,
+  "cpu": 0.25,
+  "rss_mb": 58.546875,
+  "walls": [
+   0.26,
+   0.26,
+   0.27
+  ],
+  "cpus": [
+   0.26,
+   0.25,
+   0.25
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "H",
+  "n": 100,
+  "file": "w3c_chain/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.01,
+  "cpu": 0.01,
+  "rss_mb": 31.546875,
+  "walls": [
+   0.01,
+   0.01,
+   0.01
+  ],
+  "cpus": [
+   0.01,
+   0.01,
+   0.01
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "H",
+  "n": 1000,
+  "file": "w3c_chain/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.02,
+  "rss_mb": 32.828125,
+  "walls": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "cpus": [
+   0.02,
+   0.02,
+   0.01
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "H",
+  "n": 10000,
+  "file": "w3c_chain/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "expansion written by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.08,
+  "cpu": 0.06999999999999999,
+  "rss_mb": 40.9375,
+  "walls": [
+   0.08,
+   0.08,
+   0.08
+  ],
+  "cpus": [
+   0.06999999999999999,
+   0.08,
+   0.06999999999999999
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "T",
+  "n": 100,
+  "file": "w3c_chain/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "receiver chain (x+k).inc!() x8",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.36,
+  "cpu": 0.35000000000000003,
+  "rss_mb": 108.2421875,
+  "walls": [
+   0.37,
+   0.36,
+   0.36
+  ],
+  "cpus": [
+   0.37,
+   0.35000000000000003,
+   0.35
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "T",
+  "n": 1000,
+  "file": "w3c_chain/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "receiver chain (x+k).inc!() x8",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.39,
+  "cpu": 0.38,
+  "rss_mb": 115.0625,
+  "walls": [
+   0.39,
+   0.38,
+   0.4
+  ],
+  "cpus": [
+   0.38,
+   0.37,
+   0.4
+  ],
+  "load_before": 2.017578125,
+  "load": 2.017578125
+ },
+ {
+  "workload": "w3c_chain",
+  "variant": "T",
+  "n": 10000,
+  "file": "w3c_chain/T_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "receiver chain (x+k).inc!() x8",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.64,
+  "cpu": 0.63,
+  "rss_mb": 201.37109375,
+  "walls": [
+   0.63,
+   0.65,
+   0.64
+  ],
+  "cpus": [
+   0.62,
+   0.65,
+   0.63
+  ],
+  "load_before": 2.017578125,
+  "load": 2.01611328125
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "H",
+  "n": 100,
+  "file": "w3p_println/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::println as the macro would write it",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.35,
+  "cpu": 1.35,
+  "rss_mb": 191.1484375,
+  "walls": [
+   1.35,
+   1.34,
+   1.35
+  ],
+  "cpus": [
+   1.35,
+   1.34,
+   1.36
+  ],
+  "load_before": 2.01611328125,
+  "load": 2.0146484375
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "H",
+  "n": 1000,
+  "file": "w3p_println/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::println as the macro would write it",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.06,
+  "cpu": 2.06,
+  "rss_mb": 262.76953125,
+  "walls": [
+   2.05,
+   2.76,
+   2.06
+  ],
+  "cpus": [
+   2.06,
+   2.05,
+   2.06
+  ],
+  "load_before": 2.0146484375,
+  "load": 2.01318359375
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "H",
+  "n": 10000,
+  "file": "w3p_println/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::println as the macro would write it",
+  "status": "ok",
+  "runs": 3,
+  "wall": 8.92,
+  "cpu": 9.21,
+  "rss_mb": 366.66796875,
+  "walls": [
+   8.8,
+   8.92,
+   9.22
+  ],
+  "cpus": [
+   9.25,
+   9.209999999999999,
+   9.21
+  ],
+  "load_before": 2.01318359375,
+  "load": 2.0078125
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T",
+  "n": 100,
+  "file": "w3p_println/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "println! (examples/println.cpp)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.1,
+  "cpu": 2.03,
+  "rss_mb": 263.578125,
+  "walls": [
+   2.1,
+   2.8,
+   2.03
+  ],
+  "cpus": [
+   2.09,
+   2.03,
+   2.01
+  ],
+  "load_before": 2.0078125,
+  "load": 2.005859375
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T",
+  "n": 1000,
+  "file": "w3p_println/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "println! (examples/println.cpp)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 7.26,
+  "cpu": 7.6,
+  "rss_mb": 323.0546875,
+  "walls": [
+   7.2,
+   7.26,
+   7.69
+  ],
+  "cpus": [
+   7.59,
+   7.6,
+   7.699999999999999
+  ],
+  "load_before": 2.005859375,
+  "load": 2.00390625
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T",
+  "n": 10000,
+  "file": "w3p_println/T_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "println! (examples/println.cpp)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 62.84,
+  "cpu": 63.53,
+  "rss_mb": 464.23046875,
+  "walls": [
+   64.64,
+   62.84,
+   62.62
+  ],
+  "cpus": [
+   63.86,
+   63.53,
+   62.77
+  ],
+  "load_before": 2.00390625,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "H",
+  "n": 100,
+  "file": "w4_template/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "template <class T> int dr(T t) { ... t.v ... }",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.04,
+  "cpu": 0.04,
+  "rss_mb": 35.890625,
+  "walls": [
+   0.04,
+   0.04,
+   0.04
+  ],
+  "cpus": [
+   0.04,
+   0.04,
+   0.03
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "H",
+  "n": 1000,
+  "file": "w4_template/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "template <class T> int dr(T t) { ... t.v ... }",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.33,
+  "cpu": 0.32,
+  "rss_mb": 62.80859375,
+  "walls": [
+   0.35,
+   0.32,
+   0.33
+  ],
+  "cpus": [
+   0.34,
+   0.31,
+   0.32
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "H",
+  "n": 10000,
+  "file": "w4_template/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "template <class T> int dr(T t) { ... t.v ... }",
+  "status": "ok",
+  "runs": 3,
+  "wall": 3.34,
+  "cpu": 3.35,
+  "rss_mb": 319.7109375,
+  "walls": [
+   3.34,
+   3.28,
+   3.34
+  ],
+  "cpus": [
+   3.3600000000000003,
+   3.29,
+   3.35
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "T",
+  "n": 100,
+  "file": "w4_template/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "same with t.getv!() (deferred region)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.41,
+  "cpu": 0.4,
+  "rss_mb": 113.015625,
+  "walls": [
+   0.4,
+   0.41,
+   1.31
+  ],
+  "cpus": [
+   0.4,
+   0.38999999999999996,
+   0.41
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "T",
+  "n": 1000,
+  "file": "w4_template/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "same with t.getv!() (deferred region)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.72,
+  "cpu": 0.71,
+  "rss_mb": 147.6484375,
+  "walls": [
+   0.72,
+   0.71,
+   0.74
+  ],
+  "cpus": [
+   0.71,
+   0.7000000000000001,
+   0.73
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w4_template",
+  "variant": "T",
+  "n": 10000,
+  "file": "w4_template/T_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "same with t.getv!() (deferred region)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.19,
+  "cpu": 4.26,
+  "rss_mb": 464.06640625,
+  "walls": [
+   4.23,
+   4.15,
+   4.19
+  ],
+  "cpus": [
+   4.26,
+   4.27,
+   4.26
+  ],
+  "load_before": 2.0,
+  "load": 2.0
+ },
+ {
+  "workload": "w5_body",
+  "variant": "H",
+  "n": 100,
+  "file": "w5_body/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "impl + counting wrapper by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.07,
+  "cpu": 0.06,
+  "rss_mb": 38.1796875,
+  "walls": [
+   0.08,
+   0.07,
+   0.07
+  ],
+  "cpus": [
+   0.06,
+   0.05,
+   0.06
+  ],
+  "load_before": 3.7578125,
+  "load": 3.7578125
+ },
+ {
+  "workload": "w5_body",
+  "variant": "H",
+  "n": 1000,
+  "file": "w5_body/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "impl + counting wrapper by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.73,
+  "cpu": 0.64,
+  "rss_mb": 92.44921875,
+  "walls": [
+   0.68,
+   0.73,
+   0.84
+  ],
+  "cpus": [
+   0.6599999999999999,
+   0.64,
+   0.6100000000000001
+  ],
+  "load_before": 3.7578125,
+  "load": 3.53662109375
+ },
+ {
+  "workload": "w5_body",
+  "variant": "H",
+  "n": 10000,
+  "file": "w5_body/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "impl + counting wrapper by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 7.7,
+  "cpu": 7.76,
+  "rss_mb": 547.69140625,
+  "walls": [
+   7.7,
+   7.85,
+   7.57
+  ],
+  "cpus": [
+   7.04,
+   8.02,
+   7.76
+  ],
+  "load_before": 3.53662109375,
+  "load": 2.9697265625
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-cb",
+  "n": 100,
+  "file": "w5_body/T-cb_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -ftoken-reflections",
+  "desc": "consteval block reads the body, injects a counting copy",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.47,
+  "cpu": 0.44999999999999996,
+  "rss_mb": 138.61328125,
+  "walls": [
+   0.45,
+   0.47,
+   0.48
+  ],
+  "cpus": [
+   0.43,
+   0.44999999999999996,
+   0.46
+  ],
+  "load_before": 2.0107421875,
+  "load": 2.0107421875
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-cb",
+  "n": 1000,
+  "file": "w5_body/T-cb_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -ftoken-reflections",
+  "desc": "consteval block reads the body, injects a counting copy",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.49,
+  "cpu": 1.54,
+  "rss_mb": 240.9453125,
+  "walls": [
+   1.53,
+   1.49,
+   1.49
+  ],
+  "cpus": [
+   1.55,
+   1.54,
+   1.54
+  ],
+  "load_before": 2.0107421875,
+  "load": 1.9296875
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-cb",
+  "n": 10000,
+  "file": "w5_body/T-cb_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -ftoken-reflections",
+  "desc": "consteval block reads the body, injects a counting copy",
+  "status": "ok",
+  "runs": 3,
+  "wall": 24.59,
+  "cpu": 24.54,
+  "rss_mb": 954.2265625,
+  "walls": [
+   14.43,
+   24.59,
+   24.74
+  ],
+  "cpus": [
+   13.86,
+   25.24,
+   24.54
+  ],
+  "load_before": 1.9296875,
+  "load": 5.2294921875
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-dec",
+  "n": 100,
+  "file": "w5_body/T-dec_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections",
+  "desc": "replacing decorator @logged (function_body_of)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.49,
+  "cpu": 0.51,
+  "rss_mb": 140.3359375,
+  "walls": [
+   0.49,
+   0.48,
+   0.49
+  ],
+  "cpus": [
+   0.51,
+   0.51,
+   0.5
+  ],
+  "load_before": 2.9697265625,
+  "load": 2.9697265625
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-dec",
+  "n": 1000,
+  "file": "w5_body/T-dec_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections",
+  "desc": "replacing decorator @logged (function_body_of)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.94,
+  "cpu": 1.9700000000000002,
+  "rss_mb": 277.78125,
+  "walls": [
+   1.92,
+   2.11,
+   1.94
+  ],
+  "cpus": [
+   1.9700000000000002,
+   2.1,
+   1.9500000000000002
+  ],
+  "load_before": 2.9697265625,
+  "load": 2.666015625
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-dec",
+  "n": 10000,
+  "file": "w5_body/T-dec_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections",
+  "desc": "replacing decorator @logged (function_body_of)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 18.12,
+  "cpu": 18.19,
+  "rss_mb": 965.23828125,
+  "walls": [
+   18.32,
+   18.12,
+   17.77
+  ],
+  "cpus": [
+   18.19,
+   17.56,
+   18.319999999999997
+  ],
+  "load_before": 2.666015625,
+  "load": 2.0107421875
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "H",
+  "n": 100,
+  "file": "w6_visit/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::visit",
+  "status": "ok",
+  "runs": 3,
+  "wall": 30.0,
+  "cpu": 29.72,
+  "rss_mb": 727.17578125,
+  "walls": [
+   28.02,
+   30.0,
+   30.1
+  ],
+  "cpus": [
+   27.85,
+   29.72,
+   29.85
+  ],
+  "load_before": 5.2294921875,
+  "load": 11.2392578125
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "H",
+  "n": 1000,
+  "file": "w6_visit/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::visit",
+  "status": "ok",
+  "runs": 3,
+  "wall": 129.98,
+  "cpu": 129.79,
+  "rss_mb": 7166.859375,
+  "walls": [
+   168.01,
+   129.98,
+   122.47
+  ],
+  "cpus": [
+   168.21,
+   129.79,
+   122.76
+  ],
+  "load_before": 11.2392578125,
+  "load": 1.33251953125
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "H",
+  "n": 10000,
+  "file": "w6_visit/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::visit",
+  "status": "skipped",
+  "reason": "extrapolated > 600 s"
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "P",
+  "n": 100,
+  "file": "w6_visit/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over the indices",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.21,
+  "cpu": 4.2299999999999995,
+  "rss_mb": 423.0078125,
+  "walls": [
+   4.13,
+   4.51,
+   4.21
+  ],
+  "cpus": [
+   4.2299999999999995,
+   4.53,
+   4.21
+  ],
+  "load_before": 1.33251953125,
+  "load": 1.2578125
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "P",
+  "n": 1000,
+  "file": "w6_visit/P_1000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over the indices",
+  "status": "ok",
+  "runs": 3,
+  "wall": 37.52,
+  "cpu": 36.660000000000004,
+  "rss_mb": 2005.08203125,
+  "walls": [
+   37.52,
+   35.06,
+   40.48
+  ],
+  "cpus": [
+   36.660000000000004,
+   35.11,
+   40.62
+  ],
+  "load_before": 1.2578125,
+  "load": 1.8603515625
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "P",
+  "n": 10000,
+  "file": "w6_visit/P_10000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "template for over the indices",
+  "status": "timeout",
+  "stderr": ""
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "T",
+  "n": 100,
+  "file": "w6_visit/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "injected switch (visit1)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 7.81,
+  "cpu": 8.040000000000001,
+  "rss_mb": 382.0390625,
+  "walls": [
+   8.75,
+   7.69,
+   7.81
+  ],
+  "cpus": [
+   8.959999999999999,
+   7.9399999999999995,
+   8.040000000000001
+  ],
+  "load_before": 9.7138671875,
+  "load": 11.232421875
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "T",
+  "n": 1000,
+  "file": "w6_visit/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "injected switch (visit1)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 40.47,
+  "cpu": 40.660000000000004,
+  "rss_mb": 1542.46875,
+  "walls": [
+   60.25,
+   40.47,
+   35.64
+  ],
+  "cpus": [
+   60.06,
+   40.660000000000004,
+   35.7
+  ],
+  "load_before": 11.232421875,
+  "load": 5.84814453125
+ },
+ {
+  "workload": "w6_visit",
+  "variant": "T",
+  "n": 10000,
+  "file": "w6_visit/T_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "injected switch (visit1)",
+  "status": "ok",
+  "runs": 1,
+  "wall": 365.19,
+  "cpu": 364.53999999999996,
+  "rss_mb": 13339.58203125,
+  "walls": [
+   365.19
+  ],
+  "cpus": [
+   364.53999999999996
+  ],
+  "load_before": 5.84814453125,
+  "load": 4.93505859375
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "H",
+  "n": 100,
+  "file": "w7_hash/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "explicit std::hash specialization per class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 6.39,
+  "cpu": 6.6,
+  "rss_mb": 504.92578125,
+  "walls": [
+   6.39,
+   6.34,
+   7.53
+  ],
+  "cpus": [
+   6.6,
+   6.539999999999999,
+   6.67
+  ],
+  "load_before": 1.5537109375,
+  "load": 1.68115234375
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "H",
+  "n": 1000,
+  "file": "w7_hash/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "explicit std::hash specialization per class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 75.26,
+  "cpu": 75.44,
+  "rss_mb": 4455.43359375,
+  "walls": [
+   75.26,
+   75.61,
+   75.21
+  ],
+  "cpus": [
+   75.41,
+   75.97,
+   75.44
+  ],
+  "load_before": 1.68115234375,
+  "load": 1.9951171875
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "H",
+  "n": 10000,
+  "file": "w7_hash/H_10000.cpp",
+  "flags": "-std=c++26",
+  "desc": "explicit std::hash specialization per class",
+  "status": "skipped",
+  "reason": "extrapolated > 600 s"
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "P",
+  "n": 100,
+  "file": "w7_hash/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "[[=hash_tag{}]] + generic specialization with template for",
+  "status": "ok",
+  "runs": 3,
+  "wall": 6.82,
+  "cpu": 6.9,
+  "rss_mb": 490.45703125,
+  "walls": [
+   6.34,
+   6.82,
+   7.16
+  ],
+  "cpus": [
+   6.880000000000001,
+   6.9,
+   6.91
+  ],
+  "load_before": 2.15771484375,
+  "load": 2.1123046875
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "P",
+  "n": 1000,
+  "file": "w7_hash/P_1000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "[[=hash_tag{}]] + generic specialization with template for",
+  "status": "ok",
+  "runs": 3,
+  "wall": 83.66,
+  "cpu": 83.11,
+  "rss_mb": 4489.71875,
+  "walls": [
+   90.55,
+   81.9,
+   83.66
+  ],
+  "cpus": [
+   89.77,
+   82.4,
+   83.11
+  ],
+  "load_before": 2.1123046875,
+  "load": 2.29931640625
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "P",
+  "n": 10000,
+  "file": "w7_hash/P_10000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "[[=hash_tag{}]] + generic specialization with template for",
+  "status": "skipped",
+  "reason": "extrapolated > 600 s"
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T",
+  "n": 100,
+  "file": "w7_hash/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "@hashable: annotate + hidden friend + generic specialization",
+  "status": "ok",
+  "runs": 3,
+  "wall": 7.3,
+  "cpu": 7.569999999999999,
+  "rss_mb": 499.87109375,
+  "walls": [
+   7.3,
+   7.2,
+   7.41
+  ],
+  "cpus": [
+   7.41,
+   7.569999999999999,
+   7.6
+  ],
+  "load_before": 2.29931640625,
+  "load": 2.4990234375
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T",
+  "n": 1000,
+  "file": "w7_hash/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "@hashable: annotate + hidden friend + generic specialization",
+  "status": "ok",
+  "runs": 3,
+  "wall": 79.76,
+  "cpu": 79.64,
+  "rss_mb": 4545.1328125,
+  "walls": [
+   84.82,
+   79.32,
+   79.76
+  ],
+  "cpus": [
+   84.39,
+   79.64,
+   79.22
+  ],
+  "load_before": 2.4990234375,
+  "load": 2.01025390625
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T",
+  "n": 10000,
+  "file": "w7_hash/T_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass",
+  "desc": "@hashable: annotate + hidden friend + generic specialization",
+  "status": "skipped",
+  "reason": "extrapolated > 600 s"
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T-lib",
+  "n": 100,
+  "file": "w7_hash/T-lib_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -I include",
+  "desc": "@ti::hashable from support/token_injection.hpp",
+  "status": "ok",
+  "runs": 3,
+  "wall": 8.59,
+  "cpu": 8.81,
+  "rss_mb": 663.3046875,
+  "walls": [
+   8.59,
+   8.53,
+   8.64
+  ],
+  "cpus": [
+   8.88,
+   8.75,
+   8.81
+  ],
+  "load_before": 2.01025390625,
+  "load": 2.0048828125
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T-lib",
+  "n": 1000,
+  "file": "w7_hash/T-lib_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -I include",
+  "desc": "@ti::hashable from support/token_injection.hpp",
+  "status": "ok",
+  "runs": 3,
+  "wall": 86.61,
+  "cpu": 86.07,
+  "rss_mb": 4606.43359375,
+  "walls": [
+   87.25,
+   86.61,
+   81.27
+  ],
+  "cpus": [
+   86.98,
+   86.07,
+   81.95
+  ],
+  "load_before": 2.0048828125,
+  "load": 2.00048828125
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T-lib",
+  "n": 10000,
+  "file": "w7_hash/T-lib_10000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fmetaclass -I include",
+  "desc": "@ti::hashable from support/token_injection.hpp",
+  "status": "skipped",
+  "reason": "extrapolated > 600 s"
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "empty",
+  "n": 0,
+  "file": "w8_baseline/empty.cpp",
+  "flags": "-std=c++26",
+  "desc": "empty TU, -std=c++26",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.01,
+  "cpu": 0.0,
+  "rss_mb": 28.83203125,
+  "walls": [
+   0.01,
+   0.01,
+   0.01
+  ],
+  "cpus": [
+   0.0,
+   0.0,
+   0.01
+  ],
+  "load_before": 1.60546875,
+  "load": 1.60546875
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "empty_flags",
+  "n": 0,
+  "file": "w8_baseline/empty_flags.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fmetaclass -ftoken-reflections -fsplice-ctor-dtor",
+  "desc": "empty TU, all feature flags",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.01,
+  "cpu": 0.01,
+  "rss_mb": 28.85546875,
+  "walls": [
+   0.01,
+   0.01,
+   0.01
+  ],
+  "cpus": [
+   0.01,
+   0.01,
+   0.0
+  ],
+  "load_before": 1.60546875,
+  "load": 1.60546875
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "meta",
+  "n": 0,
+  "file": "w8_baseline/meta.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "#include <meta>, -freflection",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.32,
+  "cpu": 0.32999999999999996,
+  "rss_mb": 96.2578125,
+  "walls": [
+   0.32,
+   0.32,
+   0.34
+  ],
+  "cpus": [
+   0.32999999999999996,
+   0.31999999999999995,
+   0.34
+  ],
+  "load_before": 1.60546875,
+  "load": 1.60546875
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "meta_flags",
+  "n": 0,
+  "file": "w8_baseline/meta_flags.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fmetaclass -ftoken-reflections -fsplice-ctor-dtor",
+  "desc": "#include <meta>, all feature flags",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.37,
+  "cpu": 0.37,
+  "rss_mb": 109.953125,
+  "walls": [
+   0.37,
+   0.37,
+   0.38
+  ],
+  "cpus": [
+   0.37,
+   0.36,
+   0.37
+  ],
+  "load_before": 1.60546875,
+  "load": 1.60546875
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "std_headers",
+  "n": 0,
+  "file": "w8_baseline/std_headers.cpp",
+  "flags": "-std=c++26",
+  "desc": "<print> <string> <unordered_set> <variant> <vector>, no reflection",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.87,
+  "cpu": 0.8700000000000001,
+  "rss_mb": 181.28125,
+  "walls": [
+   0.88,
+   0.86,
+   0.87
+  ],
+  "cpus": [
+   0.87,
+   0.8700000000000001,
+   0.89
+  ],
+  "load_before": 1.60546875,
+  "load": 1.71728515625
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "support",
+  "n": 0,
+  "file": "w8_baseline/support.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fmetaclass -ftoken-reflections -fsplice-ctor-dtor -I include",
+  "desc": "#include <token_injection.hpp>, all flags",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.88,
+  "cpu": 1.9100000000000001,
+  "rss_mb": 315.5390625,
+  "walls": [
+   1.87,
+   1.91,
+   1.88
+  ],
+  "cpus": [
+   1.8900000000000001,
+   1.94,
+   1.9100000000000001
+  ],
+  "load_before": 1.71728515625,
+  "load": 1.740234375
+ }
+]

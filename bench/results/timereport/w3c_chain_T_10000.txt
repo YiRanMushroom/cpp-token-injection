@@ -1,0 +1,21 @@
+
+Time variable                                  wall           GGC
+ phase setup                        :   0.00 (  0%)  1873k (  1%)
+ phase parsing                      :   0.55 ( 83%)   185M ( 93%)
+ phase lang. deferred               :   0.07 ( 10%)  9129k (  4%)
+ phase opt and generate             :   0.04 (  6%)  3682k (  2%)
+ |name lookup                       :   0.04 (  5%)  2467k (  1%)
+ |overload resolution               :   0.06 (  9%)  6290k (  3%)
+ callgraph construction             :   0.01 (  1%)   572k (  0%)
+ preprocessing                      :   0.05 (  8%)  3485k (  2%)
+ parser (global)                    :   0.05 (  8%)    32M ( 16%)
+ parser struct body                 :   0.05 (  8%)    11M (  6%)
+ parser function body               :   0.17 ( 25%)    78M ( 39%)
+ parser inl. func. body             :   0.03 (  5%)  4066k (  2%)
+ parser inl. meth. body             :   0.06 (  9%)    12M (  6%)
+ template instantiation             :   0.10 ( 16%)    19M ( 10%)
+ constant expression evaluation     :   0.08 ( 13%)    30M ( 16%)
+ constraint satisfaction            :   0.01 (  1%)  1195k (  1%)
+ integrated RA                      :   0.01 (  1%)   984k (  0%)
+ LRA non-specific                   :   0.01 (  1%)  1624  (  0%)
+ TOTAL                              :   0.66          199M
