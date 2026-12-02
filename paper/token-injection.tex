@@ -852,26 +852,45 @@ Across translation units it is worse: a unit that never completes
 \code{Box<long>} silently uses the primary template while another uses the
 injected one, a violation of the one-definition rule that nothing reports.
 P2996 avoids the problem by forbidding injection from an instantiation into
-other scopes, and mentions a partial order over instantiations as a relaxation
-it does not adopt. We adopt one, for these decorators only. A specialization
-of a class template that carries such a decorator is completed, and its
-decorator run, wherever it is named as a type itself, and before any template
-specialization is formed whose template arguments mention it in any form
-(\code{Box<long>}, \code{Box<long>*}, \code{const Box<long>\&},
-\code{pair<Box<long>, int>}). A pointer or reference outside template
-arguments does not trigger it: code that needs the complete type writes the
-type itself, and the specializations a decorator injects are found through
-template arguments. A specialization that is still being defined is skipped,
-so \code{Node<T>} may contain \code{std::vector<Node<T>>}. What remains is
-stated as a rule rather than checked: if completing a specialization changes
-the definition of an entity unrelated to it (a decorator on \code{Box<T>} that
-injects \code{std::hash<Pair<T>>}) and the program depends on that change, the
-program is ill-formed, no diagnostic required. This is the same kind of rule
-C++ already has for explicit specializations, which must be declared before
-the first use that would cause an implicit instantiation; Rust's orphan rule
-addresses the same problem by restricting where implementations may be
-written. The cost is that such class templates are instantiated earlier and
-more often than others.
+other scopes.
+
+We first tried the relaxation P2996 mentions and does not adopt, a partial
+order over instantiations: a decorated specialization was completed wherever it
+appeared in a template argument. It works, but it changes C++'s lazy
+instantiation, and it is still available behind an option
+(\code{-fdecorator-eager-instantiation}). The design we settled on keeps
+instantiation lazy and agrees with P2996: a decorator that runs per
+instantiation may change only its own class. It may add hidden friends to it
+and annotate it; everything outside is reached through a constrained partial
+specialization that is written once and is visible wherever the template is:
+
+\begin{lstlisting}
+template <class T> requires (ti::has_annotation<T, ti::hash_tag>)
+struct std::hash<T> {                                   // written once, in a library
+    std::size_t operator()(const T& x) const { return ti::detail::adl_hash(x); }
+};
+consteval void hashable(std::meta::info cls) {           // per instantiation
+    std::meta::annotate(cls, std::meta::reflect_constant(ti::hash_tag{}));
+    std::meta::queue_injection(cls, ^^{ friend std::size_t hash(const \(cls)& x) { ... } });
+}
+template <class T> @hashable struct Box { T v; };
+\end{lstlisting}
+
+\noindent \code{std::meta::annotate(e, v)} adds an annotation to any entity as
+if \code{[[=v]]} had been written on it; an equal annotation is not added
+twice. It is allowed where injection is, and the annotation is visible to every
+later query. Selecting the partial specialization checks the annotation, and
+\code{annotations\_of} completes the class first, so the decorator has run by
+then: the order is driven by the query that needs the information, which is how
+C++ already decides when to instantiate. (\code{adl\_hash} calls \code{hash(x)}
+from a namespace with no \code{hash} in it, because inside \code{std::hash<T>}
+the name \code{hash} finds the class itself and suppresses argument-dependent
+lookup.) This is Rust's \code{\#[derive(Hash)]}, and the support library of
+Section~\ref{sec:support} provides it for \code{std::hash} and
+\code{std::formatter}. Since \code{annotate} can reach any entity, two
+translation units can disagree about an entity's annotations; a program whose
+meaning depends on such a disagreement violates the one-definition rule, as it
+would with an explicit specialization declared in only some units.
 
 Before the template head, the decorator transforms the template
 itself. We keep this minimal: the decorator runs once at the
@@ -889,6 +908,36 @@ inheritance. Generating them gives no base-class subobject, no change to
 aggregate-ness or layout, and members that can refer to the final class
 without CRTP; the price is that the mixin's source must be available as
 tokens, which the reflections of Section~\ref{sec:tokrefl} provide.
+
+A larger example imitates the Mixin system that Minecraft modding uses on Java
+bytecode. A mixin class marks its members with annotations or decorators, and
+one decorator weaves it into a target:
+
+\begin{lstlisting}
+template <class T> @mixin::mixin_class class vector_mixin {
+    [[=mixin::accessor{ .target = "_M_impl._M_end_of_storage" }]] T* storage_end() const;
+    [[=mixin::shadow{ .target = "_M_impl._M_finish" }]] T* last;
+    [[=mixin::inject{ .predicate = mixin::named{"push_back", "pop_back"}, .at = mixin::at::tail }]]
+    void log_call(std::string_view fn) const { std::println("[log] {} -> size {}", fn, size()); }
+    [[=mixin::redirect{ .method = "at", .call = "_M_range_check" }]]
+    void check_index(std::size_t n) const;
+    // overwrite, replace_token, new fields and methods ...
+};
+@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;
+\end{lstlisting}
+
+\noindent \code{log\_vec<T>} becomes a class template derived from
+\code{std::vector<T>} whose members are generated per instantiation: accessors
+to protected and private members through splices, wrappers that run the
+mixin's code before or after the target's member functions, and copies of
+target functions with calls redirected or token patterns replaced. Everything
+that wraps and forwards works. Copying a function body works only for bodies
+that name public or protected members: \code{push\_back} names private types of
+\code{std::vector} and \code{reserve} relies on lookup inside \code{namespace
+std}, and neither copy compiles. The example shows in one place both what the
+facility does well and the limit of Section~\ref{sec:hygiene}. Unlike the Java
+original, it creates a new type: calls through \code{std::vector<T>\&} bypass
+the mixin.
 
 %======================================================================
 \section{Native functions}
@@ -990,9 +1039,8 @@ query; the handle design does not change if the transport does.
 
 Generation logic is ordinary code, and it should be possible to test and debug
 it as such. A \code{consteval} function can be neither stepped through in a
-debugger nor unit-tested apart from the compiler. We are building a support
-library, one header, in which the same generation code runs in three
-environments:\designed{}
+debugger nor unit-tested apart from the compiler. The support library is one
+header in which the same generation code runs in three environments:
 
 \begin{itemize}
 \item \textbf{At compile time,} over \code{std::meta}: the functions are
@@ -1003,8 +1051,11 @@ environments:\designed{}
   that a generator can be unit-tested and debugged with no compiler involved.
 \end{itemize}
 
-\noindent The mode is chosen by a macro defined before the header is
-included. The reflection layer is a fork of \code{metalib}, the first author's
+\noindent The mode is chosen by a macro defined before the header is included;
+in the run-time mode the backend (native or mock) is chosen at run time. An
+example generator run all three ways produces the same output byte for byte,
+and the compile-time and native results are compared token by token with
+\code{static\_assert}. The reflection layer is a fork of \code{metalib}, the first author's
 library of typed reflection handles over P2996: a handle's \emph{kind} (class
 type, data member, namespace, \ldots) offers exactly the queries that make
 sense for it. Adapters turn what exists at run time (a native handle, a mock
@@ -1025,7 +1076,12 @@ arguments and format specifications is about a hundred lines on top of it.
 Code shared between the modes keeps to a subset: no \lstinline|^^|, no
 splices, no \code{template for}, no reflection as a template argument, since
 none of them exists at run time. Entry points differ, and the library
-generates both.
+generates both. A qualified name looked up at run time
+(\code{lookup("ns::T")}) stands in for \lstinline|^^ns::T|. The library also
+carries the derive-style customization points of Section~\ref{sec:decorators}
+(\code{ti::hashable}, \code{ti::formattable} and the matching partial
+specializations of \code{std::hash} and \code{std::formatter}), which are
+compile-time only.
 
 %======================================================================
 \section{Implementation}
@@ -1322,8 +1378,7 @@ The prototype of a class template specialization is the written body parsed
 again with the parameters bound, not an instantiation of a hidden template, so
 it is checked only when a specialization is instantiated. For function
 templates, the re-resolution rule means a call can end up at an overload the
-user did not expect, and only ordinary calls take part (operator calls do
-not). A specialization has no identifier in P2996, so a decorator must use
+user did not expect. A specialization has no identifier in P2996, so a decorator must use
 \code{identifier\_of(template\_of(f))}. A transformed explicit instantiation
 has internal linkage. A macro call that waits for instantiation inside a
 signature is mangled by its content: the receiver and parsed arguments as
@@ -1331,12 +1386,14 @@ ordinary expressions, unparsed argument tokens as a hash of their spelling.
 The hash can collide, and renaming a template parameter that the tokens
 mention changes the symbol.
 
-The instantiation-order rule for void decorators departs from C++'s lazy
-instantiation: a class template with such a decorator is instantiated wherever
-it appears in a template argument, even as \code{Box<S>*} with \code{S}
-incomplete, where an ordinary template would not be. And it leaves a case
-unchecked: injections that do not mention the decorated specialization are
-ill-formed, no diagnostic required, when the program depends on them.
+\code{annotate} is state: a value computed before an annotation was added
+(a constant, a variable template specialization, a satisfied constraint) keeps
+its old answer, so within one translation unit the result can depend on the
+order of declarations, as with \code{define\_aggregate}. Across translation
+units, disagreement is an ODR violation that is not diagnosed. Restricting
+per-instantiation decorators to their own class removes the cross-instantiation
+injection problem but makes some generators take a detour through a partial
+specialization.
 
 \subsection{Written text versus instantiated entities}
 
@@ -1547,22 +1604,23 @@ Decorators: classes, functions, variables, aliases, class/function/variable temp
 Delegating constructors give the target constructor; decorators on member templates; decorators that transform a template; stable mangling of macro calls in signatures; \code{new}, placement new and array new with constructor splices & Verified \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
 Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
-Pack arguments of waiting expression macros; operator macros in fold expressions; comma and call operator macros & On a branch \\
-Instantiation order for void decorators & On a branch \\
-Token sequences and macro state in modules & On a branch \\
-Structured native interface: handles, C function table, C++ layer & On a branch \\
-Structured native interface: \code{invoke}, diagnostics, dependencies; \code{error\_at} at compile time & In progress \\
-Interpolation converts handles to \code{info} & In progress \\
-Decorator grammar; decorated function templates parsed as template code & Designed \\
-Support library (dual-mode \code{metalib}, \code{cppsyn}) & In progress \\
+Pack arguments of waiting expression macros; operator macros in fold expressions; comma and call operator macros & Verified \\
+Token sequences and macro state in modules & Verified \\
+Structured native interface (handles, C function table, \code{invoke}, \code{lookup}, diagnostics, dependencies, C++ layer); \code{error\_at} and token accessors at compile time & Verified \\
+Interpolation converts handles to \code{info} & Verified \\
+\code{annotate}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
+Support library (dual-mode \code{metalib}, \code{cppsyn}, derive-style customization points); mixin example & Verified \\
+Decorator grammar; decorator macros; structured decorator results; decorated function templates parsed as template code & In progress \\
+Decorators on members of class templates & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
 
-\noindent On the main line, the test directories for this work have 1,956
-(macros and injection), 130 (decorators), 61 (token reflections) and 75
+\noindent On the main line, the test directories for this work have 2,036
+(macros and injection), 185 (decorators), 61 (token reflections) and 75
 (constructor and destructor splices) passing checks and no unexpected
-failures; GCC's own reflection tests
+failures, GCC's module tests give 12,639 passes with none failing, and the
+support library passes its nine tests with one compiler; GCC's own reflection tests
 give the same results as before our changes. Prebuilt compilers for Linux and
 Windows are published with the project.
 
