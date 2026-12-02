@@ -1223,6 +1223,19 @@ block that reflects at instantiation. Macros can no longer be associated with
 classes either, so two libraries' \code{map} macros are told apart only by
 qualification (\code{x.lib::map!()}).
 
+The first author regards this as the likely solution, and possibly the more
+accurate semantics as well. A macro exists to remove repetitive writing; a
+macro whose meaning depends entirely on the types of its arguments behaves
+like an overloaded function written in tokens, and can produce many results
+that its user did not anticipate. The first author would still prefer the
+more powerful tool, but expects the lexical rule to be the one that can be
+accepted. The current implementation already supports writing macros this
+way, with raw-token macros found by ordinary lookup; overloading through
+expression macros can be read as an extension on top of it. What the
+implementation does not yet do is exploit it: a call with a dependent receiver
+is still deferred, because the class-associated lookup step might apply, and a
+mode without that step would expand such calls at the definition.
+
 This suggests organizing the facility in two tiers. The core would be
 \emph{lexical macros} under the rules above: found by lexical lookup, blind to
 types, always expanded where they are written, compatible with two-phase
