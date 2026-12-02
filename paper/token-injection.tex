@@ -135,7 +135,7 @@ struct Point {
         auto ctx = std::meta::access_context::current();
         for (auto m : nonstatic_data_members_of(^^Point, ctx)) {
             auto name = std::meta::id("get_", identifier_of(m));
-            std::meta::queue_injection(^^{ auto \(name)() const { return \(m); } });
+            std::meta::queue_injection(^^{ auto \(name)() const { return this->\(m); } });
         }
     }
 };                                    // Point now has get_x() and get_y()
@@ -1208,8 +1208,47 @@ locations, the lexer for \code{@}).
 \section{Measurements}
 \label{sec:measure}
 
-All times are with an unoptimized compiler with internal checking enabled;
-they vary by up to a factor of 1.5 between runs, memory figures do not.
+\paragraph{A benchmark across features.} We compared each feature with the
+same code written by hand (H) and, where one exists, with a P2996-only version
+(P), at $N = 100$, $1{,}000$ and $10{,}000$ items, using an optimized release
+build of the compiler, \code{-O0 -c}, one compile at a time on a lightly loaded
+24-core machine, timing user plus system CPU time. The suite and its raw
+results are in the repository's \code{bench/} directory. Every variant of every
+workload produces the same checksum. All costs grow linearly. The table gives
+the cost per item relative to H:
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.34\linewidth}rp{0.2\linewidth}p{0.27\linewidth}@{}}
+\toprule
+Workload & T / H & extra per item & where the time goes \\
+\midrule
+Accessors (replacing decorator or block) & 1.3$\times$ & 0.95 ms per struct & code generation; constant evaluation 13--16\% \\
+Enum to string (injected switch) & 1.4--1.6$\times$ & 0.9--1.4 ms per enum & constant evaluation 20--23\% (P: 1.5$\times$) \\
+Raw-token and expression macro \code{sq!(x)} & 1.4--1.5$\times$ & 0.03 ms per call & parsing \\
+Receiver chain of 8 stages & 5$\times$ & 0.22 ms per chain & parsing \\
+\code{println!} with format parsing & 7.8$\times$ & 5.4 ms per call & constant evaluation, 91\% \\
+Dependent macro call in a template & 1.2$\times$ & 0.05 ms per instantiation & instantiation \\
+Wrapping bodies (\code{function\_body\_of}) & 2.3--3.2$\times$ & 1.0--1.8 ms per function & re-parsing the body \\
+Variant switch vs \code{std::visit} (40 alternatives) & 0.3$\times$ & $-75$ ms per site & overload resolution \\
+Derive-style hash (\code{annotate}) & 1.0--1.1$\times$ & within noise & the container \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Including \code{<meta>} costs 0.33\,s and 97\,MB; the feature flags
+add 0.05\,s; the single-header support library 1.9\,s and 316\,MB. Memory per
+item is 30--130\% above hand-written code. The picture is that generation is
+cheap where the generated code is small and the generator does little work,
+that macros which parse their input (\code{println!}) pay for it in constant
+evaluation, the slowest part of the compiler for this kind of work, and that
+re-parsing taken-apart code is the expensive part of transforming existing
+code. The one clear win, the injected \code{switch}, comes from generating less
+code than the library alternative, not from cheap generation.
+
+The older measurements below were taken with an unoptimized compiler with
+internal checking enabled; they vary by up to a factor of 1.5 between runs,
+memory figures do not.
 
 \paragraph{Receiver chains.} A chain of $n$ \code{.map!\{ v => v + 1 \}}
 stages, before and after the parse cache:
