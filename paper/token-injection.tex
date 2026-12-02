@@ -657,15 +657,17 @@ generation needs it, so we added it:
 S a = [:ctor:](1, 2);              // direct-initialization with that constructor
 S b = [:ctor:]{1, 2};              // list-initialization, with its evaluation order
 S* p = new [:ctor:](1, 2);         // also in new-expressions
-S* q = new (buf) [:ctor:](1, 2);   // and placement new
+S* q = new (buf) [:ctor:]{1, 2};   // placement new, list-initialization
+S* r = new [:dflt:][5];            // arrays: every element via dflt
 q->[:dtor:]();                     // destructor call
 \end{lstlisting}
 
 \noindent The constructor is the reflected one, with no overload resolution;
 the braced form is real list-initialization. In a new-expression the allocated
 type is the constructor's class and the allocation function is chosen as
-usual; the array form is an error, since an array new-expression cannot pass
-constructor arguments.\designed
+usual. In the array form every element is constructed by the reflected
+constructor, which must have no parameters; otherwise the program is
+ill-formed.\designed
 
 %======================================================================
 \section{Decorators}
