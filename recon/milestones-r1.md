@@ -279,3 +279,14 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - `\(x)`（用户）：x 的类型是可隐式转换为 `std::meta::info` 的类类型时，先尝试转换为 info，产生实体 token，以支持 metalib 这类可隐式转换的句柄。待 gcc-c 的代理完成后分配。
 
 - cppsyn（用户）：保留类型擦除的 token provider，职责只是给出 token；同一套解析器跑在任何来源上（编译期 token_sequence；运行时 tin 序列、mock）。打算用 constexpr 虚函数 + constexpr new/delete，两种模式同一设计；如果做不到，编译期和运行时各一个实现。
+
+## 2026-12-02 决定：用偏特化和 annotate 代替提前实例化（取代上面的实例化顺序规则作为默认）
+
+- 用户同意偏特化方案（"我们想到一块去了"），并提出 `annotate`：对实体加注解。进一步（用户）：一个通用偏特化，对任何带 hash 标记注解的类，转而调用 ADL 找到的 `hash()`；装饰器往类里注入这个隐藏友元定义。
+- 规则：
+  1. `std::meta::annotate(entity, reflect_constant(v))`，等同于在声明上写 `[[=v]]`；只允许装饰器标记它装饰的实体，或 consteval 块标记自己作用域里声明的实体。
+  2. 对带逐实例化装饰器的类模板特化调用 `annotations_of` 时先完成它（查询驱动，惰性实例化不变）。
+  3. 逐实例化的 void 装饰器只能修改自己的类（注解、隐藏友元等）；往命名空间注入报错，提示用偏特化加 annotate。
+  4. 已合并的提前实例化规则放到编译选项后面，默认关闭。
+- 实现注意：通用偏特化 `std::hash<T>` 内部不能直接写 `hash(x)`（会找到 injected-class-name），要经一个没有 `hash` 声明的命名空间里的辅助函数调用，只走 ADL。
+- 通用桥接（std::hash、std::formatter 等）放进支持库。由 gcc-c 的代理在分支 annotate 实现。
