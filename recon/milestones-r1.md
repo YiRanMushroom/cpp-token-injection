@@ -442,3 +442,7 @@ Claude 的实现决定：
 - “翻译单元结束时”的钩子取消：它鼓励的“没写才补”写法跨翻译单元时是 ODR 问题，应避免。
 - 推迟完成的完整实现保留在分支 `lazy-complete-full` 上备查，不进主线。
 - `@d static inline int x;`（没有类内初始化器的 inline 静态成员）应当能用 `set_initializer` 补初始化器，与命名空间作用域的 `@d int x;` 一致（Claude 判断这是实现上的不一致，不是设计规则，已安排修）。
+
+用户决定（2026-12-02，续十四）：
+- 要能询问一个实体是否已经有定义：`std::meta::has_definition(info)` 从只支持函数扩展到变量、静态数据成员、类、枚举、模板等。用途：会改变 ABI 或会让类外定义失配的装饰器（例如把 `static int y;` 换成 `static long y;`）可以在没有定义时直接报错，要求声明和定义写在一起。
+- 新增 `std::meta::is_inline(info)`：询问变量、函数、命名空间是不是 inline。
