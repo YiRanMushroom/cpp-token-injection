@@ -144,8 +144,8 @@ auto r = xs.stream!{}
 
 \medskip\noindent\textbf{Some macros are chosen by overload resolution.}
 \begin{lstlisting}
-[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int);
-[[=std::meta::macro_expr(^^debug_str)]] decltype(auto) debug(std::string_view);
+[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int) = default;
+[[=std::meta::macro_expr(^^debug_str)]] decltype(auto) debug(std::string_view) = default;
 debug!(compute());                          // expands debug_int
 \end{lstlisting}
 
@@ -379,14 +379,16 @@ declaration is annotated with the implementation to expand:
 
 \begin{lstlisting}
 consteval auto debug_int(seq receiver, seq args) -> seq;
-[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int);
+[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int) = default;
 \end{lstlisting}
 
 \noindent A call \code{debug!(e)} parses its arguments, runs ordinary
 overload resolution (member lookup, ADL, template argument deduction
 included), and then calls the implementation named by the selected
 declaration with the same two token sequences a raw-token macro gets. The
-annotated functions are never defined and never called. The first parse may
+annotated functions are never called. Every such declaration is written
+\code{= default}:\designed{} it counts as a definition, so no body can be
+added later, but none is generated. The first parse may
 do anything a parse does; keeping it free of observable side effects is the
 user's responsibility.
 
@@ -401,10 +403,10 @@ short-circuit evaluation of user-defined \code{\&\&} and \code{||}. And a call
 whose selection depends on a template parameter is selected and expanded at
 instantiation.
 
-An expression macro may be declared as a hidden friend, found only by ADL.
-Since P2996 forbids annotations on friend declarations that are not
-definitions, such a declaration is written \code{= default}, which counts as a
-definition without producing a body.\designed{} This is a stopgap.
+Because the declaration counts as a definition, an expression macro can also
+be a hidden friend, found only by ADL, without running into P2996's rule
+against annotations on friend declarations that are not definitions. The
+\code{= default} spelling is a stopgap.
 
 \subsection{Where macros live}
 

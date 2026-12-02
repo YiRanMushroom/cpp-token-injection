@@ -209,3 +209,5 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 用户同意加上：`new [:ctor:](args)`、`new [:ctor:]{args}`（列表初始化）、`new (placement) [:ctor:](args)`、`::new (...) [:ctor:](...)`。类型为构造函数所属的类，构造函数由反射指定（不做重载决议），分配函数照常按类型选择；数组形式 `new [:ctor:][n]` 报错；构造函数模板需先给出模板实参；常量求值中的 new 照常可用。
 - 安排：合并完成后作为第四路，单独开一个帮手实现。
+- 所有 `macro_expr` 声明都必须写 `= default`（用户指出论文示例缺少；主会话建议定为必须），缺少则报错；已写入主线设计改动这一轮。
+- 四路并行已启动（新主线 e1f442bb75c）：主线子代理（设计改动 1–6 与 `= default`）；装饰器子代理 gcc-d（成员模板装饰器、基础模板变换）；新帮手 gcc-c（未展开宏调用的稳定名字修饰）；新帮手 gcc-b（new / placement new 的构造函数 splice）。
