@@ -304,3 +304,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 ## 2026-12-02 决定：结构化的装饰器结果（用户）
 
 - 元函数装饰器可以返回 `std::meta::decorator_result`：种类 keep / redefine / add_members / define_outside / then；成员 `next`（info，下一个 result 的 reflect_constant）串成链表，不需要 sequence。redefine 和 add_members 带 `when::now` / `when::deferred`：now 立即生效（后面的装饰器看得到，代价是重新解析原型），deferred 等所有装饰器跑完后按顺序作为 token 编辑统一应用，只解析一次。then(metafn) 在声明定型后在最终实体上运行（metafn 是 info），只能再返回 keep / define_outside / then。取代 stable sort。原有返回类型保留为简写（token_sequence = redefine now，void 照旧）；（用户）不要 optional 返回形式，不替换就返回 keep()。支持库提供拼链辅助函数。由 gcc-int 的代理在 decorator-grammar 分支实现。
+- mixin 示例（用户审阅后）：shadow 按原名匹配，不改写 token（字段与目标成员同名，函数体原样复制，派生类里自然解析到基类成员）；`mixin::named!{...}` 用宏，名字个数不限；inject 处理函数的参数是 `[[=mixin::target]] std::meta::info fn`（以后 `@mixin::target`），生成器对每个目标函数复制一份，去掉该参数并在开头加 `constexpr std::meta::info fn = 目标反射;`；新增成员用 `@mixin::unique` 标记，与目标重名报错，没有角色标记的成员报错。
