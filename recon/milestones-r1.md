@@ -340,3 +340,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 注解规则的表述（用户认可）：最终实体的注解 = 所有装饰器跑完后原型上的注解 + redefine 提供的新 token 里写的注解；原 token 重新解析时其中写的注解不再重复计入。
 - 用户同意保留：at_runtime 只做成普通函数；特化完成时的顺序（类操作 → 成员 → 类，现以 on_finalize 统一）。
 - （用户）取消 void 装饰器语法：装饰器必须返回 `decorator_result`（或 `token_sequence` 简写）；只加注解的装饰器返回 `keep()`，需要最终实体的工作放进 `on_finalize`。代价：每个带装饰器的声明都会解析原型（多一次解析），实现上能简单优化就优化。
+- （用户）新增时机 `on_definition(metafn)`：实体得到定义时运行（类内定义的成员函数在类完成、函数体解析后；先声明后定义的在定义处），补上 token 反射的使用时机；`on_derived(metafn)`：基类挂上后，每个派生类（直接和间接，继承下去）在其右花括号、完成之前运行，类似 Python 的 `__init_subclass__`。不加翻译单元末尾的时机（用户：和 at_runtime 基本是同一个东西）。
