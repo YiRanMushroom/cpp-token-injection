@@ -1064,9 +1064,11 @@ templates, the re-resolution rule means a call can end up at an overload the
 user did not expect, and only ordinary calls take part (operator calls do
 not). A specialization has no identifier in P2996, so a decorator must use
 \code{identifier\_of(template\_of(f))}. A transformed explicit instantiation
-has internal linkage, and a macro call that waits for instantiation inside a
-signature is mangled with a number local to the translation unit, so the same
-specialization can get different symbols in different translation units.
+has internal linkage. A macro call that waits for instantiation inside a
+signature is mangled by its content: the receiver and parsed arguments as
+ordinary expressions, unparsed argument tokens as a hash of their spelling.
+The hash can collide, and renaming a template parameter that the tokens
+mention changes the symbol.
 
 \subsection{Written text versus instantiated entities}
 
@@ -1165,7 +1167,8 @@ Decorators: classes, functions, variables, aliases, class/function/variable temp
 Delegating constructors give the target constructor & On a branch \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & In progress \\
 Decorators on member templates; decorators that transform a template & On a branch \\
-Stable mangling of macro calls in signatures; \code{new} with constructor splices & In progress \\
+Stable mangling of macro calls in signatures & On a branch \
+\code{new} with constructor splices & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
