@@ -312,4 +312,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - （用户）替换后保留注解：原型上的所有注解（源码写的和装饰器 annotate 加的）都转到最终实体（结果里同名同种类的实体）；没有这样的实体时丢弃并警告；结果里重复写的不重复添加。
 - （用户）`std::meta::deannotate(entity, value)`：移除相等的注解（源码写的或 annotate 加的），让变换过程彻底成为有状态的；`annotate(entity, value, allow_duplicates = false)`：为 true 时不检查重复（deannotate 移除所有相等的）。
 - （用户）`std::meta::at_runtime(seq)`：语句在翻译单元动态初始化时运行，不保证顺序。实现（Claude）：编译器在命名空间作用域注入一个内部链接、对查找不可见的变量，其动态初始化执行这些语句；因为不声明可见实体，逐实例化装饰器也可以调用。不另设 decorator_result 操作，装饰器里直接调用即可。由 gcc-d 的新代理在分支 annotate-extras 实现。
-- （用户）`at_runtime(seq, allow_duplicates = false)` 也默认检查重复：本翻译单元里已排过相等的 token 序列就不再排。
+- （用户，讨论后）`at_runtime(seq, allow_duplicates = true)`：默认不去重（语句是动作，不像注解是集合）；显式传 false 时，本翻译单元里已排过相等的 token 序列就不再排。
