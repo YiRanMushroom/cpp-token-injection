@@ -105,3 +105,7 @@ cmake --build build && ctest --test-dir build
 `runtime_test` (mock and lexer, no compiler), `up_to_date`, and with the structured interface `native_app`
 (both through `native_call` into `native_lib`), `token_entities`, `native_error` and `compile_error` (a parse error points at the
 offending token: `native_app.cpp:24:86: error: constant!: expected identifier, found `1``).
+
+Verified with one compiler, mainline `/opt/p3294/build` (gcc branch token-injection a35b6f74241: structured
+interface, `entity_of`, annotate): all 9 tests pass with `-DTOKEN_INJECTION_STRUCTURED=ON
+-DTOKEN_INJECTION_ANNOTATE=ON`.
