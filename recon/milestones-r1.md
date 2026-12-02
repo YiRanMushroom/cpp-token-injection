@@ -324,3 +324,10 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 3. template 之后的装饰器在 add_members / define_outside 的 token 里提到的原型实体，重映射到完成的特化（否则隐藏友元找不到）。
 4. 被 deannotate 的注解在替换后保持移除，除非之后的 redefine 自己的 token 又写了它。
 5. 装饰器宏和返回结果的装饰器、then / on_instantiation 都算装饰器求值，所以 annotate 和 at_runtime 在其中可用；at_runtime 的查找命名空间是声明所在的命名空间。
+
+## 2026-12-02 待用户决定：原型的实体 token 是否替换为最终实体（与 X2 冲突）
+
+- 用户早先的决定 X2：替换型装饰器结果里出现的原型反射（`\(proto)`、`\(proto 的成员)`）仍指向原型，编译器不做替换；要指最终的类就写类名（测试 proto-is-separate.C、mangle.C、reserved-scopes.C 依此）。
+- 第六批合并的整合修复（b157e783446，合并代理的决定）已经对 template 之后的装饰器的 add_members / define_outside 做了“原型 → 完成的特化”的替换，这与 X2 部分冲突。
+- 修 bug 的代理按我的要求把替换扩展到普通类和成员（分支 `proto-entity-tokens-remap`，4f45e078f4e，在 gcc-c），这会推翻 X2 并使上述 3 个测试失败，所以没有合并。
+- 需要用户决定：保留 X2（那么 template 之后的那部分替换也应撤回，或明确作为例外），还是放弃 X2（合并该分支，更新这 3 个测试和支持库的注释）。

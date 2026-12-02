@@ -1,9 +1,9 @@
 diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
 new file mode 100644
-index 00000000000..f3ef5dcd06f
+index 00000000000..a20b3ef6752
 --- /dev/null
 +++ b/IMPLEMENTATION_NOTES.md
-@@ -0,0 +1,5956 @@
+@@ -0,0 +1,5974 @@
 +# Token injection: implementation notes
 +
 +Experimental implementation of token sequences on GCC trunk. The target was
@@ -5960,6 +5960,24 @@ index 00000000000..f3ef5dcd06f
 +  the tokens (KNOWN_ISSUES 312).
 +- Tests: `decorators/merge6-at-runtime-results.C` (output `9 0 4`),
 +  `merge6-deannotate-replace.C`.
++
++## Entity tokens for member templates in template arguments
++
++`^^\(r)` in injected tokens becomes the token `r` itself: a REFLECT_EXPR
++whose handle is the bare TEMPLATE_DECL. As a template argument inside a template, e.g.
++`template <class... A> void k(A&&...) { this->h<^^\(r)>(); }`,
++`convert_nontype_argument` calls `instantiate_non_dependent_expr`, which
++substitutes null arguments. The REFLECT_EXPR case of `tsubst_expr`
++recurred into the handle, and the TEMPLATE_DECL case sends any member
++function template to `tsubst_template_decl`. For a variadic member
++template of a non-dependent class (`std::vector<int>::emplace_back`,
++whether defined in or outside the class), substituting into its
++DECL_TI_ARGS rebuilt the `U...` pack, so the arguments differed and
++`retrieve_specialization` asserted on the depth. The REFLECT_EXPR case
++now leaves a TEMPLATE_DECL handle alone when it is a member of a class
++that does not use template parameters; a member template of a dependent
++class is substituted as before. Test:
++`token-injection/entity-token-member-template-nttp.C`.
 diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
 new file mode 100644
 index 00000000000..c9242477ff8
@@ -61222,7 +61240,7 @@ index 24d1c3f5ebb..76a8d337262 100644
    /* The lexer from which we are obtaining tokens.  */
    cp_lexer *lexer;
 diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
-index 2a703330173..c0cb547782a 100644
+index 2a703330173..0e47b582e63 100644
 --- a/gcc/cp/pt.cc
 +++ b/gcc/cp/pt.cc
 @@ -168,8 +168,6 @@ static tree convert_nontype_argument_function (tree, tree, tsubst_flags_t);
@@ -62418,7 +62436,21 @@ index 2a703330173..c0cb547782a 100644
  	if (TYPE_P (h) || TREE_CODE (h) == NAMESPACE_DECL)
  	  h = tsubst (h, args, complain, in_decl);
  	else if (kind == REFLECT_ANNOTATION)
-@@ -23971,6 +24728,11 @@ instantiate_template (tree tmpl, tree orig_args, tsubst_flags_t complain)
+@@ -23692,6 +24449,13 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	  h = tsubst_qualified_id (h, args, complain, in_decl,
+ 				   /*done=*/true, /*address_p=*/false,
+ 				   /*reflecting_p=*/true);
++	else if (TREE_CODE (h) == TEMPLATE_DECL
++		 && DECL_CLASS_SCOPE_P (h)
++		 && !uses_template_parms (DECL_CONTEXT (h)))
++	  /* A member template of a non-dependent class (an entity token
++	     ^^\(r) in injected tokens): nothing to substitute, and
++	     tsubst_template_decl would rebuild the arguments of a variadic
++	     one and look for a specialization at the wrong depth.  */;
+ 	else
+ 	  {
+ 	    /* [expr.reflect] The id-expression of a reflect-expression is
+@@ -23971,6 +24735,11 @@ instantiate_template (tree tmpl, tree orig_args, tsubst_flags_t complain)
  		(DECL_TI_ARGS (DECL_TEMPLATE_RESULT (tmpl)),
  		 targ_ptr));
  
@@ -62430,7 +62462,7 @@ index 2a703330173..c0cb547782a 100644
    hashval_t hash = spec_hasher::hash (gen_tmpl, targ_ptr);
    tree spec = retrieve_specialization (gen_tmpl, targ_ptr, hash);
  
-@@ -28327,6 +29089,18 @@ do_decl_instantiation (tree decl, tree storage)
+@@ -28327,6 +29096,18 @@ do_decl_instantiation (tree decl, tree storage)
    else
      result = decl;
  
@@ -62449,7 +62481,7 @@ index 2a703330173..c0cb547782a 100644
    /* Check for various error cases.  Note that if the explicit
       instantiation is valid the RESULT will currently be marked as an
       *implicit* instantiation; DECL_EXPLICIT_INSTANTIATION is not set
-@@ -28518,6 +29292,12 @@ do_type_instantiation (tree t, tree storage, tsubst_flags_t complain)
+@@ -28518,6 +29299,12 @@ do_type_instantiation (tree t, tree storage, tsubst_flags_t complain)
  	 instantiation, provided that the associated constraints, if
  	 any, of that member are satisfied by the template arguments
  	 of the explicit instantiation.  */
@@ -62462,7 +62494,7 @@ index 2a703330173..c0cb547782a 100644
    for (tree fld = TYPE_FIELDS (t); fld; fld = DECL_CHAIN (fld))
      if ((VAR_P (fld)
  	 || (TREE_CODE (fld) == FUNCTION_DECL
-@@ -30368,14 +31148,36 @@ value_dependent_expression_p (tree expression)
+@@ -30368,14 +31155,36 @@ value_dependent_expression_p (tree expression)
  	      || value_dependent_expression_p (TREE_OPERAND (expression, 2))
  	      || value_dependent_expression_p (TREE_OPERAND (expression, 3)));
  
@@ -62501,7 +62533,7 @@ index 2a703330173..c0cb547782a 100644
  	return false;
        if (REFLECT_EXPR_KIND (expression) == REFLECT_DATA_MEMBER_SPEC)
  	{
-@@ -34173,7 +34975,14 @@ finish_expansion_stmt (tree expansion_stmt, tree args,
+@@ -34173,7 +34982,14 @@ finish_expansion_stmt (tree expansion_stmt, tree args,
      add_stmt (pop_stmt_list (stmt_list));
    if (args == NULL_TREE)
      {
@@ -62516,7 +62548,7 @@ index 2a703330173..c0cb547782a 100644
        if (DECL_HAS_VALUE_EXPR_P (range_decl))
  	{
  	  SET_DECL_VALUE_EXPR (range_decl, NULL_TREE);
-@@ -34186,6 +34995,7 @@ finish_expansion_stmt (tree expansion_stmt, tree args,
+@@ -34186,6 +35002,7 @@ finish_expansion_stmt (tree expansion_stmt, tree args,
  	    {
  	      tree d = TREE_VEC_ELT (v, i);
  	      TREE_TYPE (d) = error_mark_node;
@@ -62524,7 +62556,7 @@ index 2a703330173..c0cb547782a 100644
  	      if (DECL_HAS_VALUE_EXPR_P (d))
  		{
  		  SET_DECL_VALUE_EXPR (d, NULL_TREE);
-@@ -34294,4 +35104,38 @@ cp_pt_cc_tests ()
+@@ -34294,4 +35111,38 @@ cp_pt_cc_tests ()
  
  #endif /* #if CHECKING_P */
  
@@ -73655,6 +73687,107 @@ index 00000000000..fce992d309b
 +// be made and recognised.
 +static_assert(identifier_of(^^{ \$1 }[0]) == "$1");
 +static_assert(identifier_of(std::meta::id("$", 1)) == "$1");
+diff --git a/gcc/testsuite/g++.dg/token-injection/entity-token-member-template-nttp.C b/gcc/testsuite/g++.dg/token-injection/entity-token-member-template-nttp.C
+new file mode 100644
+index 00000000000..488088071b9
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/entity-token-member-template-nttp.C
+@@ -0,0 +1,95 @@
++// An entity token ^^\(r) for a member function template of a class
++// template specialization, used as an std::meta::info template argument in
++// an injected function template.  When the member template was variadic
++// (std::vector<int>::emplace_back), its reflection was substituted with the
++// null arguments of the non-dependent expression and the compiler crashed in
++// retrieve_specialization.
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection -ftoken-injection" }
++#include <meta>
++#include <vector>
++
++template <class T> struct V {
++  template <class U> void e(U) {}
++  template <class... U> void v(U...) {}
++  template <class U> void o(U);
++};
++template <class T> template <class U> void V<T>::o(U) {}
++
++consteval std::meta::info
++member (std::meta::info c, std::string_view n)
++{
++  for (std::meta::info m : members_of(c, std::meta::access_context::unchecked()))
++    if (has_identifier(m) && identifier_of(m) == n) return m;
++  return {};
++}
++
++std::string_view got;
++bool got_vlong;
++
++#define BODY							\
++  template <std::meta::info R> void h() {			\
++    static constexpr std::string_view n = identifier_of(R);	\
++    got = n;							\
++    static constexpr bool vl = parent_of(R) == ^^V<long>;	\
++    got_vlong = vl;						\
++  }
++
++// Hand-written.
++struct S0 : V<int> {
++  BODY
++  template <class... A> void k(A&&...) { this->h<^^V<int>::v>(); }
++};
++
++// Injected function templates.
++struct S1 : V<int> {
++  BODY
++  consteval {
++    queue_injection(^^{ template <class... A> void ke(A&&...) { this->h<^^\(member(^^V<int>, "e"))>(); } });
++    queue_injection(^^{ template <class... A> void kv(A&&...) { this->h<^^\(member(^^V<int>, "v"))>(); } });
++    queue_injection(^^{ template <class... A> void ko(A&&...) { this->h<^^\(member(^^V<int>, "o"))>(); } });
++  }
++};
++
++// The original case: std::vector<int>::emplace_back, defined outside the
++// class; and the same call from a non-template.
++struct S2 : std::vector<int> {
++  BODY
++  consteval {
++    queue_injection(^^{ template <class... A> void k(A&&...) { this->h<^^\(member(^^std::vector<int>, "emplace_back"))>(); } });
++    queue_injection(^^{ void n() { this->h<^^\(member(^^std::vector<int>, "emplace_back"))>(); } });
++  }
++};
++
++// Injected into a class template specialization.
++template <class T> struct W : V<T> {
++  BODY
++  consteval {
++    queue_injection(^^{ template <class... A> void k(A&&...) { this->h<^^\(member(^^V<T>, "v"))>(); } });
++  }
++};
++
++int
++main ()
++{
++  S0 s0;
++  s0.k(1);
++  if (got != "v") __builtin_abort ();
++  S1 s1;
++  s1.ke(1);
++  if (got != "e") __builtin_abort ();
++  s1.kv(1, 2);
++  if (got != "v") __builtin_abort ();
++  s1.ko();
++  if (got != "o") __builtin_abort ();
++  S2 s2;
++  got = "";
++  s2.k(1);
++  if (got != "emplace_back") __builtin_abort ();
++  got = "";
++  s2.n();
++  if (got != "emplace_back") __builtin_abort ();
++  W<long> w;
++  w.k();
++  if (got != "v" || !got_vlong) __builtin_abort ();
++}
 diff --git a/gcc/testsuite/g++.dg/token-injection/equality-basic.C b/gcc/testsuite/g++.dg/token-injection/equality-basic.C
 new file mode 100644
 index 00000000000..96e550f799b
