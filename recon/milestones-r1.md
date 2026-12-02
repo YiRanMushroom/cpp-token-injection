@@ -331,3 +331,11 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 第六批合并的整合修复（b157e783446，合并代理的决定）已经对 template 之后的装饰器的 add_members / define_outside 做了“原型 → 完成的特化”的替换，这与 X2 部分冲突。
 - 修 bug 的代理按我的要求把替换扩展到普通类和成员（分支 `proto-entity-tokens-remap`，4f45e078f4e，在 gcc-c），这会推翻 X2 并使上述 3 个测试失败，所以没有合并。
 - 需要用户决定：保留 X2（那么 template 之后的那部分替换也应撤回，或明确作为例外），还是放弃 X2（合并该分支，更新这 3 个测试和支持库的注释）。
+
+## 2026-12-02 决定（用户回来后）
+
+- 返回结果的装饰器和装饰器宏里，`queue_injection(ts)` 等同于 `define_outside(ts)`（`queue_injection(ns, ts)` 等同于 `define_outside(ts, ns)`，`queue_injection(cls, ts)` 对被装饰的类等同于 deferred 的 `add_members`），不再报错。
+- `then` 改名为 `on_finalize`；返回 void 的装饰器是 `on_finalize(自己)` 的简写（在最终实体上运行）。所有 on_finalize 按挂上的顺序在声明定型后运行；“void 写在替换型下面”的警告取消。
+- 新增 `on_class_complete(metafn)`：成员装饰器挂上，metafn 在所在类的右花括号处、类完成之前运行，看得到全部成员，可以 add_members；多个按成员声明顺序；类模板按特化。完整顺序：类的装饰器（原型）→ 正式解析类体、成员装饰器 → 右花括号处 on_class_complete → 类完成 → 所有 on_finalize。
+- 注解规则的表述（用户认可）：最终实体的注解 = 所有装饰器跑完后原型上的注解 + redefine 提供的新 token 里写的注解；原 token 重新解析时其中写的注解不再重复计入。
+- 用户同意保留：at_runtime 只做成普通函数；特化完成时的顺序（类操作 → 成员 → 类，现以 on_finalize 统一）。
