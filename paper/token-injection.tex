@@ -93,12 +93,16 @@ Sequences can be concatenated, stored and returned from functions. Finally a
 sequence is \emph{injected}: the compiler parses it at a chosen point as if
 it had been written there.
 
-We set out to implement P4380R1 in GCC, with three priorities in this order:
-get features running quickly, use the running features to test the design and
-find where it is unclear, and only then care about rigour. The project is
-experimental and not aimed at upstream GCC. The design moved away from the
-paper in several places, most of all for macros, and grew parts the paper does
-not have.
+The ideas in this draft are not new to its first author. They go back almost
+two years of thought experiments and small prototypes on code generation in
+C++, carried out alongside work related to compilers. What changed recently is
+that AI-assisted programming made it practical to change a production compiler
+directly and to test the designs on real code instead of on paper. We set out
+to implement P4380R1 in GCC, with three priorities in this order: get features
+running quickly, use the running features to test the design and find where
+it is unclear, and only then care about rigour. The project is experimental
+and not aimed at upstream GCC. The design moved away from the paper in several
+places, most of all for macros, and grew parts the paper does not have.
 
 \paragraph{How to read this draft.} Section~\ref{sec:tour} is a one-page tour
 by example. Sections \ref{sec:tokens} to \ref{sec:native} describe the design
@@ -432,13 +436,21 @@ consteval auto plus(seq r, seq) -> seq { return ^^{ \(r).v + }; }
 int f(S s) { return s.plus!() 1; }       // s.v + 1
 \end{lstlisting}
 
-\noindent This is the C preprocessor's model, chosen deliberately: the aim is
-to imitate macros. It brings the preprocessor's hazard:
+\noindent This is the C preprocessor's model, chosen deliberately. The
+design aims at the greatest expressive power and gives the means to avoid the
+pitfalls, instead of restricting what an expansion may be (for example,
+requiring it to be one expression). The best-known pitfall comes with it:
 
 \begin{lstlisting}
 constexpr auto two = ^^{ 1 + 1 };
 int y = two! * 3;     // 1 + 1 * 3 == 4, not 6
 \end{lstlisting}
+
+\noindent The means to avoid it are in the macro author's hands: parenthesize
+the expansion when it is meant to be one expression; paste receivers and
+arguments whole, so that the parse cache keeps them as single operands that
+cannot re-associate with their neighbours; and rely on entity tokens instead
+of names where meaning must not change.
 
 \noindent For the operator form, whose operands are delimited only by
 precedence, one more rule is needed: selection happens on the parse before
@@ -964,14 +976,22 @@ The conclusion we draw is that the boundary between the syntactic and the
 semantic layer should be as narrow as possible. The value of token injection
 and its difficulty are in the same place: it crosses that boundary.
 
-\subsection{The macro annotation}
+\subsection{Expression macros}
 
-Expression macros are function declarations that are never defined, with the
-implementation attached through an annotation, and \code{= default} to make
-them friends. This works because it reuses overload resolution exactly, but
-the declared return type means nothing and the connection to the
-implementation is a reflection in an attribute. It is what we expect a
-committee to want changed first, and we do not have a better syntax to offer.
+Expression macros are the part of the design the first author likes least.
+They are function declarations that are never defined, with the
+implementation attached through an annotation and \code{= default} to make
+them definitions. This works because it reuses overload resolution exactly,
+but the idea itself conflicts with both the C++ model and the notion of a
+macro: a macro is supposed to act before meaning is known, and here meaning
+(overload resolution) decides which macro acts. The syntax is entirely
+provisional: the declared return type means nothing, and the connection to the
+implementation is a reflection in an attribute. A language-level syntax for
+``an overload set of macros'' could be introduced, but an experimental
+implementation of new syntax means substantial parser changes, and we do not
+believe this part could enter a standard without large changes anyway. We have
+therefore not refined it; it is in the draft because without it macros cannot
+be overloaded, and the use cases that need that are real.
 
 \subsection{Arguments parsed twice}
 
@@ -986,8 +1006,10 @@ users can reason about.
 
 We first required every expansion to be a complete expression or complete
 statements, exactly to avoid the C precedence trap, and then switched to
-splicing, because the aim is to imitate macros. We still go back and forth.
-The operator form is where splicing hurts most: a call has a \code{!} and
+splicing. The choice reflects a principle of the design: maximum expressive
+power, with the means to avoid the pitfalls (Section~\ref{sec:splice}), rather
+than rules that forbid what a macro could otherwise do. The operator form is
+where splicing hurts most: a call has a \code{!} and
 bracketed operands, but an operator macro is invisible at the use site, so an
 unparenthesized expansion silently changes the precedence of ordinary-looking
 code, and the selection is made on a parse the expansion may then contradict.
@@ -1117,14 +1139,29 @@ comparison or a template-id depends on what \code{a} is where it is parsed.
 Entity tokens solve this for names a metafunction controls, but not for tokens
 taken from existing code, which were never resolved as tokens.
 
-Asking for sequences in which every name is already bound gives up what tokens
-are good for: argument-dependent lookup, overload resolution and operator
-lookup are \emph{supposed} to happen at the point of use, and in a template
-the compiler itself does not know what a dependent name means until
-instantiation. We do not see how one representation can be both as precise as
-an abstract syntax tree and as late-bound as source text. Our answer is a
-matter of practice, not mechanism: generate code that wraps and forwards, and
-treat the relocation of code blocks as unsupported.
+Two remarks put this in perspective. First, every macro design has this
+problem: a macro produces text whose meaning is decided where it lands, and C
+macros, Rust's unhygienic \code{macro\_rules} paths and Lisp's non-hygienic
+macros all share it. Second, we do not think a semantics-based design (one
+that manipulates bound syntax trees instead of tokens) would solve it, and it
+might do worse. C++ is full of ambiguity that is resolved only in context;
+templates are compile-time duck typing, whose whole point is that the meaning
+of an expression is decided by the types it meets. Asking for sequences in
+which every name is already bound gives up exactly that: argument-dependent
+lookup, overload resolution and operator lookup are \emph{supposed} to happen
+at the point of use, and in a template the compiler itself does not know what
+a dependent name means until instantiation. We do not see how one
+representation can be both as precise as an abstract syntax tree and as
+late-bound as source text.
+
+This is not a defence of fragility as a good thing. The fragile parts of C++
+are also where its flexibility lives, and a token model inherits both. We
+believe that for this problem, as for two-phase lookup below, there is no
+answer that is right for every use, and that a language and its standard
+should leave enough openings for libraries and contributors to solve the
+problem, or work around it, in the way that suits them. Our own practice is
+to generate code that wraps and forwards and to treat the relocation of code
+blocks as unsupported.
 
 \subsection{Packs}
 \label{sec:packs}
@@ -1135,12 +1172,28 @@ definition still say \code{Bases(args)...}. A metafunction that combines the
 two views gets tokens that mention a pack and reflections that do not. This
 problem is open, and it is entangled with the previous one.
 
+\subsection{Two-phase lookup}
+\label{sec:open-twophase}
+
+This is, in our view, the biggest open question of the draft. Macro calls in
+templates that may introduce declarations, contain the only \code{return} or
+be half a statement can only work if the code after them is parsed when the
+template is instantiated, which means giving up two-phase lookup for that code
+(Section~\ref{sec:weak-twophase}). The first author does not value what
+two-phase lookup provides very highly, but does not expect a standard to accept
+giving it up, and we have not found a better approach. The alternatives we
+can see are all restrictions: forbidding dependent macro calls from affecting
+the code around them, or forbidding macros in templates altogether. Changing
+two-phase lookup itself would be the honest fix and is hard to do without
+breaking existing code. As with the previous two problems, we doubt there is
+one answer that suits every use.
+
 \subsection{What stands between this and a proposal}
 
 The examples we wanted can be written. We do not think the result is close to
 standardizable; Section~\ref{sec:weak} lists the reasons, the heaviest being
-the macro annotation, splicing for operators, the partial loss of two-phase
-lookup, and the two problems above.
+expression macros, splicing for operators, the partial loss of two-phase
+lookup, and the problems above.
 
 %======================================================================
 \section{Status}
@@ -1182,8 +1235,11 @@ Windows are published with the project.
 \subsection{How the work was done}
 \label{sec:method}
 
-The implementation was written in about three days by sessions of Claude, an
-AI model, coordinated by one main session: several implementing sessions
+The design behind this draft is the result of almost two years of thought
+experiments and prototypes by the first author, who has a clear picture of how
+a compiler front end works from earlier compiler-related work. The
+implementation itself was written in about three days by sessions of Claude,
+an AI model, coordinated by one main session: several implementing sessions
 worked in parallel in separate checkouts of GCC and reported back; the main
 session reran the tests, merged, and kept the record of decisions. A separate
 session wrote programs combining the features to look for design problems.
