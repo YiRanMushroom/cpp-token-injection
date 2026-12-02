@@ -5263,6 +5263,18 @@ namespace metalib::inline core {
 
 #if METALIB_CONSTEVAL
     namespace details {
+        // std::meta::is_entity_token / entity_of / is_value_token / constant_of (branch native-structured), found
+        // by argument-dependent lookup: with an older compiler a bound token keeps no entity.
+        template<typename T>
+        consteval void fill_bound(token &out, T const &t) {
+            if constexpr (requires { is_entity_token(t); entity_of(t); }) {
+                if (is_entity_token(t)) out.entity = entity_of(t);
+            }
+            if constexpr (requires { is_value_token(t); constant_of(t); }) {
+                if (is_value_token(t)) out.value_text = std::meta::display_string_of(constant_of(t));
+            }
+        }
+
         class meta_tokens final : public token_provider {
         public:
             consteval explicit meta_tokens(std::meta::token_sequence s) : m_s(s) {}
@@ -5275,6 +5287,7 @@ namespace metalib::inline core {
                 out.source = m_s.subseq(i, 1);
                 if (out.kind != token_kind::annotation) out.spelling = std::meta::display_string_of(t);
                 if (out.kind == token_kind::punctuator) out.punct = std::meta::punctuator_of(t);
+                if (out.kind == token_kind::annotation) fill_bound(out, t);
                 return out;
             }
             consteval token_provider *subseq(std::size_t pos, std::size_t n) const override {
