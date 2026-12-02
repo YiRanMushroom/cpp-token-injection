@@ -60,7 +60,7 @@ Mainline test subset at the last verified point (M1 to M5, M7, M8): 198 test fil
 
 ## Prebuilt compilers
 
-The latest release is [snapshot-2026-12-02b](https://github.com/YiRanMushroom/gcc-token-injection/releases/tag/snapshot-2026-12-02b) (mainline `15b3dd23247`, all features including `class(metafn)` and splicing):
+The latest release is [snapshot-2026-12-02b](https://github.com/YiRanMushroom/cpp-token-injection/releases/tag/snapshot-2026-12-02b) (mainline `15b3dd23247`; it predates the decorator syntax `@metafn`, which replaced `class(metafn)` afterwards):
 
 - `gcc-token-injection-15b3dd23247-x86_64-linux.tar.xz`: Linux x86_64, built on Ubuntu 24.04 (glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
 - `gcc-token-injection-15b3dd23247-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, runs on Windows and produces Windows programs linked against the UCRT. Unpack to a short directory such as `C:\gcc`: deep paths exceed the Windows 260-character path limit when the driver looks up the libstdc++ headers. Link with `-static`, or put `bin/` on `PATH`. No LTO, OpenMP or gdb.
