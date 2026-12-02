@@ -905,6 +905,55 @@ member declaration; a general conversion of sequences to parseable text.
 \section{Where we think the design is weak}
 \label{sec:weak}
 
+\subsection{Why C++ makes this hard}
+\label{sec:why}
+
+Many of the problems in this section are not specific to our design. They are
+ambiguities that C++ already has and that its fixed compilation pipeline
+normally hides; macros and injection open the pipeline and expose them.
+
+\begin{itemize}
+\item \textbf{The grammar depends on meaning.} Whether \code{a < b > (c)} is a
+  comparison or a call of a template, and whether \code{T::x * y} is a
+  multiplication or a declaration, depends on what the names denote. In most
+  languages tokens can be parsed without knowing what names mean, which is why
+  Rust's macros can work on tokens alone and finish before name resolution and
+  type checking start.
+\item \textbf{Two-phase lookup.} A template is partly known at its definition
+  and completed at instantiation. Rust checks generics fully at the
+  definition; D and Zig analyse templates only when they are used, as older
+  MSVC did. C++ sits between the two, and our deferred regions and the
+  re-parsing of operator macros are patches in that gap.
+\item \textbf{Overload resolution and ADL.} What a name means is known only
+  once the argument types are, and expression macros, receiver lookup and
+  operator macros are all drawn into that step.
+\item \textbf{History.} Member function bodies parsed only when the class is
+  complete, headers and the one-definition rule, the preprocessor: most other
+  languages have none of these.
+\end{itemize}
+
+\noindent Other languages avoid the problem by keeping two things apart.
+\emph{Syntactic macros} see only tokens or syntax trees and run before
+semantic analysis (Rust, Lisp). \emph{Semantic generation} runs in
+compile-time computation after names and types are known (Zig's
+\code{comptime}, D's compile-time function evaluation with \code{static if}
+and \code{mixin}). A language takes essentially one of the two paths, or runs
+them as strictly separate phases. P2996 is of the second kind; token injection
+leads from the second back into the first, producing tokens in the middle of
+semantic analysis and handing them to the parser again. The places where our
+design struggles are exactly the places where the two have to interleave: a
+macro that must know types to decide how to expand (expression macros,
+operator macros, receiver lookup by class), a macro call in a template whose
+types are known only at instantiation (deferred regions), and names in tokens
+looked up again in a new place (hygiene). What stays within one phase works
+well: raw-token macros that do not look at types behave like Rust's, and
+generation at a definite point (a \code{consteval} block, a void decorator on
+a complete class) is semantic generation as Zig or D would do it.
+
+The conclusion we draw is that the boundary between the syntactic and the
+semantic layer should be as narrow as possible. The value of token injection
+and its difficulty are in the same place: it crosses that boundary.
+
 \subsection{The macro annotation}
 
 Expression macros are function declarations that are never defined, with the
@@ -1134,7 +1183,10 @@ entities through reflections, the model is sound and pleasant. Where existing
 code is taken apart and reassembled, the model has no answer for what the
 pieces mean, and we have come to think no token-based model will have one.
 Macros in templates showed a second limit: to let generated code take full
-part, part of two-phase lookup had to go.
+part, part of two-phase lookup had to go. Both limits have the same root
+(Section~\ref{sec:why}): C++'s grammar depends on meaning, so generating
+tokens in the middle of semantic analysis, which is what token injection does,
+meets every ambiguity the language normally resolves behind the scenes.
 
 We would like to hear from people who have thought about these problems:
 about the macro syntax, about splicing, about packs, about two-phase lookup,
