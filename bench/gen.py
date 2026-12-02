@@ -269,10 +269,25 @@ def w3p_H(n):
                "#include <cstdio>\n#include <print>\n")
 
 
-def w3p_T(n):
-    return w3p(n, lambda k: f"println!(\"[{{a}}] {{}} {{b:>4}}\", {k}, b = a + {k})",
-               "#include <meta>\n#include <cstdio>\n#include <print>\n#include <string>\n#include <string_view>\n"
-               "#include <vector>\nusing seq = std::meta::token_sequence;\n" + _println_macro())
+PRINTLN_SITE = lambda k: f"println!(\"[{{a}}] {{}} {{b:>4}}\", {k}, b = a + {k})"
+PRINTLN_PRELUDE = ("#include <meta>\n#include <cstdio>\n#include <print>\n#include <string>\n#include <string_view>\n"
+                   "#include <vector>\nusing seq = std::meta::token_sequence;\n")
+# println! as a native function (bench/native/println_plain.cpp or println_cppsyn.cpp, built by run.py into
+# OUTDIR/native/*.so and passed with -fnative-macro-lib=): the program only declares it.
+PRINTLN_NATIVE = PRINTLN_PRELUDE + """#include "token_injection_native.h"
+extern "C" tin_result println_native(const tin_api *, tin_seq, tin_seq *);
+consteval auto println(seq, seq args) -> seq { return std::meta::native_call(^^println_native, args); }
+"""
+# The same cppsyn code as println_cppsyn.so, run by the constant evaluator.
+PRINTLN_DUAL = PRINTLN_PRELUDE + """#include "println_dual.hpp"
+consteval auto println(seq, seq args) -> seq { return bench::println_dual(args).tokens(); }
+"""
+NATIVE_LIB = " -I include -fnative-macro-lib=native/println_{}.so"
+
+
+def w3p_T(n): return w3p(n, PRINTLN_SITE, PRINTLN_PRELUDE + _println_macro())
+def w3p_Tnative(n): return w3p(n, PRINTLN_SITE, PRINTLN_NATIVE)
+def w3p_Tcppsyn(n): return w3p(n, PRINTLN_SITE, PRINTLN_DUAL)
 
 
 # ---------------------------------------------------------------- 4 templates with a dependent macro call
@@ -480,6 +495,30 @@ BASELINES = [
      "#include <unordered_set>\n#include <variant>\n#include <vector>\nint main() {}\n",
      "<print> <string> <unordered_set> <variant> <vector>, no reflection"),
     ("support", ALL, "#include <token_injection.hpp>\nint main() {}\n", "#include <token_injection.hpp>, all flags"),
+    # Fixed cost of a native println!: the library is loaded (dlopen) at the first native_call.
+    ("println_native_0", MAC + NATIVE_LIB.format("plain"), PRINTLN_NATIVE + "int main() {}\n",
+     "println! declared as a native macro, no call (3c T-native prelude)"),
+    ("println_native_plain_1", MAC + NATIVE_LIB.format("plain"),
+     PRINTLN_NATIVE + "int main() { int a = 1; println!(\"{a}\"); }\n", "the same, one call, println_plain.so"),
+    ("println_native_cppsyn_1", MAC + NATIVE_LIB.format("cppsyn"),
+     PRINTLN_NATIVE + "int main() { int a = 1; println!(\"{a}\"); }\n", "the same, one call, println_cppsyn.so"),
+    ("println_consteval_1", MAC + " -I native", PRINTLN_PRELUDE + "#include \"println_consteval.inc\"\n"
+     "int main() { int a = 1; println!(\"{a}\"); }\n", "consteval println! (3c T prelude), one call"),
+]
+
+# Shared libraries that run.py builds (with --cxx) before compiling anything: native/<out> from native/<src>.
+NATIVE_LIBS = [
+    dict(out="native/println_plain.so", src="native/println_plain.cpp", flags="-std=c++17 -O2 -shared -fPIC -I include"),
+    dict(out="native/println_cppsyn.so", src="native/println_cppsyn.cpp",
+         flags="-std=c++26 -freflection -O2 -shared -fPIC -I include"),
+]
+# run.py --check also compiles native/println_cases.cpp (the cases of examples/println.cpp) with each println!
+# and requires the same output.
+NATIVE_CASES = [
+    ("consteval", "-DPRINTLN_IMPL=1"),
+    ("native plain", "-DPRINTLN_IMPL=2" + NATIVE_LIB.format("plain")),
+    ("native cppsyn", "-DPRINTLN_IMPL=2" + NATIVE_LIB.format("cppsyn")),
+    ("consteval cppsyn", "-DPRINTLN_IMPL=3"),
 ]
 
 WORKLOADS = [
@@ -501,6 +540,13 @@ WORKLOADS = [
     ("w3c_chain", "T", MAC, w3c_T, "receiver chain (x+k).inc!() x8"),
     ("w3p_println", "H", STD, w3p_H, "std::println as the macro would write it"),
     ("w3p_println", "T", MAC, w3p_T, "println! (examples/println.cpp)"),
+    ("w3p_println", "T-native-plain", MAC + NATIVE_LIB.format("plain"), w3p_Tnative,
+     "println! calling a native function, plain C++ over the tin C++ layer (bench/native/println_plain.cpp)"),
+    ("w3p_println", "T-native-cppsyn", MAC + NATIVE_LIB.format("cppsyn"), w3p_Tnative,
+     "println! calling a native function, cppsyn code in the support library's run-time mode "
+     "(bench/native/println_dual.hpp)"),
+    ("w3p_println", "T-cppsyn", MAC + " -I include -I native", w3p_Tcppsyn,
+     "the same cppsyn code as a consteval macro"),
     ("w4_template", "H", STD, w4_H, "template <class T> int dr(T t) { ... t.v ... }"),
     ("w4_template", "T", MAC, w4_T, "same with t.getv!() (deferred region)"),
     ("w5_body", "H", STD, w5_H, "impl + counting wrapper by hand"),
@@ -527,6 +573,17 @@ def main():
     os.makedirs(os.path.join(args.outdir, "include"), exist_ok=True)
     header = args.support_header or os.path.join(here, "..", "support", "token_injection.hpp")
     shutil.copy(header, os.path.join(args.outdir, "include", "token_injection.hpp"))
+    for h in ("token_injection_native.h", "token_injection_native.hpp"):
+        shutil.copy(os.path.join(here, "..", "metalib", "src", "lib", "include", h), os.path.join(args.outdir, "include", h))
+    native = os.path.join(args.outdir, "native")
+    os.makedirs(native, exist_ok=True)
+    for f in os.listdir(os.path.join(here, "native")):
+        shutil.copy(os.path.join(here, "native", f), os.path.join(native, f))
+    with open(os.path.join(native, "println_consteval.inc"), "w") as f:   # examples/println.cpp's macro
+        f.write(_println_macro())
+    with open(os.path.join(native, "native.json"), "w") as f:
+        json.dump(dict(libs=NATIVE_LIBS, cases=[dict(name=n, file="native/println_cases.cpp", flags=MAC + " -I native -I include "
+                                                     + fl) for n, fl in NATIVE_CASES]), f, indent=1)
     manifest = []
     for d, v, flags, fn, desc in WORKLOADS:
         os.makedirs(os.path.join(args.outdir, d), exist_ok=True)

@@ -70,19 +70,27 @@ Load average before the first compile: 2.0; range over this workload 2.0 to 2.0.
 
 ### 3c. println! (N calls)
 
-Load average before the first compile: 2.0; range over this workload 2.0 to 2.0. Cells: wall / user+sys seconds, peak RSS.
+Load average before the first compile: 3.4; range over this workload 0.9 to 3.4. Cells: wall / user+sys seconds, peak RSS.
 
-| N | H | T |
-|---:|---:|---:|
-| 100 | 1.35 / 1.35 s, 191 MB | 2.10 / 2.03 s, 264 MB |
-| 1000 | 2.06 / 2.06 s, 263 MB | 7.26 / 7.60 s, 323 MB |
-| 10000 | 8.92 / 9.21 s, 367 MB | 62.84 / 63.53 s, 464 MB |
-| per item | 0.76 / 0.79 ms, 12 KB | 6.18 / 6.21 ms, 16 KB |
-| cpu slope vs H | 1.0x | 7.8x |
+| N | H | T | T-cppsyn | T-native-cppsyn | T-native-plain |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 1.34 / 1.36 s, 192 MB | 1.74 / 1.76 s, 265 MB | 4.46 / 4.50 s, 463 MB | 1.27 / 1.31 s, 228 MB | 1.25 / 1.26 s, 226 MB |
+| 1000 | 2.02 / 2.05 s, 263 MB | 6.60 / 6.70 s, 323 MB | 27.68 / 27.95 s, 449 MB | 2.23 / 2.27 s, 300 MB | 1.89 / 1.93 s, 295 MB |
+| 10000 | 8.12 / 8.22 s, 368 MB | 63.14 / 63.07 s, 466 MB | 260.15 / 260.07 s*, 631 MB | 9.74 / 9.79 s, 407 MB | 8.92 / 8.81 s, 401 MB |
+| per item | 0.68 / 0.69 ms, 12 KB | 6.28 / 6.26 ms, 16 KB | 25.83 / 25.79 ms, 21 KB | 0.83 / 0.84 ms, 12 KB | 0.78 / 0.76 ms, 12 KB |
+| cpu slope vs H | 1.0x | 9.1x | 37.6x | 1.2x | 1.1x |
 
-**H**: std::println as the macro would write it; **T**: println! (examples/println.cpp).
+**H**: std::println as the macro would write it; **T**: println! (examples/println.cpp); **T-cppsyn**: the same cppsyn code as a consteval macro; **T-native-cppsyn**: println! calling a native function, cppsyn code in the support library's run-time mode (bench/native/println_dual.hpp); **T-native-plain**: println! calling a native function, plain C++ over the tin C++ layer (bench/native/println_plain.cpp).
 
-`-ftime-report`, T at N=10000: total 62.72 s (parsing 60.5 s, lang. deferred 0.3 s, opt and generate 1.9 s); top timers: constant expression evaluation 57.2 s, garbage collection 1.6 s, parser function body 1.1 s, template instantiation 0.4 s, integrated RA 0.4 s.
+`-ftime-report`, H at N=10000: total 12.27 s (parsing 8.6 s, lang. deferred 0.5 s, opt and generate 3.2 s); top timers: constant expression evaluation 7.5 s, integrated RA 0.7 s, template instantiation 0.5 s, parser function body 0.4 s, LRA non-specific 0.4 s.
+
+`-ftime-report`, T at N=10000: total 60.01 s (parsing 58.0 s, lang. deferred 0.3 s, opt and generate 1.7 s); top timers: constant expression evaluation 54.9 s, garbage collection 1.5 s, parser function body 1.1 s, template instantiation 0.4 s, integrated RA 0.3 s.
+
+`-ftime-report`, T-cppsyn at N=10000: total 360.58 s (parsing 356.7 s, lang. deferred 0.7 s, opt and generate 3.2 s); top timers: constant expression evaluation 347.1 s, garbage collection 6.8 s, parser function body 1.7 s, template instantiation 0.9 s, integrated RA 0.6 s.
+
+`-ftime-report`, T-native-cppsyn at N=10000: total 13.15 s (parsing 10.2 s, lang. deferred 0.5 s, opt and generate 2.5 s); top timers: constant expression evaluation 8.3 s, parser function body 0.7 s, template instantiation 0.6 s, integrated RA 0.5 s, garbage collection 0.4 s.
+
+`-ftime-report`, T-native-plain at N=10000: total 11.3 s (parsing 8.7 s, lang. deferred 0.4 s, opt and generate 2.2 s); top timers: constant expression evaluation 7.2 s, parser function body 0.6 s, template instantiation 0.5 s, integrated RA 0.4 s, garbage collection 0.3 s.
 
 ### 4. Function template with a dependent macro call (N instantiations)
 
@@ -162,4 +170,8 @@ Load average before the first compile: 1.6; range over this workload 1.6 to 2.5.
 | #include <meta>, all feature flags | 0.37 s | 0.37 s | 110 MB | 1.6 |
 | <print> <string> <unordered_set> <variant> <vector>, no reflection | 0.87 s | 0.87 s | 181 MB | 1.6 |
 | #include <token_injection.hpp>, all flags | 1.88 s | 1.91 s | 316 MB | 1.7 |
+| consteval println! (3c T prelude), one call | 1.21 s | 1.22 s | 218 MB | 1.2 |
+| println! declared as a native macro, no call (3c T-native prelude) | 0.74 s | 0.75 s | 181 MB | 1.4 |
+| the same, one call, println_cppsyn.so | 1.17 s | 1.20 s | 219 MB | 1.3 |
+| the same, one call, println_plain.so | 1.19 s | 1.21 s | 219 MB | 1.4 |
 

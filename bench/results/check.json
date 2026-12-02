@@ -43,7 +43,10 @@
   "last_line": "1",
   "variants": [
    "H",
-   "T"
+   "T",
+   "T-cppsyn",
+   "T-native-cppsyn",
+   "T-native-plain"
   ]
  },
  "w4_template": {

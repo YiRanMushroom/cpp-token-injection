@@ -5,6 +5,10 @@
     python3 run.py OUTDIR --check            # link and run every variant at the smallest N, compare outputs
     python3 run.py OUTDIR --time-report      # -ftime-report for the largest T case of each workload
 
+Before anything else, the shared libraries listed in OUTDIR/native/native.json (native functions for
+-fnative-macro-lib=) are built with --cxx if missing or older than their source. --check also compiles the
+cases listed there and requires them to print the same.
+
 Each compile is `CXX FLAGS -c -O0 FILE -o /dev/null` under `/usr/bin/time -f "%e %U %S %M"`.
 Results (median of the repeats for wall, user+sys and max RSS) go to OUTDIR/results.json.
 A compile that exceeds --timeout seconds is recorded as a timeout and larger N of that variant are skipped;
@@ -111,6 +115,43 @@ def bench(args, manifest):
     save()
 
 
+def native_json(args):
+    path = os.path.join(args.outdir, "native", "native.json")
+    return json.load(open(path)) if os.path.exists(path) else dict(libs=[], cases=[])
+
+
+def build_native(args):
+    for lib in native_json(args)["libs"]:
+        out, src = (os.path.join(args.outdir, lib[k]) for k in ("out", "src"))
+        if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(src):
+            continue
+        cmd = shlex.split(args.cxx) + shlex.split(lib["flags"]) + [lib["src"], "-o", lib["out"]] + shlex.split(args.ldflags)
+        print("building", lib["out"], flush=True)
+        subprocess.run(cmd, cwd=args.outdir, check=True)
+
+
+def check_cases(args):
+    outs = []
+    for c in native_json(args)["cases"]:
+        exe = os.path.join(args.outdir, "check.exe")
+        cmd = shlex.split(args.cxx) + shlex.split(c["flags"]) + ["-O0", c["file"], "-o", exe] + shlex.split(args.ldflags)
+        p = subprocess.run(cmd, cwd=args.outdir, capture_output=True, text=True)
+        if p.returncode != 0:
+            out = "COMPILE ERROR\n" + p.stderr[-3000:]
+        else:
+            out = subprocess.run([exe], capture_output=True, text=True, timeout=60).stdout
+            os.unlink(exe)
+        outs.append((c["name"], out))
+    if not outs:
+        return True
+    same = all(o == outs[0][1] and "ERROR" not in o for _, o in outs)
+    print(f"{'cases':13} {len(outs)} builds of {native_json(args)['cases'][0]['file']}: {'OK' if same else 'DIFF'}")
+    if not same:
+        for name, o in outs:
+            print(f"   {name}: {o[-600:]}")
+    return same
+
+
 def check(args, manifest):
     """Link and run every variant at the smallest N; outputs of one workload must agree."""
     ldflags = shlex.split(args.ldflags)
@@ -146,7 +187,7 @@ def check(args, manifest):
                 print(f"   {v}: {o[-600:]}")
         report[w] = dict(same=same, last_line=last, variants=[v for v, _, _ in outs])
     json.dump(report, open(os.path.join(args.outdir, "check.json"), "w"), indent=1)
-    return ok
+    return ok and ("w3p_println" not in by_w or check_cases(args))
 
 
 TR_LINE = re.compile(r"^\s*(.+?)\s*:\s*([\d.]+)\s*\(\s*\d+%\)\s+([\d.]+[kMG]?)\s*\(\s*\d+%\)")
@@ -211,12 +252,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("outdir")
     ap.add_argument("--cxx", default=DEFAULT_CXX)
-    ap.add_argument("--ldflags", default="-Wl,-rpath,/opt/p3294/install-bench/opt/gcc-token-injection/lib64")
+    ap.add_argument("--ldflags", help="default: -Wl,-rpath,<lib64 next to the bin directory of --cxx>")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--timeout", type=float, default=600)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--variants", nargs="*", help="only these variants (with --only: of those workloads)")
     ap.add_argument("--max-n", type=int)
+    ap.add_argument("--min-n", type=int)
     ap.add_argument("--fresh", action="store_true", help="ignore an existing results.json")
     ap.add_argument("--redo", action="store_true", help="measure the selected files again (others are kept)")
     ap.add_argument("--check", action="store_true")
@@ -224,11 +267,19 @@ def main():
     ap.add_argument("--reparse", action="store_true", help="with --time-report: parse saved reports, do not compile")
     args = ap.parse_args()
     args.outdir = os.path.abspath(args.outdir)
+    if args.ldflags is None:
+        cxx = shlex.split(args.cxx)[0]
+        args.ldflags = "-Wl,-rpath," + os.path.join(os.path.dirname(os.path.dirname(cxx)), "lib64")
     manifest = json.load(open(os.path.join(args.outdir, "manifest.json")))
     if args.only:
         manifest = [e for e in manifest if e["workload"] in args.only]
+    if args.variants:
+        manifest = [e for e in manifest if e["variant"] in args.variants]
     if args.max_n is not None:
         manifest = [e for e in manifest if e["n"] <= args.max_n]
+    if args.min_n is not None:
+        manifest = [e for e in manifest if e["n"] >= args.min_n]
+    build_native(args)
     if args.check:
         raise SystemExit(0 if check(args, manifest) else 1)
     if args.time_report:

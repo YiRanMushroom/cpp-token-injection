@@ -3,7 +3,7 @@
 How much compile time do the features of this fork cost, compared with writing the same code by hand and with
 what P2996 alone can do?
 
-## Results (2026-12-02, compiler a35b6f74241)
+## Results (2026-12-02, compiler a35b6f74241; workload 3c and its fixed costs: dc6917caf7d)
 
 Measured with nothing else of ours running. Workloads 1-4 and 8 were measured at a load average of about 2 on 24
 CPUs, 5 at 2-4, 6 at 1-11, 7 at 1.6-2.5 (the load comes from other agents' builds; each table states it). A
@@ -18,7 +18,8 @@ The coordinator plans a final rerun on a quiet machine with `run_all.sh`; treat 
 | 2 enum to string (injected switch) | 1.4-1.6x | +0.9-1.4 ms per enum | constant evaluation 20-23%; P2996 `template for` is 1.5x too |
 | 3a macro call `sq!(x)`, `sqe!(x)` | 1.4-1.5x | +0.03 ms per call | parsing; constant evaluation negligible |
 | 3b receiver chain of 8 | 5x | +0.22 ms per chain (~28 us per stage) | parsing |
-| 3c `println!` (real macro, string processing) | **7.8x** | **+5.4 ms per call** | **91% constant evaluation** |
+| 3c `println!` (real macro, string processing) | **9.1x** | **+5.6 ms per call** | **91% constant evaluation** |
+| 3c the same macro as a native function | **1.1x** (plain C++), 1.2x (cppsyn) | +0.08 / +0.15 ms per call | like H: `std::println`'s own consteval format check |
 | 4 dependent macro call in a template | 1.2x | +0.05 ms per instantiation | template instantiation |
 | 5 wrap function bodies (token reflections) | **2.3-3.2x** | +1.0-1.8 ms per function | constant evaluation 25%, parsing the re-emitted body |
 | 6 variant visit, 40 alternatives | **0.3x** | -75 ms per site | instantiation and overload resolution, not injection |
@@ -33,6 +34,14 @@ The coordinator plans a final rerun on a quiet machine with `run_all.sh`; treat 
   spends 57 of 63 s in constant evaluation, about 5.7 ms per call to rewrite one format string. Simple macros and
   injections are cheap; anything written as ordinary string or vector processing in a `consteval` function is
   slow.
+- Moving that logic into a native function (`std::meta::native_call`) removes almost all of it: the native
+  `println!` costs 0.76 ms per call (plain C++) or 0.84 ms (cppsyn in the support library's run-time mode)
+  against 0.69 ms for the hand-written `std::println` and 6.26 ms for the consteval macro, so the macro's own
+  work drops from 5.6 ms to 0.08-0.15 ms per call (40-70x less; the difference to H is near the noise). The
+  same cppsyn code run by the constant evaluator costs 25.8 ms per call: dual-mode code gives a 30x faster
+  macro by compiling it as a library, with no change to its source. Loading the library costs nothing
+  measurable (dlopen + dlsym 0.5-0.9 ms, at the first `native_call`); building it once costs 1.2 s (plain) or
+  7.3 s (cppsyn), which the per-call saving repays after a few hundred calls.
 - The one clear win is generated code that is simpler than the library alternative: the injected `switch` for
   `std::variant` is 3x cheaper per visit site than libstdc++'s `std::visit` (36 vs 111 ms, 1.3 vs 7.3 MB) and the
   only variant that finished N = 10000 (365 s, 13 GB). P2996's `template for` is as cheap per site at N <= 1000
@@ -135,19 +144,79 @@ Load average before the first compile: 2.0; range over this workload 2.0 to 2.0.
 
 #### 3c. println! (N calls)
 
-Load average before the first compile: 2.0; range over this workload 2.0 to 2.0. Cells: wall / user+sys seconds, peak RSS.
+Compiler dc6917caf7d (`/opt/p3294/install-rel6`, same configuration as the default one), measured 2026-12-02 after
+the other workloads. Load average before each measurement 0.9 to 3.4 (median of 5 runs; T at 10000 and T-cppsyn
+of 3, T-cppsyn at 10000 one run). Every point was taken at load below 6 and redone if the load passed 8 during
+it; see "Noise" below. Cells: wall / user+sys seconds, peak RSS.
 
-| N | H | T |
-|---:|---:|---:|
-| 100 | 1.35 / 1.35 s, 191 MB | 2.10 / 2.03 s, 264 MB |
-| 1000 | 2.06 / 2.06 s, 263 MB | 7.26 / 7.60 s, 323 MB |
-| 10000 | 8.92 / 9.21 s, 367 MB | 62.84 / 63.53 s, 464 MB |
-| per item | 0.76 / 0.79 ms, 12 KB | 6.18 / 6.21 ms, 16 KB |
-| cpu slope vs H | 1.0x | 7.8x |
+| N | H | T | T-cppsyn | T-native-cppsyn | T-native-plain |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 1.34 / 1.36 s, 192 MB | 1.74 / 1.76 s, 265 MB | 4.46 / 4.50 s, 463 MB | 1.27 / 1.31 s, 228 MB | 1.25 / 1.26 s, 226 MB |
+| 1000 | 2.02 / 2.05 s, 263 MB | 6.60 / 6.70 s, 323 MB | 27.68 / 27.95 s, 449 MB | 2.23 / 2.27 s, 300 MB | 1.89 / 1.93 s, 295 MB |
+| 10000 | 8.12 / 8.22 s, 368 MB | 63.14 / 63.07 s, 466 MB | 260.15 / 260.07 s*, 631 MB | 9.74 / 9.79 s, 407 MB | 8.92 / 8.81 s, 401 MB |
+| per item | 0.68 / 0.69 ms, 12 KB | 6.28 / 6.26 ms, 16 KB | 25.83 / 25.79 ms, 21 KB | 0.83 / 0.84 ms, 12 KB | 0.78 / 0.76 ms, 12 KB |
+| cpu slope vs H | 1.0x | 9.1x | 37.6x | 1.2x | 1.1x |
 
-**H**: std::println as the macro would write it; **T**: println! (examples/println.cpp).
+**H**: std::println as the macro would write it; **T**: println! (examples/println.cpp); **T-cppsyn**: the
+cppsyn code of `native/println_dual.hpp` as a consteval macro; **T-native-cppsyn**: println! calling a native
+function, the same cppsyn code compiled in the support library's run-time mode; **T-native-plain**: println!
+calling a native function, plain C++ over the tin C++ layer (`native/println_plain.cpp`).
 
-`-ftime-report`, T at N=10000: total 62.72 s (parsing 60.5 s, lang. deferred 0.3 s, opt and generate 1.9 s); top timers: constant expression evaluation 57.2 s, garbage collection 1.6 s, parser function body 1.1 s, template instantiation 0.4 s, integrated RA 0.4 s.
+- **Per call** (user+sys slope): native plain +0.08 ms over H, native cppsyn +0.15 ms, consteval +5.6 ms,
+  consteval cppsyn +25.1 ms. The native macro's own work is within about 0.1 ms of the noise of H's slope; the
+  consteval macro spends 70x (plain) to 40x (cppsyn) more on the same rewrite.
+- **Fixed cost** (table 8): the native prelude (`<meta>`, `<print>`, the declarations) costs 0.74 s; the first
+  call of println! adds 0.44 s whichever implementation runs it (1.18 s plain, 1.17 s cppsyn, 1.21 s consteval),
+  which is the instantiation of `std::println`'s formatting code, not the macro. Loading the library is below
+  the 10 ms resolution of `time`: dlopen (`RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND`, as the compiler does) plus
+  dlsym takes 0.5 ms for either library at load 2 and 0.9 ms at load 9, measured directly (a C program timing
+  the two calls, median of 15 processes; it pulls in the fork's `libstdc++.so.6` and `libgcc_s`, since
+  `cc1plus` links libstdc++ statically). The compiler loads the library at the first `native_call`, not at
+  start-up. T-cppsyn's intercept includes `support/token_injection.hpp` (1.5 s).
+- **Building the library** (once, not part of any compile above; `run.py` does it before timing; median of 5 at
+  load 9): `println_plain.so` 1.2 s user+sys (1.7 s wall; C++17 `-O2`, 36 KB), `println_cppsyn.so` 7.3 s
+  (7.9 s wall; `-std=c++26 -freflection -O2` over `support/token_injection.hpp`, 139 KB). At the per-call
+  saving of 5.5 ms against the consteval macro, the plain library pays for its build after about 220 calls,
+  the cppsyn one (against T-cppsyn, 25 ms saved per call) after about 300.
+- **Where the time goes.** T: 91% constant evaluation (55 of 60 s at N = 10000). T-cppsyn: 96% (347 of 361 s;
+  metalib's `code`, `token_source` and cppsyn's nodes are much heavier for the constant evaluator than the
+  plain `std::string` / `token_sequence` code of T). Native: the profile is H's. At N = 10000, back to back
+  under the same load, H spends 7.6 of 12.3 s in constant evaluation and T-native-plain 7.2 of 11.3 s: that is
+  `std::println`'s consteval format-string check, which both have; the native call itself (the compiler's
+  token handles, the library, building the result) is counted in the same timer and is too small to separate.
+  GC memory per call: +14 KB over H (tokens and handles of the call).
+- **Native call, instruction counts** (callgrind on the unstripped `cc1plus` of dc6917caf7d, slope between
+  N = 100 and 1000): H 6.57 M instructions per call; T-native-plain +250 K (+3.8%), T-native-cppsyn +313 K
+  (+4.8%). The timed slopes (+12%, +22%) are larger, so part of the timed difference is noise or memory
+  effects. Of the plain variant's +250 K per call: the macro call 163 K, i.e. constant evaluation of the
+  consteval wrapper and `<meta>`'s `native_call` 83 K, `native_call` itself 44 K (the library's own code 2.5 K;
+  `seq_append_text` re-lexing the generated text 18 K; the token callbacks the rest), building the call 14 K
+  and injecting the result 22 K; plus 66 K for `cp_parser_macro_call_p`, the test for `name!` that
+  `-fproc-macro` runs about 270 times per `println!` line (any macro file pays it, T as well). The cppsyn
+  library spends 102 K per call instead of 38 K: its own code 20 K, and 34 K in `token_spelling`, which
+  copies (`xstrdup`) every spelling it hands out.
+- **Correctness.** At N = 100 all five variants print the same output (`run.py --check`), and
+  `native/println_cases.cpp` (the cases of `examples/println.cpp` plus escapes, a comma inside a call and a
+  parenthesised comma expression) prints the same with all four implementations; the first six lines are
+  identical to the output of `examples/println.cpp` itself.
+- **Noise.** This machine is an i9-13900HX (8 performance and 16 efficiency cores; WSL sees 24 logical CPUs).
+  While other agents' test suites ran, the same compile alternated between two speeds about 1.7x apart (for
+  example 1.2 and 2.1 s for one TU in one series) without the load average showing it, presumably depending on
+  the core type it ran on. A first pass at load 3-6 gave T-native-plain 12-30 s at N = 10000; all points here
+  are from later passes with tight spreads (e.g. 8.6-9.2 s for that one).
+
+`-ftime-report`, T at N=10000 (load 1.8): total 60.01 s (parsing 58.0 s, lang. deferred 0.3 s, opt and generate 1.7 s); top timers: constant expression evaluation 54.9 s, garbage collection 1.5 s, parser function body 1.1 s, template instantiation 0.4 s, integrated RA 0.3 s.
+
+`-ftime-report`, T-cppsyn at N=10000 (load rose from 1.9 during the run; total 361 s against 260 s timed): total 360.58 s (parsing 356.7 s, lang. deferred 0.7 s, opt and generate 3.2 s); top timers: constant expression evaluation 347.1 s, garbage collection 6.8 s, parser function body 1.7 s, template instantiation 0.9 s, integrated RA 0.6 s.
+
+`-ftime-report`, H at N=10000: total 12.27 s (parsing 8.6 s, lang. deferred 0.5 s, opt and generate 3.2 s); top timers: constant expression evaluation 7.5 s, integrated RA 0.7 s, template instantiation 0.5 s, parser function body 0.4 s, LRA non-specific 0.4 s.
+
+`-ftime-report`, T-native-plain at N=10000: total 11.30 s (parsing 8.7 s, lang. deferred 0.4 s, opt and generate 2.2 s); top timers: constant expression evaluation 7.2 s, parser function body 0.6 s, template instantiation 0.5 s, integrated RA 0.4 s, garbage collection 0.3 s.
+
+`-ftime-report`, T-native-cppsyn at N=10000: total 13.15 s (parsing 10.2 s, lang. deferred 0.5 s, opt and generate 2.5 s); top timers: constant expression evaluation 8.3 s, parser function body 0.7 s, template instantiation 0.6 s, integrated RA 0.5 s, garbage collection 0.4 s.
+
+The three time reports were taken back to back at load 9-11, where this machine runs a compile about 1.4x slower
+than in the timed runs (12.3 s for H against 8.2 s); compare them with each other, not with the table.
 
 #### 4. Function template with a dependent macro call (N instantiations)
 
@@ -227,6 +296,11 @@ Load average before the first compile: 1.6; range over this workload 1.6 to 2.5.
 | #include <meta>, all feature flags | 0.37 s | 0.37 s | 110 MB | 1.6 |
 | <print> <string> <unordered_set> <variant> <vector>, no reflection | 0.87 s | 0.87 s | 181 MB | 1.6 |
 | #include <token_injection.hpp>, all flags | 1.88 s | 1.91 s | 316 MB | 1.7 |
+| 3c, compiler dc6917caf7d, median of 10: | | | | |
+| consteval println! (3c T prelude), one call | 1.21 s | 1.22 s | 218 MB | 1.2 |
+| println! declared as a native macro, no call (3c T-native prelude) | 0.74 s | 0.75 s | 181 MB | 1.4 |
+| the same, one call, println_plain.so | 1.19 s | 1.21 s | 219 MB | 1.4 |
+| the same, one call, println_cppsyn.so | 1.17 s | 1.20 s | 219 MB | 1.3 |
 
 
 
@@ -274,7 +348,14 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    overloads), against the expansion written by hand (H) and a constexpr function (F); 100 calls per function.
    (b) N/10 receiver chains `(x + k).inc!().inc!()...` of length 8. (c) N calls of the Rust-style `println!`
    of `examples/println.cpp` (named arguments, string rewriting at compile time) against the `std::println` call
-   it expands to.
+   it expands to. The same macro as a native function (`std::meta::native_call`, structured interface; the
+   macro's body is `return std::meta::native_call(^^println_native, args);` and the library is passed with
+   `-fnative-macro-lib=`): T-native-plain is plain C++ over the tin C++ layer (`native/println_plain.cpp`, built
+   `-O2`); T-native-cppsyn is cppsyn code written once (`native/println_dual.hpp`) compiled in the run-time mode
+   of `support/token_injection.hpp` (`native/println_cppsyn.cpp`); T-cppsyn is that same cppsyn code as a
+   consteval macro. `run.py` builds the libraries with `--cxx` before compiling anything, and `--check` also
+   compiles `native/println_cases.cpp` (the cases of `examples/println.cpp` plus escapes and nested commas) with
+   all four implementations and requires the same output.
 4. **Templates.** `template <class T> int dr(T t) { int a = 1; return t.getv!() + a; }` instantiated with N
    distinct types `V<k>`: the dependent macro call makes the rest of the block a deferred region, parsed at each
    instantiation. H is the same template with `t.v`.
@@ -291,7 +372,9 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    the class (`std::meta::annotate`) and injects a hidden friend `hash`, plus one generic constrained
    `std::hash<T>` (the paper's design). T-lib: the same with `@ti::hashable` from `support/token_injection.hpp`.
 8. **Fixed costs.** Empty TUs: plain, with all feature flags, with `<meta>`, with the standard headers the
-   workloads use, with `support/token_injection.hpp`.
+   workloads use, with `support/token_injection.hpp`. For 3c: the native prelude without a call (the compiler
+   loads the library at the first `native_call`, not at start-up), with one call into each library, and the
+   consteval prelude with one call.
 
 ## Running it
 
@@ -313,5 +396,13 @@ python3 bench/report.py /tmp/bench                    # Markdown tables
 ```
 
 `run.py --cxx` selects another compiler (default: the release install above), `--only w1_accessors ...` a
-subset, `--jobs` parallel compiles (default 1). `results/` holds the raw `results.json`, `timereport.json` and
+subset of workloads, `--variants T-native-plain ...` a subset of variants, `--min-n` / `--max-n` a range of N,
+`--redo` measures the selected files again, `--jobs` parallel compiles (default 1). The run-time path of
+`--ldflags` defaults to the `lib64` next to `--cxx`. Workload 3c was measured with
+`--cxx /opt/p3294/install-rel6/opt/gcc-token-injection/bin/g++` (dc6917caf7d, same configuration as the default
+install; rows of `results.json` measured with it carry a `compiler` field). The default compiler (a35b6f74241)
+also has the structured native interface (version 2) and compiles every 3c variant, the current
+`support/token_injection.hpp` included; at N = 1000 its instruction counts are within 0.1% of dc6917caf7d's
+(H 13.61 G against 13.62 G, T-native-plain 14.45 G against 14.46 G), so the choice does not change the 3c
+numbers. `results/` holds the raw `results.json`, `timereport.json` and
 the `-ftime-report` outputs of the run reported here.
