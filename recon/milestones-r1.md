@@ -271,3 +271,9 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 结构化原生接口加三项（用户：都可以，主要开销不在查表）：通用入口 `invoke`（按名字调用任意 std::meta 函数，带标签的 C 值）、`error_at(token, msg)` 把错误报在用户源码的 token 上、`depend_on_file(path)` 写进 -MD 依赖文件。交给 native-structured 分支的代理，接口版本升到 2。
 - 用户提议 fork metalib（用户的库，可随意使用）为本项目的双模式版本：同一份生成逻辑按编译选项在编译期（std::meta）或运行时（结构化原生接口）运行，另有 mock 后端用于不依赖编译器的单元测试。在独立 session（metalib-dual，自己的 worktree 分支）进行，放在本仓库 `metalib/`。
+
+## 2026-12-02 决定：支持库、编译期诊断、插值转换为 info
+
+- 支持库（用户）：改造后的双模式 metalib 作为本项目的支持库，一个很长的头文件；include 之前用宏选择编译期或运行时版本。运行时版本主要是把 consteval 改为 constexpr。写 adapter：从运行时存在的东西（tin 句柄、mock 实体）尝试转换为 metalib 句柄；reflect<^^x> 之类只在编译期。cppsyn 也并入这个头文件。由 metalib-dual session 做（多文件开发，脚本合成单头文件）。
+- 诊断（用户）：error_at 之外加 warning_at（及 note_at），原生接口和编译期都有：`std::meta::error_at(token, msg)` 等，报在用户源码的 token 位置；只在非推测的常量求值中发出；error_at 后求值继续，程序非良构。交给 native-structured 分支的代理。
+- `\(x)`（用户）：x 的类型是可隐式转换为 `std::meta::info` 的类类型时，先尝试转换为 info，产生实体 token，以支持 metalib 这类可隐式转换的句柄。待 gcc-c 的代理完成后分配。
