@@ -1255,12 +1255,16 @@ that its user did not anticipate. The first author would still prefer the
 more powerful tool, but expects the lexical rule to be the one that can be
 accepted. The current implementation already supports writing macros this
 way, with raw-token macros found by ordinary lookup; overloading through
-expression macros can be read as an extension on top of it. To exploit it, a
-compiler option \code{-fmacro-lookup=lexical} is being
-implemented:\designed{} under it, expression and operator macros are not
-available, the receiver form finds only macros visible at the call, and every
-call expands where it is written, so no region is ever deferred and two-phase
-lookup is untouched.
+expression macros can be read as an extension on top of it. The compiler
+option \code{-fmacro-lookup=lexical} implements the core tier: expression and
+operator macros are not available, the receiver form finds only macros visible
+at the call, and every call expands where it is written, so no region is ever
+deferred and two-phase lookup is untouched. In a template, a misspelled name
+after a macro call is diagnosed at the definition, as in any template, and a
+macro that declares a name for the rest of the block works because the
+declaration is there as soon as the call is expanded; the price is that an
+expansion naming a dependent type needs \code{typename}, like hand-written
+template code.
 
 This suggests organizing the facility in two tiers. The core would be
 \emph{lexical macros} under the rules above: found by lexical lookup, blind to
@@ -1306,7 +1310,7 @@ Token reflections, \code{has\_definition}, declaration cloning, constructor and 
 Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
 Delegating constructors give the target constructor & On a branch \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
-Lexical lookup mode (\code{-fmacro-lookup=lexical}) & In progress \\
+Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
 Decorators on member templates; decorators that transform a template & On a branch \\
 Stable mangling of macro calls in signatures & On a branch \\
 \code{new}, placement new and array new with constructor splices & On a branch \\
