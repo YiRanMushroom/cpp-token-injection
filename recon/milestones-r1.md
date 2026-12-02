@@ -252,3 +252,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 宏收到“展开发生位置上调用的样子”（用户同意）：在写出处展开时收到原文 token（解析缓存透明）；实例化时才展开时收到实例化后的实参（每个实参一个已解析元素），source_text_of 抛异常。词法模式下宏永远收到原文。
 - 原生函数结构化接口（用户提出仿照 meta 语义、句柄由 GCC 拥有、调用结束统一回收；设计，未实现）：句柄为每次调用一张表的整数下标；带版本号的 C 函数指针表（token 层与 std::meta 同名的反射查询、构造结果）；其上一层仿照 <meta> 的 C++ 头文件；cppsyn 可有三种来源。先进程内，以后可换成独立进程而不改句柄设计。参照 Rust 过程宏的 bridge。
+- 结构化原生接口开始实现（用户：非常值得做，写进论文后即可开始）。C++ 层参考用户的库 metalib（https://github.com/YiRanMushroom/metalib，P2996 的强类型封装：句柄的种类由能力组合，只提供对该种类有意义的查询）。先做与 std::meta 同名的自由函数，再按 metalib 的方式做几个种类的强类型句柄。由 Opus 子代理在 gcc-b 分支 native-structured（基于 eb3eedac585）实现。
