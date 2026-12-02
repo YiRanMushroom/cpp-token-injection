@@ -313,3 +313,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - （用户）`std::meta::deannotate(entity, value)`：移除相等的注解（源码写的或 annotate 加的），让变换过程彻底成为有状态的；`annotate(entity, value, allow_duplicates = false)`：为 true 时不检查重复（deannotate 移除所有相等的）。
 - （用户）`std::meta::at_runtime(seq)`：语句在翻译单元动态初始化时运行，不保证顺序。实现（Claude）：编译器在命名空间作用域注入一个内部链接、对查找不可见的变量，其动态初始化执行这些语句；因为不声明可见实体，逐实例化装饰器也可以调用。不另设 decorator_result 操作，装饰器里直接调用即可。由 gcc-d 的新代理在分支 annotate-extras 实现。
 - （用户，讨论后）`at_runtime(seq, allow_duplicates = true)`：默认不去重（语句是动作，不像注解是集合）；显式传 false 时，本翻译单元里已排过相等的 token 序列就不再排。
+- （用户，更正）不允许给模板加注解（注解的值可以依赖模板参数，所以只属于特化）。类模板里写在 template 前的成员模板装饰器，在外层类每次实例化时运行，作用于该特化的成员模板（M<int>::h 是每个外层特化各自的模板），把记录加到类的特化上。撤销“只运行一次 + annotate 可作用于类模板”（571d454bc43 不合并）。
