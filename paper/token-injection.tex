@@ -62,7 +62,9 @@ splicing tokens like C macros; a method-call form for them; a second kind of
 macro selected by overload resolution, operators included; injection that
 takes effect at once; macros and injection inside templates; token-level
 reflection of function bodies and class definitions; decorators
-(\code{@metafn}) that transform or extend declarations; natively compiled
+(\code{@metafn}) that change a declared entity while it is still open, by
+adding members and bases, setting bodies and initializers, or removing
+members; natively compiled
 functions for work that constant evaluation cannot do; and a support library
 in which the same generation code runs at compile time, in such a function, or
 in an ordinary unit test. This draft describes
@@ -117,17 +119,18 @@ labour: the language supplies the mechanisms, libraries supply the policies.
 same standing. The \emph{core} is token sequences, injection, macros and
 decorators on declarations: it is implemented and tested, and we consider its
 design stable, although Section~\ref{sec:weak} records what we think is weak
-in it. The other parts are \emph{experiments}: transforming classes with
-decorators, modifying a class after its definition, native macros, and the
-example modelled on the Mixin system. They run, but we present them as
+in it. The other parts are \emph{experiments}: the operations that change an
+open entity (removing members, adding bases, replacing bodies and
+initializers), modifying a class after its closing brace, native macros, and
+the example modelled on the Mixin system. They run, but we present them as
 experiments: what we tried, what we observed, and the problems we left open.
 Their design may still change substantially.
 
 \paragraph{How to read this draft.} Section~\ref{sec:tour} is a one-page tour
 by example. Sections \ref{sec:tokens} to \ref{sec:decorators} describe the
-design piece by piece; the experimental parts are the class transformations
-and the Mixin example in Section~\ref{sec:decorators} and the native functions
-of Section~\ref{sec:native}. Section~\ref{sec:support} describes the support
+design piece by piece; the experimental parts are the operations on open
+entities and the Mixin example in Section~\ref{sec:decorators} and the native
+functions of Section~\ref{sec:native}. Section~\ref{sec:support} describes the support
 library and Section~\ref{sec:measure} the measurements.
 Section~\ref{sec:weak} collects what we consider weak, and
 Section~\ref{sec:open} the problems we could not solve. Parts that are decided
@@ -176,18 +179,18 @@ auto r = xs.stream!{}
 debug!(compute());                          // expands debug_int
 \end{lstlisting}
 
-\medskip\noindent\textbf{Decorators transform or extend declarations.}
+\medskip\noindent\textbf{Decorators change a declaration's entity while it is open.}
 \begin{lstlisting}
-@interface struct Shape { int area() const; };   // becomes an abstract class
-@logged int compute(int x) { return x * 2; }     // wrapped with a log line
+@interface struct Shape { int area() const; };   // area becomes pure virtual
+@logged int compute(int x) { return x * 2; }     // body wrapped with a log line
 @formattable struct P { int x, y; };             // P unchanged; std::formatter<P> added
-template <class T> @value struct Box { T v; };   // applied to every instantiation
+template <class T> @value struct Box { T v; };   // == added to every instantiation
 \end{lstlisting}
 
 \medskip\noindent\textbf{Existing code can be read back as tokens.}
 \begin{lstlisting}
 auto body = std::meta::function_body_of(^^compute);
-auto toks = std::meta::body_tokens_of(body);      // { return x * 2; }
+auto toks = std::meta::body_tokens_of(body);      // { std::println(...); { return x * 2; } }
 \end{lstlisting}
 
 \medskip\noindent\textbf{Work that constant evaluation cannot do runs natively.}
@@ -215,8 +218,10 @@ is completed or a template is defined, cloning of declarations through
 
 \paragraph{Metaclasses.} P0707 \paper{P0707} proposes metaclass functions: a
 class is written as a prototype and a compile-time function produces the real
-class from it. Our decorators (Section~\ref{sec:decorators}) generalize that
-idea to other declarations, with token sequences as the output format.
+class from it. Our decorators (Section~\ref{sec:decorators}) apply a
+compile-time function to other declarations too, but without a prototype: the
+function changes the real entity before it is complete, through a fixed set of
+operations whose inputs are token sequences.
 
 \paragraph{Function bodies.} P4395R0 \paper{P4395} reflects function bodies
 semantically, as statements and expressions. We took the opposite,
@@ -709,9 +714,10 @@ info  class_definition_of(info cls);
 token_sequence  member_specification_tokens_of(info def);
 token_sequence  base_clause_tokens_of(info def);    // as written, without the colon
 class_key  class_key_of(info def);                  // class_, struct_ or union_
-token_sequence  declaration_tokens_of(info decl);   // a decorated prototype, as written
+token_sequence  declaration_tokens_of(info decl);   // a decorated declaration, as written
 token_sequence  default_argument_tokens_of(info parameter);
 token_sequence  default_member_initializer_tokens_of(info member);
+token_sequence  initializer_tokens_of(info var);    // `= e', `{...}' or `(...)', as written
 \end{lstlisting}
 
 \noindent The interface follows the grammar in two layers:
@@ -720,9 +726,14 @@ tokens are a query on it, which settles whether braces and the constructor's
 initializer list belong to the tokens. These queries work on code the user
 wrote and on code that came from injection, macros or decorators. Whether a
 query can see a body depends on what is visible at the point of evaluation,
-as with any reflection query: the body of an out-of-class function is
-available after its definition, the body of a member function only after its
-class is complete. \code{has\_definition} says whether a definition exists;
+as with any reflection query. The tokens of a body are available once the
+parser has read them, which can be before the body is parsed: in the
+decorators of a function definition, and for a member function defined in its
+class, whose body is read with the class but parsed only when the class is
+complete. Then \code{function\_body\_of} gives the tokens, but
+\code{member\_initializers\_of} is still empty. \code{declaration\_tokens\_of}
+gives a decorated declaration as written, as far as it has been parsed when the
+query is made. \code{has\_definition} says whether a definition exists;
 \code{is\_defaulted}, \code{is\_deleted} and \code{is\_user\_provided} say
 what kind it is.
 
@@ -769,10 +780,10 @@ ill-formed.
 %======================================================================
 \section{Decorators}
 \label{sec:decorators}
-% TODO(decorators-rework)
 
 A decorator is \code{@E} written before a declaration, where \code{E} is a
-constant expression callable with a \code{std::meta::info}: a function, a
+constant expression callable with a \code{std::meta::info} and returning a
+\code{std::meta::decorator\_result}: a function, a
 function object, a template-id such as \code{@with\_mixins<A, B>}, or a call
 returning a callable such as \code{@make(1, 2)}. Grammatically \code{E} is a
 name, possibly qualified, possibly with template arguments, possibly followed by
@@ -784,100 +795,241 @@ keeps the end of the decorator obvious to the reader and to the parser, which
 would otherwise have to guess whether \code{@ns::d ::T f();} continues the
 decorator; a declaration that starts with \code{::} needs a parenthesized
 decorator before it. Attributes may stand before or after decorators. Several decorators apply
-bottom-up, as in Python: \code{@a @b decl} means \code{a(b(decl))}.
-Decorators work on classes, functions, variables and alias declarations, and
-on class, function and variable templates as described below.
+bottom-up, as in Python: in \code{@a @b decl}, \code{b} runs first and
+\code{a} sees what \code{b} did. Decorators work on classes, functions,
+variables, members and alias declarations, and on class, function and
+variable templates as described below. The option is \code{-fmetaclass}.
+In the examples of this section, names from \code{std::meta} are written
+unqualified.
 
-\subsection{Replacing decorators}
-% TODO(decorators-rework)
+\subsection{The open entity}
+\label{sec:open-entity}
 
-If \code{E} returns a \code{token\_sequence}, it \emph{replaces} the
-declaration. The declaration as written is parsed as a \emph{prototype} in a
-hidden reserved scope next to it (it keeps its name, so a decorator can use
-\code{identifier\_of(proto)} to write constructors); \code{E} receives a
-reflection of the prototype; and the tokens it returns are parsed where the
-declaration was written. They may declare nothing, one entity or several.
-\code{declaration\_tokens\_of(proto)} returns the original declaration as
-written, so a decorator can re-emit it and add to it.
+A decorator runs on the real entity while that entity is still \emph{open},
+that is, while a change to it can still be accepted:
 
-\begin{lstlisting}
-@logged int compute(int x, int y) { return x * y + 1; }
-// result: static int __logged_compute(int x, int y) { return x * y + 1; }
-//         int compute(int x, int y) { log("compute"); return __logged_compute(x, y); }
-\end{lstlisting}
+\begin{itemize}
+\item a class: at the closing brace of its member-specification, before the
+  class is completed. Its members are declared, but it has no layout yet, and
+  the bodies of its member functions and its default member initializers have
+  not been parsed;
+\item a function definition: after its declarator, before its body is parsed;
+\item a variable: after its declarator, before its initializer is parsed.
+  The type of an \code{auto} variable is not deduced yet, and the decorator
+  cannot read the variable's value;
+\item a member: after its member-declaration. A member function defined in
+  its class stays open until its body is parsed, when the outermost class is
+  complete;
+\item an alias declaration, or a class that is only declared: after the
+  declaration.
+\end{itemize}
 
-\noindent A decorator on a member function sees the declaration, and the body
-only as tokens through \code{declaration\_tokens\_of}: the body is parsed when
-the class is complete (Section~\ref{sec:tokrefl}). A decorated variable's
-prototype is never initialized and has no storage.
-
-\subsection{Void decorators}
-% TODO(decorators-rework)
-
-If \code{E} returns \code{void}, it does not replace anything. There is no
-prototype: the declaration is the real entity, \code{E} receives its
-reflection and works by injection. A class decorator of this kind runs when
-the class is complete; others run after the declaration. By default
-\code{queue\_injection} in a void decorator injects into the global namespace;
-\code{queue\_injection(ns, ts)} picks another. This is the natural form for
-the common case of adding things around a declaration without changing it, and
-it is cheaper: nothing is parsed twice.
+\noindent The reflection a decorator receives is the entity itself:
+\lstinline|^^S| for a decorated \code{struct S}. There is no second copy of
+the declaration. Every change takes effect at once and is visible to every
+later query, including the queries of the next decorator; a decorator that
+does not want to see its own changes makes its queries first.
 
 \begin{lstlisting}
-consteval void formattable(std::meta::info cls) {
-    std::meta::queue_injection(^^{ template <> struct std::formatter<\(cls)> { ... }; });
+consteval decorator_result add_id(info cls) {
+    return add_members(^^{ int id = 0; });
 }
-@formattable struct Point { int x, y; };
+consteval decorator_result count_fields(info cls) {   // runs after add_id: sees id
+    auto n = nonstatic_data_members_of(cls, access_context::unchecked()).size();
+    return add_members(^^{ static constexpr std::size_t fields = \(n); });
+}
+@count_fields @add_id struct S { int x, y; };
+static_assert(S::fields == 3 && sizeof(S) == 3 * sizeof(int));
 \end{lstlisting}
 
-\noindent When both kinds are stacked, the replacing decorators run first and
-the void ones afterwards on the final entity; a void decorator written below a
-replacing one gets a warning, since it does not run where it is written.
+\noindent Three rules keep the model simple. A decorator that fails, by
+throwing or by asking for a change that is refused, is a hard error: the
+remaining decorators of that declaration do not run, and what earlier ones
+changed is not undone. A decorated declaration must declare a single entity;
+\code{@d int a, b;} is an error that asks for two declarations. And the
+consistency of the result is checked when the entity is completed, by the
+compiler's ordinary checks; a member that was removed and is still used is
+reported at the use, with a note where it was removed.
 
-\subsection{Structured results}
-% TODO(decorators-rework)
+\subsection{Changing the entity}
+\label{sec:decorator-ops}
 
-Returning a whole new declaration is the most general result and the most
-expensive: with $n$ replacing decorators the declaration is parsed $n+1$ times.
-Most decorators do not want to rewrite the declaration; they want to add
-members, add something outside, or run more code once the declaration is
-final. A decorator may therefore return \code{std::meta::decorator\_result}, a
-value that describes what to do:
+A decorator changes its entity in two ways. It returns a
+\code{decorator\_result}, a value that lists operations, and it may call
+functions that change an open entity at the call. The results:
 
 \begin{lstlisting}
-keep()                                // no change
-redefine(tokens, when::now)           // replace the declaration
-add_members(tokens, when::deferred)   // add members before the class's closing brace
-define_outside(tokens, ns = {})       // after the final declaration, in ns or the enclosing namespace
-then(^^metafn)                        // run metafn on the final entity
-on_instantiation(^^metafn)            // templates: attach a per-instantiation decorator
-r.with_next(r2)                       // results form a list through a member `next`
+keep()                            // nothing further
+add_members(tokens)               // parsed at once, at the end of the open class
+define_outside(tokens, ns = {})   // after the declaration, in ns or the enclosing namespace
+on_finalize(^^metafn)             // run metafn once the entity is final (a class: complete)
+on_definition(^^metafn)           // run metafn when the entity gets its definition
+on_class_completing(^^metafn)     // run metafn before the class is completed (below)
+on_derived(^^metafn)              // run metafn for every class derived later (below)
+on_instantiation(^^metafn)        // class templates: run metafn on each specialization
+r.with_next(r2)                   // results form a list through a member `next`
 \end{lstlisting}
 
-\noindent A \code{now} edit takes effect before the next decorator runs, which
-then sees it, at the price of parsing the prototype again. \code{deferred} edits
-are recorded and applied in order, as token edits, after all decorators of the
-declaration have run, and the declaration is parsed once. So any number of
-decorators that only add members cost one prototype and one final parse. A
-\code{then} metafunction sees the final entity and replaces the old rule that
-void decorators run last. Returning \code{token\_sequence} remains a shorthand
-for \code{redefine(ts, now)}. Annotations of the prototype, written or added by
-\code{annotate}, are carried to the final entity of the same name, whatever the
-decorators replaced.
+\noindent The functions that act at the call are allowed in decorators, in
+the metafunctions that results attach, in \code{consteval} blocks and in
+macros, never in a speculative evaluation:
 
-On a template, the same result describes the template: \code{redefine}
-replaces the whole template, \code{add\_members} adds to the pattern,
-\code{define\_outside} writes once after the template's definition (a partial
-specialization, for instance), and \code{on\_instantiation} attaches a
-per-instantiation decorator without parsing the template again. On a
-specialization, \code{define\_outside} is refused, by the rule below that a
-per-instantiation decorator changes only its own class. With these, one
-decorator before the template head can do all of the derive pattern described
-below: write the partial specialization once and give every specialization its
-hidden friend.
+\begin{lstlisting}
+void remove(info r);                                  // a member of an open class, or an annotation
+info define_base(info type, base_options o = {});     // {.access = access_kind::protected_, .is_virtual = true}
+info add_base(info cls, info base, token_sequence init = {});
+void set_body(info f, token_sequence body);           // a body not parsed yet
+void set_initializer(info v, token_sequence init);    // `= e', `{...}', `(...)'; empty removes it
+token_sequence initializer_tokens_of(info v);         // the initializer as written, with the `='
+void annotate(info e, info value);                    // as if [[=value]] were written on e
+bool is_open(info r);                                 // would a change to r be accepted now?
+\end{lstlisting}
+
+\noindent \code{add\_members} parses its tokens as member-declarations at
+the end of the open class, at once; decorators written on the new members run
+as they are parsed, as on members written by hand. \code{define\_outside}
+writes after the declaration, after the outermost class for a member.
+\code{queue\_injection(cls, ts)} called in a decorator means
+\code{add\_members(ts)}, and \code{queue\_injection(ts)} means
+\code{define\_outside(ts)}.
+
+\code{remove} takes a member of a class that is being defined (a data member,
+a member function including constructors, destructor, operators and
+conversion functions, a nested type, an alias, a member template) or an
+annotation as \code{annotations\_of} returns it. A removed member takes no
+part in layout, overload resolution or the generation of implicit special
+members; removing the only user-declared copy constructor brings the implicit
+ones back. Queries on a reflection of a removed member still answer, but a use
+of it (a splice, an entity token, an odr-use) is an error with a note where it
+was removed. A later declaration of the same name is a new member, so
+\code{remove} followed by \code{add\_members} changes a member's type or
+signature:
+
+\begin{lstlisting}
+consteval decorator_result widen(info cls) {
+    token_sequence added = ^^{ };
+    for (info m : nonstatic_data_members_of(cls, access_context::unchecked()))
+        if (dealias(type_of(m)) == ^^int) {
+            added += ^^{ long long \(id(identifier_of(m))); };
+            remove(m);
+        }
+    return add_members(added);
+}
+@widen struct Counters { int hits; int misses; double ratio; };   // hits, misses: long long
+\end{lstlisting}
+
+\noindent \code{add\_base} appends a direct base to an open class; a class
+type gives a public non-virtual base, a description made by
+\code{define\_base} chooses access and virtuality. Layout, overriding,
+abstractness and the implicit special members are computed at completion as
+for a written base. Members declared before the addition keep what their
+lookups found; bodies and default member initializers, parsed at completion,
+see the base. A non-empty initializer is used by every user-provided
+constructor whose mem-initializer list does not name the base. An implicit or
+defaulted default constructor would not use it, so a class that has one is an
+error at completion, and providing the constructor is left to the user:
+
+\begin{lstlisting}
+struct Named { const char* name; constexpr Named(const char* n) : name(n) {} };
+consteval decorator_result named(info cls) {
+    add_base(cls, define_base(^^Named, {.access = access_kind::public_}),
+             ^^{ (\(str_lit(identifier_of(cls)))) });
+    return keep();
+}
+@named struct Widget { Widget() {} int w = 0; };   // Widget().name is "Widget"
+\end{lstlisting}
+
+\noindent \code{set\_body} gives a function a body that has not been parsed
+yet: a definition whose decorators are running, a member function defined in
+a class that is being defined (its body waits for the end of the class), a
+member function only declared in such a class (it becomes an inline
+definition), or a specialization of a function template that is not
+instantiated yet. The tokens are parsed where the written body would have
+been, in the same scope with the same parameters. The written body is
+available as \code{body\_tokens\_of(function\_body\_of(f))}, so wrapping is
+short, and two wrapping decorators nest:
+
+\begin{lstlisting}
+consteval decorator_result logged(info f) {
+    auto old = body_tokens_of(function_body_of(f));
+    set_body(f, ^^{ { std::println("enter {}", \(str_lit(identifier_of(f)))); \(old) } });
+    return keep();
+}
+@logged int compute(int x, int y) { return x * y + 1; }
+\end{lstlisting}
+
+\noindent For a constructor, a new body without a ctor-initializer keeps the
+written one, and a new body with one replaces it. A deleted or defaulted
+function, a lambda's call operator and a function only declared at namespace
+scope cannot get a body.
+
+\code{set\_initializer} does the same for a variable whose decorators are
+running, a variable template specialization not yet instantiated, and a
+non-static data member of a class that is being defined. Since
+\code{initializer\_tokens\_of(v)} is exactly what \code{set\_initializer}
+takes, \code{set\_initializer(v, initializer\_tokens\_of(v))} changes
+nothing:
+
+\begin{lstlisting}
+consteval decorator_result traced(info v) {           // `= e' becomes `= trace("v", e)'
+    auto init = initializer_tokens_of(v);
+    set_initializer(v, ^^{ = trace(\(str_lit(identifier_of(v))), \(init.subseq(1))) });
+    return keep();
+}
+@traced constexpr int answer = 2 * 21;
+\end{lstlisting}
+
+\noindent \code{is\_open(r)} has one meaning for every kind of entity: whether
+a change to \code{r} would be accepted now. It is true for a class that is
+being defined and not complete, a function whose body can still be set, a
+variable whose initializer has not been parsed, and a non-static data member
+of an open class. A function only declared at namespace scope is not open; a
+member function only declared in an open class is, since \code{set\_body} can
+still give it a body.
+
+There is no operation that replaces a declaration as a whole, renames an
+entity or turns one kind of declaration into another. Changing the signature
+of a member is \code{remove} and \code{add\_members}; the corresponding
+idiom for namespace-scope functions is described in
+Section~\ref{sec:decorators-wip}.
+
+\subsection{Before completion: the work queue}
+\label{sec:workqueue}
+
+Some work on a class needs all of its members, including those that other
+decorators add. \lstinline|on_class_completing(^^f)|, returned by a
+decorator of the class or of one of its members, puts \code{f} into the
+class's \emph{work queue}, which runs at the closing brace after the class's
+own decorators and before the class is completed. \lstinline|on_derived(^^f)|
+attaches \code{f} to a class so that it runs in the work queue of every class
+defined later that has it as a direct or indirect base, once per derived
+class, as Python's \code{\_\_init\_subclass\_\_} does; a base added by
+\code{add\_base} counts like a written one.
+
+\begin{lstlisting}
+consteval decorator_result reg(info derived) {
+    at_runtime(^^{ registry().push_back(\(str_lit(identifier_of(derived)))); });
+    return add_members(^^{ static constexpr bool registered = true; });
+}
+consteval decorator_result plugin_root(info) { return on_derived(^^reg); }
+@plugin_root struct Plugin { virtual ~Plugin() = default; };
+struct Png : Plugin { };                 // Png::registered; "Png" registered at startup
+\end{lstlisting}
+
+\noindent The queue runs in rounds. A round runs everything attached to the
+class so far, in the order of attachment: the members' metafunctions in
+declaration order, then the class's own, then in the first round the
+\code{on\_derived} metafunctions of its bases, most basic first. What is
+attached during a round, by these metafunctions or by decorators on members
+they add, runs in the next round. After 256 rounds the compiler reports an
+error at the class, names the metafunctions that were attached again in the
+last round, and completes the class. The full order for a class is: the
+members' decorators as the members are parsed; at the closing brace the class's
+decorators, bottom-up; the work queue; completion; the class's
+\code{on\_finalize} metafunctions; the members'. Once a class is complete,
+\code{add\_members} on it is an error.
 
 \subsection{Decorator macros}
-% TODO(decorators-rework)
 
 A decorator can also be a macro of a dedicated kind:
 
@@ -885,40 +1037,67 @@ A decorator can also be a macro of a dedicated kind:
 consteval token_sequence m(token_sequence args, info target);
 \end{lstlisting}
 
-\noindent It is written
-\code{@m(...)}, \code{@m\{...\}} or \code{@m}; the \code{!} may be omitted
-because name lookup at this point decides whether \code{m} is a macro. The
-declaration is parsed once as a prototype, every decorator macro receives its
-raw argument tokens and a reflection of that prototype, and its expansion takes
-its place in the list of decorators: it may produce no decorator, one or
-several, or further decorator macros, which are expanded until none are left.
-Then the metafunction decorators run as above. A macro thus decides, from the
-declaration, which decorators it gets; it never sees what the metafunctions
-later do to it.
+\noindent It is written \code{@m(...)}, \code{@m[...]}, \code{@m\{...\}} or
+\code{@m}; the \code{!} may be omitted, because name lookup at this point
+decides whether \code{m} is a macro. Decorator macros are expanded when the
+decorators of the declaration run, before the metafunction decorators. Each
+receives its raw argument tokens and a reflection of the open entity, and its
+expansion takes its place in the list of decorators: it may produce no
+decorator, one or several, or further decorator macros, which are expanded in
+turn until none is left. Attributes in an expansion are applied to the entity
+afterwards, which is too late for attributes that act only when a declaration
+is made, such as those that affect layout. Decorator macros are not yet
+allowed after a template head or inside a templated entity.
+
+\begin{lstlisting}
+consteval token_sequence derive(token_sequence args, info target) {   // @derive(eq, ord)
+    token_sequence out = ^^{ };
+    for (token_sequence a : split_commas(args)) {
+        std::string_view n = source_text_of(a);
+        if (n == "eq") out += ^^{ @value };          // value, ordered: decorators
+        else if (n == "ord") out += ^^{ @ordered };  //   that add == and <=>
+        else throw "unknown trait";
+    }
+    return out;
+}
+@derive(eq, ord) struct Version { int major, minor; };
+\end{lstlisting}
 
 \subsection{Templates}
-% TODO(decorators-rework)
+\label{sec:decorator-templates}
 
 The position of a decorator relative to the template head carries meaning:
 
 \begin{lstlisting}
-template <class T> @value struct Box { T v; };   // transform each instantiation
-@value template <class T> struct Box { T v; };   // transform the template itself
+template <class T> @value struct Box { T v; };   // runs on each specialization
+@value template <class T> struct Box { T v; };   // runs once, on the template
 \end{lstlisting}
 
-\noindent After the template head, the decorator runs once per instantiation
-on the prototype of that specialization. For function templates, overload
-resolution and template argument deduction use the declaration \emph{before}
-transformation; the specialization is then transformed, and if the result
-cannot be used for the call, that candidate is discarded and overload
-resolution is redone among the others. No check requires a transformation to
-preserve overload resolution. The prototype of a specialization is parsed as
-template code and then substituted, as a deferred region is
-(Section~\ref{sec:deferral}), so that \code{if constexpr}, \code{requires} and
-packs in it behave as they do in the template.\designed{}
+\noindent After the template head, the decorator runs on each specialization
+of a class template while that specialization is open, during its
+instantiation, with its expression substituted with the specialization's
+arguments; tokens it adds may name the template parameters. The same holds for
+decorators on members of a class template, whose
+\code{on\_class\_completing} metafunctions join the queue of the
+specialization. On a function or variable template, a decorator after the
+head runs on a specialization once per translation unit, when the
+specialization is first used (selected by overload resolution, named, its
+address taken, explicitly instantiated). By then overload resolution has
+chosen it, so the decorator cannot change its signature; it can give it a
+different body with \code{set\_body}, parsed when the specialization is
+instantiated, and it can attach metafunctions.
 
-\paragraph{Instantiation order.} A void decorator after the template head
-runs when a specialization is completed, and what it injects is often keyed on
+Before the template head, the decorator runs once, on the template: for a
+class template at its closing brace, where the pattern is open and
+\code{add\_members} adds template code; for a function template before its
+body; for a variable template after its declaration. Such a decorator can
+return \lstinline|on_instantiation(^^f)| to run \code{f} on each
+specialization while it is open, as a decorator after the head would, which
+lets one decorator act both on the template and on its specializations. An
+explicit specialization is an ordinary class and is decorated like one.
+
+\paragraph{Instantiation order.} A decorator after the template head runs
+when a specialization is instantiated, and what it generates is often keyed on
 that specialization:
 
 \begin{lstlisting}
@@ -926,10 +1105,11 @@ template <class T> @hashable struct Box { T v; };  // injects std::hash<Box<T>> 
 std::size_t h(const Box<long>& b) { return std::hash<Box<long>>{}(b); }
 \end{lstlisting}
 
-\noindent Under C++'s ordinary rules, naming \code{Box<long>} does not
-instantiate it, so \code{std::hash<Box<long>>} is instantiated from the primary
-template first; when \code{Box<long>} is later completed, the decorator injects
-a specialization after the fact. Within one translation unit that is an error.
+\noindent Suppose the decorator injected the specialization of
+\code{std::hash} directly. Under C++'s ordinary rules, naming \code{Box<long>}
+does not instantiate it, so \code{std::hash<Box<long>>} is instantiated from
+the primary template first; when \code{Box<long>} is later completed, the
+decorator injects a specialization after the fact. Within one translation unit that is an error.
 Across translation units it is worse: a unit that never completes
 \code{Box<long>} silently uses the primary template while another uses the
 injected one, a violation of the one-definition rule that nothing reports.
@@ -947,13 +1127,14 @@ and annotate it; everything outside is reached through a constrained partial
 specialization that is written once and is visible wherever the template is:
 
 \begin{lstlisting}
-template <class T> requires (ti::has_annotation<T, ti::hash_tag>)
+template <class T> requires (has_hash_tag(^^T))         // annotations_of_with_type(...) not empty
 struct std::hash<T> {                                   // written once, in a library
-    std::size_t operator()(const T& x) const { return ti::detail::adl_hash(x); }
+    std::size_t operator()(const T& x) const { return detail::adl_hash(x); }
 };
-consteval void hashable(std::meta::info cls) {           // per instantiation
-    std::meta::annotate(cls, std::meta::reflect_constant(ti::hash_tag{}));
-    std::meta::queue_injection(cls, ^^{ friend std::size_t hash(const \(cls)& x) { ... } });
+consteval decorator_result hashable(info cls) {          // per instantiation
+    annotate(cls, reflect_constant(hash_tag{}));
+    token_sequence body = ...;                           // combine the members' hashes
+    return add_members(^^{ friend std::size_t hash(const \(cls)& x) { \(body) } });
 }
 template <class T> @hashable struct Box { T v; };
 \end{lstlisting}
@@ -961,7 +1142,8 @@ template <class T> @hashable struct Box { T v; };
 \noindent \code{std::meta::annotate(e, v)} adds an annotation to any entity as
 if \code{[[=v]]} had been written on it; an equal annotation is not added
 twice unless \code{allow\_duplicates} is passed, and
-\code{std::meta::deannotate(e, v)} removes it again, so annotations are
+\code{std::meta::remove(a)} removes an annotation \code{a} that
+\code{annotations\_of} returned, so annotations are
 compile-time state a generator can read and write. Both are allowed where
 injection is, and every later query sees the result. A related function,
 \code{std::meta::at\_runtime(stmts)}, queues statements to run during the
@@ -974,23 +1156,24 @@ then: the order is driven by the query that needs the information, which is how
 C++ already decides when to instantiate. (\code{adl\_hash} calls \code{hash(x)}
 from a namespace with no \code{hash} in it, because inside \code{std::hash<T>}
 the name \code{hash} finds the class itself and suppresses argument-dependent
-lookup.) This is Rust's \code{\#[derive(Hash)]}, and the support library of
-Section~\ref{sec:support} provides it for \code{std::hash} and
-\code{std::formatter}. Since \code{annotate} can reach any entity, two
+lookup.) This is Rust's \code{\#[derive(Hash)]}. The support library of
+Section~\ref{sec:support} carries the pattern for \code{std::hash} and
+\code{std::formatter}; that part was written for the earlier decorator model
+(Section~\ref{sec:decorators-before}) and is being ported to the current
+one. Since \code{annotate} can reach any entity, two
 translation units can disagree about an entity's annotations; a program whose
 meaning depends on such a disagreement violates the one-definition rule, as it
 would with an explicit specialization declared in only some units.
 
-Before the template head, the decorator transforms the template
-itself. We keep this minimal: the decorator runs once at the
-definition, receives a reflection of the template, can read the declaration
-back with \code{declaration\_tokens\_of}, and its result replaces it. How a
-metafunction should inspect and transform a template (its parameters, its
-pattern, its specializations) is outside the scope of this draft; these basic
-operations are meant as the ground on which libraries can build such
-transformations.
+What a decorator before the template head can do to the template itself is
+kept minimal: it receives a reflection of the template, can read the
+declaration back with \code{declaration\_tokens\_of}, can add to an open
+pattern and can attach work for the specializations. How a metafunction
+should inspect and transform a template (its parameters, its pattern, its
+specializations) is outside the scope of this draft; these basic operations
+are meant as the ground on which libraries can build such transformations.
 
-Members of a class template follow the same rule one level down. A void
+Members of a class template follow the same rule one level down. A
 decorator on a member runs for each specialization of the class, on that
 specialization's member, and its expression may depend on the class's
 parameters. A decorator before the head of a member template runs once for
@@ -1002,7 +1185,6 @@ gives each specialization its own value); a decorator that wants to record a
 member template annotates the class specialization instead.
 
 \subsection{Mixins}
-% TODO(decorators-rework)
 
 Decorators prompted the question of whether generating members is better than
 inheritance. Generating them gives no base-class subobject, no change to
@@ -1011,34 +1193,108 @@ without CRTP; the price is that the mixin's source must be available as
 tokens, which the reflections of Section~\ref{sec:tokrefl} provide.
 
 A larger example imitates the Mixin system that Minecraft modding uses on Java
-bytecode. A mixin class marks its members with annotations or decorators, and
-one decorator weaves it into a target:
+bytecode. A mixin class marks its members with annotations, and one decorator
+weaves it into a target. The listing shows one of its roles, \code{inject},
+in the current model:
 
 \begin{lstlisting}
-template <class T> @mixin::mixin_class class vector_mixin {
-    [[=mixin::accessor{ .target = "_M_impl._M_end_of_storage" }]] T* storage_end() const;
-    [[=mixin::shadow{ .target = "_M_impl._M_finish" }]] T* last;
-    [[=mixin::inject{ .predicate = mixin::named{"push_back", "pop_back"}, .at = mixin::at::tail }]]
-    void log_call(std::string_view fn) const { std::println("[log] {} -> size {}", fn, size()); }
-    [[=mixin::redirect{ .method = "at", .call = "_M_range_check" }]]
-    void check_index(std::size_t n) const;
-    // overwrite, replace_token, new fields and methods ...
+template <class Target> struct vector_log : Target {      // written against its target
+    [[=mixin::inject{"push_back"}, =mixin::inject{"pop_back"}]]
+    void log_call(std::string_view fn) const {
+        std::println("[log] {} -> size {}", fn, this->size());
+    }
 };
-@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;
+template <class T> @mixin::with{^^vector_log<std::vector<T>>} struct log_vec : std::vector<T> { };
+// log_vec<int> gets a copy of log_call and, for push_back and pop_back,
+//   template <class... A> void push_back(A&&... a) {
+//       std::vector<int>::push_back(static_cast<A&&>(a)...); log_call("push_back"); }
 \end{lstlisting}
 
-\noindent \code{log\_vec<T>} becomes a class template derived from
-\code{std::vector<T>} whose members are generated per instantiation: accessors
-to protected and private members through splices, wrappers that run the
-mixin's code before or after the target's member functions, and copies of
-target functions with calls redirected or token patterns replaced. Everything
-that wraps and forwards works. Copying a function body works only for bodies
-that name public or protected members: \code{push\_back} names private types of
-\code{std::vector} and \code{reserve} relies on lookup inside \code{namespace
-std}, and neither copy compiles. The example shows in one place both what the
-facility does well and the limit of Section~\ref{sec:hygiene}. Unlike the Java
-original, it creates a new type: calls through \code{std::vector<T>\&} bypass
-the mixin.
+\noindent The decorator runs on each specialization of \code{log\_vec} while
+it is open. It reads the mixin's member functions and their annotations,
+copies each handler into the target (the head rebuilt from reflections, the
+body as tokens) and adds one wrapper per named member function of the base;
+it is about forty lines. The complete example in the repository
+(\code{examples/mixin}) also has accessors to private members through splices,
+shadowed fields, and copies of target functions with calls redirected or token
+patterns replaced. It was written for the earlier decorator model
+(Section~\ref{sec:decorators-before}), in which
+\lstinline|@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;|
+replaced an alias template by a class template. That replacement is no longer
+possible; the example does not compile with the current implementation and is
+being ported to the form shown above. With the earlier version we observed that
+everything that wraps and forwards worked, and that copying a function body
+worked only for bodies that name public or protected members:
+\code{push\_back} names private types of \code{std::vector} and
+\code{reserve} relies on lookup inside \code{namespace std}, and neither copy
+compiled. That observation concerns moving tokens into another context, not
+the decorator model, and it is the limit of Section~\ref{sec:hygiene}. Unlike
+the Java original, the example creates a new type: calls through
+\code{std::vector<T>\&} bypass the mixin.
+
+\subsection{Work in progress}
+\label{sec:decorators-wip}
+% TODO(pending-merge): the items of this subsection are implemented on
+% branches and not merged into the main line as of 2 December 2026
+% (deferred completion; remove-2 for namespace-scope removal and decorator
+% macro attributes; set_initializer extensions). Update when merged.
+
+The following parts of the decorator model are decided and being implemented
+on branches; they are not in the main line that the rest of this section
+describes.\designed{}
+
+\paragraph{Deferred class completion.} With reflection enabled, a named class
+stays pending after its closing brace: the work queue has run, but the class
+is completed only where a complete type is first needed, or at the end of the
+translation unit. Until then, code outside the class, such as a
+\code{consteval} block at namespace scope, can still change it. After
+completion, only additions that do not affect layout are accepted: non-virtual
+member functions, static members, nested types, aliases and hidden friends.
+Adding such a member behaves like an overload declared later: it does not
+change the meaning of code before it, and earlier query results are not
+updated. Adding non-static data members, bases, virtual functions or
+user-provided special members after completion, and any removal, is an error
+that says where the class was required to be complete. Two translation units
+that complete a class at different points and so see different definitions
+make the program ill-formed, no diagnostic required, as with points of
+instantiation. Closure types and unnamed classes are still completed at the
+closing brace, and class template specializations when they are instantiated;
+without reflection nothing changes.
+
+\paragraph{Removing namespace-scope entities.} A namespace-scope function (and,
+by the same rule, a variable or an alias) can be removed only by its own
+decorators at its first declaration, before anything else can have seen it,
+which is the rule for class members in another form. Together with the old
+body read through \code{function\_body\_of}, this gives the idiom for changing
+a function's signature: read the body, \code{remove(f)}, and
+\code{define\_outside} a new declaration with that body. The same branch
+removes \code{deannotate} from \code{<meta>}, which \code{remove} replaces,
+and applies attributes from decorator macros so that those affecting
+linkage and layout take effect.
+
+\paragraph{More initializers.} \code{set\_initializer} for static data
+members with an in-class initializer, for members of class template
+specializations, and for default arguments. For a default argument the
+first argument is the reflection of the parameter, and the call is made by
+the function's own decorators.
+
+\subsection{The earlier decorator model}
+\label{sec:decorators-before}
+
+Earlier versions of this draft described a different model, which the
+implementation used until 2 December 2026. A decorated declaration was first
+parsed as a \emph{prototype} in a hidden scope, and the decorator received the
+prototype. It could return a token sequence or a \code{redefine} result, and
+the tokens were parsed as the real declaration in place of the written one;
+a \code{when} argument chose whether an edit took effect before the next
+decorator or after all of them; decorators returning \code{void} ran on the
+final entity. The current model edits the one real entity, so no second copy
+exists: there is no question of which entity a reflection denotes,
+annotations need not be carried from a prototype to the result, and no
+declaration is parsed twice. The rules are also more restrained. Instead of
+replacing a declaration with arbitrary tokens, a decorator makes specific
+changes (add or remove a member, add a base, set a body or an initializer),
+each checked when it is made, while the entity is open.
 
 %======================================================================
 \section{Native functions}
@@ -1110,12 +1366,29 @@ tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
   Rather than one table slot per metafunction, \code{invoke} calls any
   metafunction by name with tagged C values (reflection handles, integers,
   strings, an access context) and returns the result in the same form; the
-  common queries keep their own slots. We are extending it to take the
-  function as a reflection instead of a name: with \code{substitute}
-  supplying explicit template arguments, native code could then call function
-  templates of \code{std::meta} and the user's own \code{constexpr} functions,
-  evaluated by the compiler as \code{invoke}'s calls are now. This is work in
-  progress.\designed{}
+  common queries keep their own slots. Version 3 of the table adds
+  \code{invoke\_info}, which takes the function as a reflection instead of a
+  name: any \code{constexpr} or \code{consteval} function, a function template
+  (its arguments deduced as for a call), or a specialization made by
+  \code{substitute} when explicit template arguments are needed. Native code
+  can thus call function templates of \code{std::meta}, such as
+  \code{extract<int>}, and the user's own \code{constexpr} functions, which
+  the compiler evaluates. The C++ layer spells it
+  \code{tin::invoke<R>(fn, args...)}. Non-static member functions,
+  constructors and destructors are not supported.
+\item \textbf{Class values, by convention.} A \emph{wire type} has
+  \code{to\_wire()}, returning a tuple of \emph{wire elements} (integers,
+  floating-point values, enumerations, \code{bool}, reflections, strings,
+  vectors of them, other wire types), a static \code{from\_wire} that builds
+  the value back, and a check value computed from the members' names and
+  kinds. A value of such a type crosses the boundary as a list of these
+  elements, with no assumption about layout, as an argument or result of
+  \code{invoke} or as a value token; if the two sides' definitions differ, the
+  check value or the element count does not match and the call fails with a
+  message. The macro \code{TIN\_WIRE(T, m1, m2, ...)} writes the members in
+  both modes from a header that both sides include, and at compile time
+  \lstinline|tin::wire::make_wire(^^T)| generates the same members from the
+  reflection.
 \item \textbf{Diagnostics and dependencies.} \code{error\_at},
   \code{warning\_at} and \code{note\_at} report at the user's tokens, as at
   compile time; \code{depend\_on\_file} adds a file the function read to the
@@ -1132,6 +1405,23 @@ tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
 class's members as reflections, generates accessors, and returns entity tokens
 for the member types; injected where the type's name is not visible, the
 accessors still compile. Through text this cannot work.
+
+Call by reflection also exists at compile time, for a function designated by a
+reflection that is not a constant, where a splice cannot be used.
+\code{std::meta::invoke<R>(fn, args...)} returns an \code{R}, and throws if
+the function's result type is a different one;
+\code{std::meta::invoke\_reflect(fn, args...)} returns a reflection of the
+result:
+
+\begin{lstlisting}
+constexpr int scale(int x, int k) { return x * k; }
+consteval int apply_all(std::vector<std::meta::info> fns, int x) {
+    int r = 0;
+    for (std::meta::info f : fns) r += std::meta::invoke<int>(f, x, 3);   // f is not a constant
+    return r;
+}
+static_assert(apply_all({^^scale, ^^scale}, 2) == 12);
+\end{lstlisting}
 
 This is how Rust's procedural macros talk to the compiler: through
 a bridge in which identifiers and spans are handles into tables kept by the
@@ -1205,12 +1495,14 @@ splices, no \code{template for}, no reflection as a template argument, since
 none of them exists at run time. Entry points differ, and the library
 generates both. A qualified name looked up at run time
 (\code{lookup("ns::T")}) stands in for \lstinline|^^ns::T|.
-% TODO(decorators-rework)
 The library also
 carries the derive-style customization points of Section~\ref{sec:decorators}
 (\code{ti::hashable}, \code{ti::formattable} and the matching partial
 specializations of \code{std::hash} and \code{std::formatter}), which are
-compile-time only.
+compile-time only. These were written for the earlier decorator model
+(Section~\ref{sec:decorators-before}) and are being ported to the current
+one. The measurements of the library in Section~\ref{sec:measure} were taken
+with an earlier copy of the header.
 
 %======================================================================
 \section{Implementation}
@@ -1233,10 +1525,22 @@ locations, the lexer for \code{@}).
 \item \textbf{Templates.} Tokens that must wait for instantiation are stored
   with the template and parsed by a fresh parser at instantiation, with the
   template parameter names bound to the arguments.
-% TODO(decorators-rework)
-\item \textbf{Decorators.} Prototypes are ordinary declarations in a reserved
-  namespace with internal linkage, invisible to name lookup and to
-  \code{members\_of}.
+\item \textbf{Decorators.} The parser records the decorators of a
+  declaration and runs them at the first point where the entity is open: the
+  closing brace of a class before \code{finish\_struct}, a function
+  definition after \code{start\_function} and before its body (which is first
+  scanned, so that \code{function\_body\_of} sees it), a variable after
+  \code{start\_decl} and before its initializer, or, for a class template
+  specialization, during its instantiation before it is laid out.
+  \code{add\_members} parses member-declarations at the end of the open
+  class; \code{set\_body} and \code{set\_initializer} skip the written tokens
+  and parse the new ones from a pushed buffer, or replace the saved tokens of
+  a member function body or a default member initializer that the parser has
+  not reached yet. \code{remove} unlinks the member from the class and from
+  the active name bindings and recomputes the flags that drive implicit
+  special members; \code{add\_base} extends the class's base information
+  before layout, keeping the records of existing bases that earlier lookups
+  may hold.
 \item \textbf{Native calls.} \code{dlopen}/\code{LoadLibraryEx}; speculative
   constant evaluations do not call the native function, so one evaluation is
   one call.
@@ -1248,6 +1552,14 @@ locations, the lexer for \code{@}).
   declares itself. This is a design consequence as much as an implementation
   detail: with macros in templates, the module format must be able to
   represent tokens. It makes interfaces larger (Section~\ref{sec:measure}).
+  % TODO(pending-merge): the rest of this item is on a branch, not merged.
+  In progress on a branch:\designed{} macros exported from a module; a rule
+  that injected or expanded tokens may not contain module or import
+  declarations, because they are produced after preprocessing and dependency
+  scanning and so cannot change the module structure of a translation unit
+  (\code{export} before an ordinary declaration remains allowed); and a
+  module that needs a native macro library records it in its compiled
+  interface, so that an importer can report a missing library.
 \end{itemize}
 
 \noindent Options:
@@ -1273,8 +1585,12 @@ build of the compiler (revision \code{a35b6f74241}; \code{dc6917caf7d} for
 \code{println!}), \code{-O0 -c}, one compile at a time on a lightly loaded
 machine with 24 logical CPUs, timing user plus system CPU time. The suite and its raw
 results are in the repository's \code{bench/} directory. Every variant of every
-workload produces the same checksum. All costs grow linearly. The table gives
-the cost per item relative to H:
+workload produces the same checksum. All costs grow linearly. The decorator
+variants (the accessors, wrapped bodies and derive-style hash rows) were
+measured with the earlier decorator model of
+Section~\ref{sec:decorators-before}, in which a replacing decorator parsed the
+declaration twice; they have not been rerun with the current model. The table
+gives the cost per item relative to H:
 
 \begin{center}
 \small
@@ -1432,8 +1748,8 @@ appends exhausted 31\,GB) and are now linear. One case is still quadratic: a
 macro call nested $n$ deep inside the arguments of other macro calls.
 
 \paragraph{A combined workload.} A 256-member class template whose members
-use operator, receiver-chain and plain macros, transformed by a decorator and
-instantiated four times: 4.5\,s and 300\,MB, against 2.1\,s for including
+use operator, receiver-chain and plain macros, transformed by a decorator of
+the earlier model and instantiated four times: 4.5\,s and 300\,MB, against 2.1\,s for including
 \code{<meta>} alone.
 
 \paragraph{The variant switch.} For a 40-alternative variant visited from
@@ -1481,7 +1797,7 @@ Injection during evaluation & Queued only & Also \code{immediate\_injection} \\
 Nested literals & Interpolation binds to the innermost literal & Also explicit outer levels \\
 Macros in templates & Not addressed & Dependent calls and the rest of their block parsed at instantiation \\
 Function bodies, class definitions & Not addressed & Token-level reflections \\
-Class transformation & Annotation hooks (\code{on\_complete}, \ldots) & Decorators, replacing or void \\
+Class transformation & Annotation hooks (\code{on\_complete}, \ldots) & Decorators that change the open entity (members, bases, bodies, initializers); hooks before completion and for derived classes \\
 Declaration cloning & \code{declaration\_of} & As specified, as far as we could tell \\
 Constructor and destructor splices & Not addressed & \code{[:ctor:](...)}, \code{obj.[:dtor:]()} \\
 Work outside constant evaluation & Not addressed & \code{native\_call}, proposed as separate \\
@@ -1539,8 +1855,8 @@ operator macros, receiver lookup by class), a macro call in a template whose
 types are known only at instantiation (deferred regions), and names in tokens
 looked up again in a new place (hygiene). What stays within one phase works
 well: raw-token macros that do not look at types behave like Rust's, and
-generation at a definite point (a \code{consteval} block, a void decorator on
-a complete class) is semantic generation as Zig or D would do it.
+generation at a definite point (a \code{consteval} block, a decorator on an
+open class) is semantic generation as Zig or D would do it.
 
 Underneath all of this is C++'s compilation model, in which parsing and
 constant evaluation are understood as independent: evaluation consumes what
@@ -1673,20 +1989,39 @@ library that says \code{T} gets the \code{T} of whatever template it is
 injected into. Injection errors are always hard errors, never substitution
 failures.
 
-\subsection{Decorators on templates}
-% TODO(decorators-rework)
+\subsection{Decorators and the open entity}
 
-The prototype of a class template specialization is the written body parsed
-again with the parameters bound, not an instantiation of a hidden template, so
-it is checked only when a specialization is instantiated. For function
-templates, the re-resolution rule means a call can end up at an overload the
-user did not expect. A specialization has no identifier in P2996, so a decorator must use
-\code{identifier\_of(template\_of(f))}. A transformed explicit instantiation
-has internal linkage. A macro call that waits for instantiation inside a
-signature is mangled by its content: the receiver and parsed arguments as
-ordinary expressions, unparsed argument tokens as a hash of their spelling.
-The hash can collide, and renaming a template parameter that the tokens
-mention changes the symbol.
+Because every change takes effect at once, what a decorator sees depends on
+the order of the decorators and on what was asked before. A query result
+computed before a change is not updated, as with \code{define\_aggregate}, and
+a member declared before an \code{add\_base} keeps what its lookups found, so
+the same name in two member declarations of one class can denote different
+entities. A failing decorator leaves what earlier decorators changed in place.
+These are consequences of editing one entity in place; a model with a
+prototype avoided them at the cost of a second parse and of the question of
+which copy a reflection denotes.
+
+An open class has no layout, so queries that need a complete type
+(\code{size\_of}, \code{offset\_of}) throw in its decorators; a
+per-specialization decorator can use the template arguments instead.
+Decorators of a function or variable template specialization run when the
+specialization is first used, after overload resolution has chosen it, so they
+cannot change its signature, and a specialization instantiated earlier (by an
+explicit instantiation, for instance) can no longer be changed. A
+specialization has no identifier in P2996, so a decorator must use
+\code{identifier\_of(template\_of(f))}. In the implementation, the parser
+recognizes a decorated class-specifier lexically; a class-key that comes from a
+macro expansion makes the decorators run after the class is complete, where
+\code{add\_members} is refused. Deferred completion
+(Section~\ref{sec:decorators-wip}) adds a rule of the same kind as points of
+instantiation: two translation units that complete a class at different
+points may see different definitions, which is ill-formed with no diagnostic
+required.
+
+A macro call that waits for instantiation inside a signature is mangled by its
+content: the receiver and parsed arguments as ordinary expressions, unparsed
+argument tokens as a hash of their spelling. The hash can collide, and
+renaming a template parameter that the tokens mention changes the symbol.
 
 \code{annotate} is state (Section~\ref{sec:weak-annotate}). Restricting
 per-instantiation decorators to their own class removes the cross-instantiation
@@ -1718,6 +2053,19 @@ further, as Racket does, would give every identifier written in a macro's
 literal the context of the macro's definition, and with it complete hygiene;
 that would move the macros away from the C model the first author wants to
 imitate. We record it as the direction a standardized facility might need.
+
+\subsection{Tooling}
+
+Macros, injection and decorators are expanded by the parser, after
+preprocessing. The preprocessed output (\code{-E}) therefore shows a call such
+as \code{sq!(x + 1)} unexpanded, and a tool that works on preprocessed text
+sees calls it cannot interpret. The generated code exists only inside the
+compiler. Diagnostics in generated code carry notes that lead back to the
+injection or expansion site. Options that show the results are being
+added:\designed{} a log of expansions, the final definition of a class after
+its decorators, and printing of token sequences at compile time, all meant
+for people to read, with no promise that the output compiles again.
+% TODO(pending-merge): the dump options are on a branch, not merged.
 
 \subsection{Native calls}
 
@@ -1898,28 +2246,36 @@ Splicing, receiver form, bracketless calls, parse cache & Verified \\
 Injection in templates, macro calls in templates, operator macros re-parsed at instantiation & Verified \\
 Token reflections, \code{has\_definition}, declaration cloning, constructor and destructor splices & Verified \\
 \code{native\_call} with \code{native\_result} and \code{extern "C"} & Verified on Linux \\
-Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
-Delegating constructors give the target constructor; decorators on member templates; decorators that transform a template; stable mangling of macro calls in signatures; \code{new}, placement new and array new with constructor splices & Verified \\
+Decorators on the open entity: classes, functions, variables, members, aliases, class/function/variable templates; \code{decorator\_result}; work queue with \code{on\_class\_completing} and \code{on\_derived}; decorator grammar including braced initializer lists; decorator macros & Verified \\
+\code{remove} (class members, annotations), \code{define\_base} and \code{add\_base}, \code{set\_body}, \code{set\_initializer}, \code{initializer\_tokens\_of}, \code{is\_open} & Verified \\
+Delegating constructors give the target constructor; decorators on member templates; decorators before the template head; stable mangling of macro calls in signatures; \code{new}, placement new and array new with constructor splices & Verified \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
 Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
 Pack arguments of waiting expression macros; operator macros in fold expressions; comma and call operator macros & Verified \\
 Token sequences and macro state in modules & Verified \\
 Structured native interface (handles, C function table, \code{invoke}, \code{lookup}, diagnostics, dependencies, C++ layer); \code{error\_at} and token accessors at compile time & Verified \\
 Interpolation converts handles to \code{info} & Verified \\
-\code{invoke} with the function as a reflection (explicit template arguments, user \code{constexpr} functions) & In progress \\
-\code{annotate}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
-Support library (dual-mode \code{metalib}, \code{cppsyn}, derive-style customization points); mixin example & Verified \\
-Decorator grammar (incl. braced initializer lists); decorator macros; structured decorator results incl. templates and \code{on\_instantiation}; annotations kept across replacement; decorated function templates parsed as template code & On a branch \\
-Void decorators on members and member templates of class templates; spliced member function calls not access-checked; fix for an upstream ICE in expansion statements & On a branch \\
-\code{deannotate}; \code{annotate} with duplicates; \code{at\_runtime} & On a branch \\
+Call by reflection (\code{invoke\_info}, \code{tin::invoke}, \code{std::meta::invoke}, \code{invoke\_reflect}); wire types & Verified \\
+\code{annotate}, with duplicates; \code{at\_runtime}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
+Decorators on members and member templates of class templates; spliced member function calls not access-checked; fix for an upstream ICE in expansion statements & Verified \\
+Support library (dual-mode \code{metalib}, \code{cppsyn}) & Verified \\
+Derive-style customization points of the support library, and the repository's mixin example, ported to the current decorator model & In progress \\
+% TODO(pending-merge): update these rows when the branches are merged.
+Deferred class completion; removal of namespace-scope functions, variables and aliases; \code{deannotate} dropped; attributes from decorator macros applied to linkage and layout & In progress \\
+\code{set\_initializer} for static data members, members of class template specializations, default arguments & In progress \\
+Macros exported from modules; no module or import declarations in injected tokens; native macro libraries recorded in module interfaces; dump options & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
 
-\noindent On the main line, the test directories for this work have 2,036
-(macros and injection), 185 (decorators), 61 (token reflections) and 75
-(constructor and destructor splices) passing checks and no unexpected
-failures, GCC's module tests give 12,639 passes with none failing, and the
+\noindent In the last test run on the main line (2 December, after
+\code{set\_body} was merged), the test directories for this work had 2,196
+(macros and injection), 323 (decorators) and 59 (token reflections) passing
+checks; the one unexpected failure, in a test of \code{remove}, was an
+expectation that has since been corrected, and 18 decorator tests written for
+the earlier decorator model are skipped until they are rewritten. In the
+previous full run, the constructor and destructor splice tests had 75 passing
+checks and no unexpected failures, GCC's module tests give 12,639 passes with none failing, and the
 support library passes its nine tests with one compiler; GCC's own reflection tests
 give the same results as before our changes except for one diagnostic: a patch
 we carry from \code{metalib} compares dependent splice types structurally, so a
