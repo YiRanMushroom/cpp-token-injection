@@ -341,3 +341,12 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 用户同意保留：at_runtime 只做成普通函数；特化完成时的顺序（类操作 → 成员 → 类，现以 on_finalize 统一）。
 - （用户）取消 void 装饰器语法：装饰器必须返回 `decorator_result`（或 `token_sequence` 简写）；只加注解的装饰器返回 `keep()`，需要最终实体的工作放进 `on_finalize`。代价：每个带装饰器的声明都会解析原型（多一次解析），实现上能简单优化就优化。
 - （用户）新增时机 `on_definition(metafn)`：实体得到定义时运行（类内定义的成员函数在类完成、函数体解析后；先声明后定义的在定义处），补上 token 反射的使用时机；`on_derived(metafn)`：基类挂上后，每个派生类（直接和间接，继承下去）在其右花括号、完成之前运行，类似 Python 的 `__init_subclass__`。不加翻译单元末尾的时机（用户：和 at_runtime 基本是同一个东西）。
+
+## 2026-12-02 合并 on-finalize（主线 cf2879792a2）时代理做的决定（Claude 认可，待用户看）
+
+- 类模板上写在 template 之后的装饰器：如果都返回 decorator_result（且不依赖模板参数），模板保持普通类模板，装饰器在每个完成的特化上运行（此时 redefine 报错）；返回 token_sequence 或依赖模板参数的才走逐实例化原型。
+- on_finalize 里的 queue_injection(ts) 按 define_outside 的规则注入到声明所在的命名空间（原来 void 装饰器默认是全局命名空间）。
+- 只声明的类 `@d struct S;` 现在可以加装饰器（on_definition 需要）。
+- on_derived 对每个派生类各运行一次，最基的基类先运行，不在挂上它的类本身运行。
+- 成员的 on_finalize 在最外层类完成、成员函数体解析之后运行。
+- 每个带装饰器的声明都解析原型；返回 keep 时下一个装饰器前不重新解析。
