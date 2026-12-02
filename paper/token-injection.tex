@@ -1188,12 +1188,60 @@ two-phase lookup itself would be the honest fix and is hard to do without
 breaking existing code. As with the previous two problems, we doubt there is
 one answer that suits every use.
 
+\subsection{An alternative: purely lexical macros}
+\label{sec:lexical}
+
+There is a way to make most of this question disappear, which we have not
+implemented. Deferral is needed only because choosing a macro can depend on
+types: the receiver form looks at the class of the object, expression macros
+use overload resolution, operator macros look at operand types, and ADL looks
+at argument types. Suppose instead that macros cannot be overloaded, are not
+found by ADL, and that \code{expr.name!()} finds only macros visible by
+ordinary lookup at the call, with inner scopes hiding outer ones. Then which
+macro a call means never depends on a type, and since a raw-token macro needs
+only tokens to run, every call can be expanded where it is written, including
+in a template:
+
+\begin{lstlisting}
+template <class T> int f(T t) {
+    return t.twice!() + 1;      // expands at the definition to ((t).v * 2) + 1
+}
+\end{lstlisting}
+
+\noindent The expansion is parsed as ordinary template code: \code{t.v}
+depends on \code{T} and waits for instantiation, and non-dependent names are
+bound at the definition. Two-phase lookup is kept intact, and the deferred
+regions, with the problems of Section~\ref{sec:weak-twophase}, are not needed
+at all. This is Rust's model: macros are purely syntactic and expand before
+types are known, which is also what Section~\ref{sec:why} recommends.
+
+The cost is that a macro can no longer behave differently for different types
+(\code{v.size!()} expands the same macro whatever \code{v} is); behaviour that
+depends on types has to move into the generated code, for instance an
+\code{if constexpr}, a call to an overloaded function, or a \code{consteval}
+block that reflects at instantiation. Macros can no longer be associated with
+classes either, so two libraries' \code{map} macros are told apart only by
+qualification (\code{x.lib::map!()}).
+
+This suggests organizing the facility in two tiers. The core would be
+\emph{lexical macros} under the rules above: found by lexical lookup, blind to
+types, always expanded where they are written, compatible with two-phase
+lookup. An optional extension would be \emph{type-directed macros}
+(expression macros, operator macros, macros associated with classes), clearly
+marked, which pay for their power with deferred expansion and the partial loss
+of two-phase lookup. The biggest open question of this draft would then
+shrink from a question about the whole macro system to a question about one
+optional extension, which is also the part the first author likes least and
+expects least to be standardized.
+
 \subsection{What stands between this and a proposal}
 
 The examples we wanted can be written. We do not think the result is close to
 standardizable; Section~\ref{sec:weak} lists the reasons, the heaviest being
 expression macros, splicing for operators, the partial loss of two-phase
-lookup, and the problems above.
+lookup, and the problems above. The two-tier organization of
+Section~\ref{sec:lexical} is, in our view, the most promising direction for a
+proposal: its core avoids most of these problems.
 
 %======================================================================
 \section{Status}
