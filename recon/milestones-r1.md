@@ -336,7 +336,7 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 返回结果的装饰器和装饰器宏里，`queue_injection(ts)` 等同于 `define_outside(ts)`（`queue_injection(ns, ts)` 等同于 `define_outside(ts, ns)`，`queue_injection(cls, ts)` 对被装饰的类等同于 deferred 的 `add_members`），不再报错。
 - `then` 改名为 `on_finalize`；返回 void 的装饰器是 `on_finalize(自己)` 的简写（在最终实体上运行）。所有 on_finalize 按挂上的顺序在声明定型后运行；“void 写在替换型下面”的警告取消。
-- 新增 `on_class_complete(metafn)`：成员装饰器挂上，metafn 在所在类的右花括号处、类完成之前运行，看得到全部成员，可以 add_members；多个按成员声明顺序；类模板按特化。完整顺序：类的装饰器（原型）→ 正式解析类体、成员装饰器 → 右花括号处 on_class_complete → 类完成 → 所有 on_finalize。
+- 新增 `on_class_completing(metafn)`（用户：名字明确表示时机）：成员装饰器挂上，metafn 在所在类的右花括号处、类完成之前运行，看得到全部成员，可以 add_members；多个按成员声明顺序；类模板按特化。完整顺序：类的装饰器（原型）→ 正式解析类体、成员装饰器 → 右花括号处 on_class_completing → 类完成 → 所有 on_finalize。
 - 注解规则的表述（用户认可）：最终实体的注解 = 所有装饰器跑完后原型上的注解 + redefine 提供的新 token 里写的注解；原 token 重新解析时其中写的注解不再重复计入。
 - 用户同意保留：at_runtime 只做成普通函数；特化完成时的顺序（类操作 → 成员 → 类，现以 on_finalize 统一）。
 - （用户）取消 void 装饰器语法：装饰器必须返回 `decorator_result`（或 `token_sequence` 简写）；只加注解的装饰器返回 `keep()`，需要最终实体的工作放进 `on_finalize`。代价：每个带装饰器的声明都会解析原型（多一次解析），实现上能简单优化就优化。
