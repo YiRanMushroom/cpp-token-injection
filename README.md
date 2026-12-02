@@ -106,6 +106,10 @@ The GCC history is not in this repository; the compiler work lives in a local GC
 - P4395R0, *Reflecting Function Bodies*, 2026.
 - The Rust Reference, *Procedural Macros*.
 
+## License
+
+GPL-3.0-or-later (`LICENSE`). The changes to libstdc++ keep the GCC Runtime Library Exception (`COPYING.RUNTIME`), so programs compiled with the modified compiler are not covered by the GPL for that reason. The support library has no such exception. See `CONTRIBUTING.md`.
+
 ## Authors
 
 Yiran Wang and Claude (an AI model by Anthropic). The design and its decisions are the first author's; the code, tests and most of the text were written by Claude sessions under that direction.
