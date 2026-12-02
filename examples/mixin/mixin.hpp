@@ -404,6 +404,7 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
   // @Inject: the handler `n` is called from the wrapper of every public
   // member function f of the target that the marker `a` accepts; a handler
   // template gets f as its template argument.
+  std::size_t trampolines = 0;
   auto inject_calls = [&](info a, std::string_view n, bool is_template_handler) {
     bool tail = extract<bool>(substitute(^^inject_at_tail, {constant_of(a)}));
     for (info f : members_of(target, access_context::unprivileged())) {
@@ -412,6 +413,15 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
         continue;
       token_sequence call = is_template_handler ? ^^{ this->\id(n)<^^\(f)>(); }
                                                 : ^^{ this->\id(n)(); };
+      // Workaround: `this->n<^^f>()` for a function template f, written in
+      // the (template) wrapper of f, crashes this GCC
+      // (scratch/mixin/bug-ice-member-template-nttp.C); a non-template
+      // function in between does not.
+      if (is_template_handler && is_function_template(f)) {
+        token_sequence via = ^^{ \id("__mixin_", n, "_", trampolines++) };
+        members += ^^{ private: void \(via)() { \(call) } };
+        call = ^^{ this->\(via)(); };
+      }
       plan& p = plan_for(plans, f);
       (tail ? p.tail : p.front) += call;
       hide(f);

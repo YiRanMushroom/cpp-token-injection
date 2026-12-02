@@ -135,7 +135,7 @@ template class broken_vec<int>;
 int main() {
   log_vec<int> v{1, 2};
 
-  std::println("inject (tail):");
+  std::println("inject (count: front, template handler; log: tail):");
   v.push_back(3);
   v.emplace_back(4);
   v.pop_back();
