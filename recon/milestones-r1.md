@@ -446,3 +446,17 @@ Claude 的实现决定：
 用户决定（2026-12-02，续十四）：
 - 要能询问一个实体是否已经有定义：`std::meta::has_definition(info)` 从只支持函数扩展到变量、静态数据成员、类、枚举、模板等。用途：会改变 ABI 或会让类外定义失配的装饰器（例如把 `static int y;` 换成 `static long y;`）可以在没有定义时直接报错，要求声明和定义写在一起。
 - 新增 `std::meta::is_inline(info)`：询问变量、函数、命名空间是不是 inline。
+
+用户决定（2026-12-02，续十五）：已经被提及的实体不能 `remove`。用户要求“使用”要有精确的定义，它不是 ODR 使用。Claude 起草的定义（待用户审，先按此实现）：
+
+> 程序构造 *提及（refers to）* 实体 E，如果该构造不是 E 自己的声明的一部分，并且满足以下之一：
+> 1. 一个表达式或转换 *命名（names）* E，含义同 [basic.def.odr] 对函数和变量的“named by”：函数是重载决议选中的那个（包括隐式调用：构造、析构、转换函数、重载运算符、取成员函数地址）；变量是指称它的 id-expression。表达式是否可能被求值无关（`sizeof`、`decltype`、`noexcept`、`requires` 里的也算）。
+> 2. 一个 type-name、template-name、namespace-name、枚举项名、using-declarator、nested-name-specifier 或 class-or-decltype 指称 E（E 是类型、模板、命名空间、枚举项、非静态数据成员等）。
+> 3. 一个拼接（`[: r :]`、`typename [: r :]`、`template [: r :]`）指称 E。
+> 4. 指称 E 的 id-expression 作为成员访问（`a.E`、`p->E`）或成员指针（`&C::E`）出现。
+>
+> 以下不是提及：reflect-expression 的操作数（`^^E`）；只取得或查询 E 的反射的元函数调用；尚未解析的完整类语境中的 token（成员函数体、默认实参、默认成员初始化器、noexcept 说明），直到它们被解析。
+>
+> 规则：`std::meta::remove(r)` 被求值时，如果 r 表示的实体已经被翻译单元中此前的某个构造提及，则不是常量表达式（报错并指出提及处）。
+
+与 `= delete` 的关系：这个定义就是“若 E 是已删除的函数，程序会因提及它而非良构”的那个范围，推广到所有种类的实体。它比 ODR 使用宽（不求值的也算），与访问检查的范围相近但不含 `^^` 的操作数。
