@@ -31,7 +31,7 @@ namespace metalib::inline core::details {
     template<std::same_as<std::meta::info>... A>
     consteval std::meta::token_sequence native_arguments(A... reflections) {
         std::meta::token_sequence out;
-        ((out += ^^{ \(reflections) }), ...);
+        ((out += ^^{\(reflections)}), ...);
         return out;
     }
 }

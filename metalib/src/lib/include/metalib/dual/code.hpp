@@ -58,7 +58,7 @@ namespace metalib::inline core {
             flush();
 #if METALIB_CONSTEVAL
             meta::info r = h.info;
-            m_tokens += ^^{ \(r) };
+            m_tokens += ^^{\(r)};  // no space: an entity token of tin_api has no preceding whitespace either
 #elif METALIB_NATIVE
             sequence() += tin::info(h.info.id);
 #else

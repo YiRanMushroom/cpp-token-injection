@@ -221,8 +221,9 @@ The native backend (`metalib/dual/native.hpp`) uses the slots of version 1 of `t
 `members_of`, `nonstatic_data_members_of`) and `invoke` of version 2 for everything else. With a version 1
 compiler, a predicate without a slot answers false and any other query fails with "needs version 2".
 An access context is not passed (the compiler lists everything); `unprivileged()` is applied afterwards by
-keeping public members. Reflection equality is handle equality, so it relies on the compiler giving one handle
-per entity within a call.
+keeping public members. Reflection equality is handle equality: the compiler gives one handle per entity within a
+call (version 2). `meta::lookup` is `invoke("lookup", "a::b")`, and `offset_of` comes back as the total number of
+bits, which the facade turns into `member_offset`.
 
 ### Building
 
