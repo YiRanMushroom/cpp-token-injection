@@ -277,3 +277,5 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 支持库（用户）：改造后的双模式 metalib 作为本项目的支持库，一个很长的头文件；include 之前用宏选择编译期或运行时版本。运行时版本主要是把 consteval 改为 constexpr。写 adapter：从运行时存在的东西（tin 句柄、mock 实体）尝试转换为 metalib 句柄；reflect<^^x> 之类只在编译期。cppsyn 也并入这个头文件。由 metalib-dual session 做（多文件开发，脚本合成单头文件）。
 - 诊断（用户）：error_at 之外加 warning_at（及 note_at），原生接口和编译期都有：`std::meta::error_at(token, msg)` 等，报在用户源码的 token 位置；只在非推测的常量求值中发出；error_at 后求值继续，程序非良构。交给 native-structured 分支的代理。
 - `\(x)`（用户）：x 的类型是可隐式转换为 `std::meta::info` 的类类型时，先尝试转换为 info，产生实体 token，以支持 metalib 这类可隐式转换的句柄。待 gcc-c 的代理完成后分配。
+
+- cppsyn（用户）：保留类型擦除的 token provider，职责只是给出 token；同一套解析器跑在任何来源上（编译期 token_sequence；运行时 tin 序列、mock）。打算用 constexpr 虚函数 + constexpr new/delete，两种模式同一设计；如果做不到，编译期和运行时各一个实现。
