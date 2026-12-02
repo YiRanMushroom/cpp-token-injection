@@ -290,3 +290,8 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
   4. 已合并的提前实例化规则放到编译选项后面，默认关闭。
 - 实现注意：通用偏特化 `std::hash<T>` 内部不能直接写 `hash(x)`（会找到 injected-class-name），要经一个没有 `hash` 声明的命名空间里的辅助函数调用，只走 ADL。
 - 通用桥接（std::hash、std::formatter 等）放进支持库。由 gcc-c 的代理在分支 annotate 实现。
+
+## 2026-12-02 示例：Minecraft 风格的 mixin（用户提议）
+
+- 用户草图：mixin 类用 `@mixin::mixin_class` 标记，成员用 `@mixin::accessor`、`@mixin::shadow`、`@mixin::inject_predicate(..., at::front)`、`@mixin::replace_token` 等标记（只做 annotate），`@mixin::with(vector_mixin<T>) using log_vec = std::vector<T>` 生成结果。
+- 实现上的调整（Claude）：C++ 不能原地修改 std::vector，`log_vec<T>` 生成为派生自 `std::vector<T>` 的新类模板（包装和转发）；`with` 要变换模板本身，所以写在 template 之前：`@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;`，生成的类模板用 consteval 块在实例化时按 T 生成成员。成员标记的参数用字符串或 token 序列（目标的名字在 mixin 里不可见）。redirect/replace_token 拷贝目标函数体，预计对用到 vector 私有成员的函数失败，正好说明“把代码搬到别的上下文不可靠”。
