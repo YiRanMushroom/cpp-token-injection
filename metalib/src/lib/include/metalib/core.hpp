@@ -1,8 +1,12 @@
 #pragma once
 
+#include <metalib/dual/config.hpp>
+
 #include <metalib/codegen/marks.hpp>
 
+#if METALIB_CONSTEVAL
 #include <metalib/cache.hpp>
+#endif
 #include <metalib/handle.hpp>
 #include <metalib/literal.hpp>
 #include <metalib/message.hpp>

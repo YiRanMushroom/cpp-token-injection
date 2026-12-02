@@ -24,7 +24,7 @@ namespace metalib::codegen::inline generation {
         string_literal name;
         placement place = append;
 
-        consteval export_module_name(string_literal name, placement place = append) : name(name), place(place) {
+        METALIB_EVAL_CONSTEXPR export_module_name(string_literal name, placement place = append) : name(name), place(place) {
         }
     };
 

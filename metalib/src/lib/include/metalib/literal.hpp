@@ -3,12 +3,15 @@
 #include <compare>
 #include <concepts>
 #include <cstddef>
-#include <meta>
+#include <metalib/dual/meta.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <deque>
+#include <vector>
+#include <metalib/encoding.hpp>
 
 namespace metalib::inline core {
     template<typename T>
@@ -21,8 +24,17 @@ namespace metalib::inline core {
         template<std::ranges::input_range R>
             requires (!std::same_as<std::remove_cvref_t<R>, array_literal>)
                      && std::convertible_to<std::ranges::range_reference_t<R>, T>
-        consteval array_literal(R &&range) {
+        METALIB_EVAL array_literal(R &&range) {
             std::span<T const> array;
+#if !METALIB_CONSTEVAL
+            // run time: the elements are kept for the life of the program, like a static array
+            static std::deque<std::vector<T>> pool;
+            std::vector<T> &kept = pool.emplace_back();
+            for (auto &&element: range) {
+                kept.push_back(static_cast<T>(std::forward<decltype(element)>(element)));
+            }
+            array = kept;
+#else
             if constexpr (std::same_as<std::ranges::range_value_t<R>, T>) {
                 array = std::define_static_array(std::forward<R>(range));
             } else {
@@ -30,6 +42,7 @@ namespace metalib::inline core {
                     return static_cast<T>(std::forward<decltype(element)>(element));
                 }));
             }
+#endif
             pointer = array.data();
             length = array.size();
         }
@@ -59,11 +72,11 @@ namespace metalib::inline core {
 
         constexpr basic_string_literal() = default;
 
-        consteval basic_string_literal(std::basic_string_view<CharT> text)
-            : pointer(std::define_static_string(text)), length(text.size()) {
+        METALIB_EVAL_CONSTEXPR basic_string_literal(std::basic_string_view<CharT> text)
+            : pointer(details::static_text(text)), length(text.size()) {
         }
 
-        consteval basic_string_literal(CharT const *text) : basic_string_literal(std::basic_string_view<CharT>(text)) {
+        METALIB_EVAL_CONSTEXPR basic_string_literal(CharT const *text) : basic_string_literal(std::basic_string_view<CharT>(text)) {
         }
 
         constexpr std::basic_string_view<CharT> view() const {

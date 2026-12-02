@@ -2,7 +2,7 @@
 
 #include <concepts>
 #include <exception>
-#include <meta>
+#include <metalib/dual/meta.hpp>
 #include <metalib/encoding.hpp>
 #include <optional>
 #include <source_location>
@@ -13,12 +13,12 @@
 namespace metalib::inline core {
     class meta_error {
     public:
-        consteval meta_error(std::u8string_view message, std::meta::info from,
+        METALIB_EVAL meta_error(std::u8string_view message, meta::info from,
                              std::source_location where = std::source_location::current())
             : meta_error(message, {}, from, where) {
         }
 
-        consteval meta_error(std::u8string_view message, std::u8string_view action, std::meta::info from,
+        METALIB_EVAL meta_error(std::u8string_view message, std::u8string_view action, meta::info from,
                              std::source_location where = std::source_location::current())
             : m_u8message(details::static_u8(message)), m_u8action(details::static_u8(action)),
               m_message(details::u8_to_ascii(m_u8message)), m_from(from), m_where(where) {
@@ -36,7 +36,7 @@ namespace metalib::inline core {
             return m_u8action;
         }
 
-        constexpr std::meta::info from() const noexcept {
+        constexpr meta::info from() const noexcept {
             return m_from;
         }
 
@@ -50,7 +50,7 @@ namespace metalib::inline core {
         std::u8string_view m_u8message;
         std::u8string_view m_u8action;
         std::optional<std::string_view> m_message;
-        std::meta::info m_from;
+        meta::info m_from;
         std::source_location m_where;
     };
 
@@ -101,7 +101,7 @@ namespace metalib::inline core {
         constexpr meta_result(meta_error const &error) : m_error(error) {
         }
 
-        static consteval meta_result failure(std::u8string_view message, std::meta::info from,
+        static METALIB_EVAL meta_result failure(std::u8string_view message, meta::info from,
                                              std::source_location where = std::source_location::current()) {
             return meta_result(meta_error(message, from, where));
         }
