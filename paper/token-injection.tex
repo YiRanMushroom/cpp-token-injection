@@ -935,8 +935,15 @@ template <class T> @hashable struct Box { T v; };
 
 \noindent \code{std::meta::annotate(e, v)} adds an annotation to any entity as
 if \code{[[=v]]} had been written on it; an equal annotation is not added
-twice. It is allowed where injection is, and the annotation is visible to every
-later query. Selecting the partial specialization checks the annotation, and
+twice unless \code{allow\_duplicates} is passed, and
+\code{std::meta::deannotate(e, v)} removes it again, so annotations are
+compile-time state a generator can read and write. Both are allowed where
+injection is, and every later query sees the result. A related function,
+\code{std::meta::at\_runtime(stmts)}, queues statements to run during the
+translation unit's dynamic initialization, in no particular order; it declares
+nothing visible, so even a per-instantiation decorator may use it to register
+each specialization with a run-time registry. Unlike annotations, which form a
+set, these statements are actions, so they are not deduplicated unless asked. Selecting the partial specialization checks the annotation, and
 \code{annotations\_of} completes the class first, so the decorator has run by
 then: the order is driven by the query that needs the information, which is how
 C++ already decides when to instantiate. (\code{adl\_hash} calls \code{hash(x)}
@@ -1680,7 +1687,7 @@ Interpolation converts handles to \code{info} & Verified \\
 Support library (dual-mode \code{metalib}, \code{cppsyn}, derive-style customization points); mixin example & Verified \\
 Decorator grammar (incl. braced initializer lists); decorator macros; structured decorator results incl. templates and \code{on\_instantiation}; annotations kept across replacement; decorated function templates parsed as template code & On a branch \\
 Void decorators on members and member templates of class templates; spliced member function calls not access-checked; fix for an upstream ICE in expansion statements & On a branch \\
-\code{deannotate}; \code{annotate} with duplicates; \code{at\_runtime} & In progress \\
+\code{deannotate}; \code{annotate} with duplicates; \code{at\_runtime} & On a branch \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
