@@ -310,3 +310,5 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - （用户）`define_outside(ts, ns)` 可以指定命名空间，默认（空反射）是当前的，即包含该声明的命名空间（类成员则是最外层类所在的命名空间）。
 - （用户）类模板里写在 template 前的成员（模板）装饰器只在类模板定义时运行一次，不随外层每次实例化重跑；为此 annotate 可以作用于类模板：加到 pattern 上，等同于在类模板声明上写 `[[=v]]`，所有特化（包括已实例化的）都带着。
 - （用户）替换后保留注解：原型上的所有注解（源码写的和装饰器 annotate 加的）都转到最终实体（结果里同名同种类的实体）；没有这样的实体时丢弃并警告；结果里重复写的不重复添加。
+- （用户）`std::meta::deannotate(entity, value)`：移除相等的注解（源码写的或 annotate 加的），让变换过程彻底成为有状态的；`annotate(entity, value, allow_duplicates = false)`：为 true 时不检查重复（deannotate 移除所有相等的）。
+- （用户）`std::meta::at_runtime(seq)`：语句在翻译单元动态初始化时运行，不保证顺序。实现（Claude）：编译器在命名空间作用域注入一个内部链接、对查找不可见的变量，其动态初始化执行这些语句；因为不声明可见实体，逐实例化装饰器也可以调用。不另设 decorator_result 操作，装饰器里直接调用即可。由 gcc-d 的新代理在分支 annotate-extras 实现。
