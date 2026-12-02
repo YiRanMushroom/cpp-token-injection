@@ -255,7 +255,7 @@ written in source. An entity token for a type is that type regardless of what
 its name would find at the injection point; this is the only hygiene the model
 has (Section~\ref{sec:hygiene}).
 
-\subsection{Nested literals\designed}
+\subsection{Nested literals}
 \label{sec:levels}
 
 A literal can contain a literal, for instance when a macro generates another
@@ -398,7 +398,7 @@ overload resolution (member lookup, ADL, template argument deduction
 included), and then calls the implementation named by the selected
 declaration with the same two token sequences a raw-token macro gets. The
 annotated functions are never called. Every such declaration is written
-\code{= default}:\designed{} it counts as a definition, so no body can be
+\code{= default}: it counts as a definition, so no body can be
 added later, but none is generated. The first parse may
 do anything a parse does; keeping it free of observable side effects is the
 user's responsibility.
@@ -421,7 +421,7 @@ against annotations on friend declarations that are not definitions. The
 
 \subsection{Where macros live}
 
-All macros are defined at namespace scope.\designed{} A class associates a
+All macros are defined at namespace scope. A class associates a
 macro with itself by a friend declaration, and the receiver form
 (Section~\ref{sec:receiver}) looks at a class's friend macros first. The
 reason is a C++ rule: the body of a member function is parsed only when its
@@ -492,7 +492,7 @@ free functions with the object as first argument. So \code{v.size!()} on a
 \code{std::vector} expands a \code{size} macro, because \code{vector::size} is
 an ordinary function. \code{x.ns::name!()} names a macro directly. The plain
 form \code{name!(...)} likewise ignores non-macro entities of the same
-name.\designed
+name.
 
 \code{expr.name!} without brackets is \code{expr.name!()}; if that finds no
 macro and the object's class has a static \code{token\_sequence} constant
@@ -599,13 +599,15 @@ template <class T> int f(T t) {
 \end{lstlisting}
 
 \noindent At instantiation the saved region is parsed as template code and
-then substituted with the current arguments,\designed{} so that
-\code{if constexpr}, \code{requires} and packs behave as in any template; macro
-calls in it expand with the known arguments, and \code{typename} and
-\code{template} may be omitted because the compiler can tell from the
-arguments whether a name is a type. (The current implementation parses the
-region as non-template code, which breaks those three constructs; see
-Section~\ref{sec:weak-twophase}.)
+then substituted with the current arguments, so that \code{if constexpr},
+\code{requires} and packs behave as in any template. Macro calls in it are not
+deferred again: wherever the parser needs something that depends on a template
+parameter (the class of a receiver, the types of arguments or operands), it
+substitutes the known arguments. \code{typename} may be omitted, because a
+qualified name with a dependent scope is looked up in the substituted scope;
+\code{template} is still required, a limitation of the implementation. A macro
+call whose receiver or arguments name a pack is expanded later, as one
+expression.
 
 Operator macros have no \code{!} to trigger this. If instantiation selects an
 operator macro in a statement, that statement and the rest of its block are
@@ -650,7 +652,7 @@ what kind it is.
 
 For a constructor, each entry of \code{member\_initializers\_of} pairs what is
 initialized (a member, a base, or for a delegating constructor the target
-constructor, instantiated on demand if necessary\designed) with the initializer tokens including the outer parentheses or
+constructor, instantiated on demand if necessary) with the initializer tokens including the outer parentheses or
 braces. For a specialization of a class template, dependent bases and pack
 expansions are resolved, one entry per actual base; \code{base\_clause\_tokens\_of}
 in contrast returns the text as written.
@@ -686,7 +688,7 @@ the braced form is real list-initialization. In a new-expression the allocated
 type is the constructor's class and the allocation function is chosen as
 usual. In the array form every element is constructed by the reflected
 constructor, which must have no parameters; otherwise the program is
-ill-formed.\designed
+ill-formed.
 
 %======================================================================
 \section{Decorators}
@@ -762,7 +764,7 @@ resolution is redone among the others. No check requires a transformation to
 preserve overload resolution.
 
 Before the template head, the decorator transforms the template
-itself.\designed{} We keep this minimal: the decorator runs once at the
+itself. We keep this minimal: the decorator runs once at the
 definition, receives a reflection of the template, can read the declaration
 back with \code{declaration\_tokens\_of}, and its result replaces it. How a
 metafunction should inspect and transform a template (its parameters, its
@@ -907,7 +909,7 @@ Expansion & One parsed construct & Tokens spliced into the stream, as in C \\
 Selection by type & Part of the macro facility & Annotated declarations and ordinary overload resolution, operators included \\
 Method-call form & Not present & \code{expr.name!(...)}, \code{expr.name!}; macros only \\
 Injection during evaluation & Queued only & Also \code{immediate\_injection} \\
-Nested literals & Interpolation binds to the innermost literal & Also explicit outer levels\designed \\
+Nested literals & Interpolation binds to the innermost literal & Also explicit outer levels \\
 Macros in templates & Not addressed & Dependent calls and the rest of their block parsed at instantiation \\
 Function bodies, class definitions & Not addressed & Token-level reflections \\
 Class transformation & Annotation hooks (\code{on\_complete}, \ldots) & Decorators, replacing or void \\
@@ -1074,9 +1076,10 @@ before and after the call; we have not implemented it.
 Our first implementation parsed the deferred region as non-template code,
 which made the discarded branch of \code{if constexpr} and failed
 \code{requires} expressions hard errors and made packs invisible; parsing it
-as template code and substituting at once fixes that,\designed{} with a rule
-that lets the compiler decide from the known arguments whether a name is a
-type.
+as template code and substituting at once fixes that, with a rule that lets
+the compiler decide from the known arguments whether a name is a type. Under
+the lexical lookup mode of Section~\ref{sec:lexical} no region is deferred at
+all.
 
 \subsection{Template parameters by name, hard errors}
 
@@ -1252,10 +1255,12 @@ that its user did not anticipate. The first author would still prefer the
 more powerful tool, but expects the lexical rule to be the one that can be
 accepted. The current implementation already supports writing macros this
 way, with raw-token macros found by ordinary lookup; overloading through
-expression macros can be read as an extension on top of it. What the
-implementation does not yet do is exploit it: a call with a dependent receiver
-is still deferred, because the class-associated lookup step might apply, and a
-mode without that step would expand such calls at the definition.
+expression macros can be read as an extension on top of it. To exploit it, a
+compiler option \code{-fmacro-lookup=lexical} is being
+implemented:\designed{} under it, expression and operator macros are not
+available, the receiver form finds only macros visible at the call, and every
+call expands where it is written, so no region is ever deferred and two-phase
+lookup is untouched.
 
 This suggests organizing the facility in two tiers. The core would be
 \emph{lexical macros} under the rules above: found by lexical lookup, blind to
@@ -1300,7 +1305,8 @@ Token reflections, \code{has\_definition}, declaration cloning, constructor and 
 \code{native\_call} with \code{native\_result} and \code{extern "C"} & Verified on Linux \\
 Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
 Delegating constructors give the target constructor & On a branch \\
-Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & In progress \\
+Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
+Lexical lookup mode (\code{-fmacro-lookup=lexical}) & In progress \\
 Decorators on member templates; decorators that transform a template & On a branch \\
 Stable mangling of macro calls in signatures & On a branch \\
 \code{new}, placement new and array new with constructor splices & On a branch \\
