@@ -9,13 +9,14 @@
 // these parameters (a kind is checked with make_reflection, so a wrong argument fails with metalib's message).
 //
 //   consteval: metalib::generate(gen, ^^S, ...)          -> std::meta::token_sequence
-//   mock:      metalib::generate(gen, model_info, ...)   -> metalib::code (str(), pieces())
-//   native:    METALIB_NATIVE_GENERATOR(gen)             -> extern "C" tin_result gen_native(api, args, result)
+//   run time:  metalib::generate(gen, info, ...)         -> metalib::code (str(), pieces(), tokens())
+//              METALIB_NATIVE_GENERATOR(gen)             -> extern "C" tin_result gen_native(api, args, result)
 //              (metalib/dual/native.hpp), called by std::meta::native_call(^^gen_native, ^^{ \(^^S) ... })
 
 #include <concepts>
 #include <cstddef>
 #include <metalib/core.hpp>
+#include <metalib/dual/adapt.hpp>
 #include <metalib/dual/code.hpp>
 #include <utility>
 
@@ -46,7 +47,7 @@ namespace metalib::inline core {
     consteval std::meta::token_sequence generate(void (*gen)(code &, P...), A... arguments) {
         return details::run_generator(gen, arguments...).tokens();
     }
-#elif METALIB_MOCK
+#else
     template<typename... P, std::same_as<meta::info>... A>
     code generate(void (*gen)(code &, P...), A... arguments) {
         return details::run_generator(gen, arguments...);

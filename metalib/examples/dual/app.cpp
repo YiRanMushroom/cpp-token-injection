@@ -1,19 +1,23 @@
-// The program the generated code goes into. Built twice:
-//   -DMETALIB_BACKEND=consteval: the compiler runs the generators of generators.hpp itself;
-//   -DMETALIB_BACKEND=native:    the compiler calls them in the shared library (generators_native.cpp)
-//                                through std::meta::native_call (-fnative-macro-lib=).
+// The program the generated code goes into (compile time). Built twice:
+//   app_consteval: the compiler runs the generators of generators.hpp itself;
+//   app_native (-DEXAMPLE_NATIVE): the compiler calls them in the shared library (generators_native.cpp)
+//                through std::meta::native_call (-fnative-macro-lib=).
 // The output is the same.
 
 #include <metalib/dual/inject.hpp>
 
-#if METALIB_CONSTEVAL
+#ifdef EXAMPLE_NATIVE
+METALIB_DECLARE_NATIVE_GENERATOR(accessors);
+METALIB_DECLARE_NATIVE_GENERATOR(enum_to_string);
+#define INJECT METALIB_INJECT_NATIVE
+#define GENERATED METALIB_GENERATED_NATIVE
+#else
 #include "generators.hpp"
 using example::accessors;
 using example::enum_to_string;
+#define INJECT METALIB_INJECT
+#define GENERATED METALIB_GENERATED
 #endif
-
-METALIB_DECLARE_GENERATOR(accessors);
-METALIB_DECLARE_GENERATOR(enum_to_string);
 
 #include <cstdio>
 
@@ -29,20 +33,20 @@ struct Shape {
     float w;
 
     consteval {
-        METALIB_INJECT(accessors, ^^Shape);
+        INJECT(accessors, ^^Shape);
     }
 };
 
 enum class color { red, green, blue };
 
 consteval {
-    METALIB_INJECT(enum_to_string, ^^color);
+    INJECT(enum_to_string, ^^color);
 }
 
 // The generated code as text, to compare the two builds.
-constexpr const char *shape_code = std::define_static_string(std::meta::display_string_of(METALIB_GENERATED(accessors, ^^Shape)));
+constexpr const char *shape_code = std::define_static_string(std::meta::display_string_of(GENERATED(accessors, ^^Shape)));
 constexpr const char *color_code =
-    std::define_static_string(std::meta::display_string_of(METALIB_GENERATED(enum_to_string, ^^color)));
+    std::define_static_string(std::meta::display_string_of(GENERATED(enum_to_string, ^^color)));
 
 int main() {
     Shape s{{7}, 1.5f};

@@ -1,6 +1,6 @@
 #pragma once
 
-// The native backend (-DMETALIB_BACKEND=native): metalib inside a structured native function
+// The native backend (run time): metalib inside a structured native function
 // (std::meta::native_call, token_injection_native.h). Every query of metalib::meta goes to the compiler through
 // tin_api: the slots of version 1 where there is one, invoke (version 2) for the rest.
 //
@@ -13,8 +13,8 @@
 
 #include <metalib/dual/config.hpp>
 
-#if !METALIB_NATIVE
-#error "metalib/dual/native.hpp needs -DMETALIB_BACKEND=native"
+#if METALIB_CONSTEVAL
+#error "metalib/dual/native.hpp is run-time code: define METALIB_RUNTIME (or TOKEN_INJECTION_RUNTIME)"
 #endif
 
 #include <cstdint>
@@ -86,8 +86,11 @@ namespace metalib::native {
             if (name == "type_of") return out = checked(a.type_of(arg(args, 0).id), name), true;
             if (name == "parent_of") return out = checked(a.parent_of(arg(args, 0).id), name), true;
             if (name == "dealias") return out = checked(a.dealias(arg(args, 0).id), name), true;
-            if (name == "members_of") return out = list(a.members_of, arg(args, 0), name), true;
-            if (name == "nonstatic_data_members_of")
+            bool const unchecked = args.size() < 2 || !std::holds_alternative<meta::access_context>(args[1])
+                                   || std::get<meta::access_context>(args[1]).get_mode()
+                                          == meta::access_context::mode::unchecked;
+            if (name == "members_of" && unchecked) return out = list(a.members_of, arg(args, 0), name), true;
+            if (name == "nonstatic_data_members_of" && unchecked)
                 return out = list(a.nonstatic_data_members_of, arg(args, 0), name), true;
             return false;
         }
@@ -123,8 +126,13 @@ namespace metalib::native {
                     t.kind = TIN_VALUE_ARRAY;
                     t.handle = a.array_new();
                     for (info r: *p) a.array_append(t.handle, r.id);
+                } else if (auto p = std::get_if<meta::access_context>(&v)) {
+                    t.kind = TIN_VALUE_ACCESS;
+                    t.v.i = p->get_mode() == meta::access_context::mode::unchecked      ? TIN_ACCESS_UNCHECKED
+                            : p->get_mode() == meta::access_context::mode::unprivileged ? TIN_ACCESS_UNPRIVILEGED
+                                                                                        : TIN_ACCESS_CURRENT;
                 } else {
-                    continue;  // access_context: the compiler appends unchecked()
+                    continue;
                 }
                 in.push_back(t);
             }
@@ -159,16 +167,6 @@ namespace metalib::native {
         class backend final : public meta::backend {
         public:
             value invoke(std::string_view name, std::span<value const> args) override {
-                // members_of (r, unprivileged()): the compiler lists every member; keep the public ones
-                if (args.size() == 2 && std::holds_alternative<meta::access_context>(args[1])
-                    && std::get<meta::access_context>(args[1]).get_mode()
-                           == meta::access_context::mode::unprivileged) {
-                    value all = invoke(name, args.first(1));
-                    std::vector<info> kept;
-                    for (info m: std::get<std::vector<info>>(all))
-                        if (!meta::is_class_member(m) || meta::is_public(m)) kept.push_back(m);
-                    return kept;
-                }
                 return call_compiler(name, args);
             }
 

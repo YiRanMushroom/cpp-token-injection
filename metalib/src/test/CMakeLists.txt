@@ -62,7 +62,7 @@ target_compile_definitions(identifier_no_meta_exception_test PRIVATE METALIB_HAS
 # dual mode: the example generators (examples/dual) and metalib's kinds at run time, on the mock backend
 add_executable(dual_mock_test ${PROJECT_SOURCE_DIR}/examples/dual/mock_test.cpp)
 target_link_libraries(dual_mock_test PRIVATE metalib::metalib Catch2::Catch2WithMain)
-target_compile_definitions(dual_mock_test PRIVATE METALIB_BACKEND=mock)
+target_compile_definitions(dual_mock_test PRIVATE METALIB_RUNTIME)
 if(libstdcxx_dir)
     set_target_properties(dual_mock_test PROPERTIES BUILD_RPATH "${libstdcxx_dir}")
 endif()

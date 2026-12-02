@@ -1,6 +1,6 @@
 #pragma once
 
-// The mock backend (-DMETALIB_BACKEND=mock): reflections of a program that exists only as an in-memory model
+// The mock backend (run time): reflections of a program that exists only as an in-memory model
 // built by hand, so generation logic runs as ordinary C++ (unit tests, a debugger) with no compiler involved.
 //
 //   metalib::mock::model m;                        // the active backend while it lives
@@ -17,8 +17,8 @@
 
 #include <metalib/dual/config.hpp>
 
-#if !METALIB_MOCK
-#error "metalib/dual/mock.hpp needs -DMETALIB_BACKEND=mock"
+#if METALIB_CONSTEVAL
+#error "metalib/dual/mock.hpp is run-time code: define METALIB_RUNTIME (or TOKEN_INJECTION_RUNTIME)"
 #endif
 
 #include <algorithm>

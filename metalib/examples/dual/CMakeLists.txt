@@ -36,7 +36,7 @@ enable_testing()
 
 add_executable(mock_test mock_test.cpp)
 target_link_libraries(mock_test PRIVATE metalib::metalib Catch2::Catch2WithMain)
-target_compile_definitions(mock_test PRIVATE METALIB_BACKEND=mock)
+target_compile_definitions(mock_test PRIVATE METALIB_RUNTIME)
 add_test(NAME mock_test COMMAND mock_test)
 
 set(expected_output
@@ -45,7 +45,6 @@ set(expected_output
 add_executable(app_consteval app.cpp)
 target_link_libraries(app_consteval PRIVATE metalib::metalib)
 target_compile_options(app_consteval PRIVATE -ftoken-injection)
-target_compile_definitions(app_consteval PRIVATE METALIB_BACKEND=consteval)
 add_test(NAME app_consteval COMMAND app_consteval)
 set_tests_properties(app_consteval PROPERTIES PASS_REGULAR_EXPRESSION "${expected_output}")
 
@@ -56,14 +55,12 @@ if(TOKEN_INJECTION_INCLUDE)
     # run-time code loaded by the compiler: metalib (its own kinds still need -freflection) on the native backend
     add_library(generators_native MODULE generators_native.cpp)
     target_link_libraries(generators_native PRIVATE metalib::metalib)
-    target_include_directories(generators_native PRIVATE ${TOKEN_INJECTION_INCLUDE})
-    target_compile_definitions(generators_native PRIVATE METALIB_BACKEND=native)
+    target_compile_definitions(generators_native PRIVATE METALIB_RUNTIME)
 
     add_executable(app_native app.cpp)
-    target_include_directories(app_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/lib/include
-            ${TOKEN_INJECTION_INCLUDE})
-    target_compile_options(app_native PRIVATE -freflection -ftoken-injection)
-    target_compile_definitions(app_native PRIVATE METALIB_BACKEND=native)
+    target_link_libraries(app_native PRIVATE metalib::metalib)
+    target_compile_options(app_native PRIVATE -ftoken-injection)
+    target_compile_definitions(app_native PRIVATE EXAMPLE_NATIVE)
     target_native_macros(app_native PRIVATE generators_native)
     add_test(NAME app_native COMMAND app_native)
     set_tests_properties(app_native PROPERTIES PASS_REGULAR_EXPRESSION "${expected_output}")
@@ -74,7 +71,6 @@ if(TOKEN_INJECTION_INCLUDE)
 
     add_executable(same_code same_code.cpp)
     target_link_libraries(same_code PRIVATE metalib::metalib)
-    target_include_directories(same_code PRIVATE ${TOKEN_INJECTION_INCLUDE})
     target_compile_options(same_code PRIVATE -ftoken-injection)
     target_native_macros(same_code PRIVATE generators_native)
     add_test(NAME same_code COMMAND same_code)

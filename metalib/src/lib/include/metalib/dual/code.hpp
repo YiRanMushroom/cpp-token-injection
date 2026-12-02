@@ -1,28 +1,27 @@
 #pragma once
 
-// metalib::code: the code a generator produces, in every backend.
+// metalib::code: the code a generator produces, in both modes.
 //
 //   out << "int get_" << m.get_identifier() << "() const { return " << m << "; }\n";
 //
-// Text pieces are joined first and lexed when an entity (a metalib handle) follows or when the result is taken,
-// so "get_" << name gives one identifier in every backend. A handle becomes an entity token: it names that
-// entity wherever the code is injected, whatever is visible there.
+// Text pieces are joined first and lexed when something else follows or when the result is taken, so
+// "get_" << name gives one identifier in every mode. A handle becomes an entity token: it names that entity
+// wherever the code is injected, whatever is visible there. A token or a token_source (cppsyn nodes) is copied
+// as it is (entity and value tokens stay what they are).
 //
-//   consteval: std::meta::token_sequence (std::meta::tokenize for text, ^^{ \(r) } for an entity)
-//   native:    tin::token_sequence (seq_append_text, seq_append_entity)
-//   mock:      pieces of text and entities; str() writes an entity as \(qualified name)
+//   compile time: std::meta::token_sequence (tokenize for text, ^^{\(r)} for an entity)  -> tokens()
+//   run time:     pieces (text, entity, token of the compiler); tokens() makes a tin::token_sequence inside a
+//                 native call, str() writes the text with an entity as \(display string)
 
 #include <charconv>
 #include <concepts>
 #include <metalib/dual/meta.hpp>
+#include <metalib/dual/token.hpp>
 #include <metalib/handle.hpp>
+#include <metalib/literal.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#if METALIB_NATIVE
-#include <token_injection_native.hpp>
-#endif
 
 namespace metalib::inline core {
     class code {
@@ -38,12 +37,7 @@ namespace metalib::inline core {
 
         METALIB_EVAL code &operator<<(std::string const &text) { return *this << std::string_view(text); }
 
-        template<typename CharT>
-        METALIB_EVAL code &operator<<(basic_string_literal<CharT> const &text)
-            requires std::same_as<CharT, char>
-        {
-            return *this << text.view();
-        }
+        METALIB_EVAL code &operator<<(string_literal const &text) { return *this << text.view(); }
 
         template<std::integral I>
             requires (!std::same_as<I, char> && !std::same_as<I, bool>)
@@ -59,10 +53,40 @@ namespace metalib::inline core {
 #if METALIB_CONSTEVAL
             meta::info r = h.info;
             m_tokens += ^^{\(r)};  // no space: an entity token of tin_api has no preceding whitespace either
-#elif METALIB_NATIVE
-            sequence() += tin::info(h.info.id);
 #else
-            m_pieces.push_back({{}, h.info});
+            m_pieces.push_back({{}, h.info, 0});
+#endif
+            return *this;
+        }
+
+        /// One token, as it is.
+        METALIB_EVAL code &operator<<(token const &t) {
+#if METALIB_CONSTEVAL
+            flush();
+            m_tokens += t.source;
+#else
+            if (t.native) {
+                flush();
+                m_pieces.push_back({{}, {}, t.native});
+            } else if (t.entity.id) {
+                flush();
+                m_pieces.push_back({{}, t.entity, 0});
+            } else {
+                // a lexed token: its spelling, kept apart from the next one
+                m_pending += t.spelling;
+                m_pending += ' ';
+            }
+#endif
+            return *this;
+        }
+
+        /// The tokens of a source (a cppsyn node), as they are.
+        METALIB_EVAL code &operator<<(token_source const &s) {
+#if METALIB_CONSTEVAL
+            flush();
+            m_tokens += s.sequence();
+#else
+            for (std::size_t i = 0; i < s.size(); ++i) *this << s[i];
 #endif
             return *this;
         }
@@ -73,8 +97,6 @@ namespace metalib::inline core {
             other.flush();
 #if METALIB_CONSTEVAL
             m_tokens += other.m_tokens;
-#elif METALIB_NATIVE
-            sequence() += other.sequence();
 #else
             m_pieces.insert(m_pieces.end(), other.m_pieces.begin(), other.m_pieces.end());
 #endif
@@ -86,20 +108,30 @@ namespace metalib::inline core {
             flush();
             return m_tokens;
         }
-#elif METALIB_NATIVE
-        tin::token_sequence tokens() {
-            flush();
-            return sequence();
-        }
+
+        consteval operator std::meta::token_sequence() { return tokens(); }
 #else
         struct piece {
-            std::string text;  // text, or empty for an entity
-            meta::info entity{};
+            std::string text;          // text to lex
+            meta::info entity{};       // or an entity token
+            std::uint32_t native = 0;  // or a token of the compiler
         };
 
         std::vector<piece> const &pieces() {
             flush();
             return m_pieces;
+        }
+
+        /// A sequence of the compiler (inside a native call).
+        tin::token_sequence tokens() {
+            flush();
+            tin::token_sequence out;
+            for (piece const &p: m_pieces) {
+                if (p.entity.id) out += tin::info(p.entity.id);
+                else if (p.native) out += tin::token(p.native);
+                else out += p.text;
+            }
+            return out;
         }
 
         /// The text, an entity written as \(its display string).
@@ -111,6 +143,10 @@ namespace metalib::inline core {
                     out += "\\(";
                     out += meta::display_string_of(p.entity);
                     out += ")";
+                } else if (p.native) {
+                    tin::token t(p.native);
+                    out += t.spelling().value_or("?");
+                    out += ' ';
                 } else {
                     out += p.text;
                 }
@@ -126,10 +162,8 @@ namespace metalib::inline core {
             }
 #if METALIB_CONSTEVAL
             m_tokens += std::meta::tokenize(std::string_view(m_pending));
-#elif METALIB_NATIVE
-            sequence() += m_pending;
 #else
-            m_pieces.push_back({m_pending, {}});
+            m_pieces.push_back({m_pending, {}, 0});
 #endif
             m_pending.clear();
         }
@@ -137,15 +171,6 @@ namespace metalib::inline core {
         std::string m_pending;
 #if METALIB_CONSTEVAL
         std::meta::token_sequence m_tokens;
-#elif METALIB_NATIVE
-        // created on first use: a sequence needs the API of the running native call
-        tin::token_sequence &sequence() {
-            if (!m_sequence) {
-                m_sequence.emplace();
-            }
-            return *m_sequence;
-        }
-        std::optional<tin::token_sequence> m_sequence;
 #else
         std::vector<piece> m_pieces;
 #endif
