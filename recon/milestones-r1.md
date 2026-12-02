@@ -172,3 +172,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 函数模板放第二轮：按类模板方式在实例化时变换，限制为变换后的函数与原来产生相同的重载决议（用户）。
 - 主会话的决定：替换语义（与 class(metafn) 一致）；多个 `@` 像 Python 一样自下而上应用；加回 `declaration_tokens_of(proto)` 以便原样重新输出原声明（实现“追加”）。第一轮：类（含类模板）、非模板函数、非模板 using 别名；变量（需要不求值的原型变量）与函数模板第二轮。
 - `@` 的位置有语义（用户）：写在 `template<...>` 之后、实体之前（`template <class T> @value struct Box`）表示变换每个实例化；写在 `template` 之前（`@value template <class T> struct Box`）表示变换模板本身。第一轮只实现前者，后者保留语法并报“尚未实现”。
+- 成员函数上的装饰器（用户，12-02）：仍在声明处执行；`function_body_of` 能否拿到函数体取决于求值位置能否看到已解析的函数体（类外函数能，类内成员函数不能，因为成员函数体在类结束时才解析）。与 P2996 中查询结果取决于求值上下文的思路一致。主会话补充（实现细节）：拿不到时的异常写明原因；新增 `has_function_body(fn)` 判断当前位置能否拿到；`declaration_tokens_of` 始终可取到函数体原文 token。
