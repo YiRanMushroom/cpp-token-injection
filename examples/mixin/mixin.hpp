@@ -77,17 +77,30 @@ struct accessor { name target; MIXIN_MARKER_ };
 
 // @Inject: the mixin function (the handler) is called at the start (front)
 // or at the end (tail) of every public member function of the target that
-// satisfies `predicate`. A handler parameter marked mixin::target is the
-// target function, as a constant reflection.
+// satisfies `predicate`. The handler is a function without parameters, or a
+// function template `template <std::meta::info target>`, called with the
+// reflection of the target function as its template argument.
+//
+// A function template has no annotations, so the decorator (written before
+// the template-head, it runs once with the template) records the handler on
+// the mixin class instead: an inject value whose `handler` is the template.
 enum class at { front, tail };
 template <class Pred>
 struct inject {
   Pred predicate;
   mixin::at at = mixin::at::front;
-  MIXIN_MARKER_
+  info handler = {};  // set by the decorator for a handler template
+
+  consteval void operator()(info member) const {
+    if (is_function_template(member)) {
+      inject entry = *this;
+      entry.handler = member;
+      std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
+    } else {
+      std::meta::annotate(member, std::meta::reflect_constant(*this));
+    }
+  }
 };
-struct target_t { MIXIN_MARKER_ };
-inline constexpr target_t target{};
 
 // @Redirect: in the bodies of the target functions named `method`, calls of
 // `call` become calls of the mixin function.
@@ -179,6 +192,7 @@ consteval std::vector<info> inject_markers(info r) {
 // {constant_of(annotation), reflect_constant(f)})).
 template <auto Marker, info F> constexpr bool inject_matches = Marker.predicate(F);
 template <auto Marker> constexpr bool inject_at_tail = Marker.at == at::tail;
+template <auto Marker> constexpr info inject_handler = Marker.handler;
 
 // The roles of a mixin member (exactly one is allowed).
 consteval std::vector<std::string_view> roles_of(info m) {
@@ -317,6 +331,50 @@ consteval bool injectable(info f) {
          !is_conversion_function_template(f) && name_of(f) != "operator=";
 }
 
+consteval bool is_punctuator(token t, punctuator p) {
+  try {
+    return token_kind_of(t) == token_kind::punctuator && punctuator_of(t) == p;
+  } catch (const std::meta::exception&) {
+    return false;  // a punctuator-kind token outside the enumeration (`@`)
+  }
+}
+
+// The declaration of the member template `n` as written in the class `cls`
+// (token reflection of the class definition), from its `template` keyword to
+// the end of its body: P2996 has no query for the names of a template's
+// parameters, and the body uses them.
+consteval token_sequence written_member_template(info cls, std::string_view n) {
+  token_sequence ts = member_specification_tokens_of(class_definition_of(cls));
+  std::size_t start = ts.size();
+  int depth = 0;
+  for (std::size_t i = 0; i < ts.size(); ++i) {
+    token t = ts[i];
+    if (is_punctuator(t, punctuator::left_brace)) {
+      ++depth;
+    } else if (is_punctuator(t, punctuator::right_brace)) {
+      if (--depth == 0)
+        start = ts.size();
+    } else if (depth == 0 && is_punctuator(t, punctuator::semicolon)) {
+      start = ts.size();
+    } else if (depth == 0 && token_kind_of(t) == token_kind::keyword &&
+               display_string_of(t) == "template") {
+      start = i;
+    } else if (depth == 0 && start != ts.size() && token_kind_of(t) == token_kind::identifier &&
+               identifier_of(t) == n && i + 1 < ts.size() &&
+               is_punctuator(ts[i + 1], punctuator::left_paren)) {
+      std::size_t j = i;
+      while (j < ts.size() && !is_punctuator(ts[j], punctuator::left_brace))
+        ++j;
+      for (int d = 0; j < ts.size(); ++j) {
+        if (is_punctuator(ts[j], punctuator::left_brace)) ++d;
+        if (is_punctuator(ts[j], punctuator::right_brace) && --d == 0) break;
+      }
+      return ts.subseq(start, j - start + 1);
+    }
+  }
+  fail("mixin: the definition of the member template '" + std::string(n) + "' was not found");
+}
+
 // Generates the members of the class being instantiated (derived from
 // `target`) from the mixins. Called from that class's consteval block;
 // `here` is the access context of that class.
@@ -324,8 +382,6 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
   std::vector<plan> plans;
   std::vector<std::string> hidden_names;   // names the generated members hide
   token_sequence members;                  // fields, copied functions, accessors
-  std::size_t handler_copies = 0;
-
   auto hide = [&](info f) {
     std::string n = name_of(f);
     for (const std::string& h : hidden_names)
@@ -345,15 +401,54 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
     return out;
   };
 
+  // @Inject: the handler `n` is called from the wrapper of every public
+  // member function f of the target that the marker `a` accepts; a handler
+  // template gets f as its template argument.
+  auto inject_calls = [&](info a, std::string_view n, bool is_template_handler) {
+    bool tail = extract<bool>(substitute(^^inject_at_tail, {constant_of(a)}));
+    for (info f : members_of(target, access_context::unprivileged())) {
+      if (!injectable(f) ||
+          !extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
+        continue;
+      token_sequence call = is_template_handler ? ^^{ this->\id(n)<^^\(f)>(); }
+                                                : ^^{ this->\id(n)(); };
+      plan& p = plan_for(plans, f);
+      (tail ? p.tail : p.front) += call;
+      hide(f);
+    }
+  };
+
   for (info mx : mixins) {
     if (!has_marker<mixin_class_t>(mx))
       fail("mixin::with: '" + std::string(display_string_of(mx)) +
            "' is not marked with mixin::mixin_class");
 
+    // Handler templates, recorded on the mixin class by their decorator; the
+    // template is copied as written.
+    std::vector<info> handler_templates;
+    for (info a : inject_markers(mx)) {
+      info h = extract<info>(substitute(^^inject_handler, {constant_of(a)}));
+      handler_templates.push_back(h);
+      members += access_of(h);
+      members += written_member_template(mx, identifier_of(h));
+      inject_calls(a, identifier_of(h), true);
+    }
+
     for (info m : members_of(mx, any())) {
       if (is_type(m) || is_special_member_function(m) || is_constructor(m) || is_destructor(m))
         continue;
       std::string n(identifier_of(m));
+
+      // A function template has no annotations; only handler templates are
+      // supported.
+      if (is_template(m)) {
+        bool handler = false;
+        for (info h : handler_templates)
+          handler = handler || h == m;
+        if (!handler)
+          fail("mixin: the member template '" + n + "' is not an inject handler");
+        continue;
+      }
 
       std::vector<std::string_view> roles = roles_of(m);
       if (roles.empty())
@@ -455,43 +550,14 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
         continue;
       }
 
-      // @Inject. A handler without parameters is copied once and called from
-      // every wrapper. A handler with a mixin::target parameter (a reflection,
-      // which cannot exist at run time) is copied once per target function,
-      // without the parameter and with `constexpr info fn = ^^f;` first.
-      info target_param{};
-      for (info p : parameters_of(m)) {
-        if (!has_marker<target_t>(p) || target_param != info{})
-          fail("mixin::inject: the only parameter a handler may have is one marked "
-               "mixin::target ('" + n + "')");
-        target_param = p;
-      }
-      if (target_param == info{}) {
-        members += access_of(m);
-        members += define_like(m, ^^{}, body_of(m), false);
-      }
-      for (info a : inject_markers(m)) {
-        bool tail = extract<bool>(substitute(^^inject_at_tail, {constant_of(a)}));
-        for (info f : members_of(target, access_context::unprivileged())) {
-          if (!injectable(f) ||
-              !extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
-            continue;
-          token_sequence callee = ^^{ \id(n) };
-          if (target_param != info{}) {
-            callee = ^^{ \id("__mixin_", n, "_", handler_copies++) };
-            members += ^^{
-              private:
-              \(return_type_of(m)) \(callee)() \(is_const(m) ? ^^{ const } : ^^{}) {
-                [[maybe_unused]] constexpr ::std::meta::info \id(identifier_of(target_param)) = ^^\(f);
-                \(body_of(m))
-              }
-            };
-          }
-          plan& p = plan_for(plans, f);
-          (tail ? p.tail : p.front) += ^^{ this->\(callee)(); };
-          hide(f);
-        }
-      }
+      // @Inject with a plain handler: no parameters; copied once.
+      if (!parameters_of(m).empty())
+        fail("mixin::inject: the handler '" + n + "' must have no parameters; for the "
+             "target function use template <std::meta::info target>");
+      members += access_of(m);
+      members += define_like(m, ^^{}, body_of(m), false);
+      for (info a : inject_markers(m))
+        inject_calls(a, n, false);
     }
   }
 

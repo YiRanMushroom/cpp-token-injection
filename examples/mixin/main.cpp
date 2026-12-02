@@ -34,12 +34,15 @@ private:
   // outside a derived class).
   @mixin::shadow mixin::unknown<T> _M_impl;
 
-  // @Inject(at = RETURN) into the named functions. `fn` is the target
-  // function, a constant reflection, in each copy of the handler.
+  // @Inject(at = RETURN) into the named functions. A handler that wants the
+  // target function is a template, template <std::meta::info target> (see
+  // counter_mixin); its decorator goes before the template-head, which is not
+  // implemented yet for a member of a class template, so here the handler is
+  // a plain function.
   @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
                   .at = mixin::at::tail }
-  void log_call([[=mixin::target]] std::meta::info fn) const {
-    std::println("  [log] {} -> size {}", identifier_of(fn), _M_impl._M_finish - _M_impl._M_start);
+  void log_size() const {
+    std::println("  [log] size {}", _M_impl._M_finish - _M_impl._M_start);
   }
 
   // @Inject(at = HEAD) with a predicate written as a lambda.
@@ -86,9 +89,15 @@ public:
 class counter_mixin {
   @mixin::unique std::size_t modifications = 0;
 
+  // @Inject(at = HEAD) with a handler template: `target` is the reflection
+  // of the target function being called. The decorator before the
+  // template-head applies to the template.
   @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
                                              "clear", "insert", "resize"} }
-  void count() { ++modifications; }
+  template <std::meta::info target>
+  void count() {
+    std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
+  }
 
 public:
   @mixin::unique std::size_t modification_count() const { return modifications; }
