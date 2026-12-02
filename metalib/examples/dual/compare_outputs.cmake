@@ -1,0 +1,10 @@
+# cmake -DA=<program> -DB=<program> -P compare_outputs.cmake: both programs print the same text.
+execute_process(COMMAND ${A} OUTPUT_VARIABLE out_a RESULT_VARIABLE result_a)
+execute_process(COMMAND ${B} OUTPUT_VARIABLE out_b RESULT_VARIABLE result_b)
+if(NOT result_a EQUAL 0 OR NOT result_b EQUAL 0)
+    message(FATAL_ERROR "a program failed: ${result_a} ${result_b}")
+endif()
+if(NOT out_a STREQUAL out_b)
+    message(FATAL_ERROR "different output:\n--- ${A}\n${out_a}\n--- ${B}\n${out_b}")
+endif()
+message(STATUS "same output (${A}, ${B})")

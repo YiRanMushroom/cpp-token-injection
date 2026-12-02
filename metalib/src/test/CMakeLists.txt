@@ -59,6 +59,15 @@ endforeach()
 metalib_add_test(identifier_no_meta_exception_test identifier_test.cpp)
 target_compile_definitions(identifier_no_meta_exception_test PRIVATE METALIB_HAS_META_EXCEPTION=0)
 
+# dual mode: the example generators (examples/dual) and metalib's kinds at run time, on the mock backend
+add_executable(dual_mock_test ${PROJECT_SOURCE_DIR}/examples/dual/mock_test.cpp)
+target_link_libraries(dual_mock_test PRIVATE metalib::metalib Catch2::Catch2WithMain)
+target_compile_definitions(dual_mock_test PRIVATE METALIB_BACKEND=mock)
+if(libstdcxx_dir)
+    set_target_properties(dual_mock_test PROPERTIES BUILD_RPATH "${libstdcxx_dir}")
+endif()
+catch_discover_tests(dual_mock_test DL_PATHS ${dl_paths} TEST_PREFIX "dual_mock_test: ")
+
 # the generated named module, without header units: every check is a static_assert in the importing file
 if(TARGET metalib_module)
     add_executable(module_test module_test.cpp)

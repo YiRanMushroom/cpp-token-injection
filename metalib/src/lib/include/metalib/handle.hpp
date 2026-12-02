@@ -1328,7 +1328,20 @@ namespace metalib::inline core {
 
             static METALIB_EVAL bool check(meta::info r) {
                 return meta::is_type(r) && (meta::is_class_type(r) || meta::is_union_type(r))
-                       && meta::is_complete_type(r);
+                       && (meta::is_complete_type(r) || being_defined(r));
+            }
+
+            // A class whose definition is being parsed (a consteval block inside it) is incomplete, but its
+            // members declared so far can be listed: generators that inject members into the class need that.
+            static METALIB_EVAL bool being_defined([[maybe_unused]] meta::info r) {
+#if METALIB_HAS_META_EXCEPTION
+                try {
+                    (void) meta::members_of(r, meta::access_context::unchecked());
+                    return true;
+                } catch (meta::exception const &) {
+                }
+#endif
+                return false;
             }
 
             template<typename Kind = member, typename Filter = details::accept_all, typename Map = std::identity>

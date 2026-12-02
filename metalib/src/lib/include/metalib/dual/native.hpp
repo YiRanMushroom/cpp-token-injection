@@ -169,18 +169,10 @@ namespace metalib::native {
                         if (!meta::is_class_member(m) || meta::is_public(m)) kept.push_back(m);
                     return kept;
                 }
-                if (name == "offset_of") {
-                    // member_offset {bytes, bits} -> bits
-                    info r = std::get<info>(args[0]);
-                    return std::int64_t(meta::details::as<std::int64_t>(call_compiler("offset_of", args), name) * 8
-                                        + bit_offset(r));
-                }
                 return call_compiler(name, args);
             }
 
         private:
-            static std::int64_t bit_offset(info) { return 0; }
-
             static value call_compiler(std::string_view name, std::span<value const> args) {
                 value out;
                 if (slot(name, args, out)) return out;
