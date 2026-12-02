@@ -62,8 +62,10 @@ splicing tokens like C macros; a method-call form for them; a second kind of
 macro selected by overload resolution, operators included; injection that
 takes effect at once; macros and injection inside templates; token-level
 reflection of function bodies and class definitions; decorators
-(\code{@metafn}) that transform or extend declarations; and natively compiled
-functions for work that constant evaluation cannot do. This draft describes
+(\code{@metafn}) that transform or extend declarations; natively compiled
+functions for work that constant evaluation cannot do; and a support library
+in which the same generation code runs at compile time, in such a function, or
+in an ordinary unit test. This draft describes
 the design, the reasons for each decision, and measurements, and it has a
 section on the places where we think the design is weak. The deepest
 problems are that a token has no meaning until it is parsed somewhere, that
@@ -112,7 +114,7 @@ great deal on top of these tools, and we see that as the right division of
 labour: the language supplies the mechanisms, libraries supply the policies.
 
 \paragraph{How to read this draft.} Section~\ref{sec:tour} is a one-page tour
-by example. Sections \ref{sec:tokens} to \ref{sec:native} describe the design
+by example. Sections \ref{sec:tokens} to \ref{sec:support} describe the design
 piece by piece. Section~\ref{sec:weak} collects what we consider weak, and
 Section~\ref{sec:open} the problems we could not solve. Parts that are decided
 but not yet implemented are marked with \designed; the status of everything
@@ -251,7 +253,12 @@ token sequence is spliced in token by token; an arithmetic value, a string or
 another structural value becomes a single opaque \emph{value token} carrying
 the value itself; a reflection becomes an \emph{entity token} that denotes
 that entity wherever the sequence is later parsed. The last two cannot be
-written in source. An entity token for a type is that type regardless of what
+written in source. A value of class type that is implicitly convertible to
+\code{std::meta::info} is converted first and becomes an entity token, even if
+it could also be a value token; this lets libraries of typed reflection handles
+(such as \code{metalib}, Section~\ref{sec:support}) be interpolated directly,
+\lstinline|\(member)| instead of \lstinline|\(member.info())|.\designed{}
+An entity token for a type is that type regardless of what
 its name would find at the injection point; this is the only hygiene the model
 has (Section~\ref{sec:hygiene}).
 
@@ -414,6 +421,20 @@ short-circuit evaluation of user-defined \code{\&\&} and \code{||}. And a call
 whose selection depends on a template parameter is selected and expanded at
 instantiation.
 
+Operator macros cover the unary and binary operators, the comma operator, and
+the function call operator: an annotated \code{operator()} may be declared as a
+non-member for this purpose, with the callee as \code{receiver} and the
+argument list as \code{args}. \code{->} and \code{->*} are left out; we saw no
+use that justified them. In a fold expression over an operator macro, the fold
+is expanded first and each step is then replaced whole, so
+\code{(ts + ...)} over three elements becomes three nested expansions:
+
+\begin{lstlisting}
+consteval seq add_impl(seq r, seq a) { return ^^{ V{ (\(r)).v + (\(a)).v } }; }
+[[=std::meta::macro_expr(^^add_impl)]] decltype(auto) operator+(V, V) = default;
+template <class... Ts> V sum(Ts... ts) { return (ts + ...); }  // sum(V{1}, V{2}, V{3}).v == 6
+\end{lstlisting}
+
 Because the declaration counts as a definition, an expression macro can also
 be a hidden friend, found only by ADL, without running into P2996's rule
 against annotations on friend declarations that are not definitions. The
@@ -553,6 +574,26 @@ the text for messages; \code{macro\_expansion\_context()}, meant as a default
 argument of a macro, reflects the function or class where the expansion
 happens: in a template, the template if it happens at the definition, the
 specialization if it happens at instantiation.
+
+\subsection{Diagnostics}
+
+A macro that rejects its input should say where. \code{std::meta::error\_at(t,
+msg)}, \code{warning\_at} and \code{note\_at} report a diagnostic at the source
+location of the token \code{t}, which for tokens of a macro's arguments is
+where the user wrote them:\designed{}
+
+\begin{lstlisting}
+if (!is_identifier(args[2]))
+    std::meta::error_at(args[2], "expected a field name");   // points into the user's call
+\end{lstlisting}
+
+\noindent An error does not stop the evaluation, so a macro can report several
+problems at once; the program is then ill-formed. Warnings go through the
+compiler's warning options like any other. Diagnostics are emitted only by
+evaluations that count, not by speculative ones. The structured native
+interface (Section~\ref{sec:native}) has the same three functions. Rust's
+procedural macros make the same point with spans: a macro facility is only as
+pleasant as its error messages.
 
 \subsection{Why not typed macro parameters}
 
@@ -715,10 +756,17 @@ ill-formed.
 \section{Decorators}
 \label{sec:decorators}
 
-A decorator is \code{@E} written before a declaration, where \code{E} is any
+A decorator is \code{@E} written before a declaration, where \code{E} is a
 constant expression callable with a \code{std::meta::info}: a function, a
 function object, a template-id such as \code{@with\_mixins<A, B>}, or a call
-returning a callable such as \code{@make(1, 2)}. Several decorators apply
+returning a callable such as \code{@make(1, 2)}. Grammatically \code{E} is a
+name, possibly qualified, possibly with template arguments, possibly followed by
+one call; anything else is written in parentheses, \code{@(table[2])}. This
+keeps the end of the decorator obvious to the reader and to the parser, which
+would otherwise have to guess whether \code{@ns::d ::T f();} continues the
+decorator; a declaration that starts with \code{::} needs a parenthesized
+decorator before it. Attributes may stand before or after
+decorators.\designed{} Several decorators apply
 bottom-up, as in Python: \code{@a @b decl} means \code{a(b(decl))}.
 Decorators work on classes, functions, variables and alias declarations, and
 on class, function and variable templates as described below.
@@ -782,7 +830,48 @@ resolution and template argument deduction use the declaration \emph{before}
 transformation; the specialization is then transformed, and if the result
 cannot be used for the call, that candidate is discarded and overload
 resolution is redone among the others. No check requires a transformation to
-preserve overload resolution.
+preserve overload resolution. The prototype of a specialization is parsed as
+template code and then substituted, as a deferred region is
+(Section~\ref{sec:deferral}), so that \code{if constexpr}, \code{requires} and
+packs in it behave as they do in the template.\designed{}
+
+\paragraph{Instantiation order.} A void decorator after the template head
+runs when a specialization is completed, and what it injects is often keyed on
+that specialization:
+
+\begin{lstlisting}
+template <class T> @hashable struct Box { T v; };  // injects std::hash<Box<T>> per specialization
+std::size_t h(const Box<long>& b) { return std::hash<Box<long>>{}(b); }
+\end{lstlisting}
+
+\noindent Under C++'s ordinary rules, naming \code{Box<long>} does not
+instantiate it, so \code{std::hash<Box<long>>} is instantiated from the primary
+template first; when \code{Box<long>} is later completed, the decorator injects
+a specialization after the fact. Within one translation unit that is an error.
+Across translation units it is worse: a unit that never completes
+\code{Box<long>} silently uses the primary template while another uses the
+injected one, a violation of the one-definition rule that nothing reports.
+P2996 avoids the problem by forbidding injection from an instantiation into
+other scopes, and mentions a partial order over instantiations as a relaxation
+it does not adopt. We adopt one, for these decorators only. A specialization
+of a class template that carries such a decorator is completed, and its
+decorator run, wherever it is named as a type itself, and before any template
+specialization is formed whose template arguments mention it in any form
+(\code{Box<long>}, \code{Box<long>*}, \code{const Box<long>\&},
+\code{pair<Box<long>, int>}). A pointer or reference outside template
+arguments does not trigger it: code that needs the complete type writes the
+type itself, and the specializations a decorator injects are found through
+template arguments. A specialization that is still being defined is skipped,
+so \code{Node<T>} may contain \code{std::vector<Node<T>>}. What remains is
+stated as a rule rather than checked: if completing a specialization changes
+the definition of an entity unrelated to it (a decorator on \code{Box<T>} that
+injects \code{std::hash<Pair<T>>}) and the program depends on that change, the
+program is ill-formed, no diagnostic required. This is the same kind of rule
+C++ already has for explicit specializations, which must be declared before
+the first use that would cause an implicit instantiation; Rust's orphan rule
+addresses the same problem by restricting where implementations may be
+written. The cost is that such class templates are instantiated earlier and
+more often than others.
 
 Before the template head, the decorator transforms the template
 itself. We keep this minimal: the decorator runs once at the
@@ -834,43 +923,109 @@ compiler cannot track, so incremental builds rely on the build system. We
 think this is a separate proposal from token injection. It needs token
 sequences only as its result type.
 
-\subsection{A structured interface\designed}
+\subsection{A structured interface}
 
 The text boundary has one serious gap: bound elements cannot cross it, so a
 native function cannot receive an argument that contains an interpolated
-entity, and cannot return a token that names one. We think this matters, and
-it needs a proper design. The direction we favour mirrors the semantics of
-\code{std::meta} on the native side, with the compiler owning everything:
+entity, and cannot return a token that names one. The structured interface
+closes it by mirroring the semantics of \code{std::meta} on the native side,
+with the compiler owning everything. The compiler chooses the interface by the
+declared signature of the function:
+
+\begin{lstlisting}
+tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
+\end{lstlisting}
 
 \begin{itemize}
 \item \textbf{Handles, owned by the compiler.} The native function sees
   tokens, sequences and reflections as handles: small integers indexing a
   table that the compiler builds for the duration of the call. They are not
   pointers into the compiler, so libraries do not depend on its internals,
-  the compiler can reject an invalid handle instead of crashing, and the
-  objects stay alive while the call runs. When the call returns, the compiler
-  takes the result and discards the whole table.
+  the compiler rejects an invalid handle with an error at the call instead of
+  crashing, and the objects stay alive while the call runs. Equal reflections
+  get equal handles within a call, so comparing handles compares reflections.
+  When the call returns, the compiler takes the result and discards the whole
+  table.
 \item \textbf{A versioned table of C functions.} The compiler passes a table
   of function pointers through which the native code asks questions at the
   token level (count, kind, spelling, the entity behind a bound element) and
   at the reflection level, with the names and semantics of \code{std::meta}
   (\code{identifier\_of}, \code{type\_of}, \code{members\_of}, \ldots), and
-  builds its result (append text to be lexed, append an entity token). A plain
-  C table keeps the interface independent of any C++ ABI; a version number
-  lets it grow.
+  builds its result (append text to be lexed, append an entity token, append
+  tokens of the argument unchanged). A failure with a \code{std::meta}
+  meaning is reported the way the metafunction would report it, as a message.
+  A plain C table keeps the interface independent of any C++ ABI; a version
+  number and the table's size let it grow by appending.
+\item \textbf{Everything else of \code{std::meta}, through one entry.}
+  Rather than one table slot per metafunction, \code{invoke} calls any
+  metafunction by name with tagged C values (reflection handles, integers,
+  strings, an access context) and returns the result in the same form; the
+  common queries keep their own slots.\designed{}
+\item \textbf{Diagnostics and dependencies.} \code{error\_at},
+  \code{warning\_at} and \code{note\_at} report at the user's tokens, as at
+  compile time; \code{depend\_on\_file} adds a file the function read to the
+  dependency output of the translation unit, so that the build system
+  recompiles when it changes.\designed{}
 \item \textbf{A C++ layer that looks like \code{<meta>}.} On top of the C
   table, a header with the same names and semantics as \code{std::meta}, so
   that generation logic reads almost the same in a \code{consteval} function
-  and in a native one. A library such as \code{cppsyn} could then work over
-  three sources: token sequences at compile time, plain text, and these
-  handles.
+  and in a native one, and a small layer of typed handles in the style of
+  \code{metalib}.
 \end{itemize}
 
-\noindent This is how Rust's procedural macros talk to the compiler: through
+\noindent The example that motivated it: a native function receives a
+class's members as reflections, generates accessors, and returns entity tokens
+for the member types; injected where the type's name is not visible, the
+accessors still compile. Through text this cannot work.
+
+This is how Rust's procedural macros talk to the compiler: through
 a bridge in which identifiers and spans are handles into tables kept by the
 compiler. Running native functions in a separate process would isolate the
 compiler from crashes and allow sandboxing at the cost of a round trip per
 query; the handle design does not change if the transport does.
+
+%======================================================================
+\section{A support library}
+\label{sec:support}
+
+Generation logic is ordinary code, and it should be possible to test and debug
+it as such. A \code{consteval} function can be neither stepped through in a
+debugger nor unit-tested apart from the compiler. We are building a support
+library, one header, in which the same generation code runs in three
+environments:\designed{}
+
+\begin{itemize}
+\item \textbf{At compile time,} over \code{std::meta}: the functions are
+  \code{consteval} and the generator is a macro or a decorator.
+\item \textbf{In a native function,} over the structured interface: the same
+  functions become \code{constexpr}, and reflections are handles.
+\item \textbf{Against a mock,} a hand-built model of types and members, so
+  that a generator can be unit-tested and debugged with no compiler involved.
+\end{itemize}
+
+\noindent The mode is chosen by a macro defined before the header is
+included. The reflection layer is a fork of \code{metalib}, the first author's
+library of typed reflection handles over P2996: a handle's \emph{kind} (class
+type, data member, namespace, \ldots) offers exactly the queries that make
+sense for it. Adapters turn what exists at run time (a native handle, a mock
+entity) into such a handle when it has the right kind. What cannot exist at run
+time, such as \lstinline|reflect<^^x>| or arrays stored in the program image,
+stays compile-time only.
+
+The parsing layer is \code{cppsyn}, a parser library for token sequences
+modelled on Rust's \code{syn}: a parse stream with typed parsers for
+identifiers, keywords, punctuators, literals (spelling and decoded value),
+expressions up to a top-level delimiter, groups and named arguments. Its
+parsers read tokens through a type-erased provider, so the same parsers work
+on a compile-time token sequence, on native handles and on text; at compile
+time this relies on virtual functions and allocation being allowed in constant
+evaluation. A Rust-style \code{println!} with named fields, positional
+arguments and format specifications is about a hundred lines on top of it.
+
+Code shared between the modes keeps to a subset: no \lstinline|^^|, no
+splices, no \code{template for}, no reflection as a template argument, since
+none of them exists at run time. Entry points differ, and the library
+generates both.
 
 %======================================================================
 \section{Implementation}
@@ -899,6 +1054,14 @@ locations, the lexer for \code{@}).
 \item \textbf{Native calls.} \code{dlopen}/\code{LoadLibraryEx}; speculative
   constant evaluations do not call the native function, so one evaluation is
   one call.
+\item \textbf{Modules.} Token sequences are written into compiled module
+  interfaces token by token, bound elements and source locations included. A
+  template exported from a module carries the state of its unexpanded macro
+  calls, deferred regions and operator sites, so that an importer expands them
+  as the defining unit would, including with operator macros the importer
+  declares itself. This is a design consequence as much as an implementation
+  detail: with macros in templates, the module format must be able to
+  represent tokens. It makes interfaces larger (Section~\ref{sec:measure}).
 \end{itemize}
 
 \noindent Options:
@@ -952,6 +1115,11 @@ instantiated four times: 4.5\,s and 300\,MB, against 2.1\,s for including
 \paragraph{The variant switch.} For a 40-alternative variant visited from
 three functions, the injected \code{switch} compiled in about the same time as
 \code{std::visit}.
+
+\paragraph{Module interfaces.} Keeping the operand tokens of every
+type-dependent operator expression, so that an importer can still select an
+operator macro, makes the compiled interface of \code{cppsyn} (which includes
+parts of the standard library) grow from 4.9\,MB to 6.2\,MB.
 
 %======================================================================
 \section{Differences from P4380R1}
@@ -1163,6 +1331,13 @@ ordinary expressions, unparsed argument tokens as a hash of their spelling.
 The hash can collide, and renaming a template parameter that the tokens
 mention changes the symbol.
 
+The instantiation-order rule for void decorators departs from C++'s lazy
+instantiation: a class template with such a decorator is instantiated wherever
+it appears in a template argument, even as \code{Box<S>*} with \code{S}
+incomplete, where an ordinary template would not be. And it leaves a case
+unchecked: injections that do not mention the decorated specialization are
+ill-formed, no diagnostic required, when the program depends on them.
+
 \subsection{Written text versus instantiated entities}
 
 \code{member\_initializers\_of} resolves pack expansions and dependent bases
@@ -1191,10 +1366,12 @@ imitate. We record it as the direction a standardized facility might need.
 
 \subsection{Native calls}
 
-The boundary is text, so the native side cannot reflect and nothing bound
-crosses it. The library is host code with all the privileges of the compiler
-process. We are confident the capability is needed; we are not confident this
-is its shape.
+The text interface cannot pass bound elements; the structured interface can,
+at the price of a C table that has to track \code{std::meta} as it grows. The
+library is host code with all the privileges of the compiler process, and its
+results depend on inputs the compiler sees only if the function declares them.
+We are confident the capability is needed; we are not confident this is its
+shape.
 
 %======================================================================
 \section{Open problems}
@@ -1367,20 +1544,25 @@ Injection in templates, macro calls in templates, operator macros re-parsed at i
 Token reflections, \code{has\_definition}, declaration cloning, constructor and destructor splices & Verified \\
 \code{native\_call} with \code{native\_result} and \code{extern "C"} & Verified on Linux \\
 Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
-Delegating constructors give the target constructor & On a branch \\
+Delegating constructors give the target constructor; decorators on member templates; decorators that transform a template; stable mangling of macro calls in signatures; \code{new}, placement new and array new with constructor splices & Verified \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
 Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
-Structured native interface (handles, C function table) & Designed \\
-Decorators on member templates; decorators that transform a template & On a branch \\
-Stable mangling of macro calls in signatures & On a branch \\
-\code{new}, placement new and array new with constructor splices & On a branch \\
+Pack arguments of waiting expression macros; operator macros in fold expressions; comma and call operator macros & On a branch \\
+Instantiation order for void decorators & On a branch \\
+Token sequences and macro state in modules & On a branch \\
+Structured native interface: handles, C function table, C++ layer & On a branch \\
+Structured native interface: \code{invoke}, diagnostics, dependencies; \code{error\_at} at compile time & In progress \\
+Interpolation converts handles to \code{info} & In progress \\
+Decorator grammar; decorated function templates parsed as template code & Designed \\
+Support library (dual-mode \code{metalib}, \code{cppsyn}) & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
 \end{longtable}
 
-\noindent The test directories for this work have about 1,830 (macros and
-injection), 124 (decorators), 57 (token reflections) and 59 (constructor and
-destructor splices) passing checks and no failures; GCC's own reflection tests
+\noindent On the main line, the test directories for this work have 1,956
+(macros and injection), 130 (decorators), 61 (token reflections) and 75
+(constructor and destructor splices) passing checks and no unexpected
+failures; GCC's own reflection tests
 give the same results as before our changes. Prebuilt compilers for Linux and
 Windows are published with the project.
 
