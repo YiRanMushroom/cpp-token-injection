@@ -1169,8 +1169,20 @@ blocks as unsupported.
 P2996 answers questions about instantiated entities, where a pack no longer
 exists: \code{Bases...} has become three base classes. The tokens of the
 definition still say \code{Bases(args)...}. A metafunction that combines the
-two views gets tokens that mention a pack and reflections that do not. This
-problem is open, and it is entangled with the previous one.
+two views gets tokens that mention a pack and reflections that do not.
+
+The first author's view is that this problem can largely be sidestepped
+rather than solved. To reflect on an entity that exists and to inject code
+about it, one may not need its tokens at all, only its meta information: after
+instantiation a pack no longer exists, and everything is a definite entity
+(three bases, three parameters), which entity tokens can name exactly. Token
+reflections give the text as written and suit non-template code and templates
+themselves; for a specialization, entity-level queries (\code{bases\_of},
+\code{template\_arguments\_of}, \code{declaration\_of},
+\code{member\_initializers\_of} with one entry per actual base) should be
+preferred, and where a concrete spelling is needed in some context, a support
+library could produce it. Making that complete would take a great deal of
+work, and we do not yet have a clear idea of how it should look.
 
 \subsection{Two-phase lookup}
 \label{sec:open-twophase}
