@@ -61,10 +61,10 @@ This is a prototype: it has not been reviewed by GCC maintainers, and breadth wa
 
 ## Prebuilt compilers
 
-The latest release is [snapshot-2026-12-02c](https://github.com/YiRanMushroom/cpp-token-injection/releases/tag/snapshot-2026-12-02c) (mainline `a35b6f74241`: decorators `@metafn`, structured native interface, `annotate`, macros in modules; decorator macros and `decorator_result` will be in the next build):
+The latest release is [snapshot-2026-12-02d](https://github.com/YiRanMushroom/cpp-token-injection/releases/tag/snapshot-2026-12-02d) (mainline `dc6917caf7d`: decorators with structured results and decorator macros, structured native interface, `annotate`/`deannotate`/`at_runtime`, macros in modules):
 
-- `gcc-token-injection-a35b6f74241-x86_64-linux.tar.xz`: Linux x86_64 (Ubuntu 24.04, glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
-- `gcc-token-injection-a35b6f74241-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, UCRT. Unpack to a short directory such as `C:\gcc` (deep paths exceed the Windows path limit); link with `-static` or put `bin/` on `PATH`.
+- `gcc-token-injection-dc6917caf7d-x86_64-linux.tar.xz`: Linux x86_64 (Ubuntu 24.04, glibc 2.39). Run `bin/g++ ... -Wl,-rpath,<dir>/lib64`.
+- `gcc-token-injection-dc6917caf7d-x86_64-w64-mingw32-ucrt.zip`: Windows x86_64, UCRT. Unpack to a short directory such as `C:\gcc` (deep paths exceed the Windows path limit); link with `-static` or put `bin/` on `PATH`.
 
 Flags: `-std=c++26 -freflection -ftoken-injection -fproc-macro`, plus `-fmetaclass` (decorators), `-ftoken-reflections`, `-fsplice-ctor-dtor`, `-fnative-macro-lib=PATH` as needed.
 
