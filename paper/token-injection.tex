@@ -113,9 +113,23 @@ instantiation, is outside its scope. We expect library authors to build a
 great deal on top of these tools, and we see that as the right division of
 labour: the language supplies the mechanisms, libraries supply the policies.
 
+\paragraph{Core and experiments.} The parts of this draft do not have the
+same standing. The \emph{core} is token sequences, injection, macros and
+decorators on declarations: it is implemented and tested, and we consider its
+design stable, although Section~\ref{sec:weak} records what we think is weak
+in it. The other parts are \emph{experiments}: transforming classes with
+decorators, modifying a class after its definition, native macros, and the
+example modelled on the Mixin system. They run, but we present them as
+experiments: what we tried, what we observed, and the problems we left open.
+Their design may still change substantially.
+
 \paragraph{How to read this draft.} Section~\ref{sec:tour} is a one-page tour
-by example. Sections \ref{sec:tokens} to \ref{sec:support} describe the design
-piece by piece. Section~\ref{sec:weak} collects what we consider weak, and
+by example. Sections \ref{sec:tokens} to \ref{sec:decorators} describe the
+design piece by piece; the experimental parts are the class transformations
+and the Mixin example in Section~\ref{sec:decorators} and the native functions
+of Section~\ref{sec:native}. Section~\ref{sec:support} describes the support
+library and Section~\ref{sec:measure} the measurements.
+Section~\ref{sec:weak} collects what we consider weak, and
 Section~\ref{sec:open} the problems we could not solve. Parts that are decided
 but not yet implemented are marked with \designed; the status of everything
 else is in Section~\ref{sec:status}.
@@ -755,6 +769,7 @@ ill-formed.
 %======================================================================
 \section{Decorators}
 \label{sec:decorators}
+% TODO(decorators-rework)
 
 A decorator is \code{@E} written before a declaration, where \code{E} is a
 constant expression callable with a \code{std::meta::info}: a function, a
@@ -774,6 +789,7 @@ Decorators work on classes, functions, variables and alias declarations, and
 on class, function and variable templates as described below.
 
 \subsection{Replacing decorators}
+% TODO(decorators-rework)
 
 If \code{E} returns a \code{token\_sequence}, it \emph{replaces} the
 declaration. The declaration as written is parsed as a \emph{prototype} in a
@@ -796,6 +812,7 @@ the class is complete (Section~\ref{sec:tokrefl}). A decorated variable's
 prototype is never initialized and has no storage.
 
 \subsection{Void decorators}
+% TODO(decorators-rework)
 
 If \code{E} returns \code{void}, it does not replace anything. There is no
 prototype: the declaration is the real entity, \code{E} receives its
@@ -818,6 +835,7 @@ the void ones afterwards on the final entity; a void decorator written below a
 replacing one gets a warning, since it does not run where it is written.
 
 \subsection{Structured results}
+% TODO(decorators-rework)
 
 Returning a whole new declaration is the most general result and the most
 expensive: with $n$ replacing decorators the declaration is parsed $n+1$ times.
@@ -859,6 +877,7 @@ below: write the partial specialization once and give every specialization its
 hidden friend.
 
 \subsection{Decorator macros}
+% TODO(decorators-rework)
 
 A decorator can also be a macro of a dedicated kind:
 
@@ -878,6 +897,7 @@ declaration, which decorators it gets; it never sees what the metafunctions
 later do to it.
 
 \subsection{Templates}
+% TODO(decorators-rework)
 
 The position of a decorator relative to the template head carries meaning:
 
@@ -982,6 +1002,7 @@ gives each specialization its own value); a decorator that wants to record a
 member template annotates the class specialization instead.
 
 \subsection{Mixins}
+% TODO(decorators-rework)
 
 Decorators prompted the question of whether generating members is better than
 inheritance. Generating them gives no base-class subobject, no change to
@@ -1089,12 +1110,17 @@ tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
   Rather than one table slot per metafunction, \code{invoke} calls any
   metafunction by name with tagged C values (reflection handles, integers,
   strings, an access context) and returns the result in the same form; the
-  common queries keep their own slots.\designed{}
+  common queries keep their own slots. We are extending it to take the
+  function as a reflection instead of a name: with \code{substitute}
+  supplying explicit template arguments, native code could then call function
+  templates of \code{std::meta} and the user's own \code{constexpr} functions,
+  evaluated by the compiler as \code{invoke}'s calls are now. This is work in
+  progress.\designed{}
 \item \textbf{Diagnostics and dependencies.} \code{error\_at},
   \code{warning\_at} and \code{note\_at} report at the user's tokens, as at
   compile time; \code{depend\_on\_file} adds a file the function read to the
   dependency output of the translation unit, so that the build system
-  recompiles when it changes.\designed{}
+  recompiles when it changes.
 \item \textbf{A C++ layer that looks like \code{<meta>}.} On top of the C
   table, a header with the same names and semantics as \code{std::meta}, so
   that generation logic reads almost the same in a \code{consteval} function
@@ -1112,6 +1138,27 @@ a bridge in which identifiers and spans are handles into tables kept by the
 compiler. Running native functions in a separate process would isolate the
 compiler from crashes and allow sandboxing at the cost of a round trip per
 query; the handle design does not change if the transport does.
+
+\subsection{What can move to native code}
+\label{sec:native-scope}
+
+Generation logic can move into a native function when it handles only
+tokens, reflections and plain data (integers, strings, arrays of
+reflections). That covers macros, such as the \code{println!} measured in
+Section~\ref{sec:measure}; the bodies of decorators, behind a thin
+\code{consteval} wrapper that calls \code{native\_call}; and hooks of the same
+kind. Three things cannot move. Code that handles values of the program's own
+types cannot, since the library is compiled separately and sees the program
+only through handles. Templates instantiated on the program's types cannot,
+since the library was compiled before those types existed. Metafunctions
+defined in the translation unit that uses them cannot, since the library has
+to be built before that unit is compiled.
+
+Every query (\code{identifier\_of}, \code{members\_of}, \ldots) is a call back
+into the compiler through the table, with a fixed cost per call for building
+handles and converting results. A transformation that asks many questions and
+computes little gains less from moving than \code{println!}, which receives
+tokens and does string processing. We have not measured this yet.
 
 %======================================================================
 \section{A support library}
@@ -1157,7 +1204,9 @@ Code shared between the modes keeps to a subset: no \lstinline|^^|, no
 splices, no \code{template for}, no reflection as a template argument, since
 none of them exists at run time. Entry points differ, and the library
 generates both. A qualified name looked up at run time
-(\code{lookup("ns::T")}) stands in for \lstinline|^^ns::T|. The library also
+(\code{lookup("ns::T")}) stands in for \lstinline|^^ns::T|.
+% TODO(decorators-rework)
+The library also
 carries the derive-style customization points of Section~\ref{sec:decorators}
 (\code{ti::hashable}, \code{ti::formattable} and the matching partial
 specializations of \code{std::hash} and \code{std::formatter}), which are
@@ -1184,6 +1233,7 @@ locations, the lexer for \code{@}).
 \item \textbf{Templates.} Tokens that must wait for instantiation are stored
   with the template and parsed by a fresh parser at instantiation, with the
   template parameter names bound to the arguments.
+% TODO(decorators-rework)
 \item \textbf{Decorators.} Prototypes are ordinary declarations in a reserved
   namespace with internal linkage, invisible to name lookup and to
   \code{members\_of}.
@@ -1213,18 +1263,22 @@ locations, the lexer for \code{@}).
 \section{Measurements}
 \label{sec:measure}
 
-\paragraph{A benchmark across features.} We compared each feature with the
+\subsection{A benchmark across features}
+\label{sec:bench}
+
+We compared each feature with the
 same code written by hand (H) and, where one exists, with a P2996-only version
 (P), at $N = 100$, $1{,}000$ and $10{,}000$ items, using an optimized release
-build of the compiler, \code{-O0 -c}, one compile at a time on a lightly loaded
-24-core machine, timing user plus system CPU time. The suite and its raw
+build of the compiler (revision \code{a35b6f74241}; \code{dc6917caf7d} for
+\code{println!}), \code{-O0 -c}, one compile at a time on a lightly loaded
+machine with 24 logical CPUs, timing user plus system CPU time. The suite and its raw
 results are in the repository's \code{bench/} directory. Every variant of every
 workload produces the same checksum. All costs grow linearly. The table gives
 the cost per item relative to H:
 
 \begin{center}
 \small
-\begin{tabular}{@{}p{0.34\linewidth}rp{0.2\linewidth}p{0.27\linewidth}@{}}
+\begin{tabular}{@{}p{0.34\linewidth}rp{0.2\linewidth}>{\raggedright\arraybackslash}p{0.27\linewidth}@{}}
 \toprule
 Workload & T / H & extra per item & where the time goes \\
 \midrule
@@ -1232,10 +1286,11 @@ Accessors (replacing decorator or block) & 1.3$\times$ & 0.95 ms per struct & co
 Enum to string (injected switch) & 1.4--1.6$\times$ & 0.9--1.4 ms per enum & constant evaluation 20--23\% (P: 1.5$\times$) \\
 Raw-token and expression macro \code{sq!(x)} & 1.4--1.5$\times$ & 0.03 ms per call & parsing \\
 Receiver chain of 8 stages & 5$\times$ & 0.22 ms per chain & parsing \\
-\code{println!} with format parsing & 7.8$\times$ & 5.4 ms per call & constant evaluation, 91\% \\
+\code{println!} with format parsing & 9.1$\times$ & 5.6 ms per call & constant evaluation, 91\% \\
+The same as a native function & 1.1--1.2$\times$ & 0.08--0.15 ms per call & as H: \code{std::println}'s format check \\
 Dependent macro call in a template & 1.2$\times$ & 0.05 ms per instantiation & instantiation \\
 Wrapping bodies (\code{function\_body\_of}) & 2.3--3.2$\times$ & 1.0--1.8 ms per function & re-parsing the body \\
-Variant switch vs \code{std::visit} (40 alternatives) & 0.3$\times$ & $-75$ ms per site & overload resolution \\
+Variant switch vs \code{std::visit} (40 alternatives) & 0.3$\times$ & $-75$ ms per site & instantiation, overload resolution \\
 Derive-style hash (\code{annotate}) & 1.0--1.1$\times$ & within noise & the container \\
 \bottomrule
 \end{tabular}
@@ -1250,6 +1305,100 @@ evaluation, the slowest part of the compiler for this kind of work, and that
 re-parsing taken-apart code is the expensive part of transforming existing
 code. The one clear win, the injected \code{switch}, comes from generating less
 code than the library alternative, not from cheap generation.
+
+\paragraph{\code{println!} as a native function.} We measured the same macro
+with its string processing moved into a native function
+(Section~\ref{sec:native}): the macro's body is one \code{native\_call}, and
+the function is either plain C++ over the C++ layer of the structured
+interface, or the \code{cppsyn} code of the support library compiled in its
+run-time mode. The same \code{cppsyn} code was also measured as a
+\code{consteval} macro. Per call (user plus system time, slope between
+$N = 1{,}000$ and $10{,}000$):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Variant & per call & vs H \\
+\midrule
+Hand-written \code{std::println} (H) & 0.69 ms & 1.0$\times$ \\
+\code{consteval} macro & 6.26 ms & 9.1$\times$ \\
+\code{cppsyn} code as a \code{consteval} macro & 25.79 ms & 37.6$\times$ \\
+Native function, plain C++ & 0.76 ms & 1.1$\times$ \\
+Native function, \code{cppsyn} & 0.84 ms & 1.2$\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The macro's own work drops from 5.6\,ms per call to 0.08\,ms (plain)
+and 0.15\,ms (\code{cppsyn}); the same \code{cppsyn} source gives a macro
+about 30 times faster when it is compiled as a library instead of evaluated.
+The hand-written version itself spends most of its time in constant
+evaluation: \code{std::println} checks its format string in a
+\code{consteval} constructor, and in time reports at $N = 10{,}000$ that check
+takes 7.5 of 12.3\,s for H and 7.2 of 11.3\,s for the plain native version.
+Counted in instructions, the plain native version costs 250\,K per call more
+than H's 6.57\,M (3.8\%). Of these, the constant evaluation of the
+\code{consteval} wrapper and of \code{<meta>}'s \code{native\_call} takes
+83\,K, about twice the 44\,K of the native call itself, of which the library's
+own code is 2.5\,K. Fixed costs are small: loading the library
+(\code{dlopen} and \code{dlsym}, at the first \code{native\_call}) takes
+0.5--0.9\,ms, and building it once took 1.2\,s (plain C++) and 7.3\,s
+(\code{cppsyn}, which includes the support library), which the saving per
+call repays after a few hundred calls.
+
+\subsection{Cost of a macro call}
+\label{sec:macrocost}
+
+A call of a simple macro costs more than the code it expands to, mostly in
+the constant evaluation of the macro's body. We reduced that cost without
+changing any semantics:
+
+\begin{itemize}
+\item the parser looks up a name to test for a macro call only when a
+  \code{!} follows it (it used to look up every name followed by \code{<});
+\item the objects holding a call's argument tokens are built by copying a
+  cached call expression instead of by lookup and overload resolution at
+  every call;
+\item \code{\_\_tokens\_literal} and \code{\_\_interp}, the \code{<meta>}
+  functions that a token sequence literal is translated into, are evaluated
+  by the compiler directly instead of by interpreting their definitions;
+\item a macro whose body is a single literal that interpolates only its
+  parameters is expanded by substituting the arguments into the literal,
+  without constant evaluation (the first call of each macro is evaluated and
+  decides).
+\end{itemize}
+
+\noindent Per call, in release builds with \code{-fsyntax-only}, before and
+after these changes (instructions counted exactly, microseconds of user plus
+system time accurate to about 10\%; without code generation, so not
+comparable with the benchmark above):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{instructions} & \multicolumn{2}{c}{time} \\
+Call & before & after & before & after \\
+\midrule
+Hand-written \code{((x+k)*(x+k))} & 138\,K & 134\,K & 18\,\textmu s & 15\,\textmu s \\
+Raw-token macro \code{sq!(x+k)} & 282\,K & 156\,K & 40\,\textmu s & 25\,\textmu s \\
+Expression macro \code{sqe!(x+k)} & 303\,K & 176\,K & 47\,\textmu s & 29\,\textmu s \\
+Hand-written \code{((e) + 1)} & 46\,K & 46\,K & 5\,\textmu s & 5\,\textmu s \\
+Receiver macro \code{.inc!()} & 208\,K & 91\,K & 29\,\textmu s & 21\,\textmu s \\
+\code{consteval} \code{println!} & 52.7\,M & 52.6\,M & 10.8\,ms & 10.6\,ms \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent A translation unit of 10{,}000 \code{sq!} or \code{sqe!} calls or
+8{,}000 \code{inc!} calls executes about 25\% fewer instructions.
+\code{println!} is unchanged: its cost is the evaluation of the loops in its
+body, which these changes do not touch. The benchmark of
+Section~\ref{sec:bench} and the tables below were measured before these
+changes (revisions as given there) and have not been rerun.
+
+\subsection{Earlier measurements}
 
 The older measurements below were taken with an unoptimized compiler with
 internal checking enabled; they vary by up to a factor of 1.5 between runs,
@@ -1295,6 +1444,24 @@ three functions, the injected \code{switch} compiled in about the same time as
 type-dependent operator expression, so that an importer can still select an
 operator macro, makes the compiled interface of \code{cppsyn} (which includes
 parts of the standard library) grow from 4.9\,MB to 6.2\,MB.
+
+\subsection{Summary}
+
+For most workloads the macro mechanism itself costs 1.1 to 1.5 times the
+hand-written code: simple macro calls 1.2 to 1.3 times in instructions after
+the changes of Section~\ref{sec:macrocost}, the native \code{println!} 1.1 to
+1.2 times. Receiver chains, which re-expand the receiver at every stage, are
+the exception: 2 times in instructions after the changes, 5 times in the
+benchmark before them. The large factors come from the speed of constant
+evaluation: \code{println!} spends 91\% of its time there, and the
+\code{cppsyn} version 96\%. We see two remedies. Computation-heavy macros can
+move to native libraries (Section~\ref{sec:native-scope}), and the support
+library's dual mode makes the same code usable both ways, as the
+\code{cppsyn} measurement shows. Or the constant evaluator can become faster;
+Clang's bytecode interpreter for constant expressions is existing work in
+that direction. GCC evaluates trees directly and relies on memoizing calls
+with equal arguments, which does not help macros whose arguments differ at
+every call.
 
 %======================================================================
 \section{Differences from P4380R1}
@@ -1389,6 +1556,54 @@ The conclusion we draw is that the boundary between the syntactic and the
 semantic layer should be as narrow as possible. The value of token injection
 and its difficulty are in the same place: it crosses that boundary.
 
+The next two subsections describe the choices we expect to be contested most;
+the others follow roughly in the order of the design sections.
+
+\subsection{Giving up two-phase lookup in part}
+\label{sec:weak-twophase}
+
+To let a dependent macro call declare names that the rest of the function
+uses, the rest of its block is parsed only at instantiation. What is given up
+there is what two-phase lookup provides: non-dependent names are no longer
+bound at the definition but looked up at the point of instantiation, where
+they may find overloads declared after the template, and errors in the region
+are reported only if the template is instantiated. What is gained is that
+macros can introduce declarations freely and that \code{typename} and
+\code{template} are not needed. The region is parsed again for every
+instantiation. This is the model two-phase lookup was introduced to replace;
+older MSVC versions followed it for whole templates, and D and Zig analyse
+templates only when they are used.
+
+We do not count this as a serious loss. Binding at the definition matters most
+when the set of visible declarations can differ between the places where a
+template is instantiated, which is a consequence of textual headers more than
+of templates; with modules it largely disappears. The first author does not
+find early error reporting a strong argument, and the performance advantage of
+parsing at the definition is unclear when most of a template depends on its
+parameters. A simpler rule would defer the whole function body as soon as it
+contains a dependent macro call, removing the difference between the code
+before and after the call; we have not implemented it.
+
+Our first implementation parsed the deferred region as non-template code,
+which made the discarded branch of \code{if constexpr} and failed
+\code{requires} expressions hard errors and made packs invisible; parsing it
+as template code and substituting at once fixes that, with a rule that lets
+the compiler decide from the known arguments whether a name is a type. Under
+the lexical lookup mode of Section~\ref{sec:lexical} no region is deferred at
+all.
+
+\subsection{Annotations are state}
+\label{sec:weak-annotate}
+
+\code{annotate} (Section~\ref{sec:decorators}) makes annotations state that a
+generator can change, and results computed from them earlier are not updated:
+a value computed before an annotation was added (a constant, a variable
+template specialization, a satisfied constraint) keeps its old answer, so
+within one translation unit the result can depend on the order of
+declarations, as with \code{define\_aggregate}. Across translation units,
+an entity annotated differently in different units makes the definitions that
+depend on its annotations differ, an ODR violation that is not diagnosed.
+
 \subsection{Expression macros}
 
 Expression macros are the part of the design the first author likes least.
@@ -1450,39 +1665,6 @@ interpolation levels are counted, so wrapping tokens in a further literal
 changes what they refer to. None of these is serious alone; together they show
 that \code{!} and \lstinline|^^{}| were not designed for this.
 
-\subsection{Giving up two-phase lookup in part}
-\label{sec:weak-twophase}
-
-To let a dependent macro call declare names that the rest of the function
-uses, the rest of its block is parsed only at instantiation. What is given up
-there is what two-phase lookup provides: non-dependent names are no longer
-bound at the definition but looked up at the point of instantiation, where
-they may find overloads declared after the template, and errors in the region
-are reported only if the template is instantiated. What is gained is that
-macros can introduce declarations freely and that \code{typename} and
-\code{template} are not needed. The region is parsed again for every
-instantiation. This is the model two-phase lookup was introduced to replace;
-older MSVC versions followed it for whole templates, and D and Zig analyse
-templates only when they are used.
-
-We do not count this as a serious loss. Binding at the definition matters most
-when the set of visible declarations can differ between the places where a
-template is instantiated, which is a consequence of textual headers more than
-of templates; with modules it largely disappears. The first author does not
-find early error reporting a strong argument, and the performance advantage of
-parsing at the definition is unclear when most of a template depends on its
-parameters. A simpler rule would defer the whole function body as soon as it
-contains a dependent macro call, removing the difference between the code
-before and after the call; we have not implemented it.
-
-Our first implementation parsed the deferred region as non-template code,
-which made the discarded branch of \code{if constexpr} and failed
-\code{requires} expressions hard errors and made packs invisible; parsing it
-as template code and substituting at once fixes that, with a rule that lets
-the compiler decide from the known arguments whether a name is a type. Under
-the lexical lookup mode of Section~\ref{sec:lexical} no region is deferred at
-all.
-
 \subsection{Template parameters by name, hard errors}
 
 Inside injected tokens a template parameter can be named directly. That makes
@@ -1492,6 +1674,7 @@ injected into. Injection errors are always hard errors, never substitution
 failures.
 
 \subsection{Decorators on templates}
+% TODO(decorators-rework)
 
 The prototype of a class template specialization is the written body parsed
 again with the parameters bound, not an instantiation of a hidden template, so
@@ -1505,11 +1688,7 @@ ordinary expressions, unparsed argument tokens as a hash of their spelling.
 The hash can collide, and renaming a template parameter that the tokens
 mention changes the symbol.
 
-\code{annotate} is state: a value computed before an annotation was added
-(a constant, a variable template specialization, a satisfied constraint) keeps
-its old answer, so within one translation unit the result can depend on the
-order of declarations, as with \code{define\_aggregate}. Across translation
-units, disagreement is an ODR violation that is not diagnosed. Restricting
+\code{annotate} is state (Section~\ref{sec:weak-annotate}). Restricting
 per-instantiation decorators to their own class removes the cross-instantiation
 injection problem but makes some generators take a detour through a partial
 specialization.
@@ -1727,6 +1906,7 @@ Pack arguments of waiting expression macros; operator macros in fold expressions
 Token sequences and macro state in modules & Verified \\
 Structured native interface (handles, C function table, \code{invoke}, \code{lookup}, diagnostics, dependencies, C++ layer); \code{error\_at} and token accessors at compile time & Verified \\
 Interpolation converts handles to \code{info} & Verified \\
+\code{invoke} with the function as a reflection (explicit template arguments, user \code{constexpr} functions) & In progress \\
 \code{annotate}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
 Support library (dual-mode \code{metalib}, \code{cppsyn}, derive-style customization points); mixin example & Verified \\
 Decorator grammar (incl. braced initializer lists); decorator macros; structured decorator results incl. templates and \code{on\_instantiation}; annotations kept across replacement; decorated function templates parsed as template code & On a branch \\
