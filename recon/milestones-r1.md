@@ -211,3 +211,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 安排：合并完成后作为第四路，单独开一个帮手实现。
 - 所有 `macro_expr` 声明都必须写 `= default`（用户指出论文示例缺少；主会话建议定为必须），缺少则报错；已写入主线设计改动这一轮。
 - 四路并行已启动（新主线 e1f442bb75c）：主线子代理（设计改动 1–6 与 `= default`）；装饰器子代理 gcc-d（成员模板装饰器、基础模板变换）；新帮手 gcc-c（未展开宏调用的稳定名字修饰）；新帮手 gcc-b（new / placement new 的构造函数 splice）。
+- `member_initializers_of` 委托构造函数的条目改回返回目标构造函数（用户）：原因是当初在类模板中目标构造函数未实例化时未知；现在查询时按需实例化（与 class_definition_of 一致），实例化出错为硬错误；对未实例化的类模板模式本身抛异常（主会话建议，用户同意）。由 X1 子代理在 gcc-int 分支 delegation-target 上实现。

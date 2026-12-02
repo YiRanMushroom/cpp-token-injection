@@ -607,7 +607,7 @@ bool  has_definition(info fn);              // visible at this point? (incl. = d
 info  function_body_of(info fn);            // the function-body; throws if none
 token_sequence  body_tokens_of(info body);  // the compound statement, with braces
 std::vector<std::pair<info, token_sequence>>
-      member_initializers_of(info body);    // (member | base | class, initializer)
+      member_initializers_of(info body);    // (member | base | target ctor, initializer)
 info  class_definition_of(info cls);
 token_sequence  member_specification_tokens_of(info def);
 token_sequence  base_clause_tokens_of(info def);    // as written, without the colon
@@ -630,8 +630,8 @@ class is complete. \code{has\_definition} says whether a definition exists;
 what kind it is.
 
 For a constructor, each entry of \code{member\_initializers\_of} pairs what is
-initialized (a member, a base, or for a delegating constructor the class
-itself) with the initializer tokens including the outer parentheses or
+initialized (a member, a base, or for a delegating constructor the target
+constructor, instantiated on demand if necessary\designed) with the initializer tokens including the outer parentheses or
 braces. For a specialization of a class template, dependent bases and pack
 expansions are resolved, one entry per actual base; \code{base\_clause\_tokens\_of}
 in contrast returns the text as written.
