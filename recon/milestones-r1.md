@@ -484,3 +484,8 @@ Claude 的实现决定：
 用户决定（2026-12-02，续十九）：类被自己的装饰器删除后，它后面的阶段和元函数全部丢弃。
 - Claude 定的细节（待用户看）：丢弃的范围是这个类上排在后面的装饰器、已排队的工作队列钩子（on_class_completing、on_derived）、on_definition、on_finalize，以及类的成员装饰器排队的 on_finalize 和 define_outside；尚未解析的成员函数体不再解析。调用 `remove` 的那个装饰器自己返回的结果里，`define_outside`（注入替换）照常执行；其余针对已删除类的操作（`add_members`、`on_finalize` 等）是错误，不静默忽略。丢弃时在 `-fdump-lang-injection` 的日志里留记录。
 - 备注：`@interface` 这类“给每个成员加说明符”的用法，整体替换并不减少要生成的 token；更合适的是就地修改说明符的操作（如 make_virtual / make_pure）加上“把某个装饰器应用到每个成员”的形式。两者都不存在，是否要做待用户决定。
+
+用户决定（2026-12-02，续二十，修正续十九）：类被替换后，剩下的装饰器和钩子应当落到新的类上，而不是丢弃。因此替换不能只靠 `remove(自己)` 加 `define_outside`（编译器不知道注入的东西就是替换物），需要一个“直接返回新定义的 token”的操作。
+- Claude 定的形式（待用户看）：装饰器结果操作 `replace(token_sequence)`（暂名；即旧 `redefine` 的收窄版：只能由实体自己的装饰器对自己使用）。旧声明整体丢弃，token 在原位置按同一作用域解析；token 必须声明一个与原实体同名同类的实体，它接收排在后面的装饰器和此前已排队的钩子（on_finalize、on_class_completing、on_derived、on_definition）；可以同时带其他声明。旧类成员的装饰器排队的工作丢弃（新文本里写了装饰器的成员会重新运行自己的装饰器）。
+- `remove(自己)` 保留为纯删除：没有新实体，后面的装饰器和钩子无处可落，丢弃并在展开日志里记录。
+- 等价模型：`@a @b @c D`，b 把 D 替换为 D'，等同于用户写了 `@c D'`，且 a 排队的钩子作用于 D'。
