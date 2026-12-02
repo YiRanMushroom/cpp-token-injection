@@ -1,0 +1,40 @@
+#pragma once
+
+#include <algorithm>
+#include <metalib/dual/meta.hpp>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+
+namespace metalib::inline core::details {
+    /// Text in static storage: define_static_string at compile time, an interned copy at run time.
+    template<typename Char>
+    METALIB_EVAL_CONSTEXPR Char const *static_text(std::basic_string_view<Char> text) {
+        if consteval {
+            return std::define_static_string(text);
+        } else {
+#if !METALIB_CONSTEVAL
+            return meta::details::intern(text).data();
+#endif
+        }
+    }
+
+    template<typename Char>
+    METALIB_EVAL bool is_ascii(std::basic_string_view<Char> text) {
+        return std::ranges::all_of(text, [](Char c) { return static_cast<unsigned>(c) < 0x80; });
+    }
+
+    METALIB_EVAL std::optional<std::string_view> u8_to_ascii(std::u8string_view text) {
+        if (!is_ascii(text)) {
+            return std::nullopt;
+        }
+        std::string ascii(text.size(), char());
+        std::ranges::transform(text, ascii.begin(), [](char8_t c) { return static_cast<char>(c); });
+        return std::string_view(static_text(std::string_view(ascii)), text.size());
+    }
+
+    METALIB_EVAL std::u8string_view static_u8(std::u8string_view text) {
+        return std::u8string_view(static_text(text), text.size());
+    }
+}
