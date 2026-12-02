@@ -247,3 +247,8 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - 逗号运算符宏与调用运算符 `()` 宏（用户同意；`->`、`->*` 暂不需要）。调用运算符：在我们的选项下允许把带 macro_expr 注解、写 `= default` 的 `operator()` 声明成非成员（C++ 本要求成员），由重载决议触发，receiver 为被调用对象、args 为实参，展开结果拼接。与参数包、折叠一起由同一子代理实现。
 - cppsyn 支持库完成（模块形式）。发现两个模块相关的编译器问题：token sequence 常量不能写入模块（sorry）；运算符标记写入 CMI 导致导入方 ICE。交给子代理在 gcc-d 分支 modules-tokens 修复。
 - 新主线 eb3eedac585（四个分支 + 词法模式），主会话核对：token-injection 1956、decorators 130、token-reflections 61、splice-ctor-dtor 75。
+
+## 2026-12-02 决定：宏收到什么；原生函数的结构化接口（写进论文）
+
+- 宏收到“展开发生位置上调用的样子”（用户同意）：在写出处展开时收到原文 token（解析缓存透明）；实例化时才展开时收到实例化后的实参（每个实参一个已解析元素），source_text_of 抛异常。词法模式下宏永远收到原文。
+- 原生函数结构化接口（用户提出仿照 meta 语义、句柄由 GCC 拥有、调用结束统一回收；设计，未实现）：句柄为每次调用一张表的整数下标；带版本号的 C 函数指针表（token 层与 std::meta 同名的反射查询、构造结果）；其上一层仿照 <meta> 的 C++ 头文件；cppsyn 可有三种来源。先进程内，以后可换成独立进程而不改句柄设计。参照 Rust 过程宏的 bridge。

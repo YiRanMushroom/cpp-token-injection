@@ -476,6 +476,27 @@ parsed, in the context of the call. Text produced during compilation
 (\code{tokenize}, the result of a native call) is lexed but never
 preprocessed again.
 
+\subsection{What a macro receives}
+\label{sec:receives}
+
+A macro receives the call \emph{as it is at the place where the expansion
+happens}. Where a call expands where it is written (ordinary code, and every
+call under the lexical mode of Section~\ref{sec:lexical}), that place holds
+source, and the macro receives the tokens as written; a receiver or argument
+that the parser has already parsed travels with its parse (the parse cache),
+but looks like its tokens when inspected. Where a call expands only at
+instantiation (type-directed macros, deferred regions), the written tokens may
+no longer mean anything there: a function parameter pack has become separate
+parameters, and names may denote other entities. Such a call receives the
+instantiated arguments instead, one pre-parsed element per argument, and
+\code{source\_text\_of} on them throws. The rule follows the rest of the
+model: tokens mean what they mean where they are parsed, and after
+instantiation everything is a definite entity. It also keeps the core tier
+simple, since lexical macros always receive written tokens. Rust has both
+kinds as well: procedural macros receive written tokens, while a fragment
+captured by \code{macro\_rules!} as \code{\$e:expr} is passed on as an opaque
+group that later macros cannot take apart.
+
 \subsection{The receiver form}
 \label{sec:receiver}
 
@@ -812,6 +833,44 @@ anything the compiler process can do; and their results depend on things the
 compiler cannot track, so incremental builds rely on the build system. We
 think this is a separate proposal from token injection. It needs token
 sequences only as its result type.
+
+\subsection{A structured interface\designed}
+
+The text boundary has one serious gap: bound elements cannot cross it, so a
+native function cannot receive an argument that contains an interpolated
+entity, and cannot return a token that names one. We think this matters, and
+it needs a proper design. The direction we favour mirrors the semantics of
+\code{std::meta} on the native side, with the compiler owning everything:
+
+\begin{itemize}
+\item \textbf{Handles, owned by the compiler.} The native function sees
+  tokens, sequences and reflections as handles: small integers indexing a
+  table that the compiler builds for the duration of the call. They are not
+  pointers into the compiler, so libraries do not depend on its internals,
+  the compiler can reject an invalid handle instead of crashing, and the
+  objects stay alive while the call runs. When the call returns, the compiler
+  takes the result and discards the whole table.
+\item \textbf{A versioned table of C functions.} The compiler passes a table
+  of function pointers through which the native code asks questions at the
+  token level (count, kind, spelling, the entity behind a bound element) and
+  at the reflection level, with the names and semantics of \code{std::meta}
+  (\code{identifier\_of}, \code{type\_of}, \code{members\_of}, \ldots), and
+  builds its result (append text to be lexed, append an entity token). A plain
+  C table keeps the interface independent of any C++ ABI; a version number
+  lets it grow.
+\item \textbf{A C++ layer that looks like \code{<meta>}.} On top of the C
+  table, a header with the same names and semantics as \code{std::meta}, so
+  that generation logic reads almost the same in a \code{consteval} function
+  and in a native one. A library such as \code{cppsyn} could then work over
+  three sources: token sequences at compile time, plain text, and these
+  handles.
+\end{itemize}
+
+\noindent This is how Rust's procedural macros talk to the compiler: through
+a bridge in which identifiers and spans are handles into tables kept by the
+compiler. Running native functions in a separate process would isolate the
+compiler from crashes and allow sandboxing at the cost of a round trip per
+query; the handle design does not change if the transport does.
 
 %======================================================================
 \section{Implementation}
@@ -1311,6 +1370,7 @@ Decorators: classes, functions, variables, aliases, class/function/variable temp
 Delegating constructors give the target constructor & On a branch \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
 Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
+Structured native interface (handles, C function table) & Designed \\
 Decorators on member templates; decorators that transform a template & On a branch \\
 Stable mangling of macro calls in signatures & On a branch \\
 \code{new}, placement new and array new with constructor splices & On a branch \\
