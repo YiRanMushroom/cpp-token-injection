@@ -85,8 +85,9 @@ Run it:
   `@ti::formattable`, which annotate their class (`std::meta::annotate`) and inject those friends built from the
   non-static data members (`P{x: 1, name: a}`). The bridges work today with a hand-written
   `[[=ti::hash_tag{}]]` and friend (test `derive_bridge`); the decorators need `std::meta::annotate` and
-  injection of a hidden friend into the decorated class (`queue_injection(cls, tokens)`), coming on branch
-  annotate (test `derive_decorators`, `-DTOKEN_INJECTION_ANNOTATE=ON`). Without them a decorator fails with
+  injection of a hidden friend into the decorated class (`queue_injection(cls, tokens)` from its own void
+  decorator), both on branch annotate (gcc-c 03ea221dccd: test `derive_decorators`, `-DTOKEN_INJECTION_ANNOTATE=ON`,
+  passes there for a class and a per-instantiation `Box<T>`). Without them a decorator fails with
   "ti::hashable: needs std::meta::annotate".
 - **Compile time only**: `reflect<^^x>`, registries, `cache`, `extract`, `reflect_constant`/`object`/`function`,
   `define_aggregate`, the evaluation scope, `get_source_location` (see metalib's README for the full list and why).
@@ -102,5 +103,5 @@ cmake --build build && ctest --test-dir build
 
 [`tests/shared.hpp`](tests/shared.hpp) holds a generator and a cppsyn macro written once; `compile_time`,
 `runtime_test` (mock and lexer, no compiler), `up_to_date`, and with the structured interface `native_app`
-(both through `native_call` into `native_lib`), `native_error` and `compile_error` (a parse error points at the
+(both through `native_call` into `native_lib`), `token_entities`, `native_error` and `compile_error` (a parse error points at the
 offending token: `native_app.cpp:24:86: error: constant!: expected identifier, found `1``).

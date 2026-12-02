@@ -32,12 +32,6 @@ static_assert(std::meta::display_string_of(shared::constant(^^{ x, f(1, 2) }).to
               == "constexpr auto x = f(1, 2);");
 static_assert(cppsyn::lit_str::from_spelling(R"("a\n" "b")").value() == "a\nb");
 
-// the entity behind an entity token (std::meta::entity_of), and the adapter from a token
-static_assert(metalib::token_source(^^{ \(^^Shape) })[0].entity == ^^Shape);
-static_assert(metalib::from<metalib::class_type>(metalib::token_source(^^{ \(^^Shape) })[0]) == shape);
-static_assert(metalib::try_from<metalib::class_type>(metalib::token_source(^^{ x })[0]).error().message()
-              == "token 'x' is not an entity token");
-static_assert(metalib::token_source(^^{ \(42) })[0].value_text == "42");
 
 int main() {
     Shape s{{8}, 2.5f};

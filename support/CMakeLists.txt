@@ -11,6 +11,7 @@
 #   native_app     the same through std::meta::native_call into native_lib
 #   native_error   a parse error in the native macro points at the token
 #   compile_error  a parse error in the compile-time macro points at the token
+#   token_entities the entity and value behind bound tokens at compile time (std::meta::entity_of)
 
 cmake_minimum_required(VERSION 3.25)
 project(token_injection_support CXX)
@@ -76,6 +77,11 @@ if(TOKEN_INJECTION_STRUCTURED)
             ${tests}/native_app.cpp)
     set_tests_properties(native_error PROPERTIES PASS_REGULAR_EXPRESSION
             "native_app.cpp:24:[0-9]+: error: constant!: expected identifier, found `1`")
+    add_executable(token_entities tests/token_entities.cpp)
+    target_include_directories(token_entities PRIVATE ${header_dir})
+    target_compile_options(token_entities PRIVATE -freflection -ftoken-injection)
+    add_test(NAME token_entities COMMAND token_entities)
+
     add_test(NAME compile_error COMMAND ${compile_check} ${tests}/compile_error.cpp)
     set_tests_properties(compile_error PROPERTIES PASS_REGULAR_EXPRESSION
             "compile_error.cpp:4:[0-9]+: error: constant!: expected identifier, found `1`")
