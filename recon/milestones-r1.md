@@ -307,3 +307,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - mixin 示例（用户审阅后）：shadow 按原名匹配，不改写 token（字段与目标成员同名，函数体原样复制，派生类里自然解析到基类成员）；`mixin::named!{...}` 用宏，名字个数不限；inject 处理函数（用户修正）在 mixin 里写成以 `std::meta::info target` 为模板参数的成员函数模板（`@mixin::inject{...} template <std::meta::info target> void log_call() const`），应用时是模板就以目标函数的反射为模板实参调用，是普通函数就直接调用；新增成员用 `@mixin::unique` 标记，与目标重名报错，没有角色标记的成员报错。
 - （用户）注解属于实体，函数模板本身没有注解。所以模板形式的 inject 处理函数由写在 template 前的装饰器在定义处运行一次，把“模板反射 + 谓词 + 位置”作为注解记在所在的 mixin 类上；生成器从类的注解里找模板处理函数。
 - （用户同意）`decorator_result` 也用于作用在模板上的装饰器（template 前）：redefine 替换整个模板声明；add_members 加到类模板 pattern；define_outside 在最终模板定义之后往外写一次；then 在模板重新定义、定型之后运行（只能再返回 keep / define_outside / then / on_instantiation）。新增 `on_instantiation(metafn)`：给模板挂逐实例化装饰器，效果等同于在 template 后写 `@metafn`，不重新解析模板。作用于特化时（template 后）：define_outside 不允许（除非 eager 选项），其余照旧。
+- （用户）`define_outside(ts, ns)` 可以指定命名空间，默认（空反射）是当前的，即包含该声明的命名空间（类成员则是最外层类所在的命名空间）。
