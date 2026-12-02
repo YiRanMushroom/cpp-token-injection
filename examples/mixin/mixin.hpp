@@ -6,7 +6,7 @@
 // members from the target's members and the mixin's markers.
 //
 // Needs the experimental GCC with
-//   -std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections
+//   -std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections -fproc-macro
 #pragma once
 
 #include <meta>
@@ -24,8 +24,8 @@ using std::meta::token_sequence;
 // ---------------------------------------------------------------------------
 
 // A string that can be a member of an annotation value (structural type).
-// The mixin cannot name the target's internals (they are not in scope, and
-// many are private), so it spells them as strings.
+// The mixin cannot name the target's internals in a marker (they are not in
+// scope there, and many are private), so it spells them as strings.
 struct name {
   char chars[160]{};
   std::size_t size = 0;
@@ -39,10 +39,10 @@ struct name {
   consteval std::string_view view() const { return {chars, size}; }
 };
 
-// Every marker is a struct. Written as an annotation, [[=mixin::shadow{...}]],
-// it is the annotation value. Written as a decorator, @(mixin::shadow{...}),
-// its call operator adds the same annotation; on a member of a class
-// template the decorator runs for each instantiation, on its member.
+// Every marker is a struct. Written as an annotation, [[=mixin::unique]],
+// it is the annotation value. Written as a decorator, @mixin::unique, its
+// call operator adds the same annotation; on a member of a class template
+// the decorator runs for each instantiation, on its member.
 #define MIXIN_MARKER_                                                   \
   consteval void operator()(info member) const {                       \
     std::meta::annotate(member, std::meta::reflect_constant(*this));   \
@@ -52,20 +52,33 @@ struct name {
 struct mixin_class_t { MIXIN_MARKER_ };
 inline constexpr mixin_class_t mixin_class{};
 
-// @Shadow: the data member stands for a member of the target. Uses of its
-// name in the mixin's function bodies become uses of the target's member.
-// `target` is a member path such as "_M_impl._M_finish"; empty means a
-// target member with the same name.
-struct shadow { name target{}; MIXIN_MARKER_ };
+// Every other member of a mixin has exactly one of the following roles.
+
+// @Unique: a member the mixin adds to the target (a field or a function).
+// It is an error if the target already has a member of that name.
+struct unique_t { MIXIN_MARKER_ };
+inline constexpr unique_t unique{};
+
+// @Shadow: the member stands for the target's member of the same name, so
+// the mixin's bodies can use that name. It is not copied: the copied bodies
+// are in a class derived from the target, where the name finds the target's
+// member. Its type only has to keep the bodies dependent (mixin::unknown<T>).
+struct shadow_t { MIXIN_MARKER_ };
+inline constexpr shadow_t shadow{};
+
+// The type of a shadow field whose real type the mixin cannot name.
+template <class... T> struct unknown_t {};
+template <class... T> using unknown = unknown_t<T...>;
 
 // @Accessor / @Invoker: the declared (not defined) member function becomes
 // a function that returns the target member at `target` (a data member,
 // by reference), or calls it (a member function), whatever its access.
 struct accessor { name target; MIXIN_MARKER_ };
 
-// @Inject: the mixin function is called at the start (front) or at the end
-// (tail) of every public member function of the target that satisfies
-// `predicate`. A handler with one parameter gets the function's name.
+// @Inject: the mixin function (the handler) is called at the start (front)
+// or at the end (tail) of every public member function of the target that
+// satisfies `predicate`. A handler parameter marked mixin::target is the
+// target function, as a constant reflection.
 enum class at { front, tail };
 template <class Pred>
 struct inject {
@@ -73,6 +86,8 @@ struct inject {
   mixin::at at = mixin::at::front;
   MIXIN_MARKER_
 };
+struct target_t { MIXIN_MARKER_ };
+inline constexpr target_t target{};
 
 // @Redirect: in the bodies of the target functions named `method`, calls of
 // `call` become calls of the mixin function.
@@ -80,11 +95,11 @@ struct redirect { name method; name call; MIXIN_MARKER_ };
 
 // Token replacement in the bodies of the target functions named `function`:
 // every occurrence of the tokens of `match` becomes the tokens of `with`.
-// The marker can be written on any member (it is not copied).
+// The member it is written on only holds it (it is not copied).
 struct replace_token { name function; name match; name with; MIXIN_MARKER_ };
 
 // @Overwrite: the mixin function replaces the target function of the same
-// name and signature.
+// name and type.
 struct overwrite_t { MIXIN_MARKER_ };
 inline constexpr overwrite_t overwrite{};
 
@@ -104,15 +119,16 @@ consteval std::string name_of(info f) {
 
 inline constexpr auto all_public = [](info) consteval { return true; };
 
-struct named {
-  name names[12]{};
-  consteval bool operator()(info f) const {
-    for (const name& n : names)
-      if (n.size != 0 && n.view() == name_of(f))
-        return true;
-    return false;
-  }
-};
+// mixin::named!{"push_back", "clear", ...}: a raw-token macro; expands to
+//   [](std::meta::info f) consteval {
+//     return false || ::mixin::name_of(f) == "push_back" || ::mixin::name_of(f) == "clear" ...;
+//   }
+consteval token_sequence named(token_sequence, token_sequence names) {
+  token_sequence test = ^^{ false };
+  for (token_sequence n : std::meta::split_commas(names))
+    test = ^^{ \(test) || ::mixin::name_of(f) == \(n) };
+  return ^^{ [](::std::meta::info f) consteval { return \(test); } };
+}
 
 // ---------------------------------------------------------------------------
 // The generator
@@ -144,6 +160,8 @@ consteval std::vector<T> markers(info r) {
       out.push_back(extract<T>(a));
   return out;
 }
+template <class T>
+consteval bool has_marker(info r) { return !markers<T>(r).empty(); }
 
 // The @Inject markers on r (each is a specialization of mixin::inject).
 consteval std::vector<info> inject_markers(info r) {
@@ -162,9 +180,17 @@ consteval std::vector<info> inject_markers(info r) {
 template <auto Marker, info F> constexpr bool inject_matches = Marker.predicate(F);
 template <auto Marker> constexpr bool inject_at_tail = Marker.at == at::tail;
 
-consteval bool is_marker_only(info m) {
-  return !markers<accessor>(m).empty() || !markers<shadow>(m).empty() ||
-         !markers<replace_token>(m).empty();
+// The roles of a mixin member (exactly one is allowed).
+consteval std::vector<std::string_view> roles_of(info m) {
+  std::vector<std::string_view> r;
+  if (has_marker<unique_t>(m)) r.push_back("unique");
+  if (has_marker<shadow_t>(m)) r.push_back("shadow");
+  if (has_marker<accessor>(m)) r.push_back("accessor");
+  if (!inject_markers(m).empty()) r.push_back("inject");
+  if (has_marker<redirect>(m)) r.push_back("redirect");
+  if (has_marker<overwrite_t>(m)) r.push_back("overwrite");
+  if (has_marker<replace_token>(m)) r.push_back("replace_token");
+  return r;
 }
 
 // A member of cls or of one of its bases, by name, whatever its access.
@@ -206,27 +232,15 @@ consteval token_sequence member_path(info target, std::string_view path, info& l
   return expr;
 }
 
-consteval bool is_member_access(token t) {
-  if (token_kind_of(t) != token_kind::punctuator)
-    return false;
-  punctuator p = punctuator_of(t);
-  return p == punctuator::period || p == punctuator::arrow || p == punctuator::colon_colon;
-}
-
-// Replaces the identifier `id` by `with`. With `only_unqualified`, not after
-// `.`, `->` or `::` (a shadow field names a member of *this only).
+// Replaces the identifier `id` by `with` (used by @Redirect).
 consteval token_sequence replace_identifier(token_sequence in, std::string_view id,
-                                            token_sequence with, bool only_unqualified) {
+                                            token_sequence with) {
   token_sequence out;
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    token t = in[i];
-    bool hit = token_kind_of(t) == token_kind::identifier && identifier_of(t) == id &&
-               !(only_unqualified && i > 0 && is_member_access(in[i - 1]));
-    if (hit)
+  for (token t : in)
+    if (token_kind_of(t) == token_kind::identifier && identifier_of(t) == id)
       out += with;
     else
       out += t;
-  }
   return out;
 }
 
@@ -273,7 +287,7 @@ consteval token_sequence access_of(info m) {
 
 // What happens to one function of the target.
 struct plan {
-  info fn;                   // the target's member function (or template)
+  info fn;                    // the target's member function (or template)
   token_sequence front = {};  // handler calls at the start
   token_sequence tail = {};   // handler calls at the end
   token_sequence body = {};   // a patched copy of the target's body, or empty
@@ -295,12 +309,22 @@ consteval token_sequence body_of(info f) {
   }
 }
 
+// The public member functions of the target that @Inject may wrap.
+consteval bool injectable(info f) {
+  return (is_function(f) || is_function_template(f)) && !is_static_member(f) &&
+         !is_special_member_function(f) && !is_constructor(f) && !is_constructor_template(f) &&
+         !is_destructor(f) && !is_conversion_function(f) &&
+         !is_conversion_function_template(f) && name_of(f) != "operator=";
+}
+
 // Generates the members of the class being instantiated (derived from
-// `target`) from the mixins. Called from that class's consteval block.
-consteval void weave(info target, std::vector<info> mixins) {
+// `target`) from the mixins. Called from that class's consteval block;
+// `here` is the access context of that class.
+consteval void weave(info target, std::vector<info> mixins, access_context here) {
   std::vector<plan> plans;
   std::vector<std::string> hidden_names;   // names the generated members hide
   token_sequence members;                  // fields, copied functions, accessors
+  std::size_t handler_copies = 0;
 
   auto hide = [&](info f) {
     std::string n = name_of(f);
@@ -322,69 +346,80 @@ consteval void weave(info target, std::vector<info> mixins) {
   };
 
   for (info mx : mixins) {
-    if (markers<mixin_class_t>(mx).empty())
+    if (!has_marker<mixin_class_t>(mx))
       fail("mixin::with: '" + std::string(display_string_of(mx)) +
            "' is not marked with mixin::mixin_class");
 
-    // @Shadow: name -> the tokens of the target member.
-    struct shadowed { std::string name; token_sequence expr; };
-    std::vector<shadowed> shadows;
-    for (info m : nonstatic_data_members_of(mx, any()))
-      for (shadow s : markers<shadow>(m)) {
-        info last;
-        std::string_view path = s.target.size ? s.target.view() : identifier_of(m);
-        shadows.push_back({std::string(identifier_of(m)),
-                           ^^{ (\(member_path(target, path, last))) }});
-      }
-    auto rewrite = [&](token_sequence body) {
-      for (const shadowed& s : shadows)
-        body = replace_identifier(body, s.name, s.expr, true);
-      return body;
-    };
-
     for (info m : members_of(mx, any())) {
-      if (is_special_member_function(m) || is_constructor(m) || is_destructor(m))
+      if (is_type(m) || is_special_member_function(m) || is_constructor(m) || is_destructor(m))
         continue;
+      std::string n(identifier_of(m));
 
-      // Data members without @Shadow are new fields of the generated class.
-      if (is_nonstatic_data_member(m)) {
-        if (is_marker_only(m))
-          continue;
-        token_sequence init = has_default_member_initializer(m)
-                                  ? ^^{ = \(default_initializer_of(m)) }
-                                  : ^^{};
-        members += ^^{ \(access_of(m)) \(type_of(m)) \id(identifier_of(m)) \(init); };
+      std::vector<std::string_view> roles = roles_of(m);
+      if (roles.empty())
+        fail("mixin: '" + n + "' has no role; mark it @mixin::unique if it is new");
+      if (roles.size() > 1)
+        fail("mixin: '" + n + "' has more than one role (" + std::string(roles[0]) + ", " +
+             std::string(roles[1]) + ")");
+      std::string_view role = roles[0];
+
+      if (role == "shadow") {
+        info t = find_member(target, n);
+        if (t == info{})
+          fail("mixin::shadow: the target has no member '" + n + "'");
+        if (!is_accessible(t, here))
+          fail("mixin::shadow: '" + n + "' is not accessible in a class derived from the "
+               "target; use mixin::accessor");
         continue;
       }
 
-      // replace_token, on any member.
-      // Overloads whose body does not contain `match` are left alone.
-      for (replace_token r : markers<replace_token>(m)) {
-        bool found_any = false;
-        for (info f : target_functions(r.function.view())) {
-          bool found = false;
-          plan& p = plan_for(plans, f);
-          token_sequence patched =
-              replace_tokens(p.body.empty() ? body_of(f) : p.body,
-                             tokenize(r.match.view()), tokenize(r.with.view()), found);
-          if (found) {
-            p.body = patched;
-            hide(f);
-          }
-          found_any = found_any || found;
+      if (role == "unique") {
+        if (find_member(target, n) != info{})
+          fail("mixin::unique: '" + n + "' already exists in the target");
+        if (is_nonstatic_data_member(m)) {
+          token_sequence init = has_default_member_initializer(m)
+                                    ? ^^{ = \(default_initializer_of(m)) }
+                                    : ^^{};
+          members += ^^{ \(access_of(m)) \(type_of(m)) \id(n) \(init); };
+        } else if (is_function(m)) {
+          members += access_of(m);
+          members += define_like(m, ^^{}, body_of(m), true);
+        } else {
+          fail("mixin::unique: '" + n + "' must be a non-static data member or a function");
         }
-        if (!found_any)
-          fail("mixin::replace_token: '" + std::string(r.match.view()) +
-               "' does not occur in '" + std::string(r.function.view()) + "'");
+        continue;
+      }
+
+      // Overloads whose body does not contain `match` are left alone.
+      if (role == "replace_token") {
+        for (replace_token r : markers<replace_token>(m)) {
+          bool found_any = false;
+          for (info f : target_functions(r.function.view())) {
+            bool found = false;
+            plan& p = plan_for(plans, f);
+            token_sequence patched =
+                replace_tokens(p.body.empty() ? body_of(f) : p.body,
+                               tokenize(r.match.view()), tokenize(r.with.view()), found);
+            if (found) {
+              p.body = patched;
+              hide(f);
+            }
+            found_any = found_any || found;
+          }
+          if (!found_any)
+            fail("mixin::replace_token: '" + std::string(r.match.view()) +
+                 "' does not occur in '" + std::string(r.function.view()) + "'");
+        }
+        continue;
       }
 
       if (!is_function(m))
-        continue;
+        fail("mixin::" + std::string(role) + ": '" + n + "' must be a member function");
 
       // @Accessor: declared only; its definition is generated.
-      if (std::vector<accessor> acc = markers<accessor>(m); !acc.empty()) {
+      if (role == "accessor") {
         info last;
-        token_sequence path = member_path(target, acc[0].target.view(), last);
+        token_sequence path = member_path(target, markers<accessor>(m)[0].target.view(), last);
         token_sequence call = is_function(last)
             ? ^^{ return \(path)(\(argument_list_for(declaration_of(m)))); }
             : ^^{ return \(path); };
@@ -392,51 +427,71 @@ consteval void weave(info target, std::vector<info> mixins) {
         continue;
       }
 
-      // Every other mixin function is copied, with @Shadow names rewritten.
-      token_sequence own = rewrite(body_of(m));
-      bool overwrites = !markers<overwrite_t>(m).empty();
-      if (overwrites) {
+      // @Overwrite: the mixin function, public, in place of the target's.
+      if (role == "overwrite") {
         bool same = false;
-        for (info f : target_functions(identifier_of(m)))
+        for (info f : target_functions(n))
           same = same || type_of(f) == type_of(m);
         if (!same)
-          fail("mixin::overwrite: the target has no '" + std::string(identifier_of(m)) +
-               "' of type " + std::string(display_string_of(type_of(m))));
+          fail("mixin::overwrite: the target has no '" + n + "' of type " +
+               std::string(display_string_of(type_of(m))));
         hide(m);
+        members += ^^{ public: };
+        members += define_like(m, ^^{}, body_of(m), true);
+        continue;
       }
-      members += ^^{ \(overwrites ? ^^{ public: } : access_of(m)) };
-      members += define_like(m, ^^{}, own, true);
 
-      // @Inject: register the handler with every matching target function.
+      // @Redirect: the handler is copied; copies of the target's bodies call it.
+      if (role == "redirect") {
+        members += access_of(m);
+        members += define_like(m, ^^{}, body_of(m), true);
+        for (redirect r : markers<redirect>(m))
+          for (info f : target_functions(r.method.view())) {
+            plan& p = plan_for(plans, f);
+            token_sequence from = p.body.empty() ? body_of(f) : p.body;
+            p.body = replace_identifier(from, r.call.view(), ^^{ \id(n) });
+            hide(f);
+          }
+        continue;
+      }
+
+      // @Inject. A handler without parameters is copied once and called from
+      // every wrapper. A handler with a mixin::target parameter (a reflection,
+      // which cannot exist at run time) is copied once per target function,
+      // without the parameter and with `constexpr info fn = ^^f;` first.
+      info target_param{};
+      for (info p : parameters_of(m)) {
+        if (!has_marker<target_t>(p) || target_param != info{})
+          fail("mixin::inject: the only parameter a handler may have is one marked "
+               "mixin::target ('" + n + "')");
+        target_param = p;
+      }
+      if (target_param == info{}) {
+        members += access_of(m);
+        members += define_like(m, ^^{}, body_of(m), false);
+      }
       for (info a : inject_markers(m)) {
         bool tail = extract<bool>(substitute(^^inject_at_tail, {constant_of(a)}));
         for (info f : members_of(target, access_context::unprivileged())) {
-          if (!(is_function(f) || is_function_template(f)) || is_static_member(f) ||
-              is_special_member_function(f) || is_constructor(f) || is_constructor_template(f) ||
-              is_destructor(f) || is_conversion_function(f) ||
-              is_conversion_function_template(f) || name_of(f) == "operator=")
+          if (!injectable(f) ||
+              !extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
             continue;
-          if (!extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
-            continue;
-          token_sequence args = parameters_of(m).empty() ? ^^{} : ^^{ \(str_lit(name_of(f))) };
-          token_sequence call = ^^{ this->\id(identifier_of(m))(\(args)); };
+          token_sequence callee = ^^{ \id(n) };
+          if (target_param != info{}) {
+            callee = ^^{ \id("__mixin_", n, "_", handler_copies++) };
+            members += ^^{
+              private:
+              \(return_type_of(m)) \(callee)() \(is_const(m) ? ^^{ const } : ^^{}) {
+                [[maybe_unused]] constexpr ::std::meta::info \id(identifier_of(target_param)) = ^^\(f);
+                \(body_of(m))
+              }
+            };
+          }
           plan& p = plan_for(plans, f);
-          if (tail)
-            p.tail += call;
-          else
-            p.front += call;
+          (tail ? p.tail : p.front) += ^^{ this->\(callee)(); };
           hide(f);
         }
       }
-
-      // @Redirect: replace the callee in copies of the target's bodies.
-      for (redirect r : markers<redirect>(m))
-        for (info f : target_functions(r.method.view())) {
-          plan& p = plan_for(plans, f);
-          token_sequence from = p.body.empty() ? body_of(f) : p.body;
-          p.body = replace_identifier(from, r.call.view(), ^^{ \id(identifier_of(m)) }, false);
-          hide(f);
-        }
     }
   }
 
@@ -519,7 +574,10 @@ struct with_t {
         using __mixin_target = \(target);
       public:
         using __mixin_target::__mixin_target;
-        consteval { ::mixin::detail::weave(^^__mixin_target, { \(mixin_list) }); }
+        consteval {
+          ::mixin::detail::weave(^^__mixin_target, { \(mixin_list) },
+                                 ::std::meta::access_context::current());
+        }
       };
     };
   }

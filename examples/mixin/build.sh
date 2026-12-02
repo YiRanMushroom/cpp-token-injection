@@ -17,6 +17,6 @@ LIB=$B/x86_64-pc-linux-gnu/libstdc++-v3/src/.libs
 EXP=$B/x86_64-pc-linux-gnu/libstdc++-v3/src/experimental/.libs
 
 "$B"/gcc/xg++ -B"$B"/gcc $INC -L"$LIB" -L"$EXP" -Wl,-rpath,"$LIB" \
-  -std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections \
+  -std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections -fproc-macro \
   -Wall -Wextra "$@" "$HERE"/main.cpp -o "$OUT"
 "$OUT"

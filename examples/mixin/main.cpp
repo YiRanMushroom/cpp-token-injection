@@ -1,5 +1,5 @@
 // A Mixin-style patch of std::vector<T>: log_vec<T> is std::vector<T> with
-// the changes described by vector_mixin<T>.
+// the changes described by vector_mixin<T> and counter_mixin.
 #include "mixin.hpp"
 
 #include <cstddef>
@@ -7,16 +7,15 @@
 #include <print>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <vector>
 
 template <class T>
 @mixin::mixin_class
 class vector_mixin {
-  // The markers are written as decorators, @marker; on a member of a class
-  // template a decorator runs for each instantiation, on the instantiated
-  // member. Annotations, [[=marker]], work too: the decorator only adds the
-  // same annotation (see broken_mixin below).
+  // Every member has one role marker. The markers are written as
+  // decorators, @marker; on a member of a class template a decorator runs
+  // for each instantiation, on the instantiated member. Annotations,
+  // [[=marker]], work too: the decorator only adds the same annotation.
 
 public:
   // @Accessor: a getter for a member std::vector does not expose.
@@ -28,33 +27,37 @@ public:
   static bool uses_relocate();
 
 private:
-  // @Shadow: `first` and `last` in the bodies below mean these members of
-  // the target.
-  @mixin::shadow{ .target = "_M_impl._M_start" }  T* first;
-  @mixin::shadow{ .target = "_M_impl._M_finish" } T* last;
+  // @Shadow: the target's member of the same name. The bodies below use
+  // `_M_impl` as it is; copied into log_vec<T>, which derives from
+  // std::vector<T>, the name finds the base's member. The type only keeps
+  // the bodies dependent here (std::vector<T>::_M_impl cannot be named from
+  // outside a derived class).
+  @mixin::shadow mixin::unknown<T> _M_impl;
 
-  // @Inject(at = RETURN) into the named functions.
-  @mixin::inject{ .predicate = mixin::named{"push_back", "emplace_back", "pop_back", "clear"},
-                 .at = mixin::at::tail }
-  void log_call(std::string_view fn) const {
-    std::println("  [log] {} -> size {}", fn, last - first);
+  // @Inject(at = RETURN) into the named functions. `fn` is the target
+  // function, a constant reflection, in each copy of the handler.
+  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
+                  .at = mixin::at::tail }
+  void log_call([[=mixin::target]] std::meta::info fn) const {
+    std::println("  [log] {} -> size {}", identifier_of(fn), _M_impl._M_finish - _M_impl._M_start);
   }
 
   // @Inject(at = HEAD) with a predicate written as a lambda.
   @mixin::inject{ .predicate = [](std::meta::info f) consteval {
-                   return mixin::name_of(f) == "operator[]" && !is_const(f);
-                 },
-                 .at = mixin::at::front }
+                    return mixin::name_of(f) == "operator[]" && !is_const(f);
+                  },
+                  .at = mixin::at::front }
   void count_subscript() { ++subscripts; }
 
-  // A data member without @Shadow is a new field.
-  std::size_t subscripts = 0;
+  // @Unique: a new field.
+  @mixin::unique std::size_t subscripts = 0;
 
   // @Redirect: vector::at calls _M_range_check(__n); call this instead.
   @mixin::redirect{ .method = "at", .call = "_M_range_check" }
   void check_index(std::size_t n) const {
-    if (n >= std::size_t(last - first))
-      throw std::out_of_range(std::format("log_vec::at({}) but size is {}", n, last - first));
+    std::size_t size = _M_impl._M_finish - _M_impl._M_start;
+    if (n >= size)
+      throw std::out_of_range(std::format("log_vec::at({}) but size is {}", n, size));
   }
 
   // Token replacement in vector::resize: shrinking does nothing.
@@ -68,26 +71,27 @@ private:
   @mixin::overwrite
   void shrink_to_fit() {
     // T: the body is copied as tokens, so T means the alias's parameter T.
+    std::size_t capacity = storage_end() - _M_impl._M_start;
     std::println("  [shrink_to_fit] ignored, capacity stays {} ({} bytes)",
-                 storage_end() - first, (storage_end() - first) * sizeof(T));
+                 capacity, capacity * sizeof(T));
   }
 
 public:
-  // A new public member function.
-  std::size_t subscript_count() const { return subscripts; }
+  // @Unique: a new public member function.
+  @mixin::unique std::size_t subscript_count() const { return subscripts; }
 };
 
-// The same markers as decorators, on a plain class.
+// A plain class as a second mixin.
 @mixin::mixin_class
 class counter_mixin {
-  std::size_t modifications = 0;
+  @mixin::unique std::size_t modifications = 0;
 
-  @mixin::inject{ .predicate = mixin::named{"push_back", "emplace_back", "pop_back",
-                                            "clear", "insert", "resize"} }
+  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
+                                             "clear", "insert", "resize"} }
   void count() { ++modifications; }
 
 public:
-  std::size_t modification_count() const { return modifications; }
+  @mixin::unique std::size_t modification_count() const { return modifications; }
 };
 
 // Transform the alias template once: log_vec becomes a class template
@@ -105,10 +109,10 @@ using log_vec = std::vector<T>;
 template <class T>
 @mixin::mixin_class
 class broken_mixin {
-  [[=mixin::replace_token{ .function = "push_back",
-                           .match = "_M_realloc_append", .with = "this->_M_realloc_append" }]]
+  @mixin::replace_token{ .function = "push_back",
+                         .match = "_M_realloc_append", .with = "this->_M_realloc_append" }
   static constexpr bool patch_push_back = true;
-  [[=mixin::replace_token{ .function = "reserve", .match = "__n", .with = "(__n * 2)" }]]
+  @mixin::replace_token{ .function = "reserve", .match = "__n", .with = "(__n * 2)" }
   static constexpr bool patch_reserve = true;
 };
 
@@ -127,7 +131,7 @@ int main() {
   v.emplace_back(4);
   v.pop_back();
 
-  std::println("inject (front) + new field:");
+  std::println("inject (front) + unique field:");
   v[0] = 10;
   v[1] += 1;
   std::println("  subscripts: {}", v.subscript_count());
@@ -138,7 +142,7 @@ int main() {
 
   std::println("redirect:");
   try {
-    v.at(7);
+    (void)v.at(7);
   } catch (const std::out_of_range& e) {
     std::println("  caught: {}", e.what());
   }
@@ -150,7 +154,7 @@ int main() {
   std::println("overwrite:");
   v.shrink_to_fit();
 
-  std::println("second mixin (decorators):");
+  std::println("second mixin:");
   std::println("  modifications: {}", v.modification_count());
 
   std::println("another T (members generated per instantiation):");
