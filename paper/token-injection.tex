@@ -860,8 +860,13 @@ hidden friend.
 
 \subsection{Decorator macros}
 
-A decorator can also be a macro of a dedicated kind,
-\code{consteval token\_sequence m(token\_sequence args, info target)}, written
+A decorator can also be a macro of a dedicated kind:
+
+\begin{lstlisting}
+consteval token_sequence m(token_sequence args, info target);
+\end{lstlisting}
+
+\noindent It is written
 \code{@m(...)}, \code{@m\{...\}} or \code{@m}; the \code{!} may be omitted
 because name lookup at this point decides whether \code{m} is a macro. The
 declaration is parsed once as a prototype, every decorator macro receives its
