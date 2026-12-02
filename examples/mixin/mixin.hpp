@@ -41,8 +41,8 @@ struct name {
 
 // Every marker is a struct. Written as an annotation, [[=mixin::shadow{...}]],
 // it is the annotation value. Written as a decorator, @(mixin::shadow{...}),
-// its call operator adds the same annotation; decorators work on members of
-// plain classes, not yet on members of class templates.
+// its call operator adds the same annotation; on a member of a class
+// template the decorator runs for each instantiation, on its member.
 #define MIXIN_MARKER_                                                   \
   consteval void operator()(info member) const {                       \
     std::meta::annotate(member, std::meta::reflect_constant(*this));   \
@@ -194,12 +194,11 @@ consteval token_sequence member_path(info target, std::string_view path, info& l
       fail(std::string("mixin: the target has no member '") + std::string(seg) + "'");
     last = m;
     if (is_function(m)) {
-      // Not [: m :](...): this GCC checks access when a member *function*
-      // is spliced (not P2996; scratch/mixin/bug-splice-access-fn.C).
-      // A pointer obtained with extract is not checked.
+      // A member function designated by a splice is called whatever its
+      // access, like a spliced data member ([class.access.base]/5).
       if (is_static_member(m))
-        return ^^{ ::std::meta::extract<\(add_pointer(type_of(m)))>(^^\(m)) };
-      return ^^{ (\(expr).*::std::meta::extract<\(type_of(m)) \(parent_of(m))::*>(^^\(m))) };
+        return ^^{ [: \(m) :] };
+      return ^^{ \(expr).[: \(m) :] };
     }
     expr = is_static_member(m) ? ^^{ [: \(m) :] } : ^^{ \(expr).[: \(m) :] };
     cls = remove_cvref(type_of(m));

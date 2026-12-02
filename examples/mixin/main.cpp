@@ -35,16 +35,16 @@ private:
 
   // @Inject(at = RETURN) into the named functions.
   @mixin::inject{ .predicate = mixin::named{"push_back", "emplace_back", "pop_back", "clear"},
-                    .at = mixin::at::tail }
+                 .at = mixin::at::tail }
   void log_call(std::string_view fn) const {
     std::println("  [log] {} -> size {}", fn, last - first);
   }
 
   // @Inject(at = HEAD) with a predicate written as a lambda.
   @mixin::inject{ .predicate = [](std::meta::info f) consteval {
-                      return mixin::name_of(f) == "operator[]" && !is_const(f);
-                    },
-                    .at = mixin::at::front }
+                   return mixin::name_of(f) == "operator[]" && !is_const(f);
+                 },
+                 .at = mixin::at::front }
   void count_subscript() { ++subscripts; }
 
   // A data member without @Shadow is a new field.
@@ -59,9 +59,9 @@ private:
 
   // Token replacement in vector::resize: shrinking does nothing.
   @mixin::replace_token{
-      .function = "resize",
-      .match = "_M_erase_at_end(this->_M_impl._M_start + __new_size)",
-      .with = "std::println(\"  [resize] refusing to shrink to {}\", __new_size)" }
+    .function = "resize",
+    .match = "_M_erase_at_end(this->_M_impl._M_start + __new_size)",
+    .with = "std::println(\"  [resize] refusing to shrink to {}\", __new_size)" }
   static constexpr bool never_shrink = true;
 
   // @Overwrite.
