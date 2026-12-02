@@ -316,3 +316,11 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 - （用户，更正）不允许给模板加注解（注解的值可以依赖模板参数，所以只属于特化）。类模板里写在 template 前的成员模板装饰器，在外层类每次实例化时运行，作用于该特化的成员模板（M<int>::h 是每个外层特化各自的模板），把记录加到类的特化上。撤销“只运行一次 + annotate 可作用于类模板”（571d454bc43 不合并）。
 - （用户不在时由 Claude 决定）`at_runtime` 语句中名字的查找作用域：从 consteval 块调用时是该块所在的命名空间；从装饰器调用时是被装饰声明所在的命名空间（类成员则为最外层类所在的命名空间），与 define_outside 的默认一致，而不是装饰器函数所在的命名空间；从宏展开调用时是展开处的命名空间。
 - （实现）annotate 的去重比较去掉位置包装并忽略顶层 cv，使源码里的 `[[=3]]` 和 annotate 的 3 被视为相等。
+
+## 2026-12-02 第六批合并（主线 dc6917caf7d）中由 Claude 决定的事项（用户不在）
+
+1. 类模板特化完成时的顺序：类自己的装饰器操作（add_members、then、on_instantiation）→ 成员的 void 装饰器 → 类自己的 void 装饰器。
+2. 返回结果的装饰器（token_sequence、decorator_result）和装饰器宏里调用 queue_injection 报错（没有任何东西会处理它排队的内容；应改用 add_members / define_outside）。
+3. template 之后的装饰器在 add_members / define_outside 的 token 里提到的原型实体，重映射到完成的特化（否则隐藏友元找不到）。
+4. 被 deannotate 的注解在替换后保持移除，除非之后的 redefine 自己的 token 又写了它。
+5. 装饰器宏和返回结果的装饰器、then / on_instantiation 都算装饰器求值，所以 annotate 和 at_runtime 在其中可用；at_runtime 的查找命名空间是声明所在的命名空间。
