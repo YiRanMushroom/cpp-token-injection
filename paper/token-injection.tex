@@ -950,6 +950,16 @@ well: raw-token macros that do not look at types behave like Rust's, and
 generation at a definite point (a \code{consteval} block, a void decorator on
 a complete class) is semantic generation as Zig or D would do it.
 
+Underneath all of this is C++'s compilation model, in which parsing and
+constant evaluation are understood as independent: evaluation consumes what
+the parser produced and does not produce input for it. Token injection makes
+evaluation feed the parser, and every part of the language that silently
+relies on the order of the two (two-phase lookup above all) has to be patched.
+A future facility of this kind would probably have to change two-phase lookup
+itself, which is hard to do without breaking existing code. We therefore see
+these difficulties as a property of C++'s design, not as something every macro
+system must face.
+
 The conclusion we draw is that the boundary between the syntactic and the
 semantic layer should be as narrow as possible. The value of token injection
 and its difficulty are in the same place: it crosses that boundary.
@@ -1009,22 +1019,33 @@ that \code{!} and \lstinline|^^{}| were not designed for this.
 \label{sec:weak-twophase}
 
 To let a dependent macro call declare names that the rest of the function
-uses, the rest of its block is parsed only at instantiation. In that region
-nothing is checked at the definition, so a typo after the call is reported
-only if the template is instantiated; non-dependent names are looked up at the
-point of instantiation and may find overloads declared after the template; and
-\code{typename} is not needed after the call although it is before it. The
-region is parsed again for every instantiation. This is the model two-phase
-lookup was introduced to replace, and older MSVC versions followed it for
-whole templates. Our first implementation parsed the region as non-template
-code, which made the discarded branch of \code{if constexpr} and failed
-\code{requires} expressions hard errors and made packs invisible; parsing it as
-template code and substituting at once fixes that\designed{} at the cost of a
-rule that lets the compiler decide from the known arguments whether a name is a
-type. We did not find a better approach; the alternative is to forbid
-dependent macro calls from introducing anything the rest of the function uses.
-We expect any future facility of this kind to end up giving up two-phase
-lookup in part as well.
+uses, the rest of its block is parsed only at instantiation. What is given up
+there is what two-phase lookup provides: non-dependent names are no longer
+bound at the definition but looked up at the point of instantiation, where
+they may find overloads declared after the template, and errors in the region
+are reported only if the template is instantiated. What is gained is that
+macros can introduce declarations freely and that \code{typename} and
+\code{template} are not needed. The region is parsed again for every
+instantiation. This is the model two-phase lookup was introduced to replace;
+older MSVC versions followed it for whole templates, and D and Zig analyse
+templates only when they are used.
+
+We do not count this as a serious loss. Binding at the definition matters most
+when the set of visible declarations can differ between the places where a
+template is instantiated, which is a consequence of textual headers more than
+of templates; with modules it largely disappears. The first author does not
+find early error reporting a strong argument, and the performance advantage of
+parsing at the definition is unclear when most of a template depends on its
+parameters. A simpler rule would defer the whole function body as soon as it
+contains a dependent macro call, removing the difference between the code
+before and after the call; we have not implemented it.
+
+Our first implementation parsed the deferred region as non-template code,
+which made the discarded branch of \code{if constexpr} and failed
+\code{requires} expressions hard errors and made packs invisible; parsing it
+as template code and substituting at once fixes that,\designed{} with a rule
+that lets the compiler decide from the known arguments whether a name is a
+type.
 
 \subsection{Template parameters by name, hard errors}
 
@@ -1143,7 +1164,7 @@ Token reflections, \code{has\_definition}, declaration cloning, constructor and 
 Decorators: classes, functions, variables, aliases, class/function/variable templates, void decorators & Verified \\
 Delegating constructors give the target constructor & On a branch \\
 Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & In progress \\
-Decorators on member templates; decorators that transform a template & In progress \\
+Decorators on member templates; decorators that transform a template & On a branch \\
 Stable mangling of macro calls in signatures; \code{new} with constructor splices & In progress \\
 Annotation hooks of P4380 & Not planned \\
 \bottomrule
