@@ -284,7 +284,7 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 用户同意偏特化方案（"我们想到一块去了"），并提出 `annotate`：对实体加注解。进一步（用户）：一个通用偏特化，对任何带 hash 标记注解的类，转而调用 ADL 找到的 `hash()`；装饰器往类里注入这个隐藏友元定义。
 - 规则：
-  1. `std::meta::annotate(entity, reflect_constant(v))`，等同于在声明上写 `[[=v]]`；只允许装饰器标记它装饰的实体，或 consteval 块标记自己作用域里声明的实体。
+  1. `std::meta::annotate(entity, reflect_constant(v))`，等同于在声明上写 `[[=v]]`。（用户修正）不限于当前实体：在可以有副作用的常量求值中（consteval 块、装饰器、宏展开）可以对任何实体加注解，之后的上下文中都有效；推测求值不加。
   2. 对带逐实例化装饰器的类模板特化调用 `annotations_of` 时先完成它（查询驱动，惰性实例化不变）。
   3. 逐实例化的 void 装饰器只能修改自己的类（注解、隐藏友元等）；往命名空间注入报错，提示用偏特化加 annotate。
   4. 已合并的提前实例化规则放到编译选项后面，默认关闭。
