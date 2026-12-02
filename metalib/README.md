@@ -92,17 +92,18 @@ import metalib;      // or parts of it: metalib.core, metalib.reflect, metalib.c
 
 ## Dual mode
 
-A generator written against metalib can run in three places, chosen by one macro:
+A generator written against metalib runs at compile time or at run time, chosen by one macro before the
+include (the support header [`support/token_injection.hpp`](../support/README.md) bundles all of this with the
+`tin` C++ layer and cppsyn):
 
-| `-DMETALIB_BACKEND=` | where the queries are answered | `METALIB_EVAL` | result of a generator |
-|---|---|---|---|
-| `consteval` (default) | `std::meta`, in the compiler, while compiling | `consteval` | `std::meta::token_sequence` |
-| `native` | the compiler, through the structured native interface (`tin_api`), from a shared library loaded with `-fnative-macro-lib=` | `inline` | `tin::token_sequence` |
-| `mock` | an in-memory model built by hand (`metalib/dual/mock.hpp`) | `inline` | text and entities |
+| mode | macro | `METALIB_EVAL` | where the queries are answered | result of a generator |
+|---|---|---|---|---|
+| compile time (default) | none | `consteval` | `std::meta`, in the compiler | `std::meta::token_sequence` |
+| run time | `METALIB_RUNTIME` (or `TOKEN_INJECTION_RUNTIME`; `METALIB_BACKEND=runtime`, `native`, `mock` mean the same) | `constexpr` | a backend chosen at run time: the compiler through the structured native interface (`tin_api`) inside a native function loaded with `-fnative-macro-lib=`, or an in-memory model built by hand (`metalib::mock::model`) | `metalib::code` → `tin::token_sequence` or text |
 
-The point of `native`: generation logic is ordinary compiled code (fast, debuggable, can read files), yet it is
-the same source as the compile-time version. The point of `mock`: generation logic can be unit-tested and stepped
-through in a debugger with no compiler involved.
+Native: generation logic is ordinary compiled code (fast, debuggable, can read files), yet the same source as the
+compile-time version. Mock: generation logic can be unit-tested and stepped through in a debugger with no
+compiler involved. Apart from `METALIB_EVAL` the library code is upstream metalib.
 
 ```cpp
 // generators.hpp: written once
@@ -118,24 +119,26 @@ METALIB_EVAL void accessors(mb::code &out, mb::class_type cls) {
 ```
 
 ```cpp
-// the program (consteval or native backend)
+// the program (compile time): run by the compiler, or in the library
 #include <metalib/dual/inject.hpp>
-#if METALIB_CONSTEVAL
 #include "generators.hpp"
-#endif
-METALIB_DECLARE_GENERATOR(accessors);          // native: extern "C" tin_result accessors_native(...)
 struct Shape { geo::Inner in; float w; consteval { METALIB_INJECT(accessors, ^^Shape); } };
+
+METALIB_DECLARE_NATIVE_GENERATOR(accessors);   // extern "C" tin_result accessors_native(...)
+struct Other { int x; consteval { METALIB_INJECT_NATIVE(accessors, ^^Other); } };
 ```
 
 ```cpp
-// the shared library (native backend)
+// the shared library (run time)
+#define METALIB_RUNTIME
 #include <metalib/dual/native.hpp>
 #include "generators.hpp"
 METALIB_NATIVE_GENERATOR(accessors)            // extern "C" tin_result accessors_native(api, args, result)
 ```
 
 ```cpp
-// a unit test (mock backend)
+// a unit test (run time)
+#define METALIB_RUNTIME
 #include <metalib/dual/mock.hpp>
 #include "generators.hpp"
 metalib::mock::model m;                        // the active backend while it lives
@@ -149,33 +152,35 @@ The complete example, built and run all three ways, is [examples/dual](examples/
 
 ### The pieces
 
-- `metalib/dual/config.hpp`: `METALIB_BACKEND`, `METALIB_EVAL` (`consteval` or `inline`), `METALIB_CONSTEVAL`,
-  `METALIB_NATIVE`, `METALIB_MOCK`.
+- `metalib/dual/config.hpp`: the mode, `METALIB_EVAL`, `METALIB_CONSTEVAL`.
 - `metalib::meta` (`metalib/dual/meta.hpp`): the reflection queries with the names and semantics of `std::meta`.
-  In the consteval backend it *is* `std::meta` (a namespace alias). In the run-time backends `meta::info` is a
-  handle and each function forwards to the backend by name through one entry point,
+  At compile time it *is* `std::meta` (a namespace alias). At run time `meta::info` is a handle and each function
+  forwards to the current backend by name through one entry point,
   `value invoke(std::string_view name, std::span<value const> args)` (values: reflection, integers, double, bool,
   string, array of reflections, access context), the shape of `tin_api::invoke`. A failed query throws
-  `metalib::meta::exception`. `meta::lookup("ns::name")` finds a type or namespace by its qualified name, the
-  dual replacement for `^^ns::name`.
+  `metalib::meta::exception`. `meta::lookup("ns::name")` finds an entity by its qualified name, the dual
+  replacement for `^^ns::name`.
 - `metalib::code` (`metalib/dual/code.hpp`): what a generator writes. `out << "text"` collects text, which is
-  joined and lexed when an entity follows or the result is taken (so `"get_" << name` is one identifier in
-  every backend); `out << handle` appends an entity token, which names that entity wherever the code is
-  injected, whatever is visible there. Integers and `string_literal` are written as text.
+  joined and lexed when something else follows or the result is taken (so `"get_" << name` is one identifier in
+  both modes); `out << handle` appends an entity token, which names that entity wherever the code is
+  injected, whatever is visible there; tokens and token sources are copied as they are.
+- `metalib::token`, `token_source`, `error_at` / `warning_at` / `note_at` (`metalib/dual/token.hpp`) and the
+  adapters `try_from<K>` / `from<K>` (`metalib/dual/adapt.hpp`): see [support/README.md](../support/README.md).
 - Running a generator `METALIB_EVAL void gen(metalib::code &, K1, K2, ...)`, whose parameters after the first are
   kinds, `metalib::handle` or `meta::info` (a kind is checked with `make_reflection`, so a wrong argument
   fails with metalib's own message):
-  - consteval: `metalib::generate(gen, ^^S, ...)` → `std::meta::token_sequence`;
-  - native: `METALIB_NATIVE_GENERATOR(gen)` defines `extern "C" tin_result gen_native(...)`; its arguments are
-    the entity tokens of the argument sequence, in order;
+  - compile time: `metalib::generate(gen, ^^S, ...)` → `std::meta::token_sequence`; in the program
+    `METALIB_INJECT` / `METALIB_GENERATED` (`metalib/dual/inject.hpp`);
+  - native: `METALIB_NATIVE_GENERATOR(gen)` defines `extern "C" tin_result gen_native(...)`, its arguments are
+    the entity tokens of the argument sequence, in order; in the program `METALIB_DECLARE_NATIVE_GENERATOR` and
+    `METALIB_INJECT_NATIVE` / `METALIB_GENERATED_NATIVE`; `METALIB_NATIVE_MACRO(name, fn)` for a macro over
+    tokens, `metalib::code fn(metalib::token_source)`;
   - mock: `metalib::generate(gen, info, ...)` → `metalib::code` (`str()` writes an entity as `\(its display
-    string)`, `pieces()` gives text and entities);
-  - in the program: `METALIB_INJECT(gen, ^^S, ...)` / `METALIB_GENERATED(gen, ^^S, ...)` from
-    `metalib/dual/inject.hpp` (`metalib::generate`, or `std::meta::native_call(^^gen_native, ...)`).
+    string)`, `pieces()` gives text and entities).
 - metalib's own type machinery (ability sets, kinds, `with_ability`) is computed at compile time with
-  `std::meta` in every backend: only the reflections *of the program being generated for* come from the
-  backend. So the run-time backends, too, are compiled by a C++26 compiler with reflection (`-freflection`);
-  the library is still ordinary run-time code.
+  `std::meta` in both modes: only the reflections *of the program being generated for* come from the
+  backend. So run-time code, too, is compiled by a C++26 compiler with reflection (`-freflection`); the library
+  is still ordinary run-time code.
 
 ### The dual subset
 
@@ -186,14 +191,14 @@ Code shared between backends stays within:
   metalib members or `metalib::meta::`);
 - functions are `METALIB_EVAL`; results that leave a generator are written to `metalib::code`;
 - pass an access context explicitly (`meta::access_context::unchecked()` or `unprivileged()`): `current()` is
-  the caller's scope at compile time, but there is no such scope at run time (the run-time backends treat it as
-  unchecked);
+  the scope of the caller at compile time, the scope of the `native_call` in a native function, and unchecked on
+  the mock;
 - values of the program (`extract<T>()`, enumerator values) are not available at run time: write the entity
   (`out << enumerator`) instead of its value.
 
 ### Consteval-only
 
-These parts are compiled only with the consteval backend (`#if METALIB_CONSTEVAL`), because they need the
+These parts are compiled only at compile time (`#if METALIB_CONSTEVAL`), because they need the
 reflection as a constant or need the compiler itself:
 
 | what | why |
@@ -220,8 +225,8 @@ The native backend (`metalib/dual/native.hpp`) uses the slots of version 1 of `t
 `is_function`, `is_variable`, `is_nonstatic_data_member`, `is_class_member`, `type_of`, `parent_of`, `dealias`,
 `members_of`, `nonstatic_data_members_of`) and `invoke` of version 2 for everything else. With a version 1
 compiler, a predicate without a slot answers false and any other query fails with "needs version 2".
-An access context is not passed (the compiler lists everything); `unprivileged()` is applied afterwards by
-keeping public members. Reflection equality is handle equality: the compiler gives one handle per entity within a
+An access context is passed as `TIN_VALUE_ACCESS` (unchecked, unprivileged, current); the version 1 slots
+`members_of` and `nonstatic_data_members_of` are used only for unchecked access. Reflection equality is handle equality: the compiler gives one handle per entity within a
 call (version 2). `meta::lookup` is `invoke("lookup", "a::b")`, and `offset_of` comes back as the total number of
 bits, which the facade turns into `member_offset`.
 

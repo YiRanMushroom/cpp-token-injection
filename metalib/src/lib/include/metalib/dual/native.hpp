@@ -185,6 +185,17 @@ namespace metalib::native {
         };
     }
 
+    namespace details {
+        /// The native backend is the backend of metalib::meta while it lives.
+        struct scoped_backend {
+            backend b;
+            meta::backend *saved = meta::details::current_backend;
+            scoped_backend() { meta::details::current_backend = &b; }
+            ~scoped_backend() { meta::details::current_backend = saved; }
+        };
+    }
+
+    /// A generator: the entity tokens of the argument are its reflections.
     template<typename... P>
     tin_result run(void (*gen)(code &, P...), tin_api const *api, tin_seq args, tin_seq *result) {
         return tin::run<1>(api, args, result, [&](tin::token_sequence in) {
@@ -196,17 +207,19 @@ namespace metalib::native {
                 throw tin::exception("metalib generator: expected " + std::to_string(sizeof...(P))
                                      + " reflections (entity tokens), got " + std::to_string(reflections.size()));
             }
-            details::backend b;
-            meta::backend *saved = meta::details::current_backend;
-            meta::details::current_backend = &b;
-            struct restore {
-                meta::backend *saved;
-                ~restore() { meta::details::current_backend = saved; }
-            } restore_backend{saved};
+            details::scoped_backend backend;
             code out = [&]<std::size_t... I>(std::index_sequence<I...>) {
                 return metalib::details::run_generator(gen, reflections[I]...);
             }(std::index_sequence_for<P...>{});
             return out.tokens();
+        });
+    }
+
+    /// A macro over tokens: code fn(metalib::token_source args) (for example with cppsyn).
+    inline tin_result run_macro(code (*fn)(token_source), tin_api const *api, tin_seq args, tin_seq *result) {
+        return tin::run<1>(api, args, result, [&](tin::token_sequence in) {
+            details::scoped_backend backend;
+            return fn(token_source(in)).tokens();
         });
     }
 }
@@ -215,4 +228,11 @@ namespace metalib::native {
 #define METALIB_NATIVE_GENERATOR(gen)                                                                                 \
     extern "C" tin_result gen##_native(tin_api const *api, tin_seq args, tin_seq *result) {                         \
         return ::metalib::native::run(&gen, api, args, result);                                                     \
+    }
+
+/// extern "C" tin_result <name>(const tin_api *, tin_seq, tin_seq *): a native macro over tokens,
+/// metalib::code fn(metalib::token_source args).
+#define METALIB_NATIVE_MACRO(name, fn)                                                                                \
+    extern "C" tin_result name(tin_api const *api, tin_seq args, tin_seq *result) {                                 \
+        return ::metalib::native::run_macro(&fn, api, args, result);                                                \
     }
