@@ -666,6 +666,17 @@ looked up at the point of instantiation. Checks such as ``no return
 statement'' are made at instantiation for functions that contain a deferred
 region.
 
+Operator macros have no \code{!} to trigger this when the template is
+defined. If instantiation selects an operator macro in a statement, that
+statement and the rest of its block are parsed again from tokens at that
+point, with the same effect (Section~\ref{sec:weak}).
+
+A macro expansion may contain unbalanced braces, but it may not close the
+function, class or namespace definition in which the call appears. In a
+template, an expansion that waits for instantiation also may not close a block
+opened before it, because the deferred region is delimited by the braces in the
+source.
+
 This means giving up two-phase lookup for part of a function body. We see it
 as a limitation and discuss it in Section~\ref{sec:weak-twophase}.
 
@@ -1060,14 +1071,21 @@ call form instead.
 Two consequences turned up in testing. First, operands are those of the parse
 before expansion: in \code{w5 - w3 * 4} the annotated \code{-} is selected for
 \code{w5} and \code{w3 * 4}, whatever the expansion of \code{-} later turns
-the expression into. Second, and worse, an operator expression whose operands
-are type-dependent has no lexical marker that would let the parser defer the
-rest of its block, so in a template it is still selected at instantiation and
-replaced as one expression, not spliced. With an unparenthesized expansion,
-\code{w5++ * 2} gives 7 in ordinary code and would give 12 in a template.
-The same expression meaning different things inside and outside a template is
-exactly what the rest of the design tries to avoid; we have no fix short of
-making operator macros complete expressions after all.
+the expression into. Second, an operator expression whose operands are
+type-dependent has no lexical marker that would let the parser defer the rest
+of its block when the template is defined; whether an operator macro is
+selected is known only at instantiation, when the surrounding code is already
+a tree. In a first version such expressions were therefore replaced as a
+whole in templates, so that with an unparenthesized expansion
+\code{w5++ * 2} gave 7 in ordinary code and 12 in a template. The fix is to
+discover the deferral late: the compiler remembers where each statement of a
+function template began, and if instantiation selects an operator macro in a
+statement, it abandons that statement and parses it and the rest of its block
+again from tokens, now splicing. Templates that never select an operator macro
+are unaffected. It works, but it is the most delicate mechanism in the
+project: work done for the abandoned statement (instantiations, for instance)
+is not undone, and positions that are not statements (default arguments,
+member initializers) still replace the whole expression.
 
 \subsection{Lookup of the receiver form}
 
