@@ -78,6 +78,16 @@ Run it:
 - **Adapters.** `metalib::try_from<K>(x)` → `meta_result<K>`, `metalib::from<K>(x)` → `K`, for `meta::info`
   (both modes; at run time also a mock model's handles), `metalib::token` with an entity, and at run time
   `tin::info`, `tin::typed::handle` (and its kinds), `tin::token`.
+- **Derive-style customization points** (`support/derive.hpp`, compile time): tags `ti::hash_tag`,
+  `ti::format_tag`; `ti::has_annotation<T, Tag>` (a concept over `annotations_of`); generic constrained partial
+  specializations `std::hash<T>` and `std::formatter<T>` for annotated classes, which call the hidden friends
+  `hash(const T&)` / `to_string(const T&)` by argument-dependent lookup; and the decorators `@ti::hashable` /
+  `@ti::formattable`, which annotate their class (`std::meta::annotate`) and inject those friends built from the
+  non-static data members (`P{x: 1, name: a}`). The bridges work today with a hand-written
+  `[[=ti::hash_tag{}]]` and friend (test `derive_bridge`); the decorators need `std::meta::annotate` and
+  injection of a hidden friend into the decorated class (`queue_injection(cls, tokens)`), coming on branch
+  annotate (test `derive_decorators`, `-DTOKEN_INJECTION_ANNOTATE=ON`). Without them a decorator fails with
+  "ti::hashable: needs std::meta::annotate".
 - **Compile time only**: `reflect<^^x>`, registries, `cache`, `extract`, `reflect_constant`/`object`/`function`,
   `define_aggregate`, the evaluation scope, `get_source_location` (see metalib's README for the full list and why).
 - **Not yet**: the entity behind a token at compile time (`std::meta` has no accessor; asked for); interpolating

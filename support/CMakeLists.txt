@@ -4,6 +4,9 @@
 #   compile_time   the shared generator and cppsyn macro at compile time
 #   runtime_test   the same at run time, on a mock model and lexed text (no compiler involved)
 #   up_to_date     token_injection.hpp is what amalgamate.py generates
+#   derive_bridge  std::hash / std::formatter bridges with a hand-written annotation and hidden friends
+# With -DTOKEN_INJECTION_ANNOTATE=ON (std::meta::annotate, branch annotate):
+#   derive_decorators  @ti::hashable / @ti::formattable
 # With -DTOKEN_INJECTION_STRUCTURED=ON (a compiler with the structured native interface, version 2):
 #   native_app     the same through std::meta::native_call into native_lib
 #   native_error   a parse error in the native macro points at the token
@@ -15,6 +18,7 @@ project(token_injection_support CXX)
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(TOKEN_INJECTION_STRUCTURED "the compiler has the structured native interface (version 2)" OFF)
+option(TOKEN_INJECTION_ANNOTATE "the compiler has std::meta::annotate (decorators that annotate)" OFF)
 
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} ${CMAKE_CXX_FLAGS} -print-file-name=libstdc++.so
         OUTPUT_VARIABLE libstdcxx OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -36,6 +40,18 @@ add_executable(runtime_test tests/runtime_test.cpp)
 target_include_directories(runtime_test PRIVATE ${header_dir})
 target_compile_options(runtime_test PRIVATE -freflection)
 add_test(NAME runtime_test COMMAND runtime_test)
+
+add_executable(derive_bridge tests/derive_bridge.cpp)
+target_include_directories(derive_bridge PRIVATE ${header_dir})
+target_compile_options(derive_bridge PRIVATE -freflection -ftoken-injection)
+add_test(NAME derive_bridge COMMAND derive_bridge)
+
+if(TOKEN_INJECTION_ANNOTATE)
+    add_executable(derive_decorators tests/derive_decorators.cpp)
+    target_include_directories(derive_decorators PRIVATE ${header_dir})
+    target_compile_options(derive_decorators PRIVATE -freflection -ftoken-injection -fmetaclass)
+    add_test(NAME derive_decorators COMMAND derive_decorators)
+endif()
 
 if(Python3_FOUND)
     add_test(NAME up_to_date COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/amalgamate.py --check)

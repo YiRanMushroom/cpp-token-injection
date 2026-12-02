@@ -14,6 +14,8 @@
 //     METALIB_INJECT / METALIB_INJECT_NATIVE; compile time only: reflect<^^x>, registries, cache, extract, ...
 //   - the C interface and C++ layer of structured native functions (token_injection_native.h/.hpp), run time
 //   - cppsyn (cppsyn/cppsyn.hpp): syn-like parsers over metalib::token_source, in both modes
+//   - derive-style customization points (support/derive.hpp), compile time: tags, ti::has_annotation,
+//     std::hash / std::formatter bridges, the decorators @ti::hashable and @ti::formattable
 //
 // Compile with -std=c++26 -freflection (and -ftoken-injection where the code is injected). metalib's own type
 // machinery uses reflection in both modes, so run-time code too is compiled by a compiler with reflection.
@@ -39,3 +41,5 @@
 #include <metalib/dual/inject.hpp>
 
 #include <cppsyn/cppsyn.hpp>
+
+#include <support/derive.hpp>
