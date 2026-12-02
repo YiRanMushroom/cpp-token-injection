@@ -1,0 +1,1043 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index d8a3d5bd2e8..18f63e51e15 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -5379,3 +5379,114 @@ and `<` follows, so `^^` applies to the template-id
+ ### Known limits
+ 
+ KNOWN_ISSUES 282-286.
++
++## deannotate, allow_duplicates, at_runtime
++
++Branch `annotate-extras` on `a35b6f74241`, user decisions of 2026-12-02.
++Tests: `decorators/deannotate-basic.C`, `deannotate-neg.C`,
++`at-runtime-basic.C`, `at-runtime-dup.C`, `at-runtime-tu.C` (+
++`at-runtime-tu2.cc`), `at-runtime-neg.C`.
++
++### 1. `std::meta::deannotate (info entity, info value)`
++
++`<meta>` wrapper of `__builtin_deannotate` (`CP_BUILT_IN_DEANNOTATE`,
++evaluated by `cxx_eval_annotate` with the builtin code; the removal is
++`cp_deannotate_entity` in reflect.cc, a function of its own next to
++`cp_annotate_entity` so that the changes to annotate stay small).
++
++- Removes **every** annotation of the entity equal to `value`: same type
++  and the same value (`cp_tree_equal` of the evaluated constants, the
++  duplicate check of annotate; `value` is converted like the operand of
++  `[[=v]]` on a dummy declaration first, so `reflect_constant (3L)` does
++  not remove `[[=3]]`). Annotations written in the source and ones added
++  by annotate alike; none there: nothing.
++- Same entities, same places and same errors as annotate ("'deannotate'
++  not evaluated from 'consteval' block, decorator or macro", "first
++  argument of 'deannotate' does not represent ...", "second argument of
++  'deannotate' does not represent a value"); never in a speculative
++  evaluation; the evaluation is state-dependent.
++- A class is completed first (as `annotations_of` does), so the
++  annotations an instantiation brings, and those its decorators add, are
++  there to be removed.
++- The attribute chain may be shared (variants of a class, declarations):
++  it is not changed in place; the part up to the last matching annotation
++  is copied without the matching ones, the rest is shared; every variant
++  that had the old chain gets the new one.
++- Visible to every later query; values computed before keep their answers
++  (KNOWN_ISSUES 282).
++- Class templates: not annotatable on this base (KNOWN_ISSUES 284), so
++  not deannotatable either (287).
++
++### 2. `annotate (info entity, info value, bool allow_duplicates = false)`
++
++With `true` the wrapper calls `__builtin_annotate_dup`
++(`CP_BUILT_IN_ANNOTATE_DUP`): `cp_annotate_entity` gets a defaulted
++`allow_dup` argument that skips the equality check, and the annotation is
++always added. `deannotate` then removes all equal ones (one rule, the
++simplest to explain).
++
++### 3. `std::meta::at_runtime (token_sequence stmts, bool allow_duplicates = true)`
++
++The statements run during the dynamic initialization of the translation
++unit, in no guaranteed order (relative to each other and to the other
++initializers).
++
++- **Where**: wherever `queue_injection` is allowed (consteval block,
++  decorator, macro; not in a speculative evaluation): elsewhere
++  "'at_runtime' not evaluated from 'consteval' block, decorator or macro".
++  Also from a **per-instantiation decorator of a class template**, which
++  otherwise may only change its own class: at_runtime declares no visible
++  entity (the variable below cannot be named, is not found by lookup nor
++  by `members_of`, and has internal linkage), so nothing that the rest of
++  the program can observe at compile time depends on the order of
++  instantiation; only the order in which the statements run could, and
++  that order is unspecified anyway. A specialization's decorator runs once
++  per specialization, so its statements are queued once per
++  specialization per translation unit.
++- **How**: `cxx_eval_at_runtime` puts `COMPOUND_EXPR (ns, seq)` on the
++  evaluation's injection queue with `allow_duplicates` as the
++  `TREE_PURPOSE`; when the evaluation succeeds,
++  `cxx_eval_outermost_constant_expr` moves these entries out of the queue
++  to `cp_queue_at_runtime` (parser.cc), which copies the tokens (the store
++  of a sequence can be appended to later) and keeps them in order. The
++  drains of `queue_injection` never see them, which is why the
++  per-instantiation rule does not apply. A failed evaluation queues
++  nothing.
++- **Duplicates**: with `allow_duplicates == false`, nothing if a token
++  sequence equal to this one (`token_seqs_equal_p`, the `==` of token
++  sequences, bound elements included) was queued by at_runtime before in
++  the translation unit (with either value of the flag); with `true` (the
++  default) every call runs. The asymmetry with annotate is deliberate:
++  annotations are a set (an equal one adds nothing, so annotate checks by
++  default); at_runtime statements are actions (they run each time unless
++  asked otherwise).
++- **Emission**: `cp_emit_at_runtime` (parser.cc), called when the parser
++  reaches the end of the translation unit and in each round of
++  `c_parse_final_cleanups` after `instantiate_pending_templates` (for a
++  decorator of a specialization instantiated there), parses each queued
++  sequence, wrapped, with `cp_inject_into_namespace`:
++
++  ```cpp
++  [[maybe_unused]] static const bool __at_runtime.N = ([] { STMTS } (), true);
++  ```
++
++  The wrapper is lexed by `lex_text_into_tokens` and its placeholder
++  identifier replaced by `__at_runtime.N`, which cannot be written; the
++  `namespace_members_of` walker skips variables named `__at_runtime.*`.
++  The variables come last in the translation unit, so in this
++  implementation they run after the other dynamic initializers of the
++  translation unit, in the order of the calls (not guaranteed).
++- **Names** in the statements are looked up at the end of the translation
++  unit in the namespace of the function whose evaluation queued them
++  (`decl_namespace_context` of the consteval block's lambda or of the
++  decorator): a consteval block in `namespace ns` finds `ns::x` as `x`; a
++  decorator defined in `lib` finds the names of `lib`. Entities of the
++  calling context are best interpolated (`\(r)`).
++- **Diagnostics**: the buffer of the wrapped tokens is marked
++  (`injected_buffer::at_runtime`, reported by `next_token_injection_site`),
++  so an error in the statements is reported at the token and followed by
++  "in code queued by at_runtime here" at the call.
++
++### Known limits
++
++KNOWN_ISSUES 287-290.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index c9199e367d8..3fce5430006 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -1797,3 +1797,16 @@ interface only; the structured interface carries bound elements both ways.
+ 286. **Per-specialization void decorators of function and variable
+      templates still inject anywhere**: the "only its own class" rule is
+      for class templates.
++
++## deannotate, allow_duplicates, at_runtime (2026-12-02)
++
++287. **deannotate is not supported on class templates** (they are not
++     annotatable on this base either, 284); a specialization can be
++     deannotated.
++288. **at_runtime statements see the names of the namespace of the code
++     that queued them, at the end of the translation unit**: not the local
++     names of a block-scope consteval block, unless interpolated.
++289. **at_runtime in a module interface or header unit** is untested; the
++     variables are made where the translation unit is parsed.
++290. **at_runtime (seq, false) compares with every sequence queued in the
++     translation unit**, linearly.
+diff --git a/gcc/cp/constexpr.cc b/gcc/cp/constexpr.cc
+index b62c5fb8db1..6651b127a87 100644
+--- a/gcc/cp/constexpr.cc
++++ b/gcc/cp/constexpr.cc
+@@ -3068,12 +3068,15 @@ cxx_take_pending_injections (void)
+ 
+ static tree
+ cxx_eval_annotate (const constexpr_ctx *ctx, tree t, bool *non_constant_p,
+-		   bool *overflow_p, tree *jump_target)
++		   bool *overflow_p, tree *jump_target,
++		   int code = CP_BUILT_IN_ANNOTATE)
+ {
+   location_t loc = EXPR_LOCATION (t);
++  /* annotate, annotate (e, v, true) or deannotate.  */
++  const char *name = code == CP_BUILT_IN_DEANNOTATE ? "deannotate" : "annotate";
+   if (!call_stack.is_empty ())
+     if (tree fn = cp_get_callee_fndecl_nofold (call_stack.last ()))
+-      if (DECL_NAME (fn) && id_equal (DECL_NAME (fn), "annotate"))
++      if (DECL_NAME (fn) && id_equal (DECL_NAME (fn), name))
+ 	loc = EXPR_LOCATION (call_stack.last ());
+   tree args[2];
+   for (int i = 0; i < 2; ++i)
+@@ -3094,8 +3097,8 @@ cxx_eval_annotate (const constexpr_ctx *ctx, tree t, bool *non_constant_p,
+   if (!ctx->global->consteval_block)
+     {
+       if (!ctx->quiet)
+-	error_at (loc, "%<annotate%> not evaluated from %<consteval%> block, "
+-		  "decorator or macro");
++	error_at (loc, "%qs not evaluated from %<consteval%> block, "
++		  "decorator or macro", name);
+       *non_constant_p = true;
+       return t;
+     }
+@@ -3108,15 +3111,19 @@ cxx_eval_annotate (const constexpr_ctx *ctx, tree t, bool *non_constant_p,
+ 	  && !VAR_P (REFLECT_EXPR_HANDLE (args[1]))))
+     {
+       if (!ctx->quiet)
+-	error_at (loc, "second argument of %<annotate%> does not represent "
+-		  "a value");
++	error_at (loc, "second argument of %qs does not represent "
++		  "a value", name);
+       *non_constant_p = true;
+       return t;
+     }
+   /* The call has an effect each time, do not cache the caller.  */
+   ctx->global->state_dependent = true;
+-  if (!cp_annotate_entity (loc, REFLECT_EXPR_HANDLE (args[0]),
+-			   REFLECT_EXPR_HANDLE (args[1])))
++  if (code == CP_BUILT_IN_DEANNOTATE
++      ? !cp_deannotate_entity (loc, REFLECT_EXPR_HANDLE (args[0]),
++			       REFLECT_EXPR_HANDLE (args[1]))
++      : !cp_annotate_entity (loc, REFLECT_EXPR_HANDLE (args[0]),
++			     REFLECT_EXPR_HANDLE (args[1]),
++			     code == CP_BUILT_IN_ANNOTATE_DUP))
+     {
+       *non_constant_p = true;
+       return t;
+@@ -3201,6 +3208,64 @@ cxx_eval_queue_injection (const constexpr_ctx *ctx, tree t, bool ns_p,
+   return void_node;
+ }
+ 
++/* Evaluate the call T to __builtin_at_runtime (seq, allow_dup): queue the
++   statements SEQ to run during dynamic initialization.  Allowed where
++   queue_injection is; the entry goes on the injection queue (with
++   ALLOW_DUP as its TREE_PURPOSE) and is taken out of it when the
++   evaluation succeeds (cp_queue_at_runtime).  */
++
++static tree
++cxx_eval_at_runtime (const constexpr_ctx *ctx, tree t, bool *non_constant_p,
++		     bool *overflow_p, tree *jump_target)
++{
++  location_t loc = EXPR_LOCATION (t);
++  if (!call_stack.is_empty ())
++    if (tree fn = cp_get_callee_fndecl_nofold (call_stack.last ()))
++      if (DECL_NAME (fn) && id_equal (DECL_NAME (fn), "at_runtime"))
++	loc = EXPR_LOCATION (call_stack.last ());
++  tree args[2];
++  for (int i = 0; i < 2; ++i)
++    {
++      args[i] = cxx_eval_constant_expression (ctx, CALL_EXPR_ARG (t, i),
++					      vc_prvalue, non_constant_p,
++					      overflow_p, jump_target);
++      if (*jump_target)
++	return NULL_TREE;
++      if (*non_constant_p)
++	return t;
++    }
++  if (ctx->manifestly_const_eval == mce_unknown)
++    {
++      *non_constant_p = true;
++      return t;
++    }
++  tree seq = token_seq_of_value (args[0]);
++  if (!seq)
++    {
++      if (!ctx->quiet)
++	error_at (loc, "argument of %<at_runtime%> is not a token sequence");
++      *non_constant_p = true;
++      return t;
++    }
++  if (!ctx->global->consteval_block)
++    {
++      if (!ctx->quiet)
++	error_at (loc, "%<at_runtime%> not evaluated from %<consteval%> "
++		  "block, decorator or macro");
++      *non_constant_p = true;
++      return t;
++    }
++  ctx->global->state_dependent = true;
++  /* The statements are parsed in the namespace of the consteval block or
++     decorator whose tokens they are.  */
++  tree ns = decl_namespace_context (ctx->global->consteval_block);
++  tree e = build_min_nt_loc (loc, COMPOUND_EXPR, ns, seq);
++  ctx->global->injection_queue
++    = tree_cons (integer_zerop (args[1]) ? boolean_false_node
++		 : boolean_true_node, e, ctx->global->injection_queue);
++  return void_node;
++}
++
+ /* Evaluate the call T to __builtin_immediate_injection (seq): parse the
+    token sequence now, where the consteval block being evaluated is.  */
+ 
+@@ -3339,8 +3404,14 @@ cxx_eval_builtin_function_call (const constexpr_ctx *ctx, tree t, tree fun,
+ 					 jump_target);
+ 
+       case CP_BUILT_IN_ANNOTATE:
++      case CP_BUILT_IN_ANNOTATE_DUP:
++      case CP_BUILT_IN_DEANNOTATE:
+ 	return cxx_eval_annotate (ctx, t, non_constant_p, overflow_p,
+-				  jump_target);
++				  jump_target, DECL_FE_FUNCTION_CODE (fun));
++
++      case CP_BUILT_IN_AT_RUNTIME:
++	return cxx_eval_at_runtime (ctx, t, non_constant_p, overflow_p,
++				    jump_target);
+ 
+       case CP_BUILT_IN_IMMEDIATE_INJECTION:
+ 	return cxx_eval_immediate_injection (ctx, t, non_constant_p,
+@@ -12420,7 +12491,24 @@ cxx_eval_outermost_constant_expr (tree t, bool allow_non_constant,
+   /* Hand the token sequences queued by a consteval block over to the
+      parser; they are dropped if the evaluation failed.  */
+   if (global_ctx.injection_queue && !non_constant_p)
+-    pending_injections = nreverse (global_ctx.injection_queue);
++    {
++      /* The at_runtime entries (TREE_PURPOSE set) go to their own queue,
++	 in the order of the calls.  */
++      tree q = NULL_TREE;
++      for (tree e = nreverse (global_ctx.injection_queue), n; e; e = n)
++	{
++	  n = TREE_CHAIN (e);
++	  if (TREE_PURPOSE (e))
++	    cp_queue_at_runtime (TREE_VALUE (e),
++				 TREE_PURPOSE (e) == boolean_true_node);
++	  else
++	    {
++	      TREE_CHAIN (e) = q;
++	      q = e;
++	    }
++	}
++      pending_injections = nreverse (q);
++    }
+ 
+   /* Unshare the result.  */
+   bool should_unshare = true;
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 1eb7876d1ad..5dfbaa79475 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -7372,6 +7372,9 @@ enum cp_built_in_function {
+   CP_BUILT_IN_QUEUE_INJECTION,
+   CP_BUILT_IN_QUEUE_INJECTION_NS,
+   CP_BUILT_IN_ANNOTATE,
++  CP_BUILT_IN_ANNOTATE_DUP,
++  CP_BUILT_IN_DEANNOTATE,
++  CP_BUILT_IN_AT_RUNTIME,
+   CP_BUILT_IN_IMMEDIATE_INJECTION,
+   CP_BUILT_IN_MACRO_CONTEXT,
+   CP_BUILT_IN_MACRO_RECEIVER_ARROW,
+@@ -9739,11 +9742,14 @@ extern void print_token_seq (cxx_pretty_printer *, tree);
+ extern tree cxx_take_pending_injections (void);
+ extern int cxx_decorator_evaluation;
+ extern void cp_decorated_class_instantiated (tree, tree, tree);
+-extern bool cp_annotate_entity (location_t, tree, tree);
++extern bool cp_annotate_entity (location_t, tree, tree, bool = false);
++extern bool cp_deannotate_entity (location_t, tree, tree);
++extern void cp_queue_at_runtime (tree, bool);
++extern bool cp_emit_at_runtime (void);
+ extern void cp_decorated_complete_args (tree);
+ extern void cp_decorated_complete_type (tree);
+ extern bool next_token_injection_site (int *, location_t *, tree *,
+-				       location_t *);
++				       location_t *, bool * = NULL);
+ extern bool cp_immediate_injection (tree, tree, location_t);
+ /* M6: injection during template instantiation.  */
+ extern void cp_begin_class_instantiation_injection (tree, tree);
+diff --git a/gcc/cp/decl.cc b/gcc/cp/decl.cc
+index e1de4fcfafb..742777c1fe4 100644
+--- a/gcc/cp/decl.cc
++++ b/gcc/cp/decl.cc
+@@ -5970,6 +5970,28 @@ cxx_init_decl_processing (void)
+ 				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
+       set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
+       SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++      /* consteval void __builtin_annotate_dup (info entity, info value);
++	 consteval void __builtin_deannotate (info entity, info value);
++	 consteval void __builtin_at_runtime (info seq, bool allow_dup);  */
++      fn = add_builtin_function ("__builtin_annotate_dup", ftype,
++				 CP_BUILT_IN_ANNOTATE_DUP,
++				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++      fn = add_builtin_function ("__builtin_deannotate", ftype,
++				 CP_BUILT_IN_DEANNOTATE,
++				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
++      fn = add_builtin_function ("__builtin_at_runtime",
++				 build_function_type_list (void_type_node,
++							   meta_info_type_node,
++							   boolean_type_node,
++							   NULL_TREE),
++				 CP_BUILT_IN_AT_RUNTIME,
++				 BUILT_IN_FRONTEND, NULL, NULL_TREE);
++      set_call_expr_flags (fn, ECF_NOTHROW | ECF_LEAF);
++      SET_DECL_IMMEDIATE_FUNCTION_P (fn);
+ 
+       /* M4, M5: consteval void __builtin_immediate_injection (info seq);
+ 	 consteval info __builtin_macro_expansion_context ();
+diff --git a/gcc/cp/decl2.cc b/gcc/cp/decl2.cc
+index 5821f4593ee..cdf5df54063 100644
+--- a/gcc/cp/decl2.cc
++++ b/gcc/cp/decl2.cc
+@@ -5905,6 +5905,10 @@ c_parse_final_cleanups (void)
+       instantiate_pending_templates (retries);
+       ggc_collect ();
+ 
++      /* What std::meta::at_runtime queued during the instantiations.  */
++      if (cp_emit_at_runtime ())
++	reconsider = true;
++
+       if (header_module_p ())
+ 	/* A header modules initializations are handled in its
+ 	   importer.  */
+diff --git a/gcc/cp/error.cc b/gcc/cp/error.cc
+index f3232155d81..fab4beff644 100644
+--- a/gcc/cp/error.cc
++++ b/gcc/cp/error.cc
+@@ -4632,13 +4632,16 @@ maybe_print_injection_context (diagnostics::text_sink &text_output)
+   int it = -2;
+   location_t loc, decl_site;
+   tree macro;
+-  struct site { location_t loc; tree macro; location_t decl_site; };
++  bool at_runtime = false;
++  struct site { location_t loc; tree macro; location_t decl_site;
++		bool at_runtime; };
+   auto_vec<site, 8> sites;
+   if (cp_macro_evaluating_name)
+     sites.safe_push ({ cp_macro_evaluating_site, cp_macro_evaluating_name,
+-		       UNKNOWN_LOCATION });
+-  while (next_token_injection_site (&it, &loc, &macro, &decl_site))
+-    sites.safe_push ({ loc, macro, decl_site });
++		       UNKNOWN_LOCATION, false });
++  while (next_token_injection_site (&it, &loc, &macro, &decl_site,
++				    &at_runtime))
++    sites.safe_push ({ loc, macro, decl_site, at_runtime });
+   for (unsigned i = 0; i < sites.length (); ++i)
+     {
+       pretty_printer *const pp = text_output.get_printer ();
+@@ -4652,6 +4655,8 @@ maybe_print_injection_context (diagnostics::text_sink &text_output)
+ 	}
+       else if (sites[i].macro)
+ 	pp_verbatim (pp, G_("in expansion of macro %qE"), sites[i].macro);
++      else if (sites[i].at_runtime)
++	pp_verbatim (pp, G_("in code queued by at_runtime here"));
+       else
+ 	pp_verbatim (pp, G_("in token sequence injected here"));
+       pp_newline (pp);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 82c04ca9d35..02a5f1e513a 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -5321,7 +5321,7 @@ cp_current_injection_buffer (void)
+ 
+ bool
+ next_token_injection_site (int *it, location_t *loc, tree *macro,
+-			   location_t *decl_site)
++			   location_t *decl_site, bool *at_runtime_p)
+ {
+   int i = *it;
+   if (i == -2)
+@@ -5330,6 +5330,8 @@ next_token_injection_site (int *it, location_t *loc, tree *macro,
+     return false;
+   *loc = (*injected_buffers)[i].site;
+   *macro = (*injected_buffers)[i].macro;
++  if (at_runtime_p)
++    *at_runtime_p = (*injected_buffers)[i].at_runtime;
+   *it = (*injected_buffers)[i].parent;
+   /* A macro declared by the result of decorators: where they were.  */
+   if (decl_site)
+@@ -5862,7 +5864,7 @@ cp_materialize_injection (tree seq, location_t site, bool class_scope_p,
+   injected_buffer b
+     = { buf, site, cp_current_injection_buffer (), macro, pristine,
+ 	macro && cp_macro_last_fn && DECL_NAME (cp_macro_last_fn) == macro
+-	? cp_macro_last_fn : NULL_TREE, false };
++	? cp_macro_last_fn : NULL_TREE, false, false };
+   cp_macro_last_fn = NULL_TREE;
+   vec_safe_push (injected_buffers, b);
+   return cp_token_cache_new (buf->address () + splice_p,
+@@ -10118,7 +10120,13 @@ cp_parser_translation_unit (cp_parser* parser)
+ 	}
+ 
+       if (token->type == CPP_EOF)
+-	break;
++	{
++	  /* What std::meta::at_runtime queued, at the end of the
++	     translation unit.  */
++	  if (cp_emit_at_runtime ())
++	    continue;
++	  break;
++	}
+ 
+       if (modules_p ())
+ 	{
+@@ -16222,6 +16230,79 @@ lex_text_into_tokens (location_t loc, const std::string &text,
+   free (buf);
+ }
+ 
++/* std::meta::at_runtime.  The calls whose evaluation succeeded and whose
++   statements are not parsed yet (COMPOUND_EXPR (ns, seq) at the location
++   of the call), in order; every sequence queued in this translation unit,
++   for at_runtime (seq, false).  */
++static GTY(()) vec<tree, va_gc> *at_runtime_pending;
++static GTY(()) vec<tree, va_gc> *at_runtime_queued;
++static unsigned at_runtime_count;
++
++/* Queue the at_runtime entry E (see above), unless ALLOW_DUP is false and
++   an equal token sequence was queued before.  */
++
++void
++cp_queue_at_runtime (tree e, bool allow_dup)
++{
++  location_t loc = EXPR_LOCATION (e);
++  tree seq = TREE_OPERAND (e, 1);
++  if (!allow_dup && at_runtime_queued)
++    for (tree s : *at_runtime_queued)
++      if (token_seqs_equal_p (s, seq))
++	return;
++  /* The store of a sequence can be appended to later.  */
++  seq = REFLECT_EXPR_HANDLE
++    (build_token_seq_reflection (loc,
++				 vec_safe_copy (TOKEN_SEQ_TOKENS (seq))));
++  vec_safe_push (at_runtime_queued, seq);
++  vec_safe_push (at_runtime_pending,
++		 build_min_nt_loc (loc, COMPOUND_EXPR, TREE_OPERAND (e, 0),
++				   seq));
++}
++
++/* Parse the statements queued by at_runtime, each in the dynamic
++   initializer of a variable of its own at the end of the translation unit,
++   in the namespace of the code that queued it:
++
++     [[maybe_unused]] static const bool __at_runtime.N
++       = ([] { STMTS } (), true);
++
++   The name cannot be written (not found by lookup) and members_of skips
++   it.  Returns true if there was anything.  */
++
++bool
++cp_emit_at_runtime (void)
++{
++  if (vec_safe_is_empty (at_runtime_pending))
++    return false;
++  while (!vec_safe_is_empty (at_runtime_pending))
++    {
++      vec<tree, va_gc> *v = at_runtime_pending;
++      at_runtime_pending = NULL;
++      for (tree e : *v)
++	{
++	  location_t loc = EXPR_LOCATION (e);
++	  vec<cp_token, va_gc> *toks = NULL;
++	  lex_text_into_tokens (loc, "[[maybe_unused]] static const bool "
++				"__at_runtime_var = ([] {", toks);
++	  char name[32];
++	  sprintf (name, "__at_runtime.%u", at_runtime_count++);
++	  for (cp_token &t : *toks)
++	    if (t.type == CPP_NAME
++		&& id_equal (t.u.value, "__at_runtime_var"))
++	      t.u.value = get_identifier (name);
++	  vec_safe_splice (toks, TOKEN_SEQ_TOKENS (TREE_OPERAND (e, 1)));
++	  lex_text_into_tokens (loc, "} (), true);", toks);
++	  tree seq = REFLECT_EXPR_HANDLE (build_token_seq_reflection (loc,
++								     toks));
++	  cp_token_cache *cache = cp_materialize_injection (seq, loc, false);
++	  injected_buffers->last ().at_runtime = true;
++	  cp_inject_into_namespace (TREE_OPERAND (e, 0), cache);
++	}
++    }
++  return true;
++}
++
+ /* A hash of the TOKEN_SEQ SEQ that is equal for sequences that
+    token_seqs_equal_p says are equal: the length, and the kinds and
+    identifiers of the first tokens.  */
+diff --git a/gcc/cp/parser.h b/gcc/cp/parser.h
+index 08ec02b14d9..76a8d337262 100644
+--- a/gcc/cp/parser.h
++++ b/gcc/cp/parser.h
+@@ -161,6 +161,9 @@ struct GTY(()) injected_buffer {
+   tree macro_fn;
+   /* The final result of the decorators of a declaration.  */
+   bool decorator;
++  /* The statements queued by std::meta::at_runtime, in the variable that
++     runs them.  */
++  bool at_runtime;
+ };
+ 
+ struct cp_token_ident
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 6a6687241ae..4c790f13443 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -4189,7 +4189,7 @@ remove_const (tree type)
+    error.  */
+ 
+ bool
+-cp_annotate_entity (location_t loc, tree handle, tree value)
++cp_annotate_entity (location_t loc, tree handle, tree value, bool allow_dup)
+ {
+   iloc_sentinel ils (loc);
+   tree node = maybe_get_first_fn (handle);
+@@ -4233,12 +4233,16 @@ cp_annotate_entity (location_t loc, tree handle, tree value)
+   if (!added)
+     return true;
+   tree old = type_p ? TYPE_ATTRIBUTES (node) : DECL_ATTRIBUTES (node);
+-  tree nval = TREE_VALUE (TREE_VALUE (added));
++  tree nval = tree_strip_any_location_wrapper (TREE_VALUE (TREE_VALUE (added)));
+   bool dup = false;
+-  for (tree a = old; (a = lookup_annotation (a)); a = TREE_CHAIN (a))
+-    {
+-      tree v = TREE_VALUE (TREE_VALUE (a));
+-      if (same_type_p (TREE_TYPE (v), TREE_TYPE (nval))
++  /* annotate (e, v, true): always added.  */
++  for (tree a = allow_dup ? NULL_TREE : old;
++       (a = lookup_annotation (a)); a = TREE_CHAIN (a))
++    {
++      /* A written scalar annotation has a location wrapper.  */
++      tree v = tree_strip_any_location_wrapper (TREE_VALUE (TREE_VALUE (a)));
++      if (same_type_ignoring_top_level_qualifiers_p (TREE_TYPE (v),
++							 TREE_TYPE (nval))
+ 	  && cp_tree_equal (v, nval))
+ 	{
+ 	  dup = true;
+@@ -4264,6 +4268,102 @@ cp_annotate_entity (location_t loc, tree handle, tree value)
+   return true;
+ }
+ 
++/* std::meta::deannotate (entity, value).  Remove every annotation of the
++   entity HANDLE equal to VALUE (same type and value, as for the duplicate
++   check of cp_annotate_entity), written in the source or added by
++   annotate; nothing if there is none.  Returns false after an error.  */
++
++bool
++cp_deannotate_entity (location_t loc, tree handle, tree value)
++{
++  iloc_sentinel ils (loc);
++  tree node = maybe_get_first_fn (handle);
++  bool type_p = TYPE_P (node);
++  if (type_p)
++    {
++      node = TYPE_MAIN_VARIANT (strip_typedefs (node));
++      if (TREE_CODE (node) != RECORD_TYPE
++	  && TREE_CODE (node) != UNION_TYPE
++	  && TREE_CODE (node) != ENUMERAL_TYPE)
++	node = NULL_TREE;
++    }
++  else if (!(VAR_P (node)
++	     || TREE_CODE (node) == FUNCTION_DECL
++	     || TREE_CODE (node) == NAMESPACE_DECL
++	     || TREE_CODE (node) == FIELD_DECL
++	     || TREE_CODE (node) == CONST_DECL))
++    node = NULL_TREE;
++  if (!node)
++    {
++      error_at (loc, "first argument of %<deannotate%> does not represent "
++		"a class, enumeration, variable, function, namespace, "
++		"enumerator or non-static data member");
++      return false;
++    }
++  if (TREE_CODE (node) == NAMESPACE_DECL)
++    node = ORIGINAL_NAMESPACE (node);
++  /* The annotations of a specialization come with its instantiation (and
++     its decorators run then): complete it first, as annotations_of
++     does.  */
++  if (type_p)
++    complete_type (node);
++
++  /* VALUE converted as the operand of [[=v]], as in cp_annotate_entity.  */
++  tree attr = build_tree_list (internal_identifier, annotation_identifier);
++  tree attrs = tree_cons (attr, build_tree_list (NULL_TREE, value),
++			  NULL_TREE);
++  tree dummy = build_decl (loc, VAR_DECL, get_identifier ("__annotate"),
++			   integer_type_node);
++  int errs = errorcount;
++  cplus_decl_attributes (&dummy, attrs, 0);
++  if (errorcount != errs)
++    return false;
++  tree added = lookup_annotation (DECL_ATTRIBUTES (dummy));
++  if (!added)
++    return true;
++  tree nval = tree_strip_any_location_wrapper (TREE_VALUE (TREE_VALUE (added)));
++  auto equal_p = [nval] (tree a)
++    {
++      if (lookup_annotation (a) != a)
++	return false;
++      tree v = tree_strip_any_location_wrapper (TREE_VALUE (TREE_VALUE (a)));
++      return (same_type_ignoring_top_level_qualifiers_p (TREE_TYPE (v),
++							 TREE_TYPE (nval))
++	      && cp_tree_equal (v, nval));
++    };
++
++  tree old = type_p ? TYPE_ATTRIBUTES (node) : DECL_ATTRIBUTES (node);
++  /* The last matching attribute: the chain after it is kept (it may be
++     shared with other declarations and variants), the part before it is
++     copied without the matching ones.  */
++  tree last = NULL_TREE;
++  for (tree a = old; (a = lookup_annotation (a)); a = TREE_CHAIN (a))
++    if (equal_p (a))
++      last = a;
++  if (!last)
++    return true;
++  tree result = TREE_CHAIN (last);
++  auto_vec<tree, 8> keep;
++  for (tree a = old; a != last; a = TREE_CHAIN (a))
++    if (!equal_p (a))
++      keep.safe_push (a);
++  for (unsigned i = keep.length (); i-- > 0;)
++    {
++      tree c = copy_node (keep[i]);
++      TREE_CHAIN (c) = result;
++      result = c;
++    }
++  if (type_p)
++    {
++      for (tree v = node; v; v = TYPE_NEXT_VARIANT (v))
++	if (v == node || TYPE_ATTRIBUTES (v) == old)
++	  TYPE_ATTRIBUTES (v) = result;
++    }
++  else
++    DECL_ATTRIBUTES (node) = result;
++  return true;
++}
++
+ /* Process std::meta::annotations_of and annotations_of_with_type.
+    For a function F, let S(F) be the set of declarations, ignoring any explicit
+    instantiations, that declare either F or a templated function of which F is
+@@ -7337,6 +7437,11 @@ namespace_members_of (location_t loc, tree ns)
+ 	  && DECL_NAME (b)
+ 	  && id_equal (DECL_NAME (b), "__details_metafunction_generated"))
+ 	return;
++      /* The variables made for std::meta::at_runtime.  */
++      if (VAR_P (b)
++	  && DECL_NAME (b)
++	  && startswith (IDENTIFIER_POINTER (DECL_NAME (b)), "__at_runtime."))
++	return;
+ 
+       if (VAR_P (b) && DECL_ANON_UNION_VAR_P (b))
+ 	{
+diff --git a/gcc/testsuite/g++.dg/decorators/at-runtime-basic.C b/gcc/testsuite/g++.dg/decorators/at-runtime-basic.C
+new file mode 100644
+index 00000000000..1afef37eeae
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/at-runtime-basic.C
+@@ -0,0 +1,58 @@
++// std::meta::at_runtime: statements queued from a consteval block, from a decorator and from a per-instantiation class decorator (once per specialization) run during dynamic initialization; names are looked up in the namespace of the code that queued them; the generated variable is not seen by members_of
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <algorithm>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++using namespace std::meta;
++
++std::vector<std::string> &registry() {
++  static std::vector<std::string> r;
++  return r;
++}
++
++consteval { at_runtime(^^{ registry().push_back("block"); }); }
++
++consteval void registered(info cls) {
++  at_runtime(^^{
++    registry().push_back(std::string("registered ")
++			 + \(str_lit(display_string_of(cls))));
++  });
++}
++
++@registered struct Alpha { };
++@registered struct Beta { };
++
++template <class T> @registered struct Box { T v; };
++Box<int> bi;
++Box<long> bl;
++Box<int> bi2;
++
++namespace ns {
++  int hits = 0;
++  consteval { at_runtime(^^{ ++hits; }); }
++}
++
++consteval bool no_generated() {
++  for (info m : members_of(^^::, access_context::unchecked()))
++    if (is_variable(m) && has_identifier(m)
++	&& identifier_of(m).starts_with("__at_runtime"))
++      return false;
++  return true;
++}
++// Parsed after the variables of the calls above.
++consteval { at_runtime(^^{ static_assert(no_generated()); }); }
++
++int main() {
++  std::vector<std::string> r = registry();
++  std::sort(r.begin(), r.end());
++  for (const std::string &s : r)
++    std::printf("%s\n", s.c_str());
++  if (r.size() != 5 || ns::hits != 1)
++    __builtin_abort();
++}
++// { dg-output "block\[\r\n\]+registered Alpha\[\r\n\]+registered Beta\[\r\n\]+registered Box<int>\[\r\n\]+registered Box<long int>\[\r\n\]+" }
+diff --git a/gcc/testsuite/g++.dg/decorators/at-runtime-dup.C b/gcc/testsuite/g++.dg/decorators/at-runtime-dup.C
+new file mode 100644
+index 00000000000..e391ef4b664
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/at-runtime-dup.C
+@@ -0,0 +1,37 @@
++// std::meta::at_runtime (seq, allow_duplicates): by default (true) every call runs; with false a token sequence equal to one queued before in the translation unit (bound elements included) is not queued again
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <cstdio>
++
++using namespace std::meta;
++
++int n1 = 0, n2 = 0, n3 = 0, n4 = 0;
++
++// The same registration from two places, checked: once.
++consteval { at_runtime(^^{ ++n1; }, false); }
++consteval { at_runtime(^^{ ++n1; }, false); }
++
++// Default: twice.
++consteval { at_runtime(^^{ ++n2; }); at_runtime(^^{ ++n2; }); }
++
++// Every instantiation queues identical tokens, checked: once.
++consteval void once(info) { at_runtime(^^{ ++n3; }, false); }
++template <class T> @once struct B { };
++B<int> b1;
++B<char> b2;
++
++// Different bound elements are different sequences: both.
++consteval void each(info c) { at_runtime(^^{ n4 += sizeof(\(c)); }, false); }
++template <class T> @each struct C { T v[4]; };
++C<int> c1;
++C<char> c2;
++C<int> c3;
++
++int main() {
++  std::printf("%d %d %d %d\n", n1, n2, n3, n4);
++  if (n1 != 1 || n2 != 2 || n3 != 1 || n4 != 20)
++    __builtin_abort();
++}
++// { dg-output "1 2 1 20" }
+diff --git a/gcc/testsuite/g++.dg/decorators/at-runtime-neg.C b/gcc/testsuite/g++.dg/decorators/at-runtime-neg.C
+new file mode 100644
+index 00000000000..535c51e4584
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/at-runtime-neg.C
+@@ -0,0 +1,15 @@
++// std::meta::at_runtime errors: outside an evaluation that may have effects; errors in the statements are reported at the tokens, with the place of the call
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++constexpr bool b1 = (at_runtime(^^{ }), true);  // { dg-error "'at_runtime' not evaluated from 'consteval' block" }
++
++consteval {
++  at_runtime(^^{
++    undeclared_thing ();  // { dg-error "'undeclared_thing' was not declared" }
++  });  // { dg-message "in code queued by at_runtime here" "" { target *-*-* } .-2 }
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/at-runtime-tu.C b/gcc/testsuite/g++.dg/decorators/at-runtime-tu.C
+new file mode 100644
+index 00000000000..9f75b54d16b
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/at-runtime-tu.C
+@@ -0,0 +1,18 @@
++// std::meta::at_runtime in two translation units: the statements of both run (each TU has its own generated variables, with internal linkage)
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++// { dg-additional-sources "at-runtime-tu2.cc" }
++
++#include <meta>
++#include <cstdio>
++
++int tu_mask = 0;
++
++consteval { std::meta::at_runtime(^^{ tu_mask |= 1; }); }
++
++int main() {
++  std::printf("mask %d\n", tu_mask);
++  if (tu_mask != 3)
++    __builtin_abort();
++}
++// { dg-output "mask 3" }
+diff --git a/gcc/testsuite/g++.dg/decorators/at-runtime-tu2.cc b/gcc/testsuite/g++.dg/decorators/at-runtime-tu2.cc
+new file mode 100644
+index 00000000000..daa7b47ca13
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/at-runtime-tu2.cc
+@@ -0,0 +1,7 @@
++// Second translation unit of at-runtime-tu.C.
++
++#include <meta>
++
++extern int tu_mask;
++
++consteval { std::meta::at_runtime(^^{ tu_mask |= 2; }); }
+diff --git a/gcc/testsuite/g++.dg/decorators/deannotate-basic.C b/gcc/testsuite/g++.dg/decorators/deannotate-basic.C
+new file mode 100644
+index 00000000000..a1a8f07d2d5
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/deannotate-basic.C
+@@ -0,0 +1,108 @@
++// std::meta::deannotate removes every annotation equal to a value (same type and value), written in the source or added by annotate; a value that is not there is a no-op; annotate (e, v, true) adds an equal annotation again and deannotate then removes all of them; values computed before keep their answers
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++struct tag { int v; };
++
++consteval int count(info r, int v) {
++  int n = 0;
++  for (info a : annotations_of_with_type(r, ^^tag))
++    if (extract<tag>(a).v == v)
++      ++n;
++  return n;
++}
++
++// Written in the source.
++struct [[=tag{1}, =tag{2}, =3]] S { };
++static_assert(annotations_of(^^S).size() == 3);
++constexpr bool had1 = count(^^S, 1) == 1;
++consteval { deannotate(^^S, reflect_constant(tag{1})); }
++static_assert(annotations_of(^^S).size() == 2);
++static_assert(count(^^S, 1) == 0 && count(^^S, 2) == 1);
++static_assert(had1);
++// Not there (another value, another type): nothing.
++consteval {
++  deannotate(^^S, reflect_constant(tag{7}));
++  deannotate(^^S, reflect_constant(3L));
++}
++static_assert(annotations_of(^^S).size() == 2);
++consteval { deannotate(^^S, reflect_constant(3)); }
++static_assert(annotations_of(^^S).size() == 1);
++static_assert(extract<tag>(annotations_of(^^S)[0]).v == 2);
++
++// Added by annotate; the others keep their order.
++struct U { };
++consteval {
++  annotate(^^U, reflect_constant(tag{5}));
++  annotate(^^U, reflect_constant(tag{6}));
++  annotate(^^U, reflect_constant(tag{7}));
++}
++consteval { deannotate(^^U, reflect_constant(tag{6})); }
++static_assert(annotations_of(^^U).size() == 2);
++static_assert(extract<tag>(annotations_of(^^U)[0]).v == 5);
++static_assert(extract<tag>(annotations_of(^^U)[1]).v == 7);
++// Seen later in the same evaluation.
++consteval {
++  deannotate(^^U, reflect_constant(tag{5}));
++  if (count(^^U, 5) != 0)
++    throw "still there";
++}
++
++// allow_duplicates: added twice; a checked annotate does not add a third;
++// deannotate removes all equal ones.
++struct D { };
++consteval {
++  annotate(^^D, reflect_constant(tag{1}), true);
++  annotate(^^D, reflect_constant(tag{1}), true);
++}
++static_assert(annotations_of(^^D).size() == 2);
++consteval { annotate(^^D, reflect_constant(tag{1})); }
++static_assert(annotations_of(^^D).size() == 2);
++consteval { deannotate(^^D, reflect_constant(tag{1})); }
++static_assert(annotations_of(^^D).size() == 0);
++// A written annotation and an added duplicate of it.
++struct [[=tag{4}]] D2 { };
++consteval { annotate(^^D2, reflect_constant(tag{4}), true); }
++static_assert(count(^^D2, 4) == 2);
++consteval { deannotate(^^D2, reflect_constant(tag{4})); }
++static_assert(count(^^D2, 4) == 0);
++
++// Variables, functions, namespaces, data members, enumerators.
++[[=1]] int var;
++[[=1]] void fn();
++namespace [[=1]] N { }
++struct M { [[=1]] int m; [[=1]] int k; };
++enum E { e [[=1]] };
++consteval {
++  deannotate(^^var, reflect_constant(1));
++  deannotate(^^fn, reflect_constant(1));
++  deannotate(^^N, reflect_constant(1));
++  deannotate(^^M::m, reflect_constant(1));
++  deannotate(^^e, reflect_constant(1));
++}
++static_assert(annotations_of(^^var).empty());
++static_assert(annotations_of(^^fn).empty());
++static_assert(annotations_of(^^N).empty());
++static_assert(annotations_of(^^M::m).empty());
++static_assert(annotations_of(^^M::k).size() == 1);
++static_assert(annotations_of(^^e).empty());
++
++// From a decorator.
++consteval void untag(info r) { deannotate(r, reflect_constant(tag{9})); }
++@untag struct [[=tag{9}, =tag{8}]] V { };
++static_assert(count(^^V, 9) == 0 && count(^^V, 8) == 1);
++
++// Per-instantiation decorator: each specialization strips what the
++// template wrote.
++template <class T> @untag struct [[=tag{9}, =tag{8}]] Box { T v; };
++static_assert(count(^^Box<int>, 9) == 0 && count(^^Box<int>, 8) == 1);
++static_assert(count(^^Box<long>, 9) == 0);
++
++// A written scalar annotation is equal to the same value added by annotate.
++struct [[=3]] S3 { };
++consteval { annotate(^^S3, reflect_constant(3)); }
++static_assert(annotations_of(^^S3).size() == 1);
+diff --git a/gcc/testsuite/g++.dg/decorators/deannotate-neg.C b/gcc/testsuite/g++.dg/decorators/deannotate-neg.C
+new file mode 100644
+index 00000000000..3e4838c275e
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/deannotate-neg.C
+@@ -0,0 +1,14 @@
++// std::meta::deannotate errors: outside an evaluation that may have effects, a first argument that is not an annotatable entity, a second argument that is not a value
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++struct tag { int v; };
++struct U { };
++
++constexpr bool b1 = (deannotate(^^U, reflect_constant(tag{1})), true);  // { dg-error "'deannotate' not evaluated from 'consteval' block" }
++consteval { deannotate(^^int, reflect_constant(tag{1})); }  // { dg-error "first argument of 'deannotate' does not represent a class, enumeration" }
++consteval { deannotate(^^U, ^^int); }  // { dg-error "second argument of 'deannotate' does not represent a value" }
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index 1794a6aa92e..088fe779343 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -1245,9 +1245,30 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+     // X2: add the annotation __value (a reflection of a value, as
+     // reflect_constant gives) to __entity, as if [[=v]] had been written on
+     // its declaration; nothing if an equal annotation is already there.
++    // With __allow_duplicates, the annotation is added even if an equal
++    // one is there.
+     consteval void
+-    annotate(info __entity, info __value)
+-    { __builtin_annotate(__entity, __value); }
++    annotate(info __entity, info __value, bool __allow_duplicates = false)
++    {
++      if (__allow_duplicates)
++	__builtin_annotate_dup(__entity, __value);
++      else
++	__builtin_annotate(__entity, __value);
++    }
++
++    // Remove every annotation of __entity equal to __value (written in the
++    // source or added by annotate); nothing if there is none.
++    consteval void
++    deannotate(info __entity, info __value)
++    { __builtin_deannotate(__entity, __value); }
++
++    // Run the statements __stmts during the dynamic initialization of the
++    // translation unit (in no guaranteed order).  Without
++    // __allow_duplicates, nothing if an equal token sequence was queued by
++    // at_runtime before in this translation unit.
++    consteval void
++    at_runtime(token_sequence __stmts, bool __allow_duplicates = true)
++    { __builtin_at_runtime(__stmts._M_info(), __allow_duplicates); }
+ 
+     /// Parse a token sequence now, in the context of the consteval block
+     /// being evaluated (project extension).

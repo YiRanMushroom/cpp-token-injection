@@ -1,0 +1,3299 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index 7e711de5132..7b927aa7c32 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -4443,3 +4443,277 @@ buffer ends with a jump that leads to that token.
+   function template defers the statement). Both lookup modes.
+ 
+ KNOWN_ISSUES 204, 216, 226 updated; 245-250.
++
++## Decorated function templates as template code; decorator grammar
++
++Branch `decorator-grammar` on `combo2-fixes`. User decisions (approved
++2026-12-02). Tests: `decorators/fn-template-template-code.C`,
++`member-template-template-code.C`, `grammar.C`, `neg-grammar.C`;
++`diag-reserved-names.C` updated.
++
++### 1. The result for a specialization is template code
++
++Before, the result of the decorators of a function or variable template
++specialization (decorator after the template-head) was parsed as
++non-template code in a reserved namespace, preceded by tokens that bound
++the template parameter names to the arguments (`using T = A;`,
++`constexpr auto N = 3;`): both branches of `if constexpr` were checked,
++packs and template template parameters were not bound, `requires`
++expressions that do not hold were hard errors.
++
++Now, as for the part of a block that waits for the instantiation (Design
++round 2026-12-02 e, section 1), the result is parsed as template code and
++then substituted:
++
++- `cp_decorated_parse_ns` gets the template's parameters:
++  `cp_push_decorated_template_parms` (`pt.cc`) puts them in scope in the
++  reserved namespace (`push_inline_template_parms_recursive`), and the
++  parser of the result starts with `num_template_parameter_lists` set, so
++  each declaration of the result is a template with these parameters.
++- `cp_decorated_specialize` replaces, in what the result declares under the
++  template's name, every template with these parameters by its
++  specialization with the arguments of the decorated specialization
++  (`instantiate_template`): overload resolution among the transformed
++  functions is unchanged (they are functions, not templates), and a
++  variable template gives the variable.
++- The pushed parameters get the specialization's arguments as default
++  template arguments: a helper the result declares (`static R impl(...)`
++  next to the function) is also a template, and a call to it from the
++  transformed function would not deduce its parameters; with the defaults
++  it is the specialization with the same arguments.
++- Member function templates and static data member templates
++  (`cp_decorated_parse_class`): the levels of enclosing class templates
++  are bound by name as before (`cp_bind_template_parms` on the outer
++  levels only); the parameters of the member template of the class
++  specialization (`DECL_TEMPLATE_PARMS (DECL_TI_TEMPLATE (spec))`, one
++  level, lowered when the class is a specialization of a class template)
++  are pushed inside the class scope, the result's members are member
++  templates, and `cp_decorated_specialize` specializes them with the
++  innermost arguments. `cp_decorated_class_entity` and the member check
++  accept member variable templates; the fields hold the pattern of a
++  member template, which is mapped to its template.
++- Overload resolution on the declaration as written and the
++  discard-and-re-resolve rule are unchanged. What changes is what is
++  checked when the transformed form is tried: its declaration (the
++  signature) only. An error in its body is an error of its instantiation,
++  as in any template (before, the body was parsed when the result was
++  parsed and an error discarded the candidate).
++- Diagnostics: the transformed specialization prints as a specialization,
++  `'int C::h<int>(T) const [with T = int]'`.
++- Class templates with decorators (per-instantiation prototypes,
++  `cp_metaclass_instantiate`) are not changed: their written body is
++  injected into the class instantiation with the parameters bound
++  (`cp_begin_class_instantiation_injection`), a different mechanism;
++  making it template code would mean instantiating a class template made
++  for each instantiation, not a cheap change.
++
++### 2. Decorator grammar
++
++    decorator:
++        @ ::opt nested-name-specifier-opt unqualified-name template-args-opt call-opt
++        @ ( expression )
++
++with at most one call. `cp_parser_decorator` (`parser.cc`):
++
++- `@(`: an expression in parentheses.
++- otherwise a name is required ("expected a name or '(' after '@'"); it is
++  parsed with `cp_parser_primary_expression` (an id-expression, qualified
++  or a template-id) and, if a `(` follows, one call
++  (`cp_parser_parenthesized_expression_list`, `finish_call_expr`).
++- the next token must be able to follow a decorator (`@`, a name, a
++  keyword, `::`, `[[`, a splice, `~`, ...: `cp_decorator_follow_p`); else
++  "a decorator is a name, possibly qualified and with template arguments,
++  and at most one call of it; write any other expression in parentheses"
++  (`@a.b`, `@x + y`, `@f()()`), and the rest of the expression is skipped
++  up to a keyword that can begin a declaration.
++- `::` after a decorator name continues the qualified name. When the
++  `::` has white space before it (`@ns::d ::T f();`, found by the lexical
++  scan `cp_decorator_extent`) and the longer name does not parse, or the
++  parse stops at that `::`, the error says so and points to the
++  parenthesized form `@(ns::d) ::T f();`; parsing resumes at the `::`.
++- Attributes before the decorators (`[[nodiscard]] @d int f();`):
++  `cp_parser_decorator_next_p`, used at the four places where decorators
++  are recognized, scans the attribute-specifier-seq and the decorators
++  lexically and moves the attributes after the decorators
++  (`cp_decorator_rotate`: in the lexer buffer and in its pristine copy, so
++  `declaration_tokens_of` sees `[[nodiscard]] int f();`). Attributes after
++  the decorators need nothing. Both also after a template-head and in a
++  class.
++- No existing test used another form after `@`.
++
++KNOWN_ISSUES 251-256.
++
++### 3. Braced-init-list decorators
++
++`@T{...}` (also `@ns::T{.x = 1}`, `@tag<int>{1, 2}`, a class template
++deduced: `@tag{4, 5}`): after the name, one braced-init-list instead of
++the call makes the decorator object (designated initializers allowed),
++which is then called with the reflection like any callable. The lexical
++scan (`cp_decorator_extent`) marks a braced group after the name;
++`cp_parser_decorator` then parses a simple-type-specifier and
++`cp_parser_functional_cast`, as a postfix-expression does for `T{...}`.
++One only: `@T{}{}`, `@T{}()`, `@T(){}` get the "parenthesize" error.
++Test `decorators/grammar-braced.C`, `neg-grammar.C`.
++
++### 4. Decorator macros
++
++User decision: a decorator macro is a distinct kind,
++
++    consteval std::meta::token_sequence m(std::meta::token_sequence args,
++                                          std::meta::info target);
++
++written after `@` with or without `!`: `@m(...)`, `@m{...}`, `@m[...]`,
++`@m` (empty arguments), qualified names and template-ids
++(`@ns::m<1>{...}`). `args` are the bracketed tokens, not parsed; `target`
++reflects the prototype of the declaration.
++
++- Recognition by lookup (`cp_decorator_macro_kind`): the name is parsed as
++  a primary expression (for the braced form tentatively, then as a type if
++  it is not a decorator macro); if every function it names has the
++  signature above (consteval, not an object member function), it is a
++  decorator macro (`cp_parser_decorator_macro` collects the tokens and
++  returns a TREE_LIST: functions, TREE_VEC of the TOKEN_SEQ and the
++  location); a mix: "names decorator macros and other functions"; `!`
++  after anything else: "is not a decorator macro".
++- `cp_parser_decorated_declaration`: if the decorators include a macro
++  call, `cp_parser_macro_decorated_declaration` parses the declaration once
++  as the prototype (`cp_parser_decorated_prototype`, factored out of the
++  namespace/class scope path), expands every macro decorator with that
++  prototype as target (`cp_decorator_macro_apply`), and reads the
++  expansion (a buffer with "in expansion of macro" context) as decorators
++  and attributes (`cp_decorator_expand`); macro decorators in it are
++  expanded again, to a fixpoint (256 deep: "decorator macros nested more
++  than 256 deep"); an empty expansion adds nothing; anything else than
++  decorators and attributes is an error. Then the declaration is parsed
++  again from its tokens, preceded by the attributes of the expansions,
++  with the resulting metafunction decorators
++  (`cp_parser_decorated_declaration_1`, the former body).
++- Order: the existing split (`cp_metaclass_split_void`, a stable
++  partition: replacing ones bottom-up, void ones after them, also
++  bottom-up). The "void decorator below a replacing one" warning is not
++  given for decorators that an expansion made (`decorators_generated`).
++- Not at block scope, after a template-head or in a templated entity
++  (error).
++- Tests: `decorators/decorator-macro.C`, `neg-decorator-macro.C`.
++
++### 5. Structured decorator results
++
++User decision. `<meta>`:
++
++    enum class when { now, deferred };
++    struct decorator_result { int kind; info tokens; when timing;
++                              info metafn; info next;
++                              consteval decorator_result
++                              with_next(decorator_result) const; };
++    keep(), redefine(ts, when = now), add_members(ts, when = deferred),
++    define_outside(ts), then(info metafn)
++
++`tokens` holds the reflection of the token sequence (`token_sequence` has
++a private member, so a member of that type would make `decorator_result`
++non-structural and `reflect_constant` of it, which `with_next` needs,
++impossible). `next` is `reflect_constant` of the next result.
++
++- `cp_metaclass_apply_ops` calls a decorator and returns its operations
++  (`cp_decorator_result_ops` walks the chain by reading the fields of the
++  constant); a `token_sequence` result is `redefine(ts, now)`.
++- `cp_metaclass_chain` (namespace and class scope) keeps the tokens of the
++  declaration and the prototype: `now` operations change the tokens
++  (redefine: replaced; add_members: inserted before the `}` that closes
++  the class body, `cp_decorator_add_members`) and mark the prototype
++  stale; it is parsed again (`cp_parser_metaclass_stage`) only before the
++  next decorator or check needs it, so decorators that only defer run on
++  one prototype. `deferred` operations are applied to the tokens after
++  all decorators, in order; `define_outside` tokens are appended after
++  the final declaration; `then` metafunctions are kept
++  (`decorator_thens`, saved around nested declarations) and run on the
++  final entity after it is parsed (`cp_metaclass_run_thens`), in order,
++  before the void decorators; their results may be void, keep,
++  define_outside (parsed at once after the declaration) or then (queued),
++  anything else is an error.
++- `add_members` on a declaration that is not a class definition: error.
++- Elsewhere (block scope, decorated class templates, transformed function
++  templates: `cp_metaclass_apply`), only keep and redefine-now results.
++- Mangling: a template parameter object of type `decorator_result` holds a
++  reflection of a token sequence, which had no mangling ("sorry,
++  unimplemented: mangling a token sequence"). Now `tk Lj <count> E Ly
++  <FNV-1a 64> E <template-arg>* E`, the hash of the canonical spelling as
++  for the unparsed tokens of a waiting macro call
++  (`cp_token_seq_mangle_parts`).
++- The optional<token_sequence> result form was implemented and then
++  dropped (user decision: `keep()` says "no replacement").
++- Performance smoke test (`-fsyntax-only`, loaded machine, user time above
++  the 8.0-8.2 s of the empty file): 20 decorators adding a member each to
++  one class, deferred `add_members` and token_sequence results that re-emit
++  the class both about 0.7-1.0 s; 60 decorators: 0.1-1.3 s /
++  134 MB against 0.8-2.4 s / 142 MB. The deferred form parses one
++  prototype instead of one per decorator.
++- Tests: `decorators/decorator-result.C`, `neg-decorator-result.C`.
++
++KNOWN_ISSUES 257-262.
++
++### 6. Decorator results on templates; define_outside into a namespace
++
++User decision: the same `decorator_result` for decorators before the
++template-head (target: the template) and per specialization (written
++after the head, or attached with `on_instantiation`).
++
++- New field `ns` and `define_outside(ts, info ns = {})`: every
++  define_outside is a namespace injection right after the final
++  declaration (`cp_decorator_define_outside`: `push_to_top_level`, the
++  namespace, a parser of its own), into `ns` or, if null, into the
++  namespace that encloses the declaration (the outermost class). Before,
++  the tokens were appended to the final declaration's tokens, which put
++  them in the class for a member.
++- New operation `on_instantiation(info metafn)` (kind 5): for a class
++  template, recorded on the final template after it is parsed
++  (`decorated_on_instantiation`, `cp_decorated_add_on_instantiation`); the
++  metafunction runs on each specialization when it is completed
++  (`cp_decorated_class_instantiated`, after `finish_struct_1`), with the
++  per-specialization rules.
++- Before the head: `add_members` applies to a class template (the tokens
++  are inserted into the template's tokens, so they may name the
++  parameters); `redefine` replaces the whole template declaration;
++  `define_outside` is injected once after the final template; `then`
++  runs once on the final template and its results may also be
++  `on_instantiation`.
++- Per specialization (`cp_decorated_specialization_ops`): `add_members`
++  adds to the completed specialization (`cp_decorated_add_members_now`,
++  the reopening of `cp_decorated_parse_class` without renaming: member
++  functions, static data members, friends); `then` runs on it; `redefine`
++  is only for decorators written after the head (it replaces the
++  per-instantiation prototype, as before); `define_outside` is an error
++  ("needs -fdecorator-eager-instantiation", an option that does not exist
++  on this branch). Written after-head decorators give their add_members
++  and then operations to `cp_metaclass_instantiate`, which passes them to
++  the completion hook (`instantiate_class_template` keeps them in a
++  local).
++- Function templates: `add_members` is an error.
++- The motivating case works: `@hashable template <class T> struct Box`,
++  hashable returning `define_outside(<std::hash partial specialization>)
++  .with_next(on_instantiation(^^add_hash_friend))`, the friend added to
++  each completed specialization; hashing Box<int>, Box<long> (hash named
++  before the specialization is complete) and Box<short> (inside a
++  function template's instantiation), the orders of t16.
++- `find_member_slot` asserted when a static data member was entered by
++  hand into a reopened class that already had its binding; the binding is
++  checked first.
++- Tests: `decorators/decorator-result-templates.C`,
++  `neg-decorator-result.C`.
++
++KNOWN_ISSUES 263-265.
++
++### 7. Annotations survive replacement
++
++User decision. `cp_metaclass_chain` collects the annotations of every
++prototype it parses (`cp_collect_annotations`: the first, and each one
++parsed again after a `now` edit), without duplicates (equal type and
++`cp_tree_equal` values), into `decorator_annotations` (saved around
++nested declarations). After the final declaration,
++`cp_transfer_annotations` adds them to the final entity (decl attributes,
++or the type's for a class, the pattern's for a template) when it has the
++same name and kind as the prototype, skipping equal annotations it already
++has (written again by the result's tokens); otherwise "annotations of 'x'
++are lost: the decorator's result does not declare 'x'" (warning).
++`std::meta::annotate` does not exist on this branch; annotations it would
++add to a prototype are collected the same way. Only at namespace and class
++scope (the chain of section 5). Test `decorators/annotations-survive.C`.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index 0107120f1d5..32b239d493d 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -1413,7 +1413,10 @@ All commands here assume `-std=c++26 -ftoken-reflections` and
+     a target type would match the transformed function.
+ 218. **Template template parameters and packs are not bound** in the
+     tokens of a transformed function or variable template specialization
+-    (like M6, KNOWN_ISSUES 111).
++    (like M6, KNOWN_ISSUES 111). Fixed on branch decorator-grammar: the
++    result is parsed as template code and specialized; still so for the
++    levels of an enclosing class template of a member template (bound by
++    name) and for decorated class templates (253).
+ 219. **A prototype variable's constant initializer is still evaluated by
+     the parser** (it is part of parsing the declaration: a `constexpr`
+     initializer that is not a constant expression is an error); only its
+@@ -1581,3 +1584,59 @@ the arguments of an expression macro call that waits (223).
+ 250. **Operator expressions with decorated operator templates** use the
+      transformed form (216); a rewritten candidate (reversed or synthesized
+      comparison) is used as written.
++
++## Decorator grammar and template code for decorated function templates
++
++251. **Helpers of a transformed function template get default template
++     arguments**: every declaration of the result is a template with the
++     template's parameters, defaulted to the specialization's arguments. A
++     result that declares the same template twice (declaration, then
++     definition) gets "redefinition of default argument"; a pack parameter
++     has no default and is deduced as empty when a helper does not deduce
++     it.
++252. **Only the signature of a transformed specialization decides whether
++     it is accepted**: an error in its body is an error of the
++     instantiation, not a reason to discard the candidate.
++253. **Decorated class templates** (per-instantiation prototypes) still
++     parse the written body with the template parameters bound by name.
++254. **The extent of a decorator is found lexically first**: template
++     arguments by counting `<` and `>` (`>>` counts two); an expression in
++     template arguments that contains `>` needs parentheses, as elsewhere.
++255. **The `::` rule looks at white space**: `@ns::d ::T f();` gets the
++     error that points to `@(ns::d) ::T f();`; `@ns::d::T f();` is the name
++     `ns::d::T` and gets the ordinary lookup error.
++256. **Attributes before decorators** are moved after them only when they
++     and the decorators are plain tokens of one buffer; across a macro
++     expansion: "attributes before decorators are not supported here".
++     Only `[[...]]`, `alignas(...)` and `__attribute__((...))` are
++     recognized before decorators.
++257. **Decorator macros** are not implemented at block scope, after a
++     template-head or in a templated entity; their expansion may contain
++     only decorators and attributes.
++258. **A decorator macro's declaration is parsed twice** (prototype, then
++     the declaration with the final decorators) and the final parse comes
++     from injected tokens: its diagnostics have "in token sequence
++     injected here" context.
++259. **Void decorators still run last and bottom-up**; `then`
++     metafunctions run before them, in order.
++260. **Structured results only at namespace and class scope**: block scope,
++     decorated class templates and transformed function templates accept
++     keep and redefine-now only.
++261. **add_members inserts before the first brace group at depth 0** of the
++     declaration tokens: a base-clause with braces (`struct S : B<T{}>`)
++     would be taken for the class body.
++262. **Token sequence mangling hashes the canonical spelling**: two token
++     sequences with the same spelling and entities have the same mangling
++     (they are equal for `reflect_constant` too).
++263. **Members added to a completed specialization** (add_members per
++     specialization) may only be member functions, static data members and
++     friends, like transformed members (240); `redefine` from a
++     metafunction attached by `on_instantiation` is an error.
++264. **`-fdecorator-eager-instantiation` does not exist on this branch**:
++     define_outside per specialization is always an error.
++265. **define_outside of a member is parsed while the class is
++     incomplete** (right after the member, in the enclosing namespace).
++266. **Annotations survive replacement only at namespace and class scope**
++     (not at block scope, for decorated class templates' specializations or
++     transformed function templates); `std::meta::annotate` is not on this
++     branch.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 861fa676e9f..d74e231aa3d 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -9730,7 +9730,7 @@ extern void print_token_seq (cxx_pretty_printer *, tree);
+ /* M3: queued injection.  In constexpr.cc and parser.cc.  */
+ extern tree cxx_take_pending_injections (void);
+ extern int cxx_decorator_evaluation;
+-extern void cp_decorated_class_instantiated (tree, tree, tree);
++extern void cp_decorated_class_instantiated (tree, tree, tree, tree);
+ extern bool next_token_injection_site (int *, location_t *, tree *,
+ 				       location_t *);
+ extern bool cp_immediate_injection (tree, tree, location_t);
+@@ -9742,7 +9742,7 @@ extern bool cp_decorated_spec_p (tree);
+ extern tree cp_decorated_transform (tree);
+ extern tree cp_decorated_spec_of_name (tree);
+ extern tree cp_decorated_function_value (tree, tsubst_flags_t);
+-extern tree cp_metaclass_instantiate (tree, tree);
++extern tree cp_metaclass_instantiate (tree, tree, tree *);
+ extern void cp_metaclass_inject_members (tree, tree);
+ extern void cp_inject_at_instantiation (tree, bool, tree);
+ extern int cp_inst_block_kind;
+@@ -9751,6 +9751,9 @@ extern int cp_statement_context;
+ extern tree cp_inst_block_closure;
+ extern tree cp_inst_block_args;
+ extern tree cp_macro_expansion_context (location_t);
++extern void cp_token_seq_mangle_parts (tree, unsigned *,
++				       unsigned HOST_WIDE_INT *,
++				       vec<tree, va_gc> **);
+ extern int cp_macro_receiver_is_arrow (void);
+ extern tree cp_macro_expr_instantiate (tree, tree, vec<tree, va_gc> **, tree);
+ extern bool cp_macro_call_parts (tree, tree *, tree *, tree *, bool *);
+@@ -9760,6 +9763,8 @@ extern tree cp_region_fn;
+ extern int cp_region_begin (tree, tree);
+ extern void cp_region_end (int);
+ extern void cp_region_tsubst (tree, tree);
++extern int cp_push_decorated_template_parms (tree, tree);
++extern void cp_pop_decorated_template_parms (int);
+ extern tree cp_region_known_expr (tree);
+ extern tree cp_region_known_type (tree);
+ extern bool cp_region_decl_p (tree);
+diff --git a/gcc/cp/mangle.cc b/gcc/cp/mangle.cc
+index 162682a6ac6..e81b44805a2 100644
+--- a/gcc/cp/mangle.cc
++++ b/gcc/cp/mangle.cc
+@@ -4344,7 +4344,26 @@ write_reflection (tree refl)
+   /* If there is no argument, nothing further needs to be mangled.  */
+   if (arg == NULL_TREE)
+     return;
+-  if (strcmp (prefix, "vl") == 0 || strcmp (prefix, "ob") == 0)
++  if (strcmp (prefix, "tk") == 0)
++    {
++      /* tk Lj <token count> E Ly <FNV-1a 64> E <template-arg>* E  */
++      unsigned n;
++      unsigned HOST_WIDE_INT hash;
++      vec<tree, va_gc> *ents;
++      cp_token_seq_mangle_parts (arg, &n, &hash, &ents);
++      write_string ("Lj");
++      write_unsigned_number (n);
++      write_char ('E');
++      write_string ("Ly");
++      write_unsigned_number (hash);
++      write_char ('E');
++      unsigned ix;
++      tree ent;
++      FOR_EACH_VEC_SAFE_ELT (ents, ix, ent)
++	write_template_arg (ent);
++      write_char ('E');
++    }
++  else if (strcmp (prefix, "vl") == 0 || strcmp (prefix, "ob") == 0)
+     write_expression (arg);
+   else if (strcmp (prefix, "vr") == 0 || strcmp (prefix, "sb") == 0)
+     write_name (arg);
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 0947a2dd0d0..b627853d0e8 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -895,6 +895,12 @@ static GTY(()) hash_map<tree, tree> *metaclass_templates;
+ static GTY(()) hash_map<tree, tree> *metaclass_decl_tokens;
+ 
+ static void cp_parser_decorated_declaration (cp_parser *, int);
++static void cp_parser_decorated_declaration_1 (cp_parser *, int, tree,
++					       location_t);
++static void cp_parser_macro_decorated_declaration (cp_parser *, int, tree,
++						   location_t);
++static tree cp_parser_decorated_prototype (cp_parser *, int, location_t);
++static bool cp_parser_decorator_next_p (cp_parser *);
+ static void cp_metaclass_neuter_variable (tree);
+ static void cp_decorated_register (tree, tree, tree, location_t);
+ static tree cp_metaclass_written (cp_token *, cp_token *, location_t);
+@@ -7340,6 +7346,20 @@ cp_macro_mangle_tokens (vec<cp_token, va_gc> *toks, unsigned *n,
+     }
+ }
+ 
++/* The mangling of a reflection of the token sequence SEQ (mangle.cc): the
++   number of tokens, the hash of their canonical spelling and the entities
++   they hold, as for the unparsed tokens of a waiting macro call.  */
++
++void
++cp_token_seq_mangle_parts (tree seq, unsigned *n,
++			   unsigned HOST_WIDE_INT *hash, vec<tree, va_gc> **ents)
++{
++  *n = 0;
++  *hash = HOST_WIDE_INT_UC (0xcbf29ce484222325);
++  *ents = NULL;
++  cp_macro_mangle_tokens (TOKEN_SEQ_TOKENS (seq), n, hash, ents);
++}
++
+ /* The parts of the call T that its mangling depends on (mangle.cc); false
+    if T stands for statements.  The hash covers the receiver tokens when
+    the call has no object expression, and the argument tokens of a call
+@@ -21886,7 +21906,7 @@ cp_parser_statement (cp_parser* parser, tree in_statement_expr,
+   statement = NULL_TREE;
+ 
+   /* X2: @E declaration at block scope.  */
+-  if (flag_metaclass && cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++  if (cp_parser_decorator_next_p (parser))
+     {
+       cp_parser_decorated_declaration (parser, 2);
+       return;
+@@ -25248,7 +25268,7 @@ cp_parser_declaration (cp_parser* parser, tree prefix_attrs)
+   int saved_pedantic, saved_long_long;
+ 
+   /* X2: @E declaration.  */
+-  if (flag_metaclass && cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++  if (cp_parser_decorator_next_p (parser))
+     {
+       cp_parser_decorated_declaration (parser, 0);
+       return;
+@@ -38085,18 +38105,114 @@ cp_metaclass_note_class_from (tree type, tree seq)
+ /* Call the metafunction FN with a reflection of the prototype PROTO.
+    Returns the TOKEN_SEQ of the result, or null after an error.  */
+ 
++/* X2: one operation of a decorator result (std::meta::decorator_result,
++   user decision): KIND 0 keep, 1 redefine, 2 add_members, 3
++   define_outside, 4 then.  */
++
++struct decorator_op
++{
++  int kind;
++  tree tokens;
++  bool deferred;
++  tree metafn;
++  tree ns;
++};
++
+ static tree
+-cp_metaclass_apply (tree fn, tree proto, location_t loc)
++cp_decorator_result_type (void)
++{
++  tree t = lookup_qualified_name (std_meta_node, "decorator_result",
++				  LOOK_want::TYPE, /*complain=*/false);
++  return t && TREE_CODE (t) == TYPE_DECL ? TREE_TYPE (t) : NULL_TREE;
++}
++
++/* The value of the field NAME in the constant CTOR, or null (a field with
++   its default value may be left out of a constant).  */
++
++static tree
++cp_ctor_field (tree ctor, const char *name)
++{
++  if (ctor && TREE_CODE (ctor) == TARGET_EXPR)
++    ctor = TARGET_EXPR_INITIAL (ctor);
++  if (!ctor || TREE_CODE (ctor) != CONSTRUCTOR)
++    return NULL_TREE;
++  unsigned i;
++  tree idx, val;
++  FOR_EACH_CONSTRUCTOR_ELT (CONSTRUCTOR_ELTS (ctor), i, idx, val)
++    if (idx && TREE_CODE (idx) == FIELD_DECL && DECL_NAME (idx)
++	&& id_equal (DECL_NAME (idx), name))
++      return val;
++  return NULL_TREE;
++}
++
++/* The operations of the constant decorator result V and of the results
++   chained after it (next).  */
++
++static bool
++cp_decorator_result_ops (tree v, vec<decorator_op> *ops, location_t loc)
++{
++  while (v)
++    {
++      decorator_op op;
++      tree k = cp_ctor_field (v, "kind");
++      op.kind = k && TREE_CODE (k) == INTEGER_CST ? tree_to_shwi (k) : 0;
++      tree t = cp_ctor_field (v, "tokens");
++      op.tokens = (t && REFLECT_EXPR_P (t) && !null_reflection_p (t)
++		   ? token_seq_of_value (t) : NULL_TREE);
++      tree w = cp_ctor_field (v, "timing");
++      op.deferred = w && TREE_CODE (w) == INTEGER_CST && !integer_zerop (w);
++      tree m = cp_ctor_field (v, "metafn");
++      op.metafn = (m && REFLECT_EXPR_P (m) && !null_reflection_p (m)
++		   ? REFLECT_EXPR_HANDLE (m) : NULL_TREE);
++      tree n = cp_ctor_field (v, "ns");
++      op.ns = (n && REFLECT_EXPR_P (n) && !null_reflection_p (n)
++	       ? REFLECT_EXPR_HANDLE (n) : NULL_TREE);
++      if (op.ns && TREE_CODE (op.ns) != NAMESPACE_DECL)
++	{
++	  error_at (loc, "%<define_outside%>: not a namespace");
++	  return false;
++	}
++      if (op.kind < 0 || op.kind > 5
++	  || (op.kind >= 1 && op.kind <= 3 && !op.tokens)
++	  || (op.kind >= 4 && !op.metafn))
++	{
++	  error_at (loc, "malformed %<std::meta::decorator_result%>");
++	  return false;
++	}
++      ops->safe_push (op);
++      if (ops->length () > 100000)
++	{
++	  error_at (loc, "%<std::meta::decorator_result%> chain too long");
++	  return false;
++	}
++      tree nx = cp_ctor_field (v, "next");
++      if (!nx || !REFLECT_EXPR_P (nx) || null_reflection_p (nx))
++	break;
++      tree h = REFLECT_EXPR_HANDLE (nx);
++      v = VAR_P (h) ? DECL_INITIAL (h) : h;
++    }
++  return true;
++}
++
++/* Call FN, a metafunction decorator or a metafunction run by then, on
++   PROTO (an entity).  Its result into OPS: a std::meta::token_sequence is
++   one redefine (now); a std::meta::decorator_result its operations; with
++   VOID_OK a void result none.  Returns false after an error.  */
++
++static bool
++cp_metaclass_apply_ops (tree fn, tree proto, location_t loc,
++			vec<decorator_op> *ops, bool void_ok = false)
+ {
+-  tree result = error_mark_node;
+   tree ts = lookup_qualified_name (std_meta_node, "token_sequence",
+ 				   LOOK_want::TYPE, /*complain=*/false);
+   if (!ts || TREE_CODE (ts) != TYPE_DECL)
+     {
+       error_at (loc, "%<std::meta::token_sequence%> has not been declared; "
+ 		"include %<<meta>%>");
+-      return NULL_TREE;
++      return false;
+     }
++  tree result = error_mark_node;
++  bool dr = false;
+   {
+     processing_template_decl_sentinel ptds;
+     cp_evaluated ev;
+@@ -38108,7 +38224,19 @@ cp_metaclass_apply (tree fn, tree proto, location_t loc)
+     releasing_vec args (make_tree_vector_single (r));
+     tree call = finish_call_expr (fn, &args, /*disallow_virtual=*/false,
+ 				  /*koenig_p=*/false, tf_warning_or_error);
+-    if (!error_operand_p (call))
++    tree drt = cp_decorator_result_type ();
++    if (!error_operand_p (call) && void_ok && VOID_TYPE_P (TREE_TYPE (call)))
++      {
++	cxx_constant_value (call);
++	return true;
++      }
++    if (!error_operand_p (call) && drt
++	&& same_type_ignoring_top_level_qualifiers_p (TREE_TYPE (call), drt))
++      {
++	dr = true;
++	result = cxx_constant_value (call);
++      }
++    else if (!error_operand_p (call))
+       {
+ 	call = perform_implicit_conversion (TREE_TYPE (ts), call,
+ 					    tf_warning_or_error);
+@@ -38117,11 +38245,70 @@ cp_metaclass_apply (tree fn, tree proto, location_t loc)
+       }
+   }
+   if (error_operand_p (result))
+-    return NULL_TREE;
++    return false;
++  if (dr)
++    return cp_decorator_result_ops (result, ops, loc);
+   tree seq = token_seq_of_value (result);
+   if (!seq)
+-    error_at (loc, "metafunction did not produce a "
+-	      "%<std::meta::token_sequence%>");
++    {
++      error_at (loc, "metafunction did not produce a "
++		"%<std::meta::token_sequence%>");
++      return false;
++    }
++  ops->safe_push ({ 1, seq, false, NULL_TREE, NULL_TREE });
++  return true;
++}
++
++/* The tokens of PROTO's declaration, as noted (cp_metaclass_note_decl).  */
++
++static tree
++cp_metaclass_decl_seq (tree proto)
++{
++  if (TREE_CODE (proto) == TYPE_DECL)
++    proto = TREE_TYPE (proto);
++  tree *p = (metaclass_decl_tokens
++	     ? metaclass_decl_tokens->get (cp_metaclass_decl_key (proto))
++	     : NULL);
++  return p ? *p : NULL_TREE;
++}
++
++/* Run the metafunction FN on PROTO where only replacing results are
++   handled (block scope, class templates, transformed templates): returns
++   the TOKEN_SEQ that replaces the declaration (keep: its own tokens), or
++   NULL_TREE after an error.  */
++
++static tree
++cp_metaclass_apply (tree fn, tree proto, location_t loc,
++		    tree *pending = NULL)
++{
++  auto_vec<decorator_op> ops;
++  if (!cp_metaclass_apply_ops (fn, proto, loc, &ops))
++    return NULL_TREE;
++  tree seq = NULL_TREE;
++  for (decorator_op &op : ops)
++    if (op.kind == 1)
++      seq = op.tokens;
++    else if (op.kind == 0)
++      seq = seq ? seq : cp_metaclass_decl_seq (proto);
++    else if (pending && (op.kind == 2 || op.kind == 4))
++      /* A decorator after the template-head: done when the
++	 specialization is complete (cp_decorated_class_instantiated).  */
++      *pending = tree_cons (build_int_cst (integer_type_node, op.kind),
++			    op.kind == 2 ? op.tokens : op.metafn, *pending);
++    else if (pending && op.kind == 3)
++      {
++	error_at (loc, "%<define_outside%> from a decorator of a "
++		  "specialization needs %<-fdecorator-eager-instantiation%>");
++	return NULL_TREE;
++      }
++    else
++      {
++	error_at (loc, "only %<keep%> and %<redefine(..., when::now)%> "
++		  "decorator results are implemented for this declaration");
++	return NULL_TREE;
++      }
++  if (!seq)
++    seq = cp_metaclass_decl_seq (proto);
+   return seq;
+ }
+ 
+@@ -38133,7 +38320,7 @@ cp_metaclass_apply (tree fn, tree proto, location_t loc)
+ 
+ static tree
+ cp_metaclass_run (cp_parser *parser, tree proto, tree exprs, tree head,
+-		  tree args, location_t loc)
++		  tree args, location_t loc, tree *pending = NULL)
+ {
+   tree seq = NULL_TREE;
+   /* No garbage collection while the results are held here.  */
+@@ -38144,7 +38331,7 @@ cp_metaclass_run (cp_parser *parser, tree proto, tree exprs, tree head,
+       if (args)
+ 	fn = tsubst_expr (fn, args, tf_warning_or_error, NULL_TREE);
+       seq = (error_operand_p (fn) || error_operand_p (proto)
+-	     ? NULL_TREE : cp_metaclass_apply (fn, proto, loc));
++	     ? NULL_TREE : cp_metaclass_apply (fn, proto, loc, pending));
+       if (!seq)
+ 	break;
+       if (i + 1 < TREE_VEC_LENGTH (exprs))
+@@ -38204,7 +38391,7 @@ cp_metaclass_template_p (tree pattern)
+    Returns the TOKEN_SEQ of the members of the specialization.  */
+ 
+ tree
+-cp_metaclass_instantiate (tree pattern, tree args)
++cp_metaclass_instantiate (tree pattern, tree args, tree *pending)
+ {
+   tree info = *metaclass_templates->get (pattern);
+   tree head = TREE_VEC_ELT (info, 1);
+@@ -38215,7 +38402,9 @@ cp_metaclass_instantiate (tree pattern, tree args)
+   tree proto = cp_parser_metaclass_class (NULL, head, TREE_VEC_ELT (info, 2),
+ 					  true, loc);
+   tree seq = cp_metaclass_run (NULL, CLASS_TYPE_P (proto) ? proto : NULL_TREE,
+-			       TREE_VEC_ELT (info, 0), head, args, loc);
++			       TREE_VEC_ELT (info, 0), head, args, loc,
++			       pending);
++  *pending = nreverse (*pending);
+   if (seq)
+     seq = cp_metaclass_class_body (seq, loc);
+   if (!seq)
+@@ -38240,21 +38429,574 @@ cp_metaclass_inject_members (tree pattern, tree seq)
+   cp_inject_into_class_instantiation (cache);
+ }
+ 
+-/* Parse the decorators @E ... before a declaration.  Each E is a
+-   postfix-expression.  Returns them in the order of application (the last
+-   one written first).  */
++/* Decorator grammar (user decision): `@' is followed by a name, possibly
++   qualified (`ns::d', `::ns::d'), possibly with template arguments
++   (`d<A, B>'), possibly followed by one call (`d(1, 2)', `d<A>(x)'), or
++   by a parenthesized expression `@(expr)'.  Attributes may come before or
++   after the decorators.  */
++
++/* The index of the token after the bracketed group that starts at the
++   Nth token (a `(', `[' or `{').  */
++
++static unsigned
++cp_decorator_skip_group (cp_parser *parser, unsigned n)
++{
++  unsigned depth = 0;
++  for (;; ++n)
++    {
++      cpp_ttype t = cp_lexer_peek_nth_token (parser->lexer, n)->type;
++      if (t == CPP_EOF)
++	return n;
++      if (t == CPP_OPEN_PAREN || t == CPP_OPEN_SQUARE || t == CPP_OPEN_BRACE)
++	++depth;
++      else if ((t == CPP_CLOSE_PAREN || t == CPP_CLOSE_SQUARE
++		|| t == CPP_CLOSE_BRACE)
++	       && --depth == 0)
++	return n + 1;
++    }
++}
++
++/* The index of the token after the attribute-specifier-seq (possibly
++   empty) that starts at the Nth token.  */
++
++static unsigned
++cp_decorator_skip_attributes (cp_parser *parser, unsigned n)
++{
++  while (true)
++    {
++      cp_token *t = cp_lexer_peek_nth_token (parser->lexer, n);
++      if (t->type == CPP_OPEN_SQUARE
++	  && cp_lexer_peek_nth_token (parser->lexer, n + 1)->type
++	     == CPP_OPEN_SQUARE)
++	n = cp_decorator_skip_group (parser, n);
++      else if ((t->keyword == RID_ALIGNAS || t->keyword == RID_ATTRIBUTE)
++	       && cp_lexer_peek_nth_token (parser->lexer, n + 1)->type
++		  == CPP_OPEN_PAREN)
++	n = cp_decorator_skip_group (parser, n + 1);
++      else
++	return n;
++    }
++}
++
++/* The decorator whose `@' is the Nth token, as tokens: sets *END to the
++   index of the token after it and *WS_SCOPE if a `::' with white space
++   before it continues its qualified name.  */
++
++static void
++cp_decorator_extent (cp_parser *parser, unsigned n, unsigned *end,
++		     bool *ws_scope, unsigned *ws_at = NULL,
++		     bool *braced = NULL)
++{
++  *ws_scope = false;
++  if (braced)
++    *braced = false;
++  ++n;
++  cp_token *t = cp_lexer_peek_nth_token (parser->lexer, n);
++  if (t->type == CPP_OPEN_PAREN)
++    {
++      *end = cp_decorator_skip_group (parser, n);
++      return;
++    }
++  if (t->type == CPP_SCOPE)
++    ++n;
++  while (true)
++    {
++      t = cp_lexer_peek_nth_token (parser->lexer, n);
++      if (t->type == CPP_NESTED_NAME_SPECIFIER)
++	{
++	  ++n;
++	  continue;
++	}
++      if (t->keyword == RID_TEMPLATE)
++	t = cp_lexer_peek_nth_token (parser->lexer, ++n);
++      if (t->type == CPP_TEMPLATE_ID)
++	++n;
++      else if (t->type == CPP_NAME)
++	{
++	  ++n;
++	  if (cp_lexer_peek_nth_token (parser->lexer, n)->type == CPP_LESS)
++	    {
++	      /* Template arguments.  */
++	      int depth = 0;
++	      for (;;)
++		{
++		  cpp_ttype ty = cp_lexer_peek_nth_token (parser->lexer, n)->type;
++		  if (ty == CPP_EOF || ty == CPP_SEMICOLON)
++		    break;
++		  if (ty == CPP_OPEN_PAREN || ty == CPP_OPEN_SQUARE
++		      || ty == CPP_OPEN_BRACE)
++		    {
++		      n = cp_decorator_skip_group (parser, n);
++		      continue;
++		    }
++		  ++n;
++		  if (ty == CPP_LESS)
++		    ++depth;
++		  else if (ty == CPP_GREATER)
++		    depth -= 1;
++		  else if (ty == CPP_RSHIFT)
++		    depth -= 2;
++		  if (depth <= 0)
++		    break;
++		}
++	    }
++	}
++      else
++	break;
++      t = cp_lexer_peek_nth_token (parser->lexer, n);
++      if (t->type != CPP_SCOPE)
++	break;
++      if ((t->flags & PREV_WHITE) && !*ws_scope)
++	{
++	  *ws_scope = true;
++	  if (ws_at)
++	    *ws_at = n;
++	}
++      ++n;
++    }
++  /* A decorator macro may be written with `!'.  */
++  if (cp_lexer_peek_nth_token (parser->lexer, n)->type == CPP_NOT)
++    ++n;
++  /* One call, or one braced-init-list that makes the decorator object, or
++     the bracketed tokens of a decorator macro.  */
++  cpp_ttype ty = cp_lexer_peek_nth_token (parser->lexer, n)->type;
++  if (ty == CPP_OPEN_PAREN || ty == CPP_OPEN_BRACE
++      || (ty == CPP_OPEN_SQUARE
++	  && cp_lexer_peek_nth_token (parser->lexer, n + 1)->type
++	     != CPP_OPEN_SQUARE))
++    {
++      if (braced)
++	*braced = ty == CPP_OPEN_BRACE;
++      n = cp_decorator_skip_group (parser, n);
++    }
++  *end = n;
++}
++
++/* Whether the token T can follow a decorator: the start of another
++   decorator, of an attribute or of a declaration.  */
++
++static bool
++cp_decorator_follow_p (cp_parser *parser, cp_token *t)
++{
++  switch (t->type)
++    {
++    case CPP_ATSIGN:
++    case CPP_EOF:
++    case CPP_NAME:
++    case CPP_KEYWORD:
++    case CPP_SCOPE:
++    case CPP_TEMPLATE_ID:
++    case CPP_NESTED_NAME_SPECIFIER:
++    case CPP_DECLTYPE:
++    case CPP_OPEN_SPLICE:
++    case CPP_COMPL:
++      return true;
++    case CPP_OPEN_SQUARE:
++      return (cp_lexer_peek_nth_token (parser->lexer, 2)->type
++	      == CPP_OPEN_SQUARE);
++    default:
++      return false;
++    }
++}
++
++/* Move the tokens [A, D) after the tokens [D, E): attributes written
++   before the decorators belong to the declaration after them.  Also in
++   the pristine copy of their buffer.  Returns false if the tokens are not
++   plain tokens of one buffer.  */
++
++static bool
++cp_decorator_rotate (cp_token *a, cp_token *d, cp_token *e)
++{
++  for (cp_token *t = a; t < e; ++t)
++    if (t->type == CPP_SPLICE_JUMP || t->purged_p)
++      return false;
++  auto rotate = [] (cp_token *a, cp_token *d, cp_token *e)
++    {
++      auto_vec<cp_token> tmp;
++      for (cp_token *t = d; t < e; ++t)
++	tmp.safe_push (*t);
++      for (cp_token *t = a; t < d; ++t)
++	tmp.safe_push (*t);
++      for (unsigned i = 0; i < tmp.length (); ++i)
++	a[i] = tmp[i];
++    };
++  vec<cp_token, va_gc> *pristine = NULL;
++  cp_token *base = NULL;
++  if (main_pristine_tokens && a >= main_token_base
++      && e <= main_token_base + main_pristine_tokens->length ())
++    {
++      base = main_token_base;
++      pristine = main_pristine_tokens;
++    }
++  else
++    for (unsigned i = vec_safe_length (injected_buffers); i-- > 0;)
++      {
++	cp_token *s = (*injected_buffers)[i].tokens->address ();
++	if (a >= s && e <= s + (*injected_buffers)[i].tokens->length ())
++	  {
++	    base = s;
++	    pristine = (*injected_buffers)[i].pristine;
++	    break;
++	  }
++      }
++  rotate (a, d, e);
++  if (pristine)
++    {
++      cp_token *p = pristine->address ();
++      rotate (p + (a - base), p + (d - base), p + (e - base));
++      if (base == main_token_base && token_refl_pristine
++	  && token_refl_pristine != main_pristine_tokens)
++	{
++	  p = token_refl_pristine->address ();
++	  rotate (p + (a - base), p + (d - base), p + (e - base));
++	}
++    }
++  return true;
++}
++
++/* Whether decorators start the declaration that is next.  When an
++   attribute-specifier-seq comes first, it is moved after the decorators
++   (cp_decorator_rotate).  */
++
++static bool
++cp_parser_decorator_next_p (cp_parser *parser)
++{
++  if (!flag_metaclass)
++    return false;
++  cp_token *t = cp_lexer_peek_token (parser->lexer);
++  if (t->type == CPP_ATSIGN)
++    return true;
++  if (t->type != CPP_OPEN_SQUARE && t->keyword != RID_ALIGNAS
++      && t->keyword != RID_ATTRIBUTE)
++    return false;
++  unsigned d = cp_decorator_skip_attributes (parser, 1);
++  if (d == 1
++      || cp_lexer_peek_nth_token (parser->lexer, d)->type != CPP_ATSIGN)
++    return false;
++  unsigned e = d;
++  while (cp_lexer_peek_nth_token (parser->lexer, e)->type == CPP_ATSIGN)
++    {
++      bool ws;
++      cp_decorator_extent (parser, e, &e, &ws);
++    }
++  cp_token *a = t;
++  cp_token *dt = cp_lexer_peek_nth_token (parser->lexer, d);
++  cp_token *et = cp_lexer_peek_nth_token (parser->lexer, e);
++  if (dt != a + (d - 1) || et != a + (e - 1)
++      || !cp_decorator_rotate (a, dt, et))
++    {
++      error_at (dt->location, "attributes before decorators are not "
++		"supported here; write them after the decorators");
++      return false;
++    }
++  return true;
++}
++
++/* Skip, after an error in a decorator, what continues it: up to a `;', a
++   `@' or a keyword that can begin a declaration.  */
++
++static void
++cp_parser_skip_bad_decorator (cp_parser *parser)
++{
++  unsigned depth = 0;
++  while (true)
++    {
++      cp_token *k = cp_lexer_peek_token (parser->lexer);
++      if (k->type == CPP_EOF
++	  || (depth == 0
++	      && (k->type == CPP_SEMICOLON || k->type == CPP_ATSIGN
++		  || (k->type == CPP_KEYWORD
++		      && (keyword_is_decl_specifier (k->keyword)
++			  || keyword_begins_type_specifier (k->keyword))))))
++	return;
++      if (k->type == CPP_OPEN_PAREN || k->type == CPP_OPEN_SQUARE)
++	++depth;
++      else if ((k->type == CPP_CLOSE_PAREN || k->type == CPP_CLOSE_SQUARE)
++	       && depth)
++	--depth;
++      cp_lexer_consume_token (parser->lexer);
++    }
++}
++
++/* Decorator macros (user decision): a consteval function
++     std::meta::token_sequence m (std::meta::token_sequence args,
++				  std::meta::info target);
++   named after `@' (with or without `!') is called with the bracketed
++   tokens after its name, unparsed, and a reflection of the declaration it
++   decorates; its expansion replaces it in the list of decorators.  */
++
++/* Whether E, the name after `@', names decorator macros: 1 if every
++   function it names has the signature of one, 0 if none, -1 if some.  */
++
++static int
++cp_decorator_macro_kind (tree e)
++{
++  if (!e || error_operand_p (e))
++    return 0;
++  STRIP_ANY_LOCATION_WRAPPER (e);
++  if (TREE_CODE (e) == TEMPLATE_ID_EXPR)
++    e = TREE_OPERAND (e, 0);
++  if (BASELINK_P (e))
++    e = BASELINK_FUNCTIONS (e);
++  if (!OVL_P (e))
++    return 0;
++  tree ts = lookup_qualified_name (std_meta_node, "token_sequence",
++				   LOOK_want::TYPE, /*complain=*/false);
++  if (!ts || TREE_CODE (ts) != TYPE_DECL)
++    return 0;
++  ts = TREE_TYPE (ts);
++  int yes = 0, no = 0;
++  for (tree f : lkp_range (e))
++    {
++      f = STRIP_TEMPLATE (f);
++      tree parms = (TREE_CODE (f) == FUNCTION_DECL
++		    ? TYPE_ARG_TYPES (TREE_TYPE (f)) : NULL_TREE);
++      if (TREE_CODE (f) == FUNCTION_DECL
++	  && DECL_IMMEDIATE_FUNCTION_P (f)
++	  && !DECL_IOBJ_MEMBER_FUNCTION_P (f)
++	  && same_type_p (TREE_TYPE (TREE_TYPE (f)), ts)
++	  && parms && TREE_CHAIN (parms)
++	  && same_type_p (TREE_VALUE (parms), ts)
++	  && same_type_p (TREE_VALUE (TREE_CHAIN (parms)), meta_info_type_node)
++	  && TREE_CHAIN (TREE_CHAIN (parms)) == void_list_node)
++	++yes;
++      else
++	++no;
++    }
++  return yes && no ? -1 : yes ? 1 : 0;
++}
++
++/* The name E after `@' names decorator macros: read the optional `!' and
++   the bracketed tokens (none: empty) and return the decorator macro call
++   as a TREE_LIST: the functions, and a TREE_VEC of the tokens (a
++   TOKEN_SEQ) and the location of the name.  */
+ 
+ static tree
+-cp_parser_decorators (cp_parser *parser)
++cp_parser_decorator_macro (cp_parser *parser, tree e, location_t loc)
+ {
+-  releasing_vec v;
+-  while (cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++  if (cp_lexer_next_token_is (parser->lexer, CPP_NOT))
++    cp_lexer_consume_token (parser->lexer);
++  vec<cp_token, va_gc> *args = NULL;
++  cp_token *open = cp_lexer_peek_token (parser->lexer);
++  if (open->type == CPP_OPEN_PAREN || open->type == CPP_OPEN_BRACE
++      || (open->type == CPP_OPEN_SQUARE
++	  && cp_lexer_peek_nth_token (parser->lexer, 2)->type
++	     != CPP_OPEN_SQUARE))
+     {
+       cp_lexer_consume_token (parser->lexer);
+-      tree e = cp_parser_postfix_expression (parser, false, false, false,
+-					     false, NULL);
+-      vec_safe_push (v, e);
++      cp_token *first = cp_lexer_peek_token (parser->lexer);
++      unsigned depth = 0;
++      while (true)
++	{
++	  cp_token *k = cp_lexer_peek_token (parser->lexer);
++	  if (k->type == CPP_EOF)
++	    break;
++	  if (k->type == CPP_OPEN_PAREN || k->type == CPP_OPEN_SQUARE
++	      || k->type == CPP_OPEN_BRACE)
++	    ++depth;
++	  else if (k->type == CPP_CLOSE_PAREN || k->type == CPP_CLOSE_SQUARE
++		   || k->type == CPP_CLOSE_BRACE)
++	    {
++	      if (depth == 0)
++		break;
++	      --depth;
++	    }
++	  cp_lexer_consume_token (parser->lexer);
++	}
++      args = cp_pristine_tokens (first, parser->lexer->next_token);
++      if (cp_lexer_next_token_is_not (parser->lexer, CPP_EOF))
++	cp_lexer_consume_token (parser->lexer);
++    }
++  STRIP_ANY_LOCATION_WRAPPER (e);
++  tree v = make_tree_vec (2);
++  TREE_VEC_ELT (v, 0)
++    = REFLECT_EXPR_HANDLE (build_token_seq_reflection (loc, args));
++  TREE_VEC_ELT (v, 1) = size_int (loc);
++  return build_tree_list (e, v);
++}
++
++/* Parse one decorator; the `@' is next.  */
++
++static tree
++cp_parser_decorator (cp_parser *parser)
++{
++  /* Whether a `::' with white space before it continues the name.  */
++  cp_lexer_consume_token (parser->lexer);
++  unsigned end, ws_at = 0;
++  bool ws_scope, braced;
++  cp_decorator_extent (parser, 0, &end, &ws_scope, &ws_at, &braced);
++  cp_token *ws_tok = ws_scope ? cp_lexer_peek_nth_token (parser->lexer, ws_at)
++		     : NULL;
++  cp_token *t = cp_lexer_peek_token (parser->lexer);
++  if (t->type == CPP_OPEN_PAREN)
++    {
++      matching_parens parens;
++      parens.consume_open (parser);
++      tree e = cp_parser_expression (parser);
++      parens.require_close (parser);
++      return e;
++    }
++  if (t->type != CPP_NAME && t->type != CPP_SCOPE
++      && t->type != CPP_NESTED_NAME_SPECIFIER && t->type != CPP_TEMPLATE_ID)
++    {
++      error_at (t->location, "expected a name or %<(%> after %<@%>; a "
++		"decorator that is another expression is written in "
++		"parentheses, %<@(...)%>");
++      cp_parser_skip_bad_decorator (parser);
++      return error_mark_node;
+     }
++  /* The name, possibly qualified, possibly a template-id ...  */
++  cp_id_kind idk = CP_ID_KIND_NONE;
++  tree e;
++  if (braced && !ws_scope)
++    {
++      /* A decorator macro with braces ...  */
++      cp_parser_parse_tentatively (parser);
++      tree m = cp_parser_primary_expression (parser, false, false, false,
++					     &idk);
++      int kind = (cp_parser_error_occurred (parser) ? 0
++		  : cp_decorator_macro_kind (m));
++      if (kind == 1)
++	{
++	  cp_parser_parse_definitely (parser);
++	  return cp_parser_decorator_macro (parser, m, t->location);
++	}
++      if (kind == -1
++	  || (!cp_parser_error_occurred (parser)
++	      && cp_lexer_next_token_is (parser->lexer, CPP_NOT)))
++	{
++	  cp_parser_parse_definitely (parser);
++	  if (kind == -1)
++	    error_at (t->location, "%qE names decorator macros and other "
++		      "functions", m);
++	  else
++	    error_at (t->location, "%qE is not a decorator macro: a "
++		      "%<consteval%> function %<std::meta::token_sequence "
++		      "(std::meta::token_sequence, std::meta::info)%>", m);
++	  cp_parser_skip_bad_decorator (parser);
++	  return error_mark_node;
++	}
++      cp_parser_abort_tentative_parse (parser);
++      /* ... or one braced-init-list: the name is a type (or a class
++	 template, deduced), and the object made with the list is the
++	 decorator.  */
++      tree type = cp_parser_simple_type_specifier (parser, NULL,
++						   CP_PARSER_FLAGS_NONE);
++      if (type == error_mark_node
++	  || cp_lexer_next_token_is_not (parser->lexer, CPP_OPEN_BRACE))
++	{
++	  cp_parser_skip_bad_decorator (parser);
++	  return error_mark_node;
++	}
++      e = cp_parser_functional_cast (parser, type);
++    }
++  else if (ws_scope)
++    {
++      /* @ns::d ::T f(): the name ns::d::T is not one.  */
++      cp_parser_parse_tentatively (parser);
++      e = cp_parser_primary_expression (parser, false, false, false, &idk);
++      if (!cp_parser_parse_definitely (parser))
++	{
++	  auto_diagnostic_group d;
++	  error_at (ws_tok->location, "after %<@%>, %<::%> continues the "
++		    "qualified name of the decorator, which then does not "
++		    "name anything");
++	  inform (t->location, "a declaration that begins with %<::%> "
++		  "follows a parenthesized decorator: %<@(...) ::...%>");
++	  /* The declaration starts at the `::'.  */
++	  while (parser->lexer->next_token != ws_tok
++		 && cp_lexer_next_token_is_not (parser->lexer, CPP_EOF))
++	    cp_lexer_consume_token (parser->lexer);
++	  return error_mark_node;
++	}
++    }
++  else
++    e = cp_parser_primary_expression (parser, false, false, false, &idk);
++  if (!braced)
++    switch (cp_decorator_macro_kind (e))
++      {
++      case 1:
++	return cp_parser_decorator_macro (parser, e, t->location);
++      case -1:
++	error_at (t->location, "%qE names decorator macros and other "
++		  "functions", e);
++	cp_parser_skip_bad_decorator (parser);
++	return error_mark_node;
++      default:
++	if (cp_lexer_next_token_is (parser->lexer, CPP_NOT))
++	  {
++	    error_at (t->location, "%qE is not a decorator macro: a "
++		      "%<consteval%> function %<std::meta::token_sequence "
++		      "(std::meta::token_sequence, std::meta::info)%>", e);
++	    cp_parser_skip_bad_decorator (parser);
++	    return error_mark_node;
++	  }
++      }
++  /* ... and at most one call.  */
++  if (!braced && cp_lexer_next_token_is (parser->lexer, CPP_OPEN_PAREN))
++    {
++      vec<tree, va_gc> *args
++	= cp_parser_parenthesized_expression_list (parser, non_attr,
++						   /*cast_p=*/false,
++						   /*allow_expansion_p=*/true,
++						   /*non_constant_p=*/NULL);
++      bool koenig_p = false;
++      if (args && identifier_p (e))
++	{
++	  /* An unqualified name that lookup did not find: as in a
++	     postfix-expression, argument-dependent lookup.  */
++	  if (args->is_empty ())
++	    e = unqualified_name_lookup_error (e);
++	  else
++	    {
++	      koenig_p = true;
++	      e = perform_koenig_lookup (e, args, tf_warning_or_error);
++	    }
++	}
++      if (!args || error_operand_p (e))
++	e = error_mark_node;
++      else
++	e = finish_call_expr (e, &args, /*disallow_virtual=*/false,
++			      koenig_p, tf_warning_or_error);
++      if (args)
++	release_tree_vector (args);
++    }
++  else if (identifier_p (e))
++    e = unqualified_name_lookup_error (e);
++  cp_token *next = cp_lexer_peek_token (parser->lexer);
++  if (ws_scope && next->type == CPP_SCOPE)
++    {
++      /* @ns::d ::T f();  */
++      auto_diagnostic_group d;
++      error_at (next->location, "after %<@%>, %<::%> continues the "
++		"qualified name of the decorator, which then does not "
++		"name anything");
++      inform (t->location, "a declaration that begins with %<::%> "
++	      "follows a parenthesized decorator: %<@(...) ::...%>");
++      return e;
++    }
++  if (!cp_decorator_follow_p (parser, next))
++    {
++      error_at (make_location (t->location, t->location, next->location),
++		"a decorator is a name, possibly qualified and with template "
++		"arguments, and at most one call of it or one braced-init-list "
++		"after it; write any other expression in parentheses: "
++		"%<@(...)%>");
++      cp_parser_skip_bad_decorator (parser);
++      return error_mark_node;
++    }
++  return e;
++}
++
++/* Parse the decorators @E ... before a declaration.  Returns them in the
++   order of application (the last one written first).  */
++
++static tree
++cp_parser_decorators (cp_parser *parser)
++{
++  releasing_vec v;
++  while (cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++    vec_safe_push (v, cp_parser_decorator (parser));
+   tree r = make_tree_vec (v->length ());
+   for (unsigned i = 0; i < v->length (); ++i)
+     TREE_VEC_ELT (r, i) = (*v)[v->length () - 1 - i];
+@@ -38437,33 +39179,262 @@ cp_parser_metaclass_stage (cp_parser *parser, bool member_p, tree seq,
+    prototype PROTO at namespace scope, or with MEMBER_P at class scope.
+    Returns the last result, or null after an error.  */
+ 
++/* The metafunctions that then operations of the decorators of the
++   declaration being parsed run on the final entity, in order (a
++   TREE_LIST, reversed), and the location of the decorators.  */
++static GTY(()) tree decorator_thens;
++
++/* Annotations survive replacement (user decision): the annotations of the
++   prototypes of the declaration being parsed (a TREE_LIST of annotation
++   attributes), moved to the final entity.  */
++static GTY(()) tree decorator_annotations;
++
++/* The attribute list that holds the annotations of the entity X.  */
++
++static tree *
++cp_annotation_holder (tree x)
++{
++  if (TREE_CODE (x) == TEMPLATE_DECL)
++    x = DECL_TEMPLATE_RESULT (x);
++  if (TREE_CODE (x) == TYPE_DECL && DECL_IMPLICIT_TYPEDEF_P (x))
++    x = TREE_TYPE (x);
++  if (TYPE_P (x))
++    return &TYPE_ATTRIBUTES (TYPE_MAIN_VARIANT (x));
++  if (DECL_P (x))
++    return &DECL_ATTRIBUTES (x);
++  return NULL;
++}
++
++/* Whether the annotation attributes A and B have equal values.  */
++
++static bool
++cp_annotations_equal_p (tree a, tree b)
++{
++  tree va = TREE_VALUE (TREE_VALUE (a)), vb = TREE_VALUE (TREE_VALUE (b));
++  return (same_type_p (TREE_TYPE (va), TREE_TYPE (vb))
++	  && cp_tree_equal (va, vb));
++}
++
++/* Add the annotations of PROTO to DECORATOR_ANNOTATIONS.  */
++
++static void
++cp_collect_annotations (tree proto)
++{
++  tree *h = proto ? cp_annotation_holder (proto) : NULL;
++  if (!h)
++    return;
++  for (tree a = *h; (a = lookup_annotation (a)); a = TREE_CHAIN (a))
++    {
++      bool dup = false;
++      for (tree b = decorator_annotations; b && !dup; b = TREE_CHAIN (b))
++	dup = cp_annotations_equal_p (a, TREE_VALUE (b));
++      if (!dup)
++	decorator_annotations = chainon (decorator_annotations,
++					 build_tree_list (NULL_TREE, a));
++    }
++}
++
++/* Move ANNOTS (cp_collect_annotations) to ENTITY, the final entity of a
++   declaration whose first prototype was PROTO: the entity declared with
++   the same name and of the same kind; equal annotations are not added
++   twice.  */
++
++static void
++cp_transfer_annotations (tree annots, tree proto, tree entity,
++			 location_t loc)
++{
++  if (!annots)
++    return;
++  tree pname = DECL_NAME (TYPE_P (proto) ? TYPE_NAME (proto) : proto);
++  auto kind = [] (tree x)
++    {
++      if (TREE_CODE (x) == TYPE_DECL && DECL_IMPLICIT_TYPEDEF_P (x))
++	x = TREE_TYPE (x);
++      return TYPE_P (x) ? (int) RECORD_TYPE : (int) TREE_CODE (x);
++    };
++  tree ename = (entity
++		? DECL_NAME (TYPE_P (entity) ? TYPE_NAME (entity) : entity)
++		: NULL_TREE);
++  if (!entity || ename != pname || kind (entity) != kind (proto))
++    {
++      warning_at (loc, 0, "annotations of %qE are lost: the decorator%'s "
++		  "result does not declare %qE", pname, pname);
++      return;
++    }
++  tree *h = cp_annotation_holder (entity);
++  if (!h)
++    return;
++  for (tree t = annots; t; t = TREE_CHAIN (t))
++    {
++      tree a = TREE_VALUE (t);
++      bool dup = false;
++      for (tree b = *h; !dup && (b = lookup_annotation (b));
++	   b = TREE_CHAIN (b))
++	dup = cp_annotations_equal_p (a, b);
++      if (!dup)
++	{
++	  tree na = copy_node (a);
++	  TREE_CHAIN (na) = *h;
++	  *h = na;
++	}
++    }
++}
++
++/* TOKENS with MEMBERS added before the closing brace of the class body,
++   or null if TOKENS is not a class definition.  */
++
++static tree
++cp_decorator_add_members (tree tokens, tree members, location_t loc)
++{
++  vec<cp_token, va_gc> *t = TOKEN_SEQ_TOKENS (tokens);
++  int open = -1, close = -1, depth = 0;
++  for (unsigned i = 0; i < vec_safe_length (t) && close < 0; ++i)
++    {
++      cpp_ttype ty = (*t)[i].type;
++      if (ty == CPP_OPEN_PAREN || ty == CPP_OPEN_SQUARE)
++	++depth;
++      else if ((ty == CPP_CLOSE_PAREN || ty == CPP_CLOSE_SQUARE) && depth)
++	--depth;
++      else if (ty == CPP_OPEN_BRACE)
++	{
++	  if (open < 0 && depth == 0)
++	    open = i;
++	  ++depth;
++	}
++      else if (ty == CPP_CLOSE_BRACE && depth)
++	{
++	  --depth;
++	  if (open >= 0 && depth == 0)
++	    close = i;
++	}
++    }
++  if (close < 0)
++    return NULL_TREE;
++  vec<cp_token, va_gc> *r = NULL;
++  for (int i = 0; i < close; ++i)
++    vec_safe_push (r, (*t)[i]);
++  vec_safe_splice (r, TOKEN_SEQ_TOKENS (members));
++  for (unsigned i = close; i < t->length (); ++i)
++    vec_safe_push (r, (*t)[i]);
++  return REFLECT_EXPR_HANDLE (build_token_seq_reflection (loc, r));
++}
++
++/* Run the metafunction decorators EXPRS (in the order of application) of a
++   declaration at namespace (MEMBER_P false) or class scope on the
++   prototype PROTO, whose tokens have been noted.  The operations of their
++   results (user decision): `now' ones take effect at once (the prototype
++   is parsed again from the tokens before the next decorator runs);
++   `deferred' ones are applied to the tokens after all decorators have
++   run, in order; define_outside tokens follow the declaration; then
++   metafunctions are left in DECORATOR_THENS.  Returns the tokens of the
++   final declaration, or NULL_TREE after an error.  */
++
+ static tree
+ cp_metaclass_chain (cp_parser *parser, bool member_p, tree proto,
+ 		    tree exprs, location_t loc)
+ {
+   tree name = DECL_NAME (TYPE_P (proto) ? TYPE_NAME (proto) : proto);
+-  tree seq = NULL_TREE;
++  tree tokens = cp_metaclass_decl_seq (proto);
++  if (!tokens)
++    return NULL_TREE;
++  bool stale = false;
++  auto_vec<decorator_op> deferred;
++  auto class_p = [&] (location_t l)
++    {
++      if ((TYPE_P (proto) && CLASS_TYPE_P (proto))
++	  || DECL_CLASS_TEMPLATE_P (proto))
++	return true;
++      error_at (l, "%<add_members%> applies to the definition of a class "
++		"or of a class template");
++      return false;
++    };
++  cp_collect_annotations (proto);
++  auto reparse = [&] ()
++    {
++      if (!stale)
++	return true;
++      cp_collect_annotations (proto);
++      int errs = errorcount;
++      proto = cp_parser_metaclass_stage (parser, member_p, tokens, name, loc);
++      stale = false;
++      if (proto)
++	cp_collect_annotations (proto);
++      return proto && errorcount == errs;
++    };
+   ++function_depth;
+-  for (int i = 0; i < TREE_VEC_LENGTH (exprs); ++i)
++  bool ok = true;
++  for (int i = 0; ok && i < TREE_VEC_LENGTH (exprs); ++i)
+     {
+       tree fn = TREE_VEC_ELT (exprs, i);
+-      seq = (error_operand_p (fn) ? NULL_TREE
+-	     : cp_metaclass_apply (fn, proto, loc));
+-      if (!seq)
+-	break;
+-      if (i + 1 < TREE_VEC_LENGTH (exprs))
++      auto_vec<decorator_op> ops;
++      if (error_operand_p (fn) || !reparse ()
++	  || !cp_metaclass_apply_ops (fn, proto, loc, &ops))
+ 	{
+-	  int errs = errorcount;
+-	  proto = cp_parser_metaclass_stage (parser, member_p, seq, name, loc);
+-	  if (!proto || errorcount != errs)
+-	    {
+-	      seq = NULL_TREE;
+-	      break;
+-	    }
++	  ok = false;
++	  break;
+ 	}
++      location_t fl = EXPR_LOCATION (fn) != UNKNOWN_LOCATION
++		      ? EXPR_LOCATION (fn) : loc;
++      for (decorator_op &op : ops)
++	switch (op.kind)
++	  {
++	  case 0:
++	    break;
++	  case 1:
++	  case 2:
++	    if (op.deferred)
++	      {
++		if (op.kind == 2 && (!reparse () || !class_p (fl)))
++		  ok = false;
++		deferred.safe_push (op);
++		break;
++	      }
++	    if (op.kind == 1)
++	      tokens = op.tokens;
++	    else if (!reparse () || !class_p (fl))
++	      ok = false;
++	    else
++	      tokens = cp_decorator_add_members (tokens, op.tokens, loc);
++	    stale = true;
++	    break;
++	  case 3:
++	    decorator_thens
++	      = tree_cons (build_int_cst (integer_type_node, 3),
++			   build_tree_list (op.ns, op.tokens), decorator_thens);
++	    break;
++	  case 4:
++	    decorator_thens = tree_cons (NULL_TREE, op.metafn,
++					 decorator_thens);
++	    break;
++	  case 5:
++	    if (!reparse () || !DECL_CLASS_TEMPLATE_P (proto))
++	      {
++		error_at (fl, "%<on_instantiation%> applies to a class "
++			  "template (a decorator before its template-head)");
++		ok = false;
++		break;
++	      }
++	    decorator_thens
++	      = tree_cons (build_int_cst (integer_type_node, 5), op.metafn,
++			   decorator_thens);
++	    break;
++	  }
+     }
+   --function_depth;
+-  return seq;
++  if (!ok)
++    return NULL_TREE;
++  for (decorator_op &op : deferred)
++    if (op.kind == 1)
++      tokens = op.tokens;
++    else if (tree t = cp_decorator_add_members (tokens, op.tokens, loc))
++      tokens = t;
++    else
++      {
++	error_at (loc, "%<add_members%> (deferred): the declaration is no "
++		  "longer the definition of a class");
++	return NULL_TREE;
++      }
++  return tokens;
+ }
+ 
+ /* The tokens [FIRST, LAST) as written, as a TOKEN_SEQ.  */
+@@ -38475,6 +39446,179 @@ cp_metaclass_written (cp_token *first, cp_token *last, location_t loc)
+ 			      (loc, cp_pristine_tokens (first, last)));
+ }
+ 
++static void cp_parser_metaclass_final (cp_parser *, int, tree, location_t);
++
++/* Run the metafunctions THENS (a TREE_LIST, in order) of then operations
++   on the final ENTITY of a declaration at namespace or class scope
++   (WHERE).  Their results may only keep, define tokens after the
++   declaration (parsed at once) and run further metafunctions (after the
++   others).  */
++
++/* The metafunctions that on_instantiation attached to class templates
++   (decorators before the template-head): template -> TREE_LIST, in
++   order.  */
++static GTY(()) hash_map<tree, tree> *decorated_on_instantiation;
++
++static void
++cp_decorated_add_on_instantiation (tree tmpl, tree metafn, location_t loc)
++{
++  if (TYPE_P (tmpl) && CLASS_TYPE_P (tmpl) && CLASSTYPE_TEMPLATE_INFO (tmpl))
++    tmpl = CLASSTYPE_TI_TEMPLATE (tmpl);
++  if (!DECL_CLASS_TEMPLATE_P (tmpl))
++    {
++      error_at (loc, "%<on_instantiation%> applies to a class template");
++      return;
++    }
++  tmpl = most_general_template (tmpl);
++  if (!decorated_on_instantiation)
++    decorated_on_instantiation = hash_map<tree, tree>::create_ggc (8);
++  bool existed;
++  tree &l = decorated_on_instantiation->get_or_insert (tmpl, &existed);
++  tree e = build_tree_list (size_int (loc), metafn);
++  l = existed ? chainon (l, e) : e;
++}
++
++/* Parse TOKENS, a define_outside of the declaration just parsed, in the
++   namespace NS, or if it is null in the namespace that encloses the
++   declaration (the outermost class).  */
++
++static void
++cp_decorator_define_outside (tree ns, tree tokens, location_t loc)
++{
++  if (!ns)
++    ns = decl_namespace_context (current_scope () ? current_scope ()
++				 : current_namespace);
++  cp_token_cache *cache = cp_materialize_injection (tokens, loc, false);
++  if (!cache)
++    return;
++  location_t saved_loc = input_location;
++  ++function_depth;
++  push_to_top_level ();
++  push_nested_namespace (ns);
++  cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
++  cp_lexer_note_injection (lexer);
++  cp_parser *p = cp_parser_new (lexer);
++  injection_parser_frame *f = ggc_cleared_alloc<injection_parser_frame> ();
++  f->parser = p;
++  f->prev = injection_parser_frames;
++  injection_parser_frames = f;
++  cp_lexer_set_source_position_from_token (lexer->next_token);
++  cp_parser_declaration_seq_opt (p);
++  cp_parser_require_end_of_injection (p);
++  pop_unparsed_function_queues (p);
++  cp_lexer_forget_injection (lexer);
++  p->lexer = NULL;
++  cp_lexer_destroy (lexer);
++  injection_parser_frames = f->prev;
++  pop_nested_namespace (ns);
++  pop_from_top_level ();
++  --function_depth;
++  input_location = saved_loc;
++}
++
++static void cp_decorated_add_members_now (tree, tree, location_t);
++
++/* Run the define_outside, on_instantiation and then operations THENS (a
++   TREE_LIST in order: purpose 3 define_outside, 5 on_instantiation, null
++   then) of the decorators of a declaration on its final ENTITY.  The
++   results of then metafunctions may only keep, define_outside, then and
++   (for a class template) on_instantiation.  SPEC: ENTITY is a completed
++   specialization (then of a decorator after the template-head), where
++   define_outside is not allowed and add_members adds to it.  */
++
++static void
++cp_metaclass_run_thens (cp_parser *, int, tree thens, tree entity,
++			location_t loc, bool spec = false)
++{
++  auto_vec<tree> queue;
++  for (tree t = thens; t; t = TREE_CHAIN (t))
++    if (TREE_PURPOSE (t) && tree_to_shwi (TREE_PURPOSE (t)) == 3)
++      cp_decorator_define_outside (TREE_PURPOSE (TREE_VALUE (t)),
++				   TREE_VALUE (TREE_VALUE (t)), loc);
++  for (tree t = thens; t; t = TREE_CHAIN (t))
++    if (TREE_PURPOSE (t) && tree_to_shwi (TREE_PURPOSE (t)) == 5)
++      cp_decorated_add_on_instantiation (entity, TREE_VALUE (t), loc);
++    else if (!TREE_PURPOSE (t))
++      queue.safe_push (TREE_VALUE (t));
++  ++function_depth;
++  for (unsigned i = 0; i < queue.length (); ++i)
++    {
++      auto_vec<decorator_op> ops;
++      if (!cp_metaclass_apply_ops (queue[i], entity, loc, &ops, true))
++	continue;
++      for (decorator_op &op : ops)
++	if (op.kind == 0)
++	  ;
++	else if (op.kind == 3 && !spec)
++	  cp_decorator_define_outside (op.ns, op.tokens, loc);
++	else if (op.kind == 4)
++	  queue.safe_push (op.metafn);
++	else if (op.kind == 5 && !spec)
++	  cp_decorated_add_on_instantiation (entity, op.metafn, loc);
++	else if (op.kind == 2 && spec)
++	  cp_decorated_add_members_now (entity, op.tokens, loc);
++	else if (op.kind == 3)
++	  error_at (loc, "%<define_outside%> for a specialization needs "
++		    "%<-fdecorator-eager-instantiation%>");
++	else
++	  error_at (loc, "a metafunction run by %<then%> may return only "
++		    "%<keep%>, %<define_outside%>, %<then%> and, for a class "
++		    "template, %<on_instantiation%>");
++    }
++  --function_depth;
++}
++
++/* Run the operations of a decorator of a completed specialization TYPE
++   (written after the template-head, or attached by on_instantiation):
++   PENDING (a TREE_LIST: purpose 2 add_members with the tokens, 4 then
++   with the metafunction), then the metafunctions attached to its
++   template.  */
++
++static void
++cp_decorated_specialization_ops (tree type, tree pending, location_t loc)
++{
++  tree thens = NULL_TREE;
++  for (tree p = pending; p; p = TREE_CHAIN (p))
++    if (tree_to_shwi (TREE_PURPOSE (p)) == 2)
++      cp_decorated_add_members_now (type, TREE_VALUE (p), loc);
++    else
++      thens = tree_cons (NULL_TREE, TREE_VALUE (p), thens);
++  if (thens)
++    cp_metaclass_run_thens (NULL, 1, nreverse (thens), type, loc, true);
++  tree tmpl = CLASSTYPE_TEMPLATE_INFO (type)
++	      ? most_general_template (CLASSTYPE_TI_TEMPLATE (type)) : NULL_TREE;
++  tree *l = (tmpl && decorated_on_instantiation
++	     ? decorated_on_instantiation->get (tmpl) : NULL);
++  if (!l)
++    return;
++  ++function_depth;
++  for (tree e = *l; e; e = TREE_CHAIN (e))
++    {
++      location_t eloc = tree_to_uhwi (TREE_PURPOSE (e));
++      auto_vec<decorator_op> ops;
++      if (!cp_metaclass_apply_ops (TREE_VALUE (e), type, eloc, &ops, true))
++	continue;
++      tree more = NULL_TREE;
++      for (decorator_op &op : ops)
++	if (op.kind == 0)
++	  ;
++	else if (op.kind == 2)
++	  cp_decorated_add_members_now (type, op.tokens, eloc);
++	else if (op.kind == 4)
++	  more = tree_cons (NULL_TREE, op.metafn, more);
++	else if (op.kind == 3)
++	  error_at (eloc, "%<define_outside%> for a specialization needs "
++		    "%<-fdecorator-eager-instantiation%>");
++	else
++	  error_at (eloc, "a decorator of a specialization added by "
++		    "%<on_instantiation%> may return only %<keep%>, "
++		    "%<add_members%> and %<then%>");
++      if (more)
++	cp_metaclass_run_thens (NULL, 1, nreverse (more), type, eloc, true);
++    }
++  --function_depth;
++}
++
+ /* Parse SEQ, the final result of the decorators of a declaration, where
+    the declaration was: WHERE is 0 at namespace scope, 1 at class scope, 2
+    at block scope.  */
+@@ -38536,6 +39680,10 @@ cp_metaclass_void_decorator_p (tree fn, location_t loc)
+    replacing ones, returned, and the void ones, stored in *VOIDS (null if
+    none).  Warn about a void decorator written below a replacing one.  */
+ 
++/* The decorators that the expansion of decorator macros made, for the
++   declaration being parsed: no warning for their order.  */
++static hash_set<tree> *decorators_generated;
++
+ static tree
+ cp_metaclass_split_void (tree exprs, tree *voids, location_t loc)
+ {
+@@ -38552,6 +39700,8 @@ cp_metaclass_split_void (tree exprs, tree *voids, location_t loc)
+       for (; warned < vd->length (); ++warned)
+ 	{
+ 	  tree w = (*vd)[warned];
++	  if (decorators_generated && decorators_generated->contains (w))
++	    continue;
+ 	  location_t wl = EXPR_LOCATION (w);
+ 	  warning_at (wl != UNKNOWN_LOCATION ? wl : loc, 0,
+ 		      "decorator %qE returns %<void%>: it runs after the "
+@@ -38694,16 +39844,19 @@ static GTY(()) hash_map<tree, tree> *decorated_class_voids;
+    decorators, once per specialization.  */
+ 
+ void
+-cp_decorated_class_instantiated (tree pattern, tree type, tree args)
++cp_decorated_class_instantiated (tree pattern, tree type, tree args,
++				 tree pending)
+ {
++  if (!COMPLETE_TYPE_P (type))
++    return;
++  location_t saved_loc = input_location;
++  cp_decorated_specialization_ops (type, pending, input_location);
+   tree *p = (decorated_class_voids
+ 	     ? decorated_class_voids->get (TYPE_MAIN_VARIANT (pattern))
+ 	     : NULL);
+-  if (!p || !COMPLETE_TYPE_P (type))
+-    return;
+-  location_t saved_loc = input_location;
+-  cp_metaclass_run_void (TREE_PURPOSE (*p), type, args,
+-			 tree_to_uhwi (TREE_VALUE (*p)));
++  if (p)
++    cp_metaclass_run_void (TREE_PURPOSE (*p), type, args,
++			   tree_to_uhwi (TREE_VALUE (*p)));
+   input_location = saved_loc;
+ }
+ 
+@@ -38828,77 +39981,52 @@ cp_decorated_spec_p (tree spec)
+   return cp_decorated_info (spec) != NULL_TREE;
+ }
+ 
+-/* One token of kind TYPE (a keyword if KEYWORD is not RID_MAX) at LOC.  */
++/* E is what the result of the decorators of a function or variable
++   template declares under the template's name, parsed as template code
++   (cp_decorated_parse_ns): its templates with the parameters of the
++   decorated template are replaced by their specializations with ARGS.  */
+ 
+-static cp_token
+-cp_decorated_token (cpp_ttype type, enum rid keyword, tree value,
+-		    location_t loc)
+-{
+-  cp_token t;
+-  memset (&t, 0, sizeof t);
+-  t.type = type;
+-  t.keyword = keyword;
+-  t.u.value = keyword != RID_MAX ? ridpointers[keyword] : value;
+-  t.location = loc;
+-  return t;
+-}
+-
+-/* Tokens that bind the names of the template parameters PARMS to the
+-   arguments ARGS at namespace scope: `using T = int;' for a type,
+-   `constexpr auto N = 3;' for a value.  Template template parameters and
+-   packs are not bound.  */
+-
+-static vec<cp_token, va_gc> *
+-cp_decorated_bindings (tree parms, tree args, location_t loc)
++static tree
++cp_decorated_specialize (tree e, tree args)
+ {
+-  vec<cp_token, va_gc> *v = NULL;
+-  int adepth = TMPL_ARGS_DEPTH (args);
+-  for (tree p = parms; p; p = TREE_CHAIN (p))
++  if (!e || e == error_mark_node)
++    return e;
++  /* The pattern of a member template, found among the fields.  */
++  auto tmpl_of = [] (tree t)
++    {
++      if ((TREE_CODE (t) == FUNCTION_DECL || VAR_P (t))
++	  && DECL_LANG_SPECIFIC (t) && DECL_TEMPLATE_INFO (t)
++	  && TREE_CODE (DECL_TI_TEMPLATE (t)) == TEMPLATE_DECL
++	  && DECL_TEMPLATE_RESULT (DECL_TI_TEMPLATE (t)) == t)
++	return DECL_TI_TEMPLATE (t);
++      return t;
++    };
++  e = TREE_CODE (e) == OVERLOAD ? e : tmpl_of (e);
++  auto fits = [&] (tree t)
+     {
+-      int level = TMPL_PARMS_DEPTH (p);
+-      if (level > adepth)
++      return (TREE_CODE (t) == TEMPLATE_DECL
++	      && TMPL_PARMS_DEPTH (DECL_TEMPLATE_PARMS (t))
++		 == TMPL_ARGS_DEPTH (args));
++    };
++  if (TREE_CODE (e) == TEMPLATE_DECL && variable_template_p (e))
++    return fits (e) ? instantiate_template (e, args, tf_warning_or_error) : e;
++  tree r = NULL_TREE;
++  hash_set<tree> seen;
++  for (tree f : lkp_range (e))
++    {
++      f = tmpl_of (f);
++      if (seen.add (f))
+ 	continue;
+-      tree vec = TREE_VALUE (p);
+-      tree largs = TMPL_ARGS_LEVEL (args, level);
+-      for (int i = 0; i < TREE_VEC_LENGTH (vec) && i < TREE_VEC_LENGTH (largs);
+-	   i++)
++      if (fits (f) && DECL_FUNCTION_TEMPLATE_P (f))
+ 	{
+-	  tree parm = TREE_VALUE (TREE_VEC_ELT (vec, i));
+-	  tree name = DECL_NAME (parm);
+-	  tree arg = TREE_VEC_ELT (largs, i);
+-	  if (!name || !arg || arg == error_mark_node || ARGUMENT_PACK_P (arg)
+-	      || TREE_CODE (arg) == TEMPLATE_DECL)
++	  tree s = instantiate_template (f, args, tf_none);
++	  if (s == error_mark_node)
+ 	    continue;
+-	  if (TYPE_P (arg))
+-	    {
+-	      vec_safe_push (v, cp_decorated_token (CPP_KEYWORD, RID_USING,
+-						    NULL_TREE, loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_NAME, RID_MAX, name,
+-						    loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_EQ, RID_MAX, NULL_TREE,
+-						    loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_PREPARSED_EXPR, RID_MAX,
+-						    get_reflection (loc, arg),
+-						    loc));
+-	    }
+-	  else
+-	    {
+-	      vec_safe_push (v, cp_decorated_token (CPP_KEYWORD, RID_CONSTEXPR,
+-						    NULL_TREE, loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_KEYWORD, RID_AUTO,
+-						    NULL_TREE, loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_NAME, RID_MAX, name,
+-						    loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_EQ, RID_MAX, NULL_TREE,
+-						    loc));
+-	      vec_safe_push (v, cp_decorated_token (CPP_PREPARSED_EXPR, RID_MAX,
+-						    arg, loc));
+-	    }
+-	  vec_safe_push (v, cp_decorated_token (CPP_SEMICOLON, RID_MAX,
+-						NULL_TREE, loc));
++	  f = s;
+ 	}
++      r = ovl_make (f, r);
+     }
+-  return v;
++  return r ? r : error_mark_node;
+ }
+ 
+ /* Parse the token sequence SEQ, preceded by the tokens PREFIX, as
+@@ -38907,7 +40035,8 @@ cp_decorated_bindings (tree parms, tree args, location_t loc)
+ 
+ static tree
+ cp_decorated_parse_ns (tree ns, vec<cp_token, va_gc> *prefix, tree seq,
+-		       location_t loc)
++		       location_t loc, tree parms = NULL_TREE,
++		       tree args = NULL_TREE)
+ {
+   vec<cp_token, va_gc> *v = vec_safe_copy (prefix);
+   vec<cp_token, va_gc> *b = TOKEN_SEQ_TOKENS (seq);
+@@ -38920,11 +40049,17 @@ cp_decorated_parse_ns (tree ns, vec<cp_token, va_gc> *prefix, tree seq,
+   ++function_depth;
+   push_nested_namespace (ns);
+   tree scope = cp_metaclass_push_reserved_namespace ();
++  /* PARMS: the result is parsed as template code, with the template
++     parameters in scope (cp_push_decorated_template_parms).  */
++  int levels = 0;
++  if (parms)
++    levels = cp_push_decorated_template_parms (parms, args);
+   if (cache)
+     {
+       cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
+       cp_lexer_note_injection (lexer);
+       cp_parser *p = cp_parser_new (lexer);
++      p->num_template_parameter_lists = levels;
+       injection_parser_frame *f = ggc_cleared_alloc<injection_parser_frame> ();
+       f->parser = p;
+       f->prev = injection_parser_frames;
+@@ -38938,6 +40073,7 @@ cp_decorated_parse_ns (tree ns, vec<cp_token, va_gc> *prefix, tree seq,
+       cp_lexer_destroy (lexer);
+       injection_parser_frames = f->prev;
+     }
++  cp_pop_decorated_template_parms (levels);
+   pop_namespace ();
+   pop_namespace ();
+   pop_nested_namespace (ns);
+@@ -38957,10 +40093,11 @@ cp_decorated_parse_ns (tree ns, vec<cp_token, va_gc> *prefix, tree seq,
+ 
+ static void
+ cp_decorated_parse_class (tree cls, tree parms, tree args, tree seq,
+-			  tree name, tree reserved, location_t loc)
++			  tree name, tree reserved, location_t loc,
++			  tree inner_parms, tree inner_args)
+ {
+   vec<cp_token, va_gc> *v = vec_safe_copy (TOKEN_SEQ_TOKENS (seq));
+-  for (unsigned i = 0; i < vec_safe_length (v); ++i)
++  for (unsigned i = 0; name && i < vec_safe_length (v); ++i)
+     if ((*v)[i].type == CPP_NAME && (*v)[i].u.value == name)
+       (*v)[i].u.value = reserved;
+     else if ((*v)[i].keyword == RID_OPERATOR && IDENTIFIER_OVL_OP_P (name))
+@@ -39005,16 +40142,26 @@ cp_decorated_parse_class (tree cls, tree parms, tree args, tree seq,
+   tree ns = decl_namespace_context (cls);
+   push_nested_namespace (ns);
+   begin_scope (sk_block, NULL_TREE);
+-  cp_bind_template_parms (parms, args);
++  /* The levels of the enclosing class templates are bound by name; the
++     parameters of the member template itself, INNER_PARMS (those of the
++     member template of the specialization of the class), are in scope, so
++     the result is parsed as template code and its member templates are
++     specialized with INNER_ARGS (cp_decorated_specialize).  */
++  if (parms)
++    cp_bind_template_parms (TREE_CHAIN (parms), args);
+   push_nested_class (cls);
+   bool saved_def = TYPE_BEING_DEFINED (cls);
+   TYPE_BEING_DEFINED (cls) = 1;
+   tree saved_fields = TYPE_FIELDS (cls);
++  int levels = (inner_parms
++		? cp_push_decorated_template_parms (inner_parms, inner_args)
++		: 0);
+ 
+   cp_lexer *lexer = cp_lexer_new_from_tokens (cache);
+   cp_lexer_note_injection (lexer);
+   cp_parser *p = cp_parser_new (lexer);
+   p->num_classes_being_defined = 1;
++  p->num_template_parameter_lists = levels;
+   injection_parser_frame *f = ggc_cleared_alloc<injection_parser_frame> ();
+   f->parser = p;
+   f->prev = injection_parser_frames;
+@@ -39022,20 +40169,23 @@ cp_decorated_parse_class (tree cls, tree parms, tree args, tree seq,
+   cp_lexer_set_source_position_from_token (lexer->next_token);
+   cp_parser_member_specification_opt (p);
+   cp_parser_require_end_of_injection (p);
++  cp_pop_decorated_template_parms (levels);
++  p->num_template_parameter_lists = 0;
+ 
+   /* What was added: member functions and static data members only; a
+      static data member is entered in the sorted member vector.  */
+   for (tree d = TYPE_FIELDS (cls); d && d != saved_fields; d = DECL_CHAIN (d))
+-    if (VAR_P (d))
++    if (VAR_P (d)
++	|| (TREE_CODE (d) == TEMPLATE_DECL && variable_template_p (d)))
+       {
+-	tree *slot = find_member_slot (cls, DECL_NAME (d));
++	tree *slot = (get_class_binding_direct (cls, DECL_NAME (d))
++		      ? NULL : find_member_slot (cls, DECL_NAME (d)));
+ 	if (slot && !*slot)
+ 	  *slot = d;
+       }
+     else if (TREE_CODE (d) != FUNCTION_DECL && !DECL_FUNCTION_TEMPLATE_P (d))
+-      error_at (DECL_SOURCE_LOCATION (d), "the result of a decorator of a "
+-		"member template may declare only member functions and "
+-		"static data members");
++      error_at (DECL_SOURCE_LOCATION (d), "members added to a complete "
++		"class may only be member functions and static data members");
+ 
+   TYPE_BEING_DEFINED (cls) = saved_def;
+   pop_nested_class ();
+@@ -39053,6 +40203,17 @@ cp_decorated_parse_class (tree cls, tree parms, tree args, tree seq,
+   input_location = saved_loc;
+ }
+ 
++/* add_members for the complete class TYPE (a specialization): its member
++   functions and static data members are added (cp_decorated_parse_class
++   without renaming).  */
++
++static void
++cp_decorated_add_members_now (tree type, tree tokens, location_t loc)
++{
++  cp_decorated_parse_class (type, NULL_TREE, NULL_TREE, tokens, NULL_TREE,
++			    NULL_TREE, loc, NULL_TREE, NULL_TREE);
++}
++
+ /* The members of CLS named RESERVED: an overload set of member functions,
+    or a static data member; null if none.  */
+ 
+@@ -39063,7 +40224,8 @@ cp_decorated_class_entity (tree cls, tree reserved)
+   for (tree d = TYPE_FIELDS (cls); d; d = DECL_CHAIN (d))
+     if (DECL_NAME (d) == reserved)
+       {
+-	if (VAR_P (d))
++	if (VAR_P (d)
++	    || (TREE_CODE (d) == TEMPLATE_DECL && variable_template_p (d)))
+ 	  return d;
+ 	if (TREE_CODE (d) == FUNCTION_DECL || DECL_FUNCTION_TEMPLATE_P (d))
+ 	  fns = ovl_make (d, fns);
+@@ -39105,9 +40267,6 @@ cp_decorated_transform (tree spec)
+   tree ns = CP_DECL_CONTEXT (tmpl);
+   tree name = DECL_NAME (spec);
+   cp_metaclass_note_decl (spec, TREE_VEC_ELT (info, 1));
+-  vec<cp_token, va_gc> *prefix
+-    = (CLASS_TYPE_P (ns) ? NULL
+-       : cp_decorated_bindings (DECL_TEMPLATE_PARMS (tmpl), args, loc));
+ 
+   tree result = error_mark_node;
+   tree proto = spec;
+@@ -39150,15 +40309,28 @@ cp_decorated_transform (tree spec)
+ 	    if (!decorated_reserved_names)
+ 	      decorated_reserved_names = hash_map<tree, tree>::create_ggc (8);
+ 	    decorated_reserved_names->put (reserved, spec);
++	    tree inner = INNERMOST_TEMPLATE_ARGS (args);
+ 	    cp_decorated_parse_class (cls, DECL_TEMPLATE_PARMS (tmpl), args,
+-				      seq, name, reserved, loc);
++				      seq, name, reserved, loc,
++				      DECL_TEMPLATE_PARMS
++					(DECL_TI_TEMPLATE (spec)),
++				      inner);
+ 	    e = cp_decorated_class_entity (cls, reserved);
++	    if (errorcount == errs)
++	      e = cp_decorated_specialize (e, inner);
+ 	  }
+ 	else
+ 	  {
+-	    tree scope = cp_decorated_parse_ns (ns, prefix, seq, loc);
++	    /* The result is parsed as template code with the template
++	       parameters in scope and its templates are specialized with
++	       the arguments of SPEC.  */
++	    tree scope = cp_decorated_parse_ns (ns, NULL, seq, loc,
++						DECL_TEMPLATE_PARMS (tmpl),
++						args);
+ 	    e = lookup_qualified_name (scope, name, LOOK_want::NORMAL,
+ 				       /*complain=*/false);
++	    if (errorcount == errs)
++	      e = cp_decorated_specialize (e, args);
+ 	  }
+ 	if (errorcount != errs || !e || e == error_mark_node)
+ 	  {
+@@ -39230,6 +40402,22 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+ {
+   location_t loc = cp_lexer_peek_token (parser->lexer)->location;
+   tree exprs = cp_parser_decorators (parser);
++  for (int i = 0; i < TREE_VEC_LENGTH (exprs); ++i)
++    if (TREE_CODE (TREE_VEC_ELT (exprs, i)) == TREE_LIST)
++      {
++	cp_parser_macro_decorated_declaration (parser, where, exprs, loc);
++	return;
++      }
++  cp_parser_decorated_declaration_1 (parser, where, exprs, loc);
++}
++
++/* The rest of cp_parser_decorated_declaration: EXPRS are the decorators
++   (metafunctions), in the order of application.  */
++
++static void
++cp_parser_decorated_declaration_1 (cp_parser *parser, int where, tree exprs,
++				   location_t loc)
++{
+   vec_safe_push (decorator_roots, exprs);
+   unsigned roots = decorator_roots->length () - 1;
+ 
+@@ -39281,7 +40469,9 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+       else
+ 	cp_parser_declaration_statement (parser);
+       tree entity = cp_decorated_new_entity (where, mark);
+-      if (entity)
++      if (!voids)
++	/* Decorator macros that made no decorator.  */;
++      else if (entity)
+ 	cp_metaclass_run_void (voids, entity, NULL_TREE, loc);
+       else
+ 	error_at (loc, "a decorator must be followed by a declaration");
+@@ -39326,6 +40516,68 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+     }
+   else
+     {
++      proto = cp_parser_decorated_prototype (parser, where, loc);
++      if (proto == error_mark_node)
++	{
++	  decorator_roots->truncate (roots);
++	  return;
++	}
++    }
++  cp_token *last = parser->lexer->next_token;
++  if (!proto)
++    {
++      decorator_roots->truncate (roots);
++      return;
++    }
++  tree written = cp_metaclass_written (first, last, loc);
++  vec_safe_push (decorator_roots, written);
++  cp_metaclass_note_decl (proto, written);
++
++  tree saved_thens = decorator_thens;
++  decorator_thens = NULL_TREE;
++  tree saved_annots = decorator_annotations;
++  decorator_annotations = NULL_TREE;
++  tree seq = (where == 2 && head
++	      ? cp_metaclass_run (parser, proto, exprs, head, NULL_TREE, loc)
++	      : where == 2
++	      ? cp_metaclass_chain_block (parser, proto, exprs, loc)
++	      : cp_metaclass_chain (parser, where == 1, proto, exprs, loc));
++  tree thens = nreverse (decorator_thens);
++  decorator_thens = saved_thens;
++  vec_safe_push (decorator_roots, thens);
++  tree annots = decorator_annotations;
++  decorator_annotations = saved_annots;
++  vec_safe_push (decorator_roots, annots);
++  /* After an error the declaration stays as written.  */
++  if (!seq)
++    {
++      seq = written;
++      thens = NULL_TREE;
++    }
++  vec_safe_push (decorator_roots, seq);
++  tree mark = cp_decorated_mark (where);
++  cp_parser_metaclass_final (parser, where, seq, loc);
++  if (voids || thens || annots)
++    {
++      tree entity = cp_decorated_new_entity (where, mark);
++      cp_transfer_annotations (annots, proto, entity, loc);
++      if (entity && thens)
++	cp_metaclass_run_thens (parser, where, thens, entity, loc);
++      if (entity && voids)
++	cp_metaclass_run_void (voids, entity, NULL_TREE, loc);
++    }
++  decorator_roots->truncate (roots);
++}
++
++/* Parse the declaration that is next, at namespace scope (WHERE 0) or
++   class scope (WHERE 1), as the prototype of a decorated declaration in a
++   reserved scope.  Returns the prototype, NULL_TREE after an error, or
++   error_mark_node if the declaration was parsed as itself (friend).  */
++
++static tree
++cp_parser_decorated_prototype (cp_parser *parser, int where, location_t loc)
++{
++  {
+       /* A member-declaration that declares a constructor or a friend:
+ 	 the decl-specifiers, then the class name and `('.  */
+       bool ctor_p = false, friend_p = false;
+@@ -39370,8 +40622,7 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+ 	  error_at (loc, "decorators on friend declarations are not "
+ 		    "implemented yet");
+ 	  cp_parser_member_declaration (parser);
+-	  decorator_roots->truncate (roots);
+-	  return;
++	  return error_mark_node;
+ 	}
+       tree scope = (where == 1
+ 		    ? cp_metaclass_begin_reserved_class
+@@ -39403,10 +40654,146 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+ 	  pop_namespace ();
+ 	  pop_namespace ();
+ 	}
+-      proto = cp_metaclass_find_prototype (scope, NULL_TREE, loc);
++      return cp_metaclass_find_prototype (scope, NULL_TREE, loc);
++      }
++}
++
++/* Run the decorator macro call M (cp_parser_decorator_macro) on the
++   prototype PROTO; returns the TOKEN_SEQ of its expansion or NULL_TREE.  */
++
++static tree
++cp_decorator_macro_apply (tree m, tree proto, location_t loc)
++{
++  tree ts = lookup_qualified_name (std_meta_node, "token_sequence",
++				   LOOK_want::TYPE, /*complain=*/false);
++  tree result = error_mark_node;
++  {
++    processing_template_decl_sentinel ptds;
++    cp_evaluated ev;
++    iloc_sentinel ils (loc);
++    if (TREE_CODE (proto) == TYPE_DECL)
++      proto = TREE_TYPE (proto);
++    releasing_vec a (make_tree_vector_single
++		       (build_token_seq_reflection (loc,
++						    TOKEN_SEQ_TOKENS
++						      (TREE_VEC_ELT
++							 (TREE_VALUE (m),
++							  0)))));
++    releasing_vec args;
++    vec_safe_push (args, build_std_meta_call (loc, "__tokens_literal", &a));
++    vec_safe_push (args, get_reflection (loc, proto));
++    tree call = error_mark_node;
++    if (!error_operand_p ((*args)[0]))
++      call = finish_call_expr (TREE_PURPOSE (m), &args,
++			       /*disallow_virtual=*/false, /*koenig_p=*/false,
++			       tf_warning_or_error);
++    if (!error_operand_p (call))
++      {
++	call = perform_implicit_conversion (TREE_TYPE (ts), call,
++					    tf_warning_or_error);
++	if (!error_operand_p (call))
++	  result = cxx_constant_value (call);
++      }
++  }
++  if (error_operand_p (result))
++    return NULL_TREE;
++  return token_seq_of_value (result);
++}
++
++/* Expand the decorator ITEM (a metafunction, or a decorator macro call)
++   for the prototype PROTO into FINAL (written order) and the attributes it
++   brings into ATTRS.  GENERATED: ITEM comes from an expansion.  */
++
++static void
++cp_decorator_expand (cp_parser *parser, tree item, tree proto, location_t loc,
++		     int depth, bool generated, vec<tree, va_gc> **final,
++		     vec<cp_token, va_gc> **attrs)
++{
++  if (TREE_CODE (item) != TREE_LIST)
++    {
++      if (error_operand_p (item))
++	return;
++      vec_safe_push (*final, item);
++      if (generated)
++	decorators_generated->add (item);
++      return;
++    }
++  location_t mloc = tree_to_uhwi (TREE_VEC_ELT (TREE_VALUE (item), 1));
++  if (depth >= 256)
++    {
++      error_at (mloc, "decorator macros nested more than 256 deep");
++      return;
++    }
++  tree seq = cp_decorator_macro_apply (item, proto, mloc);
++  if (!seq || vec_safe_is_empty (TOKEN_SEQ_TOKENS (seq)))
++    return;
++  tree fn = TREE_PURPOSE (item);
++  if (TREE_CODE (fn) == TEMPLATE_ID_EXPR)
++    fn = TREE_OPERAND (fn, 0);
++  cp_token_cache *cache
++    = cp_materialize_injection (seq, mloc, false, OVL_NAME (fn));
++  if (!cache)
++    return;
++  cp_parser_push_lexer_for_tokens (parser, cache);
++  while (cp_lexer_next_token_is_not (parser->lexer, CPP_EOF))
++    {
++      if (cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++	{
++	  tree e = cp_parser_decorator (parser);
++	  vec_safe_push (decorator_roots, e);
++	  cp_decorator_expand (parser, e, proto, loc, depth + 1, true, final,
++			       attrs);
++	  continue;
++	}
++      unsigned n = cp_decorator_skip_attributes (parser, 1);
++      if (n == 1)
++	{
++	  error_at (cp_lexer_peek_token (parser->lexer)->location,
++		    "the expansion of a decorator macro may contain only "
++		    "decorators and attributes");
++	  while (cp_lexer_next_token_is_not (parser->lexer, CPP_EOF))
++	    cp_lexer_consume_token (parser->lexer);
++	  break;
++	}
++      cp_token *first = cp_lexer_peek_token (parser->lexer);
++      for (unsigned i = 1; i < n; ++i)
++	cp_lexer_consume_token (parser->lexer);
++      vec_safe_splice (*attrs, cp_pristine_tokens (first,
++						   parser->lexer->next_token));
++    }
++  cp_parser_pop_lexer (parser);
++}
++
++/* A decorated declaration whose decorators EXPRS (in the order of
++   application) include decorator macro calls (user decision): the
++   declaration is parsed once as a prototype; every decorator macro is
++   expanded with it as target, repeatedly, and its expansion takes its
++   place; then the declaration is parsed again, from its tokens, with the
++   resulting metafunction decorators (void ones last, a stable partition,
++   cp_metaclass_split_void) and the attributes the expansions brought.  */
++
++static void
++cp_parser_macro_decorated_declaration (cp_parser *parser, int where,
++				       tree exprs, location_t loc)
++{
++  if (where == 2 || processing_template_decl)
++    {
++      error_at (loc, "decorator macros at block scope or in a templated "
++		"entity are not implemented yet");
++      if (where == 0)
++	cp_parser_declaration (parser, NULL_TREE);
++      else if (where == 1)
++	cp_parser_member_declaration (parser);
++      else
++	cp_parser_declaration_statement (parser);
++      return;
+     }
++  vec_safe_push (decorator_roots, exprs);
++  unsigned roots = decorator_roots->length () - 1;
++  cp_token *first = parser->lexer->next_token;
++  tree proto = cp_parser_decorated_prototype (parser, where, loc);
+   cp_token *last = parser->lexer->next_token;
+-  if (!proto)
++  if (!proto || proto == error_mark_node)
+     {
+       decorator_roots->truncate (roots);
+       return;
+@@ -39415,23 +40802,34 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+   vec_safe_push (decorator_roots, written);
+   cp_metaclass_note_decl (proto, written);
+ 
+-  tree seq = (where == 2 && head
+-	      ? cp_metaclass_run (parser, proto, exprs, head, NULL_TREE, loc)
+-	      : where == 2
+-	      ? cp_metaclass_chain_block (parser, proto, exprs, loc)
+-	      : cp_metaclass_chain (parser, where == 1, proto, exprs, loc));
+-  /* After an error the declaration stays as written.  */
+-  if (!seq)
+-    seq = written;
+-  vec_safe_push (decorator_roots, seq);
+-  tree mark = cp_decorated_mark (where);
+-  cp_parser_metaclass_final (parser, where, seq, loc);
+-  if (voids)
++  hash_set<tree> generated;
++  hash_set<tree> *saved_generated = decorators_generated;
++  decorators_generated = &generated;
++  vec<tree, va_gc> *final = NULL;
++  vec<cp_token, va_gc> *attrs = NULL;
++  ++function_depth;
++  for (int i = TREE_VEC_LENGTH (exprs); i-- > 0;)
++    cp_decorator_expand (parser, TREE_VEC_ELT (exprs, i), proto, loc, 0,
++			 false, &final, &attrs);
++  --function_depth;
++  tree fexprs = make_tree_vec (vec_safe_length (final));
++  for (unsigned i = 0; i < vec_safe_length (final); ++i)
++    TREE_VEC_ELT (fexprs, i) = (*final)[vec_safe_length (final) - 1 - i];
++
++  /* The attributes, then the declaration as written.  */
++  vec<cp_token, va_gc> *toks = attrs;
++  vec_safe_splice (toks, TOKEN_SEQ_TOKENS (written));
++  tree all = REFLECT_EXPR_HANDLE (build_token_seq_reflection (loc, toks));
++  vec_safe_push (decorator_roots, all);
++  if (cp_token_cache *cache = cp_materialize_injection (all, loc,
++							 where == 1))
+     {
+-      tree entity = cp_decorated_new_entity (where, mark);
+-      if (entity)
+-	cp_metaclass_run_void (voids, entity, NULL_TREE, loc);
++      cp_parser_push_lexer_for_tokens (parser, cache);
++      cp_parser_decorated_declaration_1 (parser, where, fexprs, loc);
++      cp_parser_require_end_of_injection (parser);
++      cp_parser_pop_lexer (parser);
+     }
++  decorators_generated = saved_generated;
+   decorator_roots->truncate (roots);
+ }
+ 
+@@ -40845,7 +42243,7 @@ cp_parser_member_declaration (cp_parser* parser)
+   bool saved_colon_corrects_to_scope_p = parser->colon_corrects_to_scope_p;
+ 
+   /* X2: @E member-declaration.  */
+-  if (flag_metaclass && cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++  if (cp_parser_decorator_next_p (parser))
+     {
+       cp_parser_decorated_declaration (parser, 1);
+       return;
+@@ -46483,10 +47881,20 @@ cp_parser_single_declaration (cp_parser* parser,
+ 
+   /* X2: template <...> @E class-specifier: the decorators transform each
+      instantiation (the class-head takes them).  */
+-  if (flag_metaclass && cp_lexer_next_token_is (parser->lexer, CPP_ATSIGN))
++  if (cp_parser_decorator_next_p (parser))
+     {
+       location_t loc = cp_lexer_peek_token (parser->lexer)->location;
+       tree exprs = cp_parser_decorators (parser);
++      for (int i = 0; i < TREE_VEC_LENGTH (exprs); ++i)
++	if (TREE_CODE (TREE_VEC_ELT (exprs, i)) == TREE_LIST)
++	  {
++	    error_at (tree_to_uhwi (TREE_VEC_ELT
++				      (TREE_VALUE (TREE_VEC_ELT (exprs, i)),
++				       1)),
++		      "decorator macros after a template-head are not "
++		      "implemented yet");
++	    TREE_VEC_ELT (exprs, i) = error_mark_node;
++	  }
+       if (cp_parser_next_is_class_key (parser))
+ 	{
+ 	  tree voids;
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index ddca13cc790..718a9f7f66c 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -673,6 +673,57 @@ cp_region_end (int levels)
+     }
+ }
+ 
++/* X2: put the template parameters PARMS of a decorated function or
++   variable template in scope, so that the result of its decorators for the
++   specialization with ARGS is parsed as template code (each declaration of
++   the result is a template with these parameters).  The parameters get
++   ARGS as default arguments: a helper template of the result whose
++   parameters cannot be deduced gets those of the specialization.  Returns
++   the number of levels pushed (cp_pop_decorated_template_parms).  */
++
++int
++cp_push_decorated_template_parms (tree parms, tree args)
++{
++  auto_vec<tree> levels;
++  for (tree p = parms; p; p = TREE_CHAIN (p))
++    levels.safe_push (p);
++  tree copy = NULL_TREE;
++  for (unsigned j = levels.length (); j-- > 0;)
++    {
++      tree p = levels[j];
++      int level = TMPL_PARMS_DEPTH (p);
++      tree v = copy_node (TREE_VALUE (p));
++      tree largs = (level <= TMPL_ARGS_DEPTH (args)
++		    ? TMPL_ARGS_LEVEL (args, level) : NULL_TREE);
++      for (int i = 0; i < TREE_VEC_LENGTH (v); ++i)
++	{
++	  tree e = copy_node (TREE_VEC_ELT (v, i));
++	  tree parm = TREE_VALUE (e);
++	  if (largs && i < TREE_VEC_LENGTH (largs)
++	      && !error_operand_p (parm)
++	      && !template_parameter_pack_p (parm))
++	    TREE_PURPOSE (e) = TREE_VEC_ELT (largs, i);
++	  TREE_VEC_ELT (v, i) = e;
++	}
++      copy = tree_cons (TREE_PURPOSE (p), v, copy);
++      TEMPLATE_PARMS_CONSTRAINTS (copy) = TEMPLATE_PARMS_CONSTRAINTS (p);
++    }
++  int n = TMPL_PARMS_DEPTH (parms);
++  push_inline_template_parms_recursive (copy, n);
++  return n;
++}
++
++void
++cp_pop_decorated_template_parms (int levels)
++{
++  for (int i = 0; i < levels; ++i)
++    {
++      --processing_template_decl;
++      current_template_parms = TREE_CHAIN (current_template_parms);
++      poplevel (0, 0, 0);
++    }
++}
++
+ /* Instantiate the statements STMTS of a region into the current
+    statement list.  */
+ 
+@@ -13381,8 +13432,13 @@ instantiate_class_template (tree type)
+   if (inject_p)
+     cp_begin_class_instantiation_injection
+       (DECL_TEMPLATE_PARMS (t ? TI_TEMPLATE (t) : templ), args);
++  /* add_members and then operations of decorators after the
++     template-head: done when the specialization is complete.  */
++  tree metaclass_pending = NULL_TREE;
+   tree metaclass_members
+-    = metaclass_p ? cp_metaclass_instantiate (pattern, args) : NULL_TREE;
++    = (metaclass_p ? cp_metaclass_instantiate (pattern, args,
++					      &metaclass_pending)
++       : NULL_TREE);
+ 
+   pushclass (type);
+ 
+@@ -13751,7 +13807,7 @@ instantiate_class_template (tree type)
+   /* X2: void decorators of the class template, once per specialization,
+      now that it is complete.  */
+   if (flag_metaclass)
+-    cp_decorated_class_instantiated (pattern, type, args);
++    cp_decorated_class_instantiated (pattern, type, args, metaclass_pending);
+ 
+   return type;
+ }
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 4d896511d61..abfa4b84442 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -9996,7 +9996,14 @@ reflection_mangle_prefix (tree refl, char prefix[3])
+ {
+   tree h = REFLECT_EXPR_HANDLE (refl);
+   reflect_kind kind = REFLECT_EXPR_KIND (refl);
+-  if (kind == REFLECT_TOKENS || kind == REFLECT_DECL_SPEC)
++  if (kind == REFLECT_TOKENS)
++    {
++      /* Project extension: "tk" followed by the hash of the tokens
++	 (write_reflection).  */
++      strcpy (prefix, "tk");
++      return h;
++    }
++  if (kind == REFLECT_DECL_SPEC)
+     {
+       sorry ("mangling a token sequence");
+       h = unknown_type_node;
+diff --git a/gcc/testsuite/g++.dg/decorators/annotations-survive.C b/gcc/testsuite/g++.dg/decorators/annotations-survive.C
+new file mode 100644
+index 00000000000..34711f3b37d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/annotations-survive.C
+@@ -0,0 +1,48 @@
++// Annotations survive replacement (user decision): the annotations of the
++// prototype go to the final entity of the same name and kind, whatever the
++// result's tokens say; equal annotations are not added twice; a result
++// that does not declare the name loses them, with a warning.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++struct A { int v; };
++struct B { int v; };
++
++consteval std::size_t count(info r) { return annotations_of(r).size(); }
++
++// The result drops the attribute from its tokens.
++consteval decorator_result strip(info p) {
++  return redefine(^^{ int \(id(identifier_of(p)))() { return 1; } });
++}
++[[=A{1}]] @strip int f();
++static_assert(count(^^f) == 1 && extract<A>(annotations_of(^^f)[0]).v == 1);
++
++// The result writes the same annotation again: not duplicated.
++consteval token_sequence same(info p) { return declaration_tokens_of(p); }
++[[=A{2}]] @same int g();
++static_assert(count(^^g) == 1);
++
++// The result adds another annotation: both.
++consteval decorator_result add_b(info p) {
++  return redefine(^^{ [[=B{3}]] int \(id(identifier_of(p)))(); });
++}
++@add_b [[=A{4}]] int h();
++static_assert(count(^^h) == 2);
++
++// Through a chain of now and deferred edits, on a class.
++consteval decorator_result members(info) { return add_members(^^{ int m; }, when::now); }
++consteval decorator_result rewrite(info p) {
++  return redefine(^^{ struct \(id(identifier_of(p))) { int only; }; }, when::deferred);
++}
++@rewrite @members struct [[=A{5}]] S { };
++static_assert(count(^^S) == 1);
++
++// A renaming result: the annotations are lost.
++consteval decorator_result rename(info p) {
++  return redefine(^^{ int \(id(identifier_of(p), "_2"))(); });
++}
++[[=A{6}]] @rename int r(); // { dg-warning "annotations of 'r' are lost: the decorator's result does not declare 'r'" }
+diff --git a/gcc/testsuite/g++.dg/decorators/decorator-macro.C b/gcc/testsuite/g++.dg/decorators/decorator-macro.C
+new file mode 100644
+index 00000000000..18414bb70f1
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/decorator-macro.C
+@@ -0,0 +1,92 @@
++// Decorator macros (user decision): a consteval function
++// token_sequence m (token_sequence args, info target) after @, with or
++// without !, gets the bracketed tokens unparsed and the prototype of the
++// declaration; its expansion takes its place among the decorators and is
++// expanded again until only metafunction decorators are left.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass -ftoken-reflections" }
++
++#include <meta>
++#include <string_view>
++
++using seq = std::meta::token_sequence;
++using info = std::meta::info;
++
++consteval seq same(info p) { return declaration_tokens_of(p); }
++
++// The value of the function NAME is set by the tokens of the macro.
++consteval seq value_is(seq args, info target) {
++  return ^^{ @(make(\(args))) };
++}
++struct Maker {
++  int k;
++  consteval seq operator()(info p) const {
++    return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(k); } };
++  }
++};
++consteval Maker make(int k) { return Maker{k}; }
++
++namespace ns {
++  consteval seq twice(seq, info) { return ^^{ @same @same }; }
++  template <int N>
++  consteval seq add(seq, info target) {
++    // target is the declaration as written.
++    return ^^{ @(make(\(N) + \(std::meta::reflect_constant
++				   ((int) identifier_of(target).size())))) };
++  }
++}
++consteval seq nothing(seq, info) { return ^^{ }; }
++consteval seq attrs(seq, info) { return ^^{ [[nodiscard]] @same }; }
++consteval seq nested(seq args, info) { return ^^{ @value_is{\(args)} }; }
++
++// A struct decorator spelled like a decorator macro call.
++struct S {
++  int x;
++  consteval seq operator()(info p) const {
++    return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(x); } };
++  }
++};
++
++@value_is{1} int a();
++@value_is!(2) int b();
++@value_is[3] int c();
++@ns::twice int d() { return 4; }
++@ns::add<10> int e();              // 10 + size of "e"
++@nothing int f() { return 6; }
++@nothing{ ignored tokens } @same int g() { return 7; }
++@attrs int h() { return 8; }
++@nested{9} int i();
++@S{.x = 10} int j();
++
++// Order: written after expansion v1, v2, r2, r1.  Replacing decorators
++// apply bottom-up (r1, then r2: each wraps the previous body, value
++// 10 * previous + k, so 0 -> 1 -> 12), void ones after them, also
++// bottom-up as today (v2, then v1: v1 checks that v2 ran).  No warning
++// for the void decorator that a macro put below a replacing one.
++consteval seq r1(info p) {
++  return ^^{ constexpr int \(std::meta::id(identifier_of(p)))() {
++    return 10 * []() \(body_tokens_of(function_body_of(p))) () + 1; } };
++}
++consteval seq r2(info p) {
++  return ^^{ constexpr int \(std::meta::id(identifier_of(p)))() {
++    return 10 * []() \(body_tokens_of(function_body_of(p))) () + 2; } };
++}
++consteval void v2(info) { std::meta::queue_injection(^^{ constexpr int v2_ran = 2; }); }
++consteval void v1(info) {
++  std::meta::queue_injection(^^{ static_assert(v2_ran == 2); constexpr int v1_ran = 1; });
++}
++consteval void v3(info) { }
++consteval seq order_m(seq, info) { return ^^{ @v2 @r2 }; }
++consteval seq late_void(seq, info) { return ^^{ @v3 }; }
++@v1 @order_m{} @r1 constexpr int ordered() { return 0; }
++static_assert(ordered() == 12);
++static_assert(v1_ran == 1);
++@r1 @late_void{} constexpr int nw() { return 4; }
++static_assert(nw() == 41);
++
++int main() {
++  if (a() != 1 || b() != 2 || c() != 3 || d() != 4 || e() != 11
++      || f() != 6 || g() != 7 || h() != 8 || i() != 9 || j() != 10
++      || ordered() != 12)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/decorator-result-templates.C b/gcc/testsuite/g++.dg/decorators/decorator-result-templates.C
+new file mode 100644
+index 00000000000..fb35d5082cb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/decorator-result-templates.C
+@@ -0,0 +1,84 @@
++// Structured decorator results on templates (user decision): before the
++// template-head (target: the template) and per specialization (after the
++// head, or attached with on_instantiation); define_outside into the
++// enclosing or a given namespace.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <functional>
++
++using namespace std::meta;
++
++namespace detail {
++  template <class T> std::size_t adl_hash(const T& x) { return hash(x); }
++}
++
++// The motivating case: a std::hash specialization for every Box<T>, and a
++// hash friend added to each specialization when it is completed.
++consteval decorator_result add_hash_friend(info cls) {
++  return add_members(^^{
++    friend std::size_t hash(const \(cls)& x) { return std::hash<decltype(x.v)>{}(x.v) + 1; }
++  });
++}
++consteval decorator_result hashable(info tmpl) {
++  return define_outside(^^{
++    template <class T> struct std::hash<\(id(identifier_of(tmpl)))<T>> {
++      std::size_t operator()(const \(id(identifier_of(tmpl)))<T>& x) const { return detail::adl_hash(x); }
++    };
++  }).with_next(on_instantiation(^^add_hash_friend));
++}
++@hashable template <class T> struct Box { T v; };
++
++// The orders of t16: hash used after Box<int> is complete, hash<Box<long>>
++// named before Box<long> is instantiated, inside a function template.
++std::size_t a() { Box<int> b{1}; return std::hash<Box<int>>{}(b); }
++std::size_t b() { return std::hash<Box<long>>{}(Box<long>{1}); }
++template <class T> std::size_t c(T x) { Box<T> bx{x}; return std::hash<Box<T>>{}(bx); }
++std::size_t cc = c<short>(2);
++
++// Redefining the template, then a then on the final template.
++consteval decorator_result checked(info t) {
++  return define_outside(^^{ constexpr int r_members
++    = \(reflect_constant((int) nonstatic_data_members_of(substitute(t, {^^int}),
++                                                         access_context::unchecked()).size())); });
++}
++consteval decorator_result redef_then(info t) {
++  return redefine(^^{ template <class T> struct \(id(identifier_of(t))) { T a, b; }; })
++	   .with_next(then(^^checked));
++}
++@redef_then template <class T> struct R { T only; };
++static_assert(r_members == 2);
++
++// add_members to the class template's pattern (names the parameter).
++consteval decorator_result with_size(info) {
++  return add_members(^^{ static constexpr std::size_t value_size = sizeof(T); });
++}
++@with_size template <class T> struct S { T v; };
++static_assert(S<long>::value_size == sizeof(long));
++
++// After the template-head: add_members to that specialization only.
++consteval decorator_result per_spec(info cls) {
++  return add_members(^^{ static constexpr int tag = sizeof(\(cls)); });
++}
++template <class T> @per_spec struct P { T v; };
++static_assert(P<char>::tag == 1 && P<double>::tag == sizeof(double));
++
++// define_outside into a given namespace and into the enclosing one.
++namespace target { }
++consteval decorator_result out_ns(info p) {
++  return define_outside(^^{ constexpr int from_out_ns = 1; }, ^^target)
++	   .with_next(define_outside(^^{ constexpr int from_enclosing = 2; }));
++}
++namespace inner {
++  struct M {
++    @out_ns int member;
++  };
++}
++static_assert(target::from_out_ns == 1 && inner::from_enclosing == 2);
++
++int main() {
++  if (a() != std::hash<int>{}(1) + 1 || b() != std::hash<long>{}(1) + 1
++      || cc != std::hash<short>{}(2) + 1)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/decorator-result.C b/gcc/testsuite/g++.dg/decorators/decorator-result.C
+new file mode 100644
+index 00000000000..72117531dd1
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/decorator-result.C
+@@ -0,0 +1,70 @@
++// Structured decorator results (user decision): std::meta::decorator_result
++// with keep / redefine / add_members / define_outside / then, chained with
++// with_next; now operations are seen by the next decorator, deferred ones
++// are applied after all decorators, in order.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++using seq = token_sequence;
++
++consteval std::size_t fields(info c) {
++  return nonstatic_data_members_of(c, access_context::unchecked()).size();
++}
++
++// A chain of three results.
++consteval decorator_result three(info p) {
++  return redefine(^^{ struct \(id(identifier_of(p))) { int a = 1; }; })
++	   .with_next(add_members(^^{ int b = 2; }))
++	   .with_next(define_outside(^^{ constexpr int three_after = sizeof(Three); }));
++}
++@three struct Three { };
++static_assert(three_after == 2 * sizeof(int));
++
++// Deferred redefine and deferred add_members, in decorator order
++// (bottom-up).
++consteval decorator_result redef(info p) {
++  return redefine(^^{ struct \(id(identifier_of(p))) { int z = 3; }; }, when::deferred);
++}
++consteval decorator_result addm(info) { return add_members(^^{ int y = 4; }); }
++@redef @addm struct X { int x; };	// y added, then all replaced: { z }
++@addm @redef struct Y { int x; };	// replaced: { z }, then y added
++static_assert(fields(^^X) == 1);
++static_assert(fields(^^Y) == 2);
++
++// A now add_members is seen by the next decorator; a deferred one is not.
++consteval decorator_result add_now(info) { return add_members(^^{ int n1; }, when::now); }
++consteval decorator_result count(info p) {
++  return add_members(^^{ static constexpr int count = \(reflect_constant((int) fields(p))); });
++}
++@count @add_now struct C1 { int a; };
++@count @addm struct C2 { int a; };
++static_assert(C1::count == 2 && fields(^^C1) == 2);
++static_assert(C2::count == 1 && fields(^^C2) == 2);
++
++// keep, and a token_sequence result as a shorthand of redefine (now).
++consteval decorator_result keeper(info) { return keep(); }
++consteval seq same(info p) { return declaration_tokens_of(p); }
++@keeper @same @keeper int k() { return 5; }
++
++// then runs on the final entity; a then may follow with another then.
++consteval decorator_result t2(info e) {
++  return define_outside(^^{ static_assert(t1_ran == 1); constexpr int t2_ran = 2; });
++}
++consteval decorator_result t1(info e) {
++  return define_outside(^^{ constexpr int t1_ran = 1; constexpr bool t1_saw = \(reflect_constant(is_complete_type(e))); })
++	   .with_next(then(^^t2));
++}
++consteval decorator_result later(info) { return then(^^t1); }
++@later struct L { int v; };
++static_assert(t1_saw && t2_ran == 2);
++
++int main() {
++  Three t;
++  X x;
++  Y y;
++  if (t.a != 1 || t.b != 2 || x.z != 3 || y.z != 3 || y.y != 4 || k() != 5)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/diag-reserved-names.C b/gcc/testsuite/g++.dg/decorators/diag-reserved-names.C
+index 7447c556eb8..51fdf006e59 100644
+--- a/gcc/testsuite/g++.dg/decorators/diag-reserved-names.C
++++ b/gcc/testsuite/g++.dg/decorators/diag-reserved-names.C
+@@ -18,13 +18,14 @@ struct A { int v = 4; };
+ struct C {
+   template <class T> @depr int h(T t) const { return t; } // { dg-message "declared here" }
+ };
+-int u1 = C{}.h(1); // { dg-warning "'int C::h<int>\\(int\\) const' is deprecated" }
++int u1 = C{}.h(1); // { dg-warning "'int C::h<int>\\(T\\) const \\\[with T = int\\\]' is deprecated" }
+ // { dg-bogus "__decorated_" "" { target *-*-* } .-1 }
+ 
+-template <class T> @same int k(T t) { return t.nope; } // { dg-error "'T' \\{aka 'struct A'\\} has no member named 'nope'" }
++// The transformed form is template code: an error in its body is one of
++// the instantiation, as in the template.
++template <class T> @same int k(T t) { return t.nope; } // { dg-error "'struct A' has no member named 'nope'" }
+ // { dg-bogus "__details_metafunction_generated" "" { target *-*-* } .-1 }
+-int u2 = k(A{}); // { dg-error "no matching function" }
+-// { dg-message "does not accept the arguments" "" { target *-*-* } 24 }
++int u2 = k(A{}); // { dg-message "required from here" }
+ 
+ consteval seq twice_impl(seq, seq a) { return ^^{ ((\(a)) * 2) }; }
+ consteval seq to_macro(std::meta::info f) {
+diff --git a/gcc/testsuite/g++.dg/decorators/fn-template-template-code.C b/gcc/testsuite/g++.dg/decorators/fn-template-template-code.C
+new file mode 100644
+index 00000000000..285a3c097ff
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/fn-template-template-code.C
+@@ -0,0 +1,58 @@
++// The result of the decorators of a function template specialization is
++// parsed as template code (the template parameters in scope) and then
++// specialized with the arguments: if constexpr discards, requires
++// expressions, packs, dependent names, non-type and template template
++// parameters behave as in the template; helpers the result declares are
++// specialized with the same arguments.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using seq = std::meta::token_sequence;
++consteval seq same(std::meta::info p) { return declaration_tokens_of(p); }
++
++struct A { int v = 4; using type = long; };
++struct B { int v = 1; int w = 7; };
++
++template <class T> @same constexpr int f(T t) {
++  if constexpr (requires { t.w; }) return t.w;
++  else return t.v;
++}
++static_assert(f(A{}) == 4);
++static_assert(f(B{}) == 7);
++
++template <class... Ts> @same constexpr int g(Ts... ts) { return (0 + ... + ts); }
++static_assert(g(1, 2, 3) == 6);
++static_assert(g() == 0);
++
++template <class T> @same constexpr int h(T) {
++  if constexpr (sizeof(T) > 100) static_assert(false);
++  return sizeof(typename T::type);
++}
++static_assert(h(A{}) == sizeof(long));
++
++template <int N, class T> @same constexpr int nt(T t) { return N * t; }
++static_assert(nt<3>(2) == 6);
++
++template <class T> struct Box { T x; };
++template <template <class> class TT, class T> @same constexpr T tt(TT<T> b) { return b.x; }
++static_assert(tt(Box<int>{5}) == 5);
++
++// A helper declared by the result, which names no template parameter in
++// its signature, called from the transformed function.
++consteval seq with_helper(std::meta::info f) {
++  auto p = parameters_of(f);
++  return ^^{
++    static constexpr int helper(\(type_of(p[0])) x) { return x.v * 10; }
++    constexpr int \(std::meta::id(identifier_of(template_of(f))))(\(type_of(p[0])) x) { return helper(x) + sizeof(T); }
++  };
++}
++template <class T> @with_helper constexpr int hp(T t) { return 0; }
++static_assert(hp(A{}) == 40 + sizeof(A));
++static_assert(hp(B{}) == 10 + sizeof(B));
++
++int main() {
++  if (f(B{}) != 7 || g(1, 2) != 3 || hp(A{}) != 40 + (int) sizeof(A))
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/grammar-braced.C b/gcc/testsuite/g++.dg/decorators/grammar-braced.C
+new file mode 100644
+index 00000000000..cfd7446db67
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/grammar-braced.C
+@@ -0,0 +1,40 @@
++// Decorator grammar: after the name, one braced-init-list instead of the
++// call makes the decorator object (designated initializers allowed); a
++// class template is deduced or given template arguments.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using seq = std::meta::token_sequence;
++
++namespace mixin {
++  enum class at { front, back };
++  struct inject {
++    int predicate = 0;
++    at where = at::back;
++    consteval seq operator()(std::meta::info p) const {
++      int v = predicate * 10 + (where == at::front ? 1 : 2);
++      return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(v); } };
++    }
++  };
++}
++
++template <class T>
++struct tag {
++  T a, b;
++  consteval seq operator()(std::meta::info p) const {
++    return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(a + b); } };
++  }
++};
++
++@mixin::inject{ .predicate = 3, .where = mixin::at::front } int f();
++@mixin::inject{} int g();
++@tag<int>{1, 2} int h();
++@tag{4, 5} int k();
++@(mixin::inject{ .predicate = 7 }) int m();
++
++int main() {
++  if (f() != 31 || g() != 2 || h() != 3 || k() != 9 || m() != 72)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/grammar.C b/gcc/testsuite/g++.dg/decorators/grammar.C
+new file mode 100644
+index 00000000000..287b71a84fb
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/grammar.C
+@@ -0,0 +1,64 @@
++// Decorator grammar (user decision): @ is followed by a name, possibly
++// qualified and with template arguments, and at most one call; any other
++// expression in parentheses.  Attributes before or after the decorators.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using seq = std::meta::token_sequence;
++
++namespace ns {
++  consteval seq same(std::meta::info p) { return declaration_tokens_of(p); }
++  template <int N>
++  consteval seq plus(std::meta::info p) {
++    return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(N); } };
++  }
++  struct Maker {
++    int k;
++    consteval seq operator()(std::meta::info p) const {
++      return ^^{ int \(std::meta::id(identifier_of(p)))() { return \(k); } };
++    }
++  };
++  consteval Maker make(int k) { return Maker{k}; }
++  namespace inner { constexpr Maker five{5}; }
++}
++struct T0 { int v = 7; };
++
++@ns::same int a() { return 1; }
++@::ns::same int b() { return 2; }
++@ns::plus<3> int c();
++@ns::make(4) int d();
++@ns::inner::five int e();
++@(ns::make(2 + 4)) int f();
++@(ns::plus<1 + 6>) int g();
++@ns::same @ns::same int h() { return 8; }
++// The prototype is the declaration with its attributes, wherever they
++// were written: [[nodiscard]] int i() { return 9; } is 14 tokens.
++template <int N>
++consteval seq sized(std::meta::info p) {
++  if (declaration_tokens_of(p).size() != N)
++    throw std::meta::exception(u8"wrong token count", ^^p);
++  return declaration_tokens_of(p);
++}
++[[nodiscard]] @sized<14> int i() { return 9; }
++@sized<14> [[nodiscard]] int j() { return 10; }
++[[maybe_unused]] @ns::same [[nodiscard]] int k() { return 11; }
++// A declaration that begins with :: follows a parenthesized decorator.
++@(ns::same) ::T0 t0() { return {}; }
++// After a template-head, in a class.
++template <class T> [[nodiscard]] @ns::same T tf(T x) { return x; }
++template <class T> @ns::same [[nodiscard]] T tg(T x) { return x + 1; }
++struct S {
++  [[nodiscard]] @ns::same int m() const { return 12; }
++  @ns::same [[nodiscard]] static int n() { return 13; }
++};
++
++int main() {
++  if (a() != 1 || b() != 2 || c() != 3 || d() != 4 || e() != 5 || f() != 6
++      || g() != 7 || h() != 8 || i() != 9 || j() != 10 || k() != 11
++      || t0().v != 7)
++    __builtin_abort ();
++  if (tf(1) != 1 || tg(1) != 2 || S{}.m() != 12 || S::n() != 13)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/member-template-template-code.C b/gcc/testsuite/g++.dg/decorators/member-template-template-code.C
+new file mode 100644
+index 00000000000..01036bac048
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/member-template-template-code.C
+@@ -0,0 +1,28 @@
++// Decorated member function templates and static data member templates:
++// the result is parsed as template code with the parameters of the member
++// template in scope (the levels of an enclosing class template bound by
++// name) and specialized with the arguments.
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++#include <meta>
++using seq = std::meta::token_sequence;
++consteval seq same(std::meta::info p) { return declaration_tokens_of(p); }
++struct A { int v = 4; };
++struct B { int v = 1; int w = 7; };
++struct C {
++  int base = 100;
++  template <class T> @same int f(T t) const { if constexpr (requires { t.w; }) return t.w + base; else return t.v; }
++  template <class... Ts> @same int g(Ts... ts) const { return (0 + ... + ts); }
++  template <class T> @same static constexpr T sv = T(3);
++};
++template <class U> struct CT {
++  U u;
++  template <class T> @same int f(T t) const { if constexpr (requires { t.w; }) return t.w + u; else return t.v; }
++};
++int main() {
++  C c;
++  if (c.f(A{}) != 4 || c.f(B{}) != 107 || c.g(1, 2, 3) != 6 || c.g() != 0)
++    __builtin_abort ();
++  if (CT<int>{5}.f(B{}) != 12 || CT<int>{5}.f(A{}) != 4 || C::sv<int> != 3)
++    __builtin_abort ();
++}
+diff --git a/gcc/testsuite/g++.dg/decorators/neg-decorator-macro.C b/gcc/testsuite/g++.dg/decorators/neg-decorator-macro.C
+new file mode 100644
+index 00000000000..fa8815cae6f
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/neg-decorator-macro.C
+@@ -0,0 +1,34 @@
++// Decorator macros: errors.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++// { dg-prune-output "in expansion of macro" }
++// { dg-prune-output "skipping" }
++
++#include <meta>
++
++using seq = std::meta::token_sequence;
++using info = std::meta::info;
++
++consteval seq same(info p) { return declaration_tokens_of(p); }
++
++// Decorator macro signatures and other functions in one overload set.
++consteval seq mixed(seq, info) { return ^^{ }; }
++consteval seq mixed(info p) { return declaration_tokens_of(p); }
++@mixed{} int x1; // { dg-error "names decorator macros and other functions" }
++
++// ! after a name that is not a decorator macro.
++@same!{} int x2; // { dg-error "is not a decorator macro" }
++
++// An expansion that expands to itself.
++consteval seq again(seq, info) { return ^^{ @again }; }
++@again int x3;
++// { dg-error "decorator macros nested more than 256 deep" "" { target *-*-* } 23 }
++
++// An expansion with something else than decorators and attributes.
++consteval seq junk(seq, info) { return ^^{ int }; }
++@junk int x4;
++// { dg-error "may contain only decorators and attributes" "" { target *-*-* } 28 }
++
++// A hand-written void decorator below a replacing one is warned about.
++consteval void v(info) { }
++@same @v int x5; // { dg-warning "returns 'void'" }
+diff --git a/gcc/testsuite/g++.dg/decorators/neg-decorator-result.C b/gcc/testsuite/g++.dg/decorators/neg-decorator-result.C
+new file mode 100644
+index 00000000000..40bae40795a
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/neg-decorator-result.C
+@@ -0,0 +1,21 @@
++// Structured decorator results: errors.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++consteval decorator_result members(info) { return add_members(^^{ int y; }); }
++@members int f(); // { dg-error "'add_members' applies to the definition of a class" }
++
++consteval decorator_result bad_then(info) { return redefine(^^{ int z; }); }
++consteval decorator_result run_bad(info) { return then(^^bad_then); }
++@run_bad int g(); // { dg-error "may return only 'keep', 'define_outside'" }
++
++// Templates: add_members on a function template; define_outside from a
++// decorator of a specialization.
++@members template <class T> T ft(T); // { dg-error "'add_members' applies to the definition of a class" }
++consteval decorator_result out(info) { return define_outside(^^{ int o; }); }
++template <class T> @out struct Q { T v; }; // { dg-error "needs '-fdecorator-eager-instantiation'" }
++Q<int> q;
+diff --git a/gcc/testsuite/g++.dg/decorators/neg-grammar.C b/gcc/testsuite/g++.dg/decorators/neg-grammar.C
+new file mode 100644
+index 00000000000..6f2edded651
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/neg-grammar.C
+@@ -0,0 +1,28 @@
++// Decorator grammar: forms that must be parenthesized.
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using seq = std::meta::token_sequence;
++namespace ns { consteval seq same(std::meta::info p) { return declaration_tokens_of(p); } }
++struct Holder { static consteval seq b(std::meta::info p) { return declaration_tokens_of(p); } };
++constexpr Holder a{};
++consteval seq same(std::meta::info p) { return declaration_tokens_of(p); }
++consteval auto f() { return same; }
++struct T { };
++
++@a.b int x1; // { dg-error "a decorator is a name, possibly qualified" }
++@same + 1 int x2; // { dg-error "a decorator is a name, possibly qualified" }
++@f()() int x3; // { dg-error "a decorator is a name, possibly qualified" }
++@ns::same ::T x4(); // { dg-error "after .@., .::. continues the qualified name" }
++// { dg-message "follows a parenthesized decorator" "" { target *-*-* } .-1 }
++@1 int x5; // { dg-error "expected a name or '\\(' after '@'" }
++struct D { consteval seq operator()(std::meta::info p) const { return declaration_tokens_of(p); } };
++@D{}{} int x6; // { dg-error "a decorator is a name, possibly qualified" }
++@D{}() int x7; // { dg-error "a decorator is a name, possibly qualified" }
++@f(){} int x8; // { dg-error "a decorator is a name, possibly qualified" }
++@(a.b) int ok1;
++@(D{}) int ok4;
++@(f()) int ok2;
++@(ns::same) ::T ok3();
+diff --git a/libstdc++-v3/include/std/meta b/libstdc++-v3/include/std/meta
+index 9007e9b47e4..3f6c9b4be0b 100644
+--- a/libstdc++-v3/include/std/meta
++++ b/libstdc++-v3/include/std/meta
+@@ -1200,6 +1200,71 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
+     macro_expansion_context()
+     { return __builtin_macro_expansion_context(); }
+ 
++    /// Decorators (project extension): when an operation of a decorator
++    /// result takes effect.
++    enum class when { now, deferred };
++
++    /// The result of a metafunction decorator: one operation and the next
++    /// result of the chain (a reflection of a constant decorator_result,
++    /// null at the end).  Structural, so that the chain can be made with
++    /// reflect_constant.  KIND: 0 keep, 1 redefine, 2 add_members,
++    /// 3 define_outside, 4 then, 5 on_instantiation.
++    struct decorator_result
++    {
++      int kind = 0;
++      info tokens = {};		// redefine, add_members, define_outside
++      when timing = when::now;	// redefine, add_members
++      info metafn = {};		// then, on_instantiation
++      info next = {};
++      info ns = {};		// define_outside: the namespace, or null
++
++      /// This result with R (and its chain) at the end of its chain.
++      consteval decorator_result
++      with_next(decorator_result __r) const
++      {
++	decorator_result __c = *this;
++	__c.next = (__c.next == info{} ? reflect_constant(__r)
++		    : reflect_constant(extract<decorator_result>(__c.next)
++					 .with_next(__r)));
++	return __c;
++      }
++    };
++
++    /// The declaration stays as it is.
++    consteval decorator_result
++    keep()
++    { return decorator_result{}; }
++
++    /// The declaration is replaced by the tokens.
++    consteval decorator_result
++    redefine(token_sequence __ts, when __w = when::now)
++    { return decorator_result{1, __ts._M_info(), __w, {}, {}}; }
++
++    /// The tokens are added before the closing brace of the class.
++    consteval decorator_result
++    add_members(token_sequence __ts, when __w = when::deferred)
++    { return decorator_result{2, __ts._M_info(), __w, {}, {}}; }
++
++    /// The tokens are injected right after the final declaration, into
++    /// the namespace NS or, if it is null, into the namespace that encloses
++    /// the declaration (the outermost class).
++    consteval decorator_result
++    define_outside(token_sequence __ts, info __ns = {})
++    { return decorator_result{3, __ts._M_info(), when::now, {}, {}, __ns}; }
++
++    /// The metafunction runs on the final entity, after the declaration is
++    /// complete.
++    consteval decorator_result
++    then(info __metafn)
++    { return decorator_result{4, {}, when::now, __metafn, {}}; }
++
++    /// For a class template (a decorator before the template-head): the
++    /// metafunction runs on each specialization when it is completed, as a
++    /// decorator written after the template-head would.
++    consteval decorator_result
++    on_instantiation(info __metafn)
++    { return decorator_result{5, {}, when::now, __metafn, {}}; }
++
+     /// Whether the macro call being evaluated was written expr->name!(...)
+     /// (false for expr.name!(...) and for name!(...)).
+     consteval bool

@@ -1,0 +1,858 @@
+diff --git a/IMPLEMENTATION_NOTES.md b/IMPLEMENTATION_NOTES.md
+index d8a3d5bd2e8..7f9ba6e8bfd 100644
+--- a/IMPLEMENTATION_NOTES.md
++++ b/IMPLEMENTATION_NOTES.md
+@@ -5379,3 +5379,102 @@ and `<` follows, so `^^` applies to the template-id
+ ### Known limits
+ 
+ KNOWN_ISSUES 282-286.
++
++## Decorators on members of class templates; access of spliced functions
++
++Branch `template-member-decorators` on `a35b6f74241` (integration-5),
++user decisions of 2026-12-02. Tests: `decorators/member-template-void.C`,
++`member-template-handler.C`, `member-template-after-head.C`,
++`member-template-neg.C`, `annotate-class-template.C`,
++`token-injection/splice-access-fn.C`; the
++motivating case is examples/mixin (`vector_mixin<T>` now uses decorators,
++mixin.hpp calls spliced functions directly).
++
++### 1. Void decorators on members of class templates
++
++`template <class T> class M { @mark void f(); };` gave "sorry,
++unimplemented: decorators in a templated entity".
++
++- **Parse** (`cp_parser_decorated_declaration`, `where == 1` with
++  `processing_template_decl` in a class with template info: a class
++  template, a partial specialization, a class nested in one): the member
++  is parsed as written; the new member (`cp_decorated_new_entity`) and the
++  decorators are registered under the class pattern
++  (`decorated_template_members`, `cp_decorated_register_template_member`).
++  All decorators are taken as void here: whether a call returns void may
++  depend on the template parameters (a lambda in the operand,
++  `mixin::inject{ .predicate = [](info) consteval {...} }`).
++- **Run**: `cp_decorated_class_instantiated` (end of
++  `instantiate_class_template`) runs, in the order of declaration, the
++  decorators of each registered member on the member of the instantiation
++  (`cp_decorated_instantiated_member`: same `DECL_TI_TEMPLATE` for
++  functions and static data members, same name for data members), with the
++  decorator expressions substituted with the class's arguments, then the
++  void decorators of the class itself (so a class decorator sees what the
++  member decorators annotated). Once per specialization, when it is
++  completed.
++- A decorator whose call (after substitution) does not return void:
++  "decorators that replace a member of a class template are not
++  implemented yet", at the instantiation. A replacing decorator would have
++  to add members to a complete class.
++- They run per instantiation (`cp_metaclass_run_void` with `member_p`):
++  injecting into a namespace is the error of "annotate and query-driven
++  completion" (unless `-fdecorator-eager-instantiation`); `annotate` on the
++  member (or anything) is the intended use.
++- **Member templates, decorator before the template-head**
++  (`@record{1} template <info target> int handler() const;` in a class
++  template; member function and variable templates): "before the head"
++  applies to the template itself, **once, at the definition of the class
++  template, on the member template of the pattern** (user decision), as
++  round 3 does for a plain class. The decorator expressions may not depend
++  on the class's template parameters (error); they are instantiated as
++  non-dependent expressions and run right after the member is parsed.
++  Replacing decorators there: "decorators that replace a member of a class
++  template are not implemented yet".
++- **`annotate` on a class template**: the motivating use records the
++  member template on its class, `annotate (parent_of (tmpl),
++  reflect_constant (entry{ .handler = tmpl }))`. `parent_of` of a member of
++  the pattern is the pattern's class; `annotate` on a class template (or on
++  its pattern type) adds the annotation to the pattern, as if `[[=v]]` were
++  written on the class template, so every specialization instantiated
++  later reports it, and also to the complete implicit instantiations that
++  already exist (`DECL_TEMPLATE_INSTANTIATIONS`; incomplete ones get it from
++  the pattern when instantiated; explicit specializations are not
++  touched). Equal annotations are not added twice
++  (`annotate-class-template.C`).
++- **Using the recorded member template**: `entry.handler` is the member
++  template of the pattern, the same for every specialization; it cannot be
++  spliced on an object of a specialization ("'handler<...>' is not a member
++  of 'M<int>'"). A consumer maps it to the member template of the
++  specialization by identifier:
++  `for (info m : members_of (^^M<int>, access_context::unchecked ())) if
++  (is_template (m) && has_identifier (m) && identifier_of (m) ==
++  identifier_of (entry.handler)) ...`, then `m.template [: h :]<^^x>()` or
++  `substitute (h, {...})` (`member-template-handler.C`, which also checks a
++  plain class, where `entry.handler == ^^Plain::handler`).
++- **Member templates, decorator after the template-head** (`template
++  <class U> @d int h(U) const;`): already worked inside class templates
++  through the round 2/3 path (`cp_parser_single_declaration`,
++  `cp_decorated_register`): a void one runs per used specialization of the
++  member template, a replacing one transforms each specialization
++  (`member-template-after-head.C`).
++- Nested classes, member class templates and member typedefs of class
++  templates: "decorators on this member of a class template are not
++  implemented yet".
++
++### 2. A spliced member function is not access-checked
++
++[class.access.base]/5: a member designated by a splice-expression is
++accessible. `s.[: r :]` for a private data member was not checked (no
++member lookup), but `[: r :]()` and `s.[: r :]()` for a private member
++function were: `build_over_call` checks the access of the selected
++function. The call whose callee is a splice (the token before `(` is `:]`)
++is now built under `dk_no_check` (cp_parser_postfix_expression); in a
++template the `CALL_EXPR` is marked `CALL_EXPR_SPLICE_P` (TREE_LANG_FLAG_1)
++and `tsubst_expr` does the same at the instantiation, for non-dependent and
++dependent reflections. `reflect/*` before and after: see the report of the
++branch (no change in its results).
++
++### Known limits
++
++KNOWN_ISSUES 287-291.
+diff --git a/KNOWN_ISSUES.md b/KNOWN_ISSUES.md
+index c9199e367d8..b980ac308fa 100644
+--- a/KNOWN_ISSUES.md
++++ b/KNOWN_ISSUES.md
+@@ -1797,3 +1797,30 @@ interface only; the structured interface carries bound elements both ways.
+ 286. **Per-specialization void decorators of function and variable
+      templates still inject anywhere**: the "only its own class" rule is
+      for class templates.
++
++## Decorators on members of class templates; spliced functions (2026-12-02)
++
++287. **Replacing decorators on members of class templates are not
++     implemented**; the error comes at the instantiation of the class (none
++     if the class is never instantiated), also when the decorator clearly
++     returns a token sequence.
++288. **Decorated nested classes, member class templates and member
++     typedefs of class templates** are errors ("not implemented yet");
++     members of an explicit specialization of a class template are
++     ordinary members of a plain class.  A void decorator after the
++     template-head of a member function template runs only for
++     specializations that are used (selected by a call, named, address
++     taken), not for one only reflected (`^^M<int>::h<long>`).
++289. **A decorator on a member of a class template cannot inject into its
++     class** (`queue_injection (cls, ...)` is for the class's own
++     decorator) nor into a namespace (per instantiation).
++290. **The whole call of a spliced function is unchecked**: access checks
++     made while building the call (for example a private copy constructor
++     used to pass an argument) are skipped too.
++291. **`template [: r :]<args>(...)`** (the token before `(` is `>`) is still
++     access-checked.
++292. **The member template recorded by a decorator before its
++     template-head is the pattern's**; there is no query that maps it to the
++     member template of a specialization (match by identifier with
++     `members_of`). A decorator there may not depend on the class's
++     template parameters.
+diff --git a/gcc/cp/cp-tree.h b/gcc/cp/cp-tree.h
+index 1eb7876d1ad..ad1eefd83ac 100644
+--- a/gcc/cp/cp-tree.h
++++ b/gcc/cp/cp-tree.h
+@@ -485,6 +485,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
+       MUST_NOT_THROW_THROW_P (in MUST_NOT_THROW_EXPR)
+       LAMBDA_EXPR_CONST_QUAL_P (in LAMBDA_EXPR)
+       SPLICE_EXPR_MEMBER_ACCESS_P (in SPLICE_EXPR)
++      CALL_EXPR_SPLICE_P (in CALL_EXPR)
+       PACK_INDEX_PARENTHESIZED_P (in PACK_INDEX_*)
+    2: IDENTIFIER_KIND_BIT_2 (in IDENTIFIER_NODE)
+       ICS_THIS_FLAG (in _CONV)
+@@ -4620,6 +4621,11 @@ struct GTY(()) lang_decl {
+    should be performed at instantiation time.  */
+ #define KOENIG_LOOKUP_P(NODE) TREE_LANG_FLAG_0 (CALL_EXPR_CHECK (NODE))
+ 
++/* In a CALL_EXPR in a template, true if the callee was designated by a
++   splice-expression: the access to the selected function is not checked
++   ([class.access.base]/5).  */
++#define CALL_EXPR_SPLICE_P(NODE) TREE_LANG_FLAG_1 (CALL_EXPR_CHECK (NODE))
++
+ /* True if the arguments to NODE should be evaluated in left-to-right
+    order regardless of PUSH_ARGS_REVERSED.  */
+ #define CALL_EXPR_ORDERED_ARGS(NODE) \
+diff --git a/gcc/cp/parser.cc b/gcc/cp/parser.cc
+index 82c04ca9d35..a17bb8a799a 100644
+--- a/gcc/cp/parser.cc
++++ b/gcc/cp/parser.cc
+@@ -902,7 +902,10 @@ static void cp_metaclass_neuter_variable (tree);
+ static void cp_decorated_register (tree, tree, tree, location_t);
+ static tree cp_metaclass_written (cp_token *, cp_token *, location_t);
+ static tree cp_metaclass_split_void (tree, tree *, location_t);
+-static void cp_metaclass_run_void (tree, tree, tree, location_t);
++static void cp_metaclass_run_void (tree, tree, tree, location_t,
++				   bool = false);
++static void cp_decorated_register_template_member (tree, tree, tree,
++						   location_t);
+ 
+ /* The key of the entity H (the handle of a reflection) in
+    METACLASS_DECL_TOKENS.  */
+@@ -13698,6 +13701,13 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
+ 
+             is_member_access = false;
+ 
++	    /* [: r :](args), obj.[: r :](args): the function designated by
++	       a splice-expression is not access-checked
++	       ([class.access.base]/5), as a spliced data member is not.  */
++	    const bool splice_callee_p
++	      = (cp_lexer_previous_token (parser->lexer)->type
++		 == CPP_CLOSE_SPLICE);
++
+ 	    tree stripped_expression
+ 	      = tree_strip_any_location_wrapper (postfix_expression);
+ 	    is_builtin_constant_p
+@@ -13886,11 +13896,22 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
+ 		{
+ 		  temp_override<tree *> ovs (macro_expr_op_slot,
+ 					     obj_p ? &macro_fn : NULL);
++		  if (splice_callee_p)
++		    push_deferring_access_checks (dk_no_check);
+ 		  postfix_expression
+ 		    = finish_call_expr (postfix_expression, &args,
+ 					disallow_virtual,
+ 					koenig_p,
+ 					complain);
++		  if (splice_callee_p)
++		    {
++		      pop_deferring_access_checks ();
++		      tree c = tree_strip_any_location_wrapper
++				 (postfix_expression.get_value ());
++		      if (processing_template_decl
++			  && TREE_CODE (c) == CALL_EXPR)
++			CALL_EXPR_SPLICE_P (c) = true;
++		    }
+ 		}
+ 		if (obj_p && !macro_fn)
+ 		  macro_fn = cp_region_probe_operator (postfix_expression);
+@@ -40138,14 +40159,16 @@ cp_inject_into_class (tree cls, cp_token_cache *cache)
+    or into the global namespace.  */
+ 
+ static void
+-cp_metaclass_run_void (tree voids, tree entity, tree args, location_t loc)
++cp_metaclass_run_void (tree voids, tree entity, tree args, location_t loc,
++		       bool member_p)
+ {
+   if (!voids || !entity)
+     return;
+   if (TREE_CODE (entity) == TYPE_DECL)
+     entity = TREE_TYPE (entity);
+-  /* Run per instantiation of a class template.  */
+-  bool per_instantiation = args && CLASS_TYPE_P (entity);
++  /* Run per instantiation of a class template (MEMBER_P: on a member of
++     the instantiation).  */
++  bool per_instantiation = args && (member_p || CLASS_TYPE_P (entity));
+   ++function_depth;
+   for (int i = 0; i < TREE_VEC_LENGTH (voids); ++i)
+     {
+@@ -40171,6 +40194,15 @@ cp_metaclass_run_void (tree voids, tree entity, tree args, location_t loc)
+ 	}
+ 	if (error_operand_p (call))
+ 	  continue;
++	if (member_p && !VOID_TYPE_P (TREE_TYPE (call)))
++	  {
++	    auto_diagnostic_group d;
++	    error_at (loc, "decorators that replace a member of a class "
++		      "template are not implemented yet");
++	    inform (loc, "a decorator that returns %<void%> runs on the "
++		    "member of each instantiation of the class");
++	    continue;
++	  }
+ 	temp_override<int> ov (cxx_decorator_evaluation, 1);
+ 	cxx_constant_value (call);
+       }
+@@ -40205,9 +40237,13 @@ cp_metaclass_run_void (tree voids, tree entity, tree args, location_t loc)
+ 		error_at (EXPR_LOCATION (e), "a decorator that runs per "
+ 			  "instantiation may only change its own class; use a "
+ 			  "partial specialization and %<std::meta::annotate%>");
+-		inform (EXPR_LOCATION (e), "%<queue_injection (%T, ...)%> "
+-			"injects into the class; %<-fdecorator-eager-"
+-			"instantiation%> allows this injection", entity);
++		if (TYPE_P (entity))
++		  inform (EXPR_LOCATION (e), "%<queue_injection (%T, ...)%> "
++			  "injects into the class; %<-fdecorator-eager-"
++			  "instantiation%> allows this injection", entity);
++		else
++		  inform (EXPR_LOCATION (e), "%<-fdecorator-eager-"
++			  "instantiation%> allows this injection");
+ 		continue;
+ 	      }
+ 	    cp_token_cache *cache
+@@ -40396,17 +40432,88 @@ cp_decorated_complete_args (tree args)
+     cp_decorated_complete_mentioned (args);
+ }
+ 
++/* Void decorators of members of class templates: class pattern ->
++   TREE_LIST, newest first, of TREE_VEC (member of the pattern, decorators,
++   location).  */
++static GTY(()) hash_map<tree, tree> *decorated_template_members;
++
++/* The member MEMBER of the class template pattern CLS has the void
++   decorators VOIDS (location LOC): they run on the member of each
++   instantiation of CLS.  */
++
++static void
++cp_decorated_register_template_member (tree cls, tree member, tree voids,
++				       location_t loc)
++{
++  if (!decorated_template_members)
++    decorated_template_members = hash_map<tree, tree>::create_ggc (16);
++  tree v = make_tree_vec (3);
++  TREE_VEC_ELT (v, 0) = member;
++  TREE_VEC_ELT (v, 1) = voids;
++  TREE_VEC_ELT (v, 2) = size_int (loc);
++  tree &slot = decorated_template_members->get_or_insert
++		 (TYPE_MAIN_VARIANT (cls));
++  slot = tree_cons (NULL_TREE, v, slot);
++}
++
++/* The member of TYPE, an instantiation, instantiated from the member PM
++   of its pattern.  */
++
++static tree
++cp_decorated_instantiated_member (tree type, tree pm)
++{
++  tree ptmpl = (DECL_LANG_SPECIFIC (pm) && DECL_TEMPLATE_INFO (pm)
++		? DECL_TI_TEMPLATE (pm) : NULL_TREE);
++  for (tree d = TYPE_FIELDS (type); d; d = DECL_CHAIN (d))
++    {
++      if (TREE_CODE (d) != TREE_CODE (pm))
++	continue;
++      if (ptmpl)
++	{
++	  if (DECL_LANG_SPECIFIC (d) && DECL_TEMPLATE_INFO (d)
++	      && DECL_TI_TEMPLATE (d) == ptmpl)
++	    return d;
++	}
++      else if (DECL_NAME (d) && DECL_NAME (d) == DECL_NAME (pm))
++	return d;
++    }
++  return NULL_TREE;
++}
++
+ /* instantiate_class_template has completed TYPE, a specialization of the
+-   class template whose pattern is PATTERN, with ARGS: run its void
+-   decorators, once per specialization.  */
++   class template whose pattern is PATTERN, with ARGS: run the void
++   decorators of its members (in the order of declaration), then its own,
++   once per specialization.  */
+ 
+ void
+ cp_decorated_class_instantiated (tree pattern, tree type, tree args)
+ {
++  if (!COMPLETE_TYPE_P (type))
++    return;
++  if (tree *m = (decorated_template_members
++		 ? decorated_template_members->get (TYPE_MAIN_VARIANT (pattern))
++		 : NULL))
++    {
++      auto_vec<tree> items;
++      for (tree l = *m; l; l = TREE_CHAIN (l))
++	items.safe_push (TREE_VALUE (l));
++      for (unsigned i = items.length (); i-- > 0; )
++	{
++	  tree v = items[i];
++	  location_t loc = tree_to_uhwi (TREE_VEC_ELT (v, 2));
++	  tree member = cp_decorated_instantiated_member (type,
++							   TREE_VEC_ELT (v, 0));
++	  if (!member)
++	    continue;
++	  location_t saved_loc = input_location;
++	  cp_metaclass_run_void (TREE_VEC_ELT (v, 1), member, args, loc, true);
++	  input_location = saved_loc;
++	}
++    }
+   tree *p = (decorated_class_voids
+ 	     ? decorated_class_voids->get (TYPE_MAIN_VARIANT (pattern))
+ 	     : NULL);
+-  if (!p || !COMPLETE_TYPE_P (type))
++  if (!p)
+     return;
+   location_t saved_loc = input_location;
+   cp_metaclass_run_void (TREE_PURPOSE (*p), type, args,
+@@ -40940,6 +41047,72 @@ cp_parser_decorated_declaration (cp_parser *parser, int where)
+   vec_safe_push (decorator_roots, exprs);
+   unsigned roots = decorator_roots->length () - 1;
+ 
++  /* A member of a class template (or of a class in a template): void
++     decorators run per instantiation of the enclosing class, on the
++     instantiated member (cp_decorated_class_instantiated).  */
++  if (where == 1 && processing_template_decl
++      && current_class_type
++      && CLASSTYPE_TEMPLATE_INFO (current_class_type))
++    {
++      /* Whether a decorator returns void may depend on the template
++	 parameters (a lambda in its operand): all of them are taken as
++	 void here, and one that does not return void is an error at the
++	 instantiation (cp_metaclass_run_void).  */
++      tree tvoids = exprs;
++      tree cls = current_class_type;
++      tree mark = cp_decorated_mark (where);
++      cp_parser_member_declaration (parser);
++      tree entity = cp_decorated_new_entity (where, mark);
++      if (entity && TREE_CODE (entity) == TEMPLATE_DECL
++	  && (DECL_FUNCTION_TEMPLATE_P (entity) || variable_template_p (entity)))
++	{
++	  /* A member template with the decorator before its template-head:
++	     the decorator applies to the template itself, once, here at the
++	     definition of the class template, on the member template of the
++	     pattern.  */
++	  tree fns = make_tree_vec (TREE_VEC_LENGTH (tvoids));
++	  bool ok = true;
++	  for (int i = 0; i < TREE_VEC_LENGTH (tvoids); ++i)
++	    {
++	      tree fn = TREE_VEC_ELT (tvoids, i);
++	      if (instantiation_dependent_expression_p (fn))
++		{
++		  error_at (loc, "a decorator before the template-head of a "
++			    "member template of a class template may not "
++			    "depend on the template parameters of the class");
++		  ok = false;
++		  break;
++		}
++	      TREE_VEC_ELT (fns, i)
++		= instantiate_non_dependent_expr (fn, tf_warning_or_error);
++	    }
++	  tree once_voids = NULL_TREE;
++	  if (ok
++	      && TREE_VEC_LENGTH (cp_metaclass_split_void (fns, &once_voids,
++							   loc)) != 0)
++	    {
++	      error_at (loc, "decorators that replace a member of a class "
++			"template are not implemented yet");
++	      ok = false;
++	    }
++	  if (ok && once_voids)
++	    {
++	      vec_safe_push (decorator_roots, once_voids);
++	      cp_metaclass_run_void (once_voids, entity, NULL_TREE, loc);
++	    }
++	  decorator_roots->truncate (roots);
++	  return;
++	}
++      if (!entity || !DECL_P (entity) || TREE_CODE (entity) == TYPE_DECL
++	  || TREE_CODE (entity) == TEMPLATE_DECL)
++	error_at (loc, "decorators on this member of a class template are "
++		  "not implemented yet");
++      else
++	cp_decorated_register_template_member (cls, entity, tvoids, loc);
++      decorator_roots->truncate (roots);
++      return;
++    }
++
+   if ((where == 2
+        && cp_lexer_next_token_is_keyword (parser->lexer, RID_TEMPLATE))
+       || processing_template_decl
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index d9a4ddaf611..b86570aab7f 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -23451,10 +23451,22 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
+ 	    {
+ 	      temp_override<tree *> m8slot (macro_expr_op_slot,
+ 					    m8site ? &m8fn : NULL);
++	      /* The callee was a splice-expression: not access-checked.  */
++	      const bool splice_p = (TREE_CODE (t) == CALL_EXPR
++				     && CALL_EXPR_SPLICE_P (t));
++	      if (splice_p)
++		push_deferring_access_checks (dk_no_check);
+ 	      ret = finish_call_expr (function, &call_args,
+ 				      /*disallow_virtual=*/qualified_p,
+ 				      koenig_p,
+ 				      complain);
++	      if (splice_p)
++		{
++		  pop_deferring_access_checks ();
++		  tree c = tree_strip_any_location_wrapper (ret);
++		  if (processing_template_decl && TREE_CODE (c) == CALL_EXPR)
++		    CALL_EXPR_SPLICE_P (c) = true;
++		}
+ 	    }
+ 	    if (m8fn)
+ 	      {
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index 6a6687241ae..d043c09a14d 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -4188,8 +4188,46 @@ remove_const (tree type)
+    (written in the source or added before).  Returns false after an
+    error.  */
+ 
++static bool cp_annotate_one (location_t, tree, tree);
++
+ bool
+ cp_annotate_entity (location_t loc, tree handle, tree value)
++{
++  /* A class template, or its pattern (the class type of a member of the
++     template being defined, parent_of (member)): the annotation goes on
++     the pattern, as if written on the class template, so every
++     specialization instantiated from now on has it, and on the
++     specializations already instantiated.  */
++  tree ctmpl = NULL_TREE;
++  if (TREE_CODE (handle) == TEMPLATE_DECL && DECL_CLASS_TEMPLATE_P (handle))
++    ctmpl = handle;
++  else if (TYPE_P (handle) && CLASS_TYPE_P (handle)
++	   && CLASSTYPE_TEMPLATE_INFO (handle)
++	   && TREE_CODE (CLASSTYPE_TI_TEMPLATE (handle)) == TEMPLATE_DECL
++	   && PRIMARY_TEMPLATE_P (CLASSTYPE_TI_TEMPLATE (handle))
++	   && (TREE_TYPE (CLASSTYPE_TI_TEMPLATE (handle))
++	       == TYPE_MAIN_VARIANT (handle)))
++    ctmpl = CLASSTYPE_TI_TEMPLATE (handle);
++  if (ctmpl)
++    {
++      ctmpl = most_general_template (ctmpl);
++      if (!cp_annotate_one (loc, TREE_TYPE (ctmpl), value))
++	return false;
++      for (tree s = DECL_TEMPLATE_INSTANTIATIONS (ctmpl); s;
++	   s = TREE_CHAIN (s))
++	{
++	  tree t = TREE_VALUE (s);
++	  if (TYPE_P (t) && CLASS_TYPE_P (t)
++	      && CLASSTYPE_IMPLICIT_INSTANTIATION (t) && COMPLETE_TYPE_P (t))
++	    cp_annotate_one (loc, t, value);
++	}
++      return true;
++    }
++  return cp_annotate_one (loc, handle, value);
++}
++
++static bool
++cp_annotate_one (location_t loc, tree handle, tree value)
+ {
+   iloc_sentinel ils (loc);
+   tree node = maybe_get_first_fn (handle);
+@@ -4211,8 +4249,8 @@ cp_annotate_entity (location_t loc, tree handle, tree value)
+   if (!node)
+     {
+       error_at (loc, "first argument of %<annotate%> does not represent a "
+-		"class, enumeration, variable, function, namespace, "
+-		"enumerator or non-static data member");
++		"class, class template, enumeration, variable, function, "
++		"namespace, enumerator or non-static data member");
+       return false;
+     }
+   if (TREE_CODE (node) == NAMESPACE_DECL)
+diff --git a/gcc/testsuite/g++.dg/decorators/annotate-class-template.C b/gcc/testsuite/g++.dg/decorators/annotate-class-template.C
+new file mode 100644
+index 00000000000..1318ceb665e
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/annotate-class-template.C
+@@ -0,0 +1,19 @@
++// std::meta::annotate on a class template: the annotation is added to the pattern, as if written on the class template, so specializations instantiated later report it, and to the specializations already instantiated; an equal annotation is not added twice
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++template <class T> class M { T v; };
++M<int> early;                                   // instantiated before
++
++consteval { annotate(^^M, reflect_constant(1)); }
++static_assert(annotations_of_with_type(^^M<int>, ^^int).size() == 1);
++static_assert(annotations_of_with_type(^^M<char>, ^^int).size() == 1);
++
++consteval { annotate(^^M, reflect_constant(1)); annotate(^^M, reflect_constant(2)); }
++static_assert(annotations_of_with_type(^^M<int>, ^^int).size() == 2);
++static_assert(annotations_of_with_type(^^M<char>, ^^int).size() == 2);
++static_assert(annotations_of_with_type(^^M<short>, ^^int).size() == 2);
+diff --git a/gcc/testsuite/g++.dg/decorators/annotate-neg.C b/gcc/testsuite/g++.dg/decorators/annotate-neg.C
+index e5eab697dcb..366743949dc 100644
+--- a/gcc/testsuite/g++.dg/decorators/annotate-neg.C
++++ b/gcc/testsuite/g++.dg/decorators/annotate-neg.C
+@@ -10,5 +10,5 @@ struct tag { int v; };
+ struct U { };
+ 
+ constexpr bool b1 = (annotate(^^U, reflect_constant(tag{1})), true);  // { dg-error "not evaluated from 'consteval' block" }
+-consteval { annotate(^^int, reflect_constant(tag{1})); }  // { dg-error "does not represent a class, enumeration" }
++consteval { annotate(^^int, reflect_constant(tag{1})); }  // { dg-error "does not represent a class, class template, enumeration" }
+ consteval { annotate(^^U, ^^int); }  // { dg-error "does not represent a value" }
+diff --git a/gcc/testsuite/g++.dg/decorators/member-template-after-head.C b/gcc/testsuite/g++.dg/decorators/member-template-after-head.C
+new file mode 100644
+index 00000000000..03c3ec5ca78
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/member-template-after-head.C
+@@ -0,0 +1,38 @@
++// Decorators after the template-head of a member function template of a class template (as of a plain class): a void one runs per used specialization, a replacing one transforms each specialization
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <cstdio>
++
++using namespace std::meta;
++
++struct mark {
++  int n;
++  consteval void operator()(info f) const { annotate(f, reflect_constant(n)); }
++};
++consteval token_sequence twice(info) {
++  return ^^{ template <class U> int g(U u) const { return 2 * u; } };
++}
++
++template <class T> struct M {
++  T base;
++  template <class U> @mark{ 4 } int h(U u) const { return base + u; }
++  template <class U> @twice int g(U u) const { return u; }
++};
++struct P {
++  template <class U> @mark{ 5 } int h(U u) const { return u; }
++  template <class U> @twice int g(U u) const { return u; }
++};
++
++int main() {
++  M<int> m{ 1 };
++  P p;
++  int a = m.h(2), b = p.h(3), c = m.g(4), d = p.g(5);
++  constexpr auto am = annotations_of_with_type(^^M<int>::h<int>, ^^int).size();
++  constexpr auto ap = annotations_of_with_type(^^P::h<int>, ^^int).size();
++  std::printf("%d %d %d %d %zu %zu\n", a, b, c, d, am, ap);
++  if (a != 3 || b != 3 || c != 8 || d != 10 || am != 1 || ap != 1)
++    __builtin_abort();
++}
++// { dg-output "3 3 8 10 1 1" }
+diff --git a/gcc/testsuite/g++.dg/decorators/member-template-handler.C b/gcc/testsuite/g++.dg/decorators/member-template-handler.C
+new file mode 100644
+index 00000000000..ae8e33238c8
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/member-template-handler.C
+@@ -0,0 +1,77 @@
++// A void decorator before the template-head of a member template of a class template runs once, at the definition of the class template, on the member template of the pattern; here it records the template on the class template (annotate (parent_of (tmpl), ...)), so every specialization reports the entry; a consumer finds the member template of a specialization by its identifier and splices or substitutes it; the same on a plain class
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <cstdio>
++
++using namespace std::meta;
++
++struct entry {
++  info handler;
++  int id;
++};
++
++struct record {
++  int id;
++  consteval void operator()(info tmpl) const {
++    annotate(parent_of(tmpl), reflect_constant(entry{ .handler = tmpl, .id = id }));
++  }
++};
++
++consteval entry entry_of(info cls) {
++  auto a = annotations_of_with_type(cls, ^^entry);
++  return a.size() == 1 ? extract<entry>(a[0]) : entry{ {}, -int(a.size()) };
++}
++
++// The member template of the class CLS that corresponds to PM (a member
++// template of the pattern, or of another specialization).
++consteval info member_template_of(info cls, info pm) {
++  for (info m : members_of(cls, access_context::unchecked()))
++    if (is_template(m) && has_identifier(m) && identifier_of(m) == identifier_of(pm))
++      return m;
++  return {};
++}
++
++struct target_a { static constexpr int value = 10; };
++struct target_b { static constexpr int value = 20; };
++
++template <class T>
++class M {
++public:
++  T base;
++  @record{ 1 } template <info target> int handler() const {
++    return base + [: target :]::value;
++  }
++};
++
++class Plain {
++public:
++  int base = 3;
++  @record{ 2 } template <info target> int handler() const {
++    return base + [: target :]::value;
++  }
++};
++
++constexpr entry e_int = entry_of(^^M<int>);
++static_assert(is_template(e_int.handler) && e_int.id == 1);
++// Once, on the pattern: every specialization has the same entry.
++static_assert(entry_of(^^M<long>).handler == e_int.handler);
++static_assert(entry_of(^^M<long>).id == 1);
++constexpr entry e_plain = entry_of(^^Plain);
++static_assert(is_template(e_plain.handler) && e_plain.id == 2);
++static_assert(e_plain.handler == ^^Plain::handler);
++
++int main() {
++  M<int> m{ 5 };
++  constexpr info h = member_template_of(^^M<int>, e_int.handler);
++  int a = m.template [: h :]<^^target_a>();
++  constexpr info spec = substitute(h, { reflect_constant(^^target_b) });
++  int b = m.[: spec :]();
++  Plain p;
++  int c = p.template [: e_plain.handler :]<^^target_b>();
++  std::printf("%d %d %d\n", a, b, c);
++  if (a != 15 || b != 25 || c != 23)
++    __builtin_abort();
++}
++// { dg-output "15 25 23" }
+diff --git a/gcc/testsuite/g++.dg/decorators/member-template-neg.C b/gcc/testsuite/g++.dg/decorators/member-template-neg.C
+new file mode 100644
+index 00000000000..e4949f2194c
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/member-template-neg.C
+@@ -0,0 +1,28 @@
++// Decorators on members of class templates: replacing decorators (also before the template-head of a member template) are not implemented; a void decorator on a member runs per instantiation and may not inject into a namespace
++// { dg-do compile }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++
++using namespace std::meta;
++
++consteval token_sequence replace(info) { return ^^{ void g(); }; }
++consteval void mark(info) { }
++consteval void to_namespace(info) {
++  queue_injection(^^{ int injected_global; });  // { dg-error "a decorator that runs per instantiation may only change its own class" }
++}
++
++template <class T> struct A {
++  @replace void f();                    // { dg-error "decorators that replace a member of a class template are not implemented yet" }
++  @replace template <class U> void h(U);  // { dg-error "decorators that replace a member of a class template are not implemented yet" }
++  @to_namespace void k();
++};
++A<int> a;
++
++template <class T> struct dep { consteval void operator()(info) const { } };
++template <class T> struct B {
++  @dep<T>{} template <class U> void f();  // { dg-error "may not depend on the template parameters of the class" }
++};
++
++// { dg-prune-output "runs on the member of each instantiation" }
++// { dg-prune-output "allows this injection" }
+diff --git a/gcc/testsuite/g++.dg/decorators/member-template-void.C b/gcc/testsuite/g++.dg/decorators/member-template-void.C
+new file mode 100644
+index 00000000000..7c2157f3b15
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/decorators/member-template-void.C
+@@ -0,0 +1,64 @@
++// Void decorators on members of a class template run per instantiation of the class, on the instantiated member (functions, data members, static data members), before the class's own void decorators; the decorator expression may depend on the template parameters
++// { dg-do run }
++// { dg-options "-std=c++26 -fmetaclass" }
++
++#include <meta>
++#include <cstdio>
++
++using namespace std::meta;
++
++struct mark {
++  int n;
++  consteval void operator()(info member) const {
++    annotate(member, reflect_constant(*this));
++  }
++};
++
++consteval int mark_of(info r) {
++  auto a = annotations_of_with_type(r, ^^mark);
++  return a.empty() ? -1 : extract<mark>(a[0]).n;
++}
++
++// The class decorator runs after the member decorators: it sees their
++// annotations.
++consteval void sum_marks(info cls) {
++  int s = 0;
++  for (info m : members_of(cls, access_context::unchecked()))
++    if (!annotations_of_with_type(m, ^^mark).empty())
++      s += mark_of(m);
++  annotate(cls, reflect_constant(s));
++}
++
++template <class T>
++@sum_marks
++class M {
++public:
++  @mark{ 1 } T* get() const { return p; }
++  @mark{ int(sizeof(T)) } static int size();
++  @(mark{ 10 }) static constexpr bool flag = true;
++private:
++  @mark{ 100 } T* p = nullptr;
++  int unmarked;
++};
++
++template <class T> int M<T>::size() { return sizeof (T); }
++
++template <class T> struct P;
++template <class T> struct P<T*> {
++  @mark{ 7 } void f();
++};
++
++int main() {
++  constexpr int g_int = mark_of(^^M<int>::get);
++  constexpr int s_int = mark_of(^^M<int>::size);
++  constexpr int s_long = mark_of(^^M<long long>::size);
++  constexpr int f_int = mark_of(^^M<int>::flag);
++  constexpr int cls_int
++    = extract<int>(annotations_of_with_type(^^M<int>, ^^int)[0]);
++  constexpr int pf = mark_of(^^P<int*>::f);
++  std::printf("%d %d %d %d %d %d\n", g_int, s_int, s_long, f_int, cls_int, pf);
++  if (g_int != 1 || s_int != 4 || s_long != 8 || f_int != 10
++      || cls_int != 1 + 4 + 10 + 100 || pf != 7)
++    __builtin_abort();
++}
++// { dg-output "1 4 8 10 115 7" }
+diff --git a/gcc/testsuite/g++.dg/decorators/neg-forms.C b/gcc/testsuite/g++.dg/decorators/neg-forms.C
+index d9f57bdc72d..0bc166052f2 100644
+--- a/gcc/testsuite/g++.dg/decorators/neg-forms.C
++++ b/gcc/testsuite/g++.dg/decorators/neg-forms.C
+@@ -62,10 +62,10 @@ template <class T>
+ @same template <class T> concept C = true;      // the whole template, re-emitted
+ @same static_assert(true);                      // { dg-error "must be followed by a declaration" }
+ 
+-// Templated entities: a member of a class template, a local class of a
++// Templated entities: a nested class of a class template, a local class of a
+ // function template.
+ template <class T> struct Enclosing {
+-  @one_int struct Member { };                   // { dg-message "sorry, unimplemented" }
++  @one_int struct Member { };                   // { dg-error "decorators on this member of a class template are not implemented yet" }
+ };
+ template <class T>
+ T in_template(T t) {
+diff --git a/gcc/testsuite/g++.dg/token-injection/splice-access-fn.C b/gcc/testsuite/g++.dg/token-injection/splice-access-fn.C
+new file mode 100644
+index 00000000000..6a5cf4dd078
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/token-injection/splice-access-fn.C
+@@ -0,0 +1,42 @@
++// A private member function designated by a splice-expression is not access-checked when it is called ([class.access.base]/5), like a spliced private data member; also in templates (non-dependent and dependent reflections)
++// { dg-do run { target c++26 } }
++// { dg-additional-options "-freflection" }
++
++#include <meta>
++
++using namespace std::meta;
++
++class S {
++  int priv = 1;
++  static int sfn() { return 2; }
++  int mfn() const { return 3; }
++  int over(int) const { return 4; }
++  int over(long) const { return 5; }
++};
++
++consteval info get(std::string_view n) {
++  for (info m : members_of(^^S, access_context::unchecked()))
++    if (has_identifier(m) && identifier_of(m) == n) return m;
++  return {};
++}
++
++template <class T> int in_template(const T& s) {
++  return s.[: get("mfn") :]() + [: get("sfn") :]();
++}
++
++template <info R, class T> int dependent(const T& s) {
++  return s.[: R :]();
++}
++
++int main() {
++  S s;
++  const S* ps = &s;
++  int a = s.[: get("priv") :];
++  int b = [: get("sfn") :]();
++  int c = s.[: get("mfn") :]();
++  int d = ps->[: get("mfn") :]();
++  int e = in_template(s);
++  int f = dependent<get("mfn")>(s);
++  if (a + b + c + d + e + f != 1 + 2 + 3 + 3 + 5 + 3)
++    __builtin_abort();
++}
