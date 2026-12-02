@@ -295,3 +295,4 @@ M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_contex
 
 - 用户草图：mixin 类用 `@mixin::mixin_class` 标记，成员用 `@mixin::accessor`、`@mixin::shadow`、`@mixin::inject_predicate(..., at::front)`、`@mixin::replace_token` 等标记（只做 annotate），`@mixin::with(vector_mixin<T>) using log_vec = std::vector<T>` 生成结果。
 - 实现上的调整（Claude）：C++ 不能原地修改 std::vector，`log_vec<T>` 生成为派生自 `std::vector<T>` 的新类模板（包装和转发）；`with` 要变换模板本身，所以写在 template 之前：`@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;`，生成的类模板用 consteval 块在实例化时按 T 生成成员。成员标记的参数用字符串或 token 序列（目标的名字在 mixin 里不可见）。redirect/replace_token 拷贝目标函数体，预计对用到 vector 私有成员的函数失败，正好说明“把代码搬到别的上下文不可靠”。
+- 用户：inject_predicate 之类做成 struct，用指定初始化 `.what = value` 写，更清楚。为此装饰器语法扩展（Claude 提议，随语法分支实现）：名字（可限定、可带模板实参）后面除了一次调用，也可以跟一个花括号初始化列表 `@mixin::inject{ .predicate = p, .at = mixin::at::front }`，构造的对象就是装饰器。
