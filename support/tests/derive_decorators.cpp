@@ -1,4 +1,4 @@
-// @ti::hashable and @ti::formattable (needs std::meta::annotate, branch annotate; -fmetaclass).
+// @ti::hashable and @ti::formattable on a class and after the template-head (-fmetaclass).
 
 #include <token_injection.hpp>
 

@@ -34,18 +34,22 @@ private:
   // outside a derived class).
   @mixin::shadow mixin::unknown<T> _M_impl;
 
-  // @Inject(at = RETURN) into the named functions. A handler that wants the
-  // target function is a template, template <std::meta::info target> (see
-  // counter_mixin); its decorator goes before the template-head, which is not
-  // implemented yet for a member of a class template, so here the handler is
-  // a plain function.
+  // @Inject(at = RETURN) into the named functions, with a handler template:
+  // `target` is the reflection of the target function being called. The
+  // decorator before the template-head runs once per specialization of
+  // vector_mixin, on that specialization's member template; a template
+  // cannot be annotated, so it records the handler on the specialization.
   @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
                   .at = mixin::at::tail }
-  void log_size() const {
-    std::println("  [log] size {}", _M_impl._M_finish - _M_impl._M_start);
+  template <std::meta::info target>
+  void log_call() const {
+    // target is the reflection of the vector member function being wrapped.
+    std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
+                 _M_impl._M_finish - _M_impl._M_start);
   }
 
-  // @Inject(at = HEAD) with a predicate written as a lambda.
+  // @Inject(at = HEAD) with a plain handler and a predicate written as a
+  // lambda.
   @mixin::inject{ .predicate = [](std::meta::info f) consteval {
                     return mixin::name_of(f) == "operator[]" && !is_const(f);
                   },

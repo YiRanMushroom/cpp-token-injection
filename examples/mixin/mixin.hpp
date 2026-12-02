@@ -81,9 +81,11 @@ struct accessor { name target; MIXIN_MARKER_ };
 // function template `template <std::meta::info target>`, called with the
 // reflection of the target function as its template argument.
 //
-// A function template has no annotations, so the decorator (written before
-// the template-head, it runs once with the template) records the handler on
-// the mixin class instead: an inject value whose `handler` is the template.
+// A template cannot be annotated, so the decorator (written before the
+// template-head) records the handler on the mixin class instead: an inject
+// value whose `handler` is the template. In a plain class it runs once; in a
+// class template, once per specialization, on that specialization's member
+// template, so the record is on the specialization weave is given.
 enum class at { front, tail };
 template <class Pred>
 struct inject {

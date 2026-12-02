@@ -82,13 +82,25 @@ Run it:
   `ti::format_tag`; `ti::has_annotation<T, Tag>` (a concept over `annotations_of`); generic constrained partial
   specializations `std::hash<T>` and `std::formatter<T>` for annotated classes, which call the hidden friends
   `hash(const T&)` / `to_string(const T&)` by argument-dependent lookup; and the decorators `@ti::hashable` /
-  `@ti::formattable`, which annotate their class (`std::meta::annotate`) and inject those friends built from the
-  non-static data members (`P{x: 1, name: a}`). The bridges work today with a hand-written
-  `[[=ti::hash_tag{}]]` and friend (test `derive_bridge`); the decorators need `std::meta::annotate` and
-  injection of a hidden friend into the decorated class (`queue_injection(cls, tokens)` from its own void
-  decorator), both on branch annotate (gcc-c 03ea221dccd: test `derive_decorators`, `-DTOKEN_INJECTION_ANNOTATE=ON`,
-  passes there for a class and a per-instantiation `Box<T>`). Without them a decorator fails with
-  "ti::hashable: needs std::meta::annotate".
+  `@ti::formattable`, which annotate their class (`std::meta::annotate`) and add those friends, built from the
+  non-static data members (`P{x: 1, name: a}`). The decorators return `std::meta::decorator_result` and work in
+  three places:
+
+  ```cpp
+  @ti::hashable @ti::formattable struct P { int x; std::string name; };   // a class
+  template <class T> @ti::hashable struct Box { T v; };                  // after the template-head
+  @ti::hashable template <class T> struct Box { T v; };                  // before it
+  ```
+
+  On a class and after the template-head the decorator runs on a prototype: it returns
+  `add_members(friend).with_next(then(annotate))`, the friend spelled with the class name and member identifiers
+  (entity tokens of a prototype would not name the final class), the annotation added by the `then` on the final
+  class or on each completed specialization (an annotation of the prototype of a specialization is not carried
+  over). Before the template-head it runs once on the template and returns `on_instantiation(...)`, which
+  annotates each specialization and adds the friend to it when it is completed. No partial specialization is
+  defined per class: the generic bridges select the annotated specializations. The bridges also work with a
+  hand-written `[[=ti::hash_tag{}]]` and friend (test `derive_bridge`); the decorators exist with `-fmetaclass`
+  (tests `derive_decorators`, `derive_before_head`, `-DTOKEN_INJECTION_ANNOTATE=ON`).
 - **Compile time only**: `reflect<^^x>`, registries, `cache`, `extract`, `reflect_constant`/`object`/`function`,
   `define_aggregate`, the evaluation scope, `get_source_location` (see metalib's README for the full list and why).
 - **Not yet**: the entity behind a token at compile time (`std::meta` has no accessor; asked for); interpolating
@@ -97,15 +109,27 @@ Run it:
 ## Tests
 
 ```sh
-cmake -S support -B build -G Ninja -DCMAKE_CXX_COMPILER=<g++ of the fork> [-DTOKEN_INJECTION_STRUCTURED=ON]
+cmake -S support -B build -G Ninja -DCMAKE_CXX_COMPILER=<g++ of the fork>       [-DTOKEN_INJECTION_STRUCTURED=ON] [-DTOKEN_INJECTION_ANNOTATE=ON]
 cmake --build build && ctest --test-dir build
 ```
 
+With an uninstalled build tree `B` of the fork (`L=$B/x86_64-pc-linux-gnu/libstdc++-v3`), use its `xg++` and
+point it at its own driver, headers and libraries:
+
+```sh
+-DCMAKE_CXX_COMPILER=$B/gcc/xg++
+-DCMAKE_CXX_FLAGS="-B$B/gcc/ -nostdinc++ -I$L/include/x86_64-pc-linux-gnu -I$L/include
+                   -I<gcc source>/libstdc++-v3/libsupc++ -I<gcc source>/libstdc++-v3/include/backward"
+-DCMAKE_EXE_LINKER_FLAGS="-L$L/src/experimental/.libs -L$L/src/.libs -B$L/src/.libs -Wl,-rpath,$L/src/.libs
+                          -L$B/x86_64-pc-linux-gnu/libgcc -Wl,-rpath,$B/gcc"
+-DCMAKE_MODULE_LINKER_FLAGS=<the same>
+```
+
 [`tests/shared.hpp`](tests/shared.hpp) holds a generator and a cppsyn macro written once; `compile_time`,
-`runtime_test` (mock and lexer, no compiler), `up_to_date`, and with the structured interface `native_app`
+`runtime_test` (mock and lexer, no compiler), `up_to_date`, `derive_bridge`, with the annotate option
+`derive_decorators` and `derive_before_head`, and with the structured interface `native_app`
 (both through `native_call` into `native_lib`), `token_entities`, `native_error` and `compile_error` (a parse error points at the
 offending token: `native_app.cpp:24:86: error: constant!: expected identifier, found `1``).
 
-Verified with one compiler, mainline `/opt/p3294/build` (gcc branch token-injection a35b6f74241: structured
-interface, `entity_of`, annotate): all 9 tests pass with `-DTOKEN_INJECTION_STRUCTURED=ON
--DTOKEN_INJECTION_ANNOTATE=ON`.
+Verified with one compiler, mainline `/opt/p3294/build` (gcc branch token-injection dc6917caf7d): all 10 tests
+pass with `-DTOKEN_INJECTION_STRUCTURED=ON -DTOKEN_INJECTION_ANNOTATE=ON`.

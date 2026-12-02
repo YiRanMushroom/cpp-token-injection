@@ -6,7 +6,8 @@
 #   up_to_date     token_injection.hpp is what amalgamate.py generates
 #   derive_bridge  std::hash / std::formatter bridges with a hand-written annotation and hidden friends
 # With -DTOKEN_INJECTION_ANNOTATE=ON (std::meta::annotate, branch annotate):
-#   derive_decorators  @ti::hashable / @ti::formattable
+#   derive_decorators  @ti::hashable / @ti::formattable on a class and after the template-head
+#   derive_before_head the same before the template-head of a class template
 # With -DTOKEN_INJECTION_STRUCTURED=ON (a compiler with the structured native interface, version 2):
 #   native_app     the same through std::meta::native_call into native_lib
 #   native_error   a parse error in the native macro points at the token
@@ -52,6 +53,11 @@ if(TOKEN_INJECTION_ANNOTATE)
     target_include_directories(derive_decorators PRIVATE ${header_dir})
     target_compile_options(derive_decorators PRIVATE -freflection -ftoken-injection -fmetaclass)
     add_test(NAME derive_decorators COMMAND derive_decorators)
+
+    add_executable(derive_before_head tests/derive_before_head.cpp)
+    target_include_directories(derive_before_head PRIVATE ${header_dir})
+    target_compile_options(derive_before_head PRIVATE -freflection -ftoken-injection -fmetaclass)
+    add_test(NAME derive_before_head COMMAND derive_before_head)
 endif()
 
 if(Python3_FOUND)

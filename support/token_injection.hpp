@@ -7231,14 +7231,16 @@ METALIB_EVAL code join(const Range& items, punctuator sep = punctuator::comma) {
 //
 //   @ti::hashable struct P { int x; std::string name; };     // std::hash<P> works
 //   @ti::formattable struct P { ... };                       // std::format("{}", p) == "P{x: 1, name: a}"
-//   template <class T> @ti::hashable struct Box { T v; };    // per instantiation
+//   @ti::hashable template <class T> struct Box { T v; };    // before the template-head: each specialization
+//   template <class T> @ti::hashable struct Box { T v; };    // after it: the same, per instantiation
 //
-// A decorator annotates its class with a tag ([[=ti::hash_tag{}]], via std::meta::annotate) and injects a hidden
+// A decorator annotates its class with a tag ([[=ti::hash_tag{}]], via std::meta::annotate) and adds a hidden
 // friend built from the non-static data members (hash, to_string). Generic constrained partial specializations of
 // std::hash and std::formatter, enabled by ti::has_annotation<T, tag>, call that friend by argument-dependent
 // lookup. The same works by hand: annotate the class [[=ti::hash_tag{}]] and declare friend hash(const C&).
 //
-// Needs std::meta::annotate (branch annotate) for the decorators; the bridges and has_annotation work without it.
+// The decorators return std::meta::decorator_result and exist with -fmetaclass; the bridges and has_annotation
+// work without it.
 
 
 #if METALIB_CONSTEVAL
@@ -7296,67 +7298,80 @@ namespace ti {
         constexpr std::size_t hash_combine(std::size_t seed, std::size_t h) {
             return seed ^ (h + 0x9e3779b97f4a7c15ull + (seed << 6) + (seed >> 2));
         }
+    }
 
-        // std::meta::annotate (branch annotate), found through the using-directive when it exists
-        namespace meta_probe {
-            using namespace std::meta;
+#if defined(__cpp_impl_metaclass) && defined(__cpp_impl_token_injection)
+    namespace detail {
+        template<class T>
+        consteval std::string_view display_name() {
+            return std::meta::display_string_of(^^T);
+        }
 
-            template<class I>
-            consteval bool annotate_entity(I entity, I value) {
-                if constexpr (requires { annotate(entity, value); }) {
-                    annotate(entity, value);
-                    return true;
-                } else {
-                    return false;
+        // The hidden friends, spelled with the class name `self` and the identifiers of the non-static data members
+        // of r: a decorator not written before a template-head runs on a prototype of the class, and entity tokens
+        // of the prototype (its members, for a plain class itself) would not name the final class.
+        consteval std::meta::token_sequence hash_friend(std::meta::token_sequence self, std::meta::info r) {
+            std::meta::token_sequence body;
+            for (std::meta::info m: std::meta::nonstatic_data_members_of(r, std::meta::access_context::unchecked()))
+                body += ^^{ h = ::ti::detail::hash_combine(h, ::ti::detail::hash_value(x.\id(identifier_of(m)))); };
+            return ^^{ friend std::size_t hash(const \(self) &x) { std::size_t h = 0; \(body) return h; } };
+        }
+
+        consteval std::meta::token_sequence format_friend(std::meta::token_sequence self, std::meta::info r) {
+            std::meta::token_sequence body;
+            std::string sep = "";
+            for (std::meta::info m: std::meta::nonstatic_data_members_of(r, std::meta::access_context::unchecked())) {
+                body += ^^{ s += \(std::meta::reflect_constant_string(sep + std::string(identifier_of(m)) + ": "));
+                            s += std::format("{}", x.\id(identifier_of(m))); };
+                sep = ", ";
+            }
+            return ^^{
+                friend std::string to_string(const \(self) &x) {
+                    std::string s(::ti::detail::display_name<\(self)>());
+                    s += "{"; \(body) s += "}"; return s;
                 }
-            }
+            };
         }
 
-        consteval void annotate(std::meta::info cls, std::meta::info value, std::string_view decorator) {
-            if (!meta_probe::annotate_entity(cls, value))
-                throw std::meta::exception(std::string(decorator) + ": needs std::meta::annotate", cls);
+        template<class Tag>
+        consteval std::meta::decorator_result annotate_with(std::meta::info cls) {
+            std::meta::annotate(cls, std::meta::reflect_constant(Tag{}));
+            return std::meta::keep();
         }
 
-        consteval std::string quoted(std::string_view text) {
-            std::string r = "\"";
-            for (char c: text) {
-                if (c == '"' || c == '\\') r += '\\';
-                r += c;
-            }
-            return r + "\"";
+        // Before the template-head: on each completed specialization.
+        consteval std::meta::decorator_result hash_specialization(std::meta::info cls) {
+            std::meta::annotate(cls, std::meta::reflect_constant(hash_tag{}));
+            return std::meta::add_members(hash_friend(^^{ \(cls) }, cls));
+        }
+
+        consteval std::meta::decorator_result format_specialization(std::meta::info cls) {
+            std::meta::annotate(cls, std::meta::reflect_constant(format_tag{}));
+            return std::meta::add_members(format_friend(^^{ \(cls) }, cls));
         }
     }
 
-    /// @ti::hashable on a class: annotate it hash_tag and inject  friend std::size_t hash(const C&) noexcept,
-    /// combining std::hash of every non-static data member.
-    consteval void hashable(std::meta::info r) {
-        metalib::class_type cls = metalib::make_reflection<metalib::class_type>(r);
-        detail::annotate(r, std::meta::reflect_constant(hash_tag{}), "ti::hashable");
-        metalib::code out;
-        out << "friend std::size_t hash(const " << cls << "& x) { std::size_t h = 0;";
-        for (metalib::data_member m: cls.get_members<metalib::data_member>(std::meta::access_context::unchecked()))
-            out << " h = ::ti::detail::hash_combine(h, ::ti::detail::hash_value(x." << m << "));";
-        out << " return h; }";
-        std::meta::queue_injection(r, out.tokens());
+    /// @ti::hashable: annotate the class hash_tag and add  friend std::size_t hash(const C&),  combining std::hash of
+    /// every non-static data member. On a plain class; on a class template after the template-head (per
+    /// instantiation: the friend is added to each specialization, the annotation by a `then` on it); before the
+    /// template-head (the decorator runs once on the template and attaches the same work to each specialization
+    /// when it is completed, on_instantiation).
+    consteval std::meta::decorator_result hashable(std::meta::info r) {
+        if (std::meta::is_class_template(r))
+            return std::meta::on_instantiation(^^detail::hash_specialization);
+        return std::meta::add_members(detail::hash_friend(^^{ \id(identifier_of(r)) }, r))
+                .with_next(std::meta::then(^^detail::annotate_with<hash_tag>));
     }
 
-    /// @ti::formattable on a class: annotate it format_tag and inject  friend std::string to_string(const C&),
-    /// "Name{member: value, ...}" with std::format("{}") of each non-static data member.
-    consteval void formattable(std::meta::info r) {
-        metalib::class_type cls = metalib::make_reflection<metalib::class_type>(r);
-        detail::annotate(r, std::meta::reflect_constant(format_tag{}), "ti::formattable");
-        metalib::code out;
-        out << "friend std::string to_string(const " << cls << "& x) { std::string s = "
-            << detail::quoted(std::string(std::meta::display_string_of(r)) + "{") << ";";
-        bool first = true;
-        for (metalib::data_member m: cls.get_members<metalib::data_member>(std::meta::access_context::unchecked())) {
-            out << " s += " << detail::quoted((first ? "" : ", ") + std::string(m.get_identifier()) + ": ") << ";";
-            out << " s += std::format(\"{}\", x." << m << ");";
-            first = false;
-        }
-        out << " s += \"}\"; return s; }";
-        std::meta::queue_injection(r, out.tokens());
+    /// @ti::formattable: annotate the class format_tag and add  friend std::string to_string(const C&),
+    /// "Name{member: value, ...}" with std::format("{}") of each non-static data member. Same forms as hashable.
+    consteval std::meta::decorator_result formattable(std::meta::info r) {
+        if (std::meta::is_class_template(r))
+            return std::meta::on_instantiation(^^detail::format_specialization);
+        return std::meta::add_members(detail::format_friend(^^{ \id(identifier_of(r)) }, r))
+                .with_next(std::meta::then(^^detail::annotate_with<format_tag>));
     }
+#endif
 }
 
 /// std::hash of a class annotated ti::hash_tag: its hidden friend hash.

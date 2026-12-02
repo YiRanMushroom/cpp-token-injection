@@ -29,8 +29,10 @@ private:
 
   @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
                   .at = mixin::at::tail }
-  void log_size() const {                       // @Inject(at = RETURN)
-    std::println("  [log] size {}", _M_impl._M_finish - _M_impl._M_start);
+  template <std::meta::info target>             // @Inject(at = RETURN), told the target
+  void log_call() const {
+    std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
+                 _M_impl._M_finish - _M_impl._M_start);
   }
 
   @mixin::unique std::size_t subscripts = 0;    // @Unique
@@ -77,11 +79,11 @@ Output of `./build.sh`:
 ```
 inject (count: front, template handler; log: tail):
   [count] push_back is modification #1
-  [log] size 3
+  [log] push_back -> size 3
   [count] emplace_back is modification #2
-  [log] size 4
+  [log] emplace_back -> size 4
   [count] pop_back is modification #3
-  [log] size 3
+  [log] pop_back -> size 3
 inject (front) + unique field:
   subscripts: 2
 accessor:
@@ -99,7 +101,7 @@ second mixin:
   modifications: 4
 another T (members generated per instantiation):
   [count] emplace_back is modification #1
-  [log] size 2
+  [log] emplace_back -> size 2
 not a real Mixin: through std::vector<int>& the patch is bypassed:
   size 1, modifications still 4
 ```
@@ -142,14 +144,18 @@ virtual), so:
 3. **Inject handlers** are a function without parameters, or a function
    template `template <std::meta::info target>` that is called as
    `this->count<^^f>()` for each target function `f` (a reflection cannot be a
-   run-time argument, but it can be a template argument). A function
-   template has no annotations, so `inject`'s decorator, written before the
-   template-head (it then runs once, with the template), records the handler
-   on an entity: it annotates the mixin class with an `inject` value whose
-   `handler` member is the template. The template is copied into `log_vec`
-   as written in the class (`member_specification_tokens_of`): P2996 has no
-   query for the names of a template's parameters, and the body uses
-   `target`.
+   run-time argument, but it can be a template argument; `log_call` prints
+   `identifier_of(target)`; `display_string_of(target)` would give the full
+   signature, which tells overloads apart but is long). A template cannot be annotated, so `inject`'s decorator, written
+   before the template-head, records the handler on the class instead: it
+   annotates `parent_of(handler)` with an `inject` value whose `handler`
+   member is the template. In a plain class (`counter_mixin`) the decorator
+   runs once, at the definition; in a class template (`vector_mixin<T>`) it
+   runs once per specialization, on that specialization's member template
+   (`vector_mixin<int>::log_call`), so the record is on `vector_mixin<int>`,
+   where `weave` looks. The template is copied into `log_vec` as written in
+   the class (`member_specification_tokens_of`): P2996 has no query for the
+   names of a template's parameters, and the body uses `target`.
 
 4. **`mixin::with` transforms the alias template once.** It is written before
    the template-head, so it runs once on the template (after the head it
@@ -194,16 +200,22 @@ the entity it stands for:
 
 ```cpp
 private:
-void log_size() const { { std::println("  [log] size {}", _M_impl._M_finish - _M_impl._M_start); } }
+template <std::meta::info target> void log_call() const {
+  std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
+               _M_impl._M_finish - _M_impl._M_start);
+}
+void __mixin_log_call_0() { this->log_call<^^std::vector<int>::emplace_back>(); }   // see "Compiler issue"
+...
 template <std::meta::info target> void count() {
   std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
 }
-void __mixin_count_0() { this->count<^^std::vector<int>::emplace_back>(); }   // see "Compiler issue"
+void __mixin_count_1() { this->count<^^std::vector<int>::emplace_back>(); }
 ...
 public:
 constexpr void push_back(const value_type& p0) {
   this->count<^^std::vector<int>::push_back(const value_type&)>();   // counter_mixin, front
-  ::mixin::detail::finally __mixin_tail{[&] { this->log_size(); }};   // vector_mixin, tail
+  ::mixin::detail::finally __mixin_tail{[&] {                        // vector_mixin, tail
+    this->log_call<^^std::vector<int>::push_back(const value_type&)>(); }};
   { return (static_cast<__mixin_target&>(*this)).push_back(static_cast<decltype(p0)&&>(p0)); }
 }
 constexpr reference at(size_type p0) {
@@ -247,12 +259,6 @@ for every member, templates included.
 
 Other limits:
 
-- **Handler templates in a class template mixin.** The decorator of a
-  handler template goes before the template-head; for a member of a class
-  template that is not implemented yet ("decorators that transform a
-  template are not implemented yet"), so `vector_mixin`'s handlers are plain
-  functions and the handler template is shown in `counter_mixin`, a plain
-  class.
 - **Token sequences are not structural** and cannot be annotation values,
   so `.match` / `.with` are strings, lexed with `std::meta::tokenize` when
   the class is woven.
@@ -271,5 +277,6 @@ Other limits:
 template wrapping a member function template defined outside its class)
 crashes the compiler (internal compiler error in `retrieve_specialization`).
 The generator calls the handler through a non-template function
-(`__mixin_count_0`) for such targets. Repro:
-`/opt/p3294/scratch/mixin/bug-ice-member-template-nttp.C` (CASE 5).
+(`__mixin_log_call_0`, `__mixin_count_1`, ...) for such targets. Repro:
+`/opt/p3294/scratch/mixin/bug-ice-member-template-nttp.C` (CASE 5; still
+crashes on token-injection dc6917caf7d).
