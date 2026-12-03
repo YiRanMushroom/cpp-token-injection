@@ -621,3 +621,12 @@ Claude 的实现决定：
   `template <class T> struct Box { T v; };` 的 `Box<void>` 报错，即使钩子本来会替换它。**这是规则，不算限制或缺陷**：
   原本就不合法的东西，`replace` 多半也救不回来。不加"成员生成之前运行"的新钩子；需要时手写显式特化（独立实体）。
 - 实现已合入主线 2a6cd534960（原 KNOWN_ISSUES 540 改为按设计）。
+
+## 续三十七：Clang 的范围与 splice 表示（2026-12-02，用户）
+
+- **Clang 仓库**：`YiRanMushroom/clang-token-injection`（llvm/llvm-project 的 fork，公开，默认分支 `token-injection`）；
+  旧 fork `clang-p2996-ms-mangle` 由用户删除。已验证的标签增量推送。
+- **停下来讨论之前的范围**：记号注入之前的全部基础设施，包括 P4101（仅 consteval 的值）。
+- **非依赖 splice 不留包装节点**（现状，移植自 Revzin 的树）：用户打问号，认为之后躲不掉需要知道"这里原来是 splice"
+  的场合；暂时可以，但要专门决定，常量求值器上值得投资基础设施。已要求 Clang 会话在类型/模板 splice 动工前写决策说明
+  （需要包装节点的场合、保留透明包装节点的成本、现在改与之后改的代价），结论回报后再定。
