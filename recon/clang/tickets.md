@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:03.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:06.
 
-Tickets: claimed 8, done 14, open 70.
+Tickets: blocked 2, claimed 5, done 17, open 71.
 
 ## Workers
 
@@ -21,10 +21,11 @@ Tickets: claimed 8, done 14, open 70.
   - P0-MEASURE  [claimed @coordinator] Measure incremental rebuilds (Parse/Sema .cpp, Sema.h), link, check-clang, targeted lit
   - P0-S2  [done @spike-s2] Spike S2: Sema->Parser callback at instantiation
   - P0-EFF  [done @spike-effects] Spike: evaluator effects through SemaProxy with a journal; S8 re-evaluation counts
-  - P0-S6  [claimed @spike-s6] Spike S6: source-location budget and expansion wording
+  - P0-S6  [done @spike-s6] Spike S6: source-location budget and expansion wording
   - P0-MUT  [done @spike-mut] Spike: recomputeDefinitionData() for add_base / self-removal, test patch built and run
   - P0-S4T  [done @coordinator] Spike S4 on trunk clang (both evaluators)
-  - P0-ARCH  [claimed @coordinator] recon/clang/architecture.md (incl. 2026-12-02 decisions 续十二-续二十, Windows host)
+  - P0-ARCH  [done @coordinator] recon/clang/architecture.md (incl. 2026-12-02 decisions 续十二-续二十, Windows host)
+  - PRIOR-ART  [open] READY Prior-art survey: upstream PRs/RFCs per R/G item and per T0 interface; Clang forks with token injection (clang-p2996 branches and forks, lock3/Sutton metaprogramming, others); license, what works, what to port -> recon/clang/prior-art.md
 - INF  [epic] Infrastructure: T0 hook layer, tooling, tests
   - INF-OPTS  [done @coordinator] Options, diagnostic component, test directory (ti/t0-base)
   - INF-DG2LIT  [done @coordinator] dg2lit.py and the 466 converted GCC tests (ti/tests-gcc)
@@ -33,12 +34,13 @@ Tickets: claimed 8, done 14, open 70.
   - INF-SEQ  [claimed @w1] TokenSequence value (AST): persistent rope of clang::Token, flatten-on-demand, Profile/isIdentical/print, TokenSequenceContext owned by ASTContext; unit tests
   - INF-PARSER  [claimed @w2] TokenInjectionHandler (H7): our virtuals on #208877-shaped sema::TokenInjectionHandler (statements, member decls, namespace decls, expression), shared InjectedParseScope RAII with the S2 save/restore list, Preprocessor caching RAII, instantiation notes after parser errors; test client via -fti-test-hooks
   - INF-EFFECTS  [open] overlap TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins in both evaluators
-  - INF-LOC  [open] waits:P0-S6 Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
+  - INF-LOC  [open] overlap Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
   - INF-MUT  [open] overlap CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
   - INF-INTEG  [open] READY Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
   - T0-NODES  [open] overlap T0 node kinds in one commit: InjectedTokensStmt (S2 4.3) and CXXTokenSequenceExpr skeleton; RecursiveASTVisitor, TreeTransform, StmtPrinter/TextNodeDumper/StmtProfile, serialization stubs
   - INF-DEPHOOK  [done @w1] PPCallbacks hook for files a compilation depends on that are not source files (a native macro library, a file read by depend_on_file): PPCallbacks::ExternalFileDependency, handled by DependencyCollector (-M/-MD/-MMD, also clang-scan-deps make output)
   - INF-OPTS-FIX  [open] READY options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
+  - INF-PCH  [open] READY Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
 - NAT  [epic] Native interface (T5): native macro libraries, the C table, invoke, wire types
   - NAT-HDR  [done @w1] Native interface headers in the Clang tree: token_injection_native.h (C99, versioned append-only tin_api table, TIN_API_VERSION 3, TIN_VALUE_LIST), token_injection_native.hpp (C++17 layer), token_injection_wire.hpp; export macro for Windows DLLs (TIN_EXPORT); installed as resource headers
   - NAT-LOAD  [open] overlap Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
@@ -93,7 +95,7 @@ Tickets: claimed 8, done 14, open 70.
   - T2-RECV  [open] waits:T2-CALL T2 receiver form expr.name!(...), -fmacro-lookup=
   - T2-OPER  [open] waits:T2-RECV T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
   - T3-INST  [open] waits:T1-INJECT,T0-NODES T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
-  - T3-DEPMAC  [open] waits:T3-INST,T2-CALL T3 dependent macro calls and rest-of-block deferral
+  - T3-DEPMAC  [blocked] T3 dependent macro calls and rest-of-block deferral
   - T4-DEC  [open] waits:T1-INJECT T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
   - T4-ADD  [open] waits:T4-DEC,INF-MUT,R7 T4 class-level additive work: add_members, add_base (INF-MUT), annotate, work queue (on_class_completing, on_derived), on_finalize (non-layout additions after completion)
   - T4-SELF  [open] waits:T4-DEC,INF-MUT T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
@@ -107,14 +109,15 @@ Tickets: claimed 8, done 14, open 70.
   - T7-REC  [open] waits:T1-VALUES T7 token reflections: recording with Preprocessor::setTokenWatcher, body_tokens_of and friends
   - T7-X5  [open] waits:R2A X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] waits:T1-VALUES,R2B M10 declaration cloning
+  - T4-HASH  [blocked] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] waits:T1-INJECT Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] waits:T4-DEC Enable converted gcc/decorators tests
   - TST-MILESTONE  [open] waits:INF-INTEG Milestone runs: check-clang (flags off: zero diff), libc++ with -freflection, converted tests; failures become tickets
   - TST-STAGE2  [open] waits:R-I1,T4-ADD Stage-2 clang built by our clang with all options; an external project
 - WIN  [epic] Windows host (later; design now)
-  - WIN-DESIGN  [claimed @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
-  - WIN-BUILD  [open] waits:WIN-DESIGN Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
+  - WIN-DESIGN  [done @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
+  - WIN-BUILD  [open] READY Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
   - WIN-NATIVE  [open] waits:WIN-BUILD,NAT-LOAD Native libraries on Windows: LoadLibraryEx search semantics, <name>.dll, TIN_EXPORT, tests
 - DOC  [epic] Documentation
   - DOC-TI  [open] waits:T1-INJECT clang/docs/TokenInjection.rst per feature, ReleaseNotes-style summary
@@ -147,8 +150,9 @@ Tickets: claimed 8, done 14, open 70.
 
 #### P0-S6 — Spike S6: source-location budget and expansion wording
 
-- status: **claimed**, owner spike-s6
+- status: **done**, owner spike-s6
 - done when: recon/clang/spikes/s6-source-locations.md final
+  - 2026-12-02 17:06 coordinator: status done: final: spikes/s6-source-locations.md; per-run entries, reuse for re-injected tokens, batched scratch, kind byte in ExpansionInfo, guard at 1.5 GB
 
 #### P0-MUT — Spike: recomputeDefinitionData() for add_base / self-removal, test patch built and run
 
@@ -164,7 +168,15 @@ Tickets: claimed 8, done 14, open 70.
 
 #### P0-ARCH — recon/clang/architecture.md (incl. 2026-12-02 decisions 续十二-续二十, Windows host)
 
-- status: **claimed**, owner coordinator
+- status: **done**, owner coordinator
+  - 2026-12-02 17:06 coordinator: status done: architecture.md complete for phase 0
+
+#### PRIOR-ART — Prior-art survey: upstream PRs/RFCs per R/G item and per T0 interface; Clang forks with token injection (clang-p2996 branches and forks, lock3/Sutton metaprogramming, others); license, what works, what to port -> recon/clang/prior-art.md
+
+- status: **open**
+- layer: docs
+- done when: recon/clang/prior-art.md; affected tickets updated
+  - 2026-12-02 17:05 coordinator: added
 
 ### INF — Infrastructure: T0 hook layer, tooling, tests
 
@@ -174,6 +186,7 @@ Tickets: claimed 8, done 14, open 70.
 - done when: clang/test/TokenInjection/options pass; build of ti/t0-base succeeds
   - 2026-12-02 15:03 coordinator: status done: merged into token-injection (ff to ti/tests-gcc 8ede502); full build verification still running
   - 2026-12-02 15:14 coordinator: verified: wt-infra build OK, options tests 3/3 pass, 466 converted tests unsupported as intended; quoting fix 1 commit (ti/inf-opts-fix) merged into token-injection
+  - 2026-12-02 17:05 coordinator: user 2026-12-02: keep both; -fdecorators official, -fmetaclass alias
 
 #### INF-DG2LIT — dg2lit.py and the 466 converted GCC tests (ti/tests-gcc)
 
@@ -235,6 +248,7 @@ Tickets: claimed 8, done 14, open 70.
 - depends on: P0-S6, INF-SKEL
 - files: `clang/include/clang/Basic/SourceManager.h`, `clang/lib/Basic/SourceManager.cpp`, `clang/lib/Frontend/DiagnosticRenderer.cpp`, `clang/include/clang/Frontend/DiagnosticRenderer.h`, `clang/lib/Serialization/ASTWriter.cpp`, `clang/lib/Serialization/ASTReader.cpp`, `clang/include/clang/Lex/Preprocessor.h`, `clang/lib/Lex/PPTokenInjection*.cpp`, `clang/test/TokenInjection/infra/loc*`
 - done when: architecture.md §7; notes 'in expansion of macro', 'in token sequence injected here' via test client; PCH round trip keeps the kind; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
+  - 2026-12-02 17:06 coordinator: S6 final: kind byte + createExpansionLoc param (SourceManager.h/.cpp), DiagnosticRenderer::emitSingleMacroExpansion, Lexer::getImmediateMacroName* empty for our kinds, SM_SLOC_EXPANSION_ENTRY field; reuse locations of re-injected unchanged tokens; batched scratch; guard at 1.5 GB (warn once, stop creating entries)
 
 #### INF-MUT — CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
 
@@ -283,6 +297,14 @@ Tickets: claimed 8, done 14, open 70.
   - 2026-12-02 16:24 coordinator: status done: duplicate: already fixed by f576d0f on token-injection (quoting + alias spelling); merge token-injection into your branch
   - 2026-12-02 16:24 w2: released: already fixed: commit f576d0f7bbb0 on ti/inf-opts-fix (15:13, quotes + test expects -fmetaclass), made before this ticket existed; needs only merging
 
+#### INF-PCH — Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
+
+- status: **open**
+- layer: tooling
+- files: `clang/utils/token-injection/build-pch-eval*`
+- done when: numbers in status.md and a decision
+  - 2026-12-02 17:05 coordinator: added
+
 ### NAT — Native interface (T5): native macro libraries, the C table, invoke, wire types
 
 Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured native interface', 'Version 3', modules-2 'require_native_library' (/opt/p3294/gcc-int). Never copy GCC code; the contrib/token-injection headers are this project's own and may be re-licensed into the Clang tree.
@@ -299,6 +321,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
   - 2026-12-02 15:31 w1: w1: TIN_EXPORT uses __attribute__((dllexport)) for GCC/Clang/clang-cl on Windows (works without -fms-extensions), __declspec only for MSVC. Found: trunk -freflection is CC1-only (driver accepts and drops it); the driver test uses -Xclang -freflection. token-injection-native-cxx.cpp needs the host C++ library (REQUIRES: system-linux; Windows in WIN-NATIVE). Also checked outside lit: gcc-13/clang-20 compile the C test as C99 and the C++ tests as C++17/20 with -Wall -Wextra -pedantic -Werror; gcc-13 -fvisibility=hidden shared object exports my_macro.
   - 2026-12-02 15:31 w1: status review: commit 6a2e0daf75bb on ti/nat-hdr (one commit on token-injection 8ede50215710); built (ninja clang + lit tools); lit: clang/test/Headers/token-injection-native{.c,.cpp,-cxx.cpp} pass (3/3); not run: check-clang, Windows host
   - 2026-12-02 15:35 coordinator: status done: merged into token-injection (0d8f436); integration build + 6 lit tests pass
+  - 2026-12-02 17:05 coordinator: user 2026-12-02: license Apache-2.0 WITH LLVM-exception confirmed
 
 #### NAT-LOAD — Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
 
@@ -317,6 +340,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 - depends on: NAT-LOAD
 - files: `clang/include/clang/Serialization/ASTBitCodes.h`, `clang/lib/Serialization/ASTWriter.cpp`, `clang/lib/Serialization/ASTReader.cpp`, `clang/include/clang/Serialization/ASTReader.h`, `clang/lib/Sema/NativeMacroLibraries.cpp`, `clang/test/TokenInjection/native/module*`
 - done when: split-file lit tests: module interface requiring a library, importer loads it (direct and indirect import), missing library diagnosed at the import, -MD of the importer lists the library; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
+  - 2026-12-02 17:05 coordinator: GCC mainline 2a98aefe0d8 has the modules work: require_native_library(name) (__builtin_token_seq op 15), -fnative-macro-path=, decorator state and added members in the CMI; read its IMPLEMENTATION_NOTES for behaviour
 
 #### NAT-SESSION — Native session (Sema): handle table (sequences, tokens, reflections as opaque handles), strings owned for the call, last_error, the tin_api instance with the token-level and building functions over TokenSequence; reflection functions return failure until R lands; text and structured signatures recognised
 
@@ -492,6 +516,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - files: `clang/lib/AST/ExprConstant.cpp`, `clang/lib/AST/ByteCode/*`, `clang/test/SemaCXX/constexpr-exceptions*`
 - done when: spikes/constexpr-exceptions.md stage A
+  - 2026-12-02 17:05 coordinator: user 2026-12-02: staged; classic evaluator first (throw + uncaught-exception diagnostic)
 
 #### R10B — R10 stage B: catch in the classic evaluator (unwinding with destructors)
 
@@ -506,6 +531,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R10A
 - files: `clang/lib/AST/ByteCode/*`, `clang/test/AST/ByteCode/constexpr-exceptions*`
+  - 2026-12-02 17:05 coordinator: user 2026-12-02: bytecode exception support follows upstream: adopt open PR #189410 when it helps; no parallel implementation
 
 #### R10D — R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
 
@@ -608,6 +634,7 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: R
 - depends on: R13, R10D
+  - 2026-12-02 17:05 coordinator: user 2026-12-02: GCC g++.dg/reflect tests out of tree only; 90% is a reference value: classify each failure (missing feature / different valid diagnostic / bug), do not gate on the number
 
 #### R-DRIVER — Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
 
@@ -663,9 +690,10 @@ c++26-milestone.md R0 acceptance
 
 #### T3-DEPMAC — T3 dependent macro calls and rest-of-block deferral
 
-- status: **open**
+- status: **blocked**
 - layer: T3
 - depends on: T3-INST, T2-CALL
+  - 2026-12-02 17:05 coordinator: status blocked: design pending: macro calls in templates under discussion on the GCC side (milestones-r1 续二十五: [:M:]!(...), expr.[:M:]!(...), P::m!(...), lookup of deferred regions, closing-bracket rule); do not start
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -745,6 +773,15 @@ c++26-milestone.md R0 acceptance
 - layer: T7
 - depends on: T1-VALUES, R2B
 
+#### T4-HASH — Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
+
+- status: **blocked**
+- layer: T4
+- depends on: T4-ADD
+- done when: GCC test vectors pass; mixed GCC/Clang link test of an added member
+  - 2026-12-02 17:05 coordinator: added
+  - 2026-12-02 17:05 coordinator: status blocked: waits for the GCC specification with test vectors (IMPLEMENTATION_NOTES Symbol names of added members); coordinator passes it on
+
 ### TST — Tests and validation
 
 #### TST-ENABLE-TI — Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
@@ -771,7 +808,8 @@ c++26-milestone.md R0 acceptance
 
 #### WIN-DESIGN — Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
 
-- status: **claimed**, owner coordinator
+- status: **done**, owner coordinator
+  - 2026-12-02 17:06 coordinator: status done: architecture.md section 11
 
 #### WIN-BUILD — Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
 

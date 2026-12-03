@@ -95,14 +95,18 @@ ninja -C build check-clang                                             # milesto
 
 ## Done / verified / open / next
 
-- Done: trees and configuration; cold build and measurements above; spikes S2, effects/S8, S3 + class mutation, S4
-  (system compilers and trunk), constexpr exceptions; C++26 milestone breakdown; dg2lit (466 tests); ticket tree and
+- Done: trees and configuration; cold build and measurements above; all phase-0 spikes (S2, effects/S8, S3 + class
+  mutation, S4 on system compilers and trunk, S6, constexpr exceptions); C++26 milestone breakdown; dg2lit (466 tests); ticket tree and
   4 workers.
 - Merged into `token-injection`: INF-OPTS (+ quoting fix), INF-DG2LIT, NAT-HDR, INF-DEPHOOK, NAT-DLOPEN, INF-SKEL.
   Merged into `r/integration`: R1-CONTRACT, R1-PARSE. Verified: options tests 3/3, native header tests 3/3; the
   integration build after INF-SKEL is running.
 - In progress (workers): INF-SEQ (w1), INF-PARSER (w2), R1-TEMPLARG (w3), R0-CORE (w4, verifying).
-- Open: S6 write-up; `check-clang` timing; merging `r/integration` into `token-injection` (at the next milestone or
+- Prior-art survey (upstream PRs per item, Clang forks with token injection): running as a separate research agent;
+  result will be `recon/clang/prior-art.md` (ticket PRIOR-ART).
+- PCH evaluation for rebuild speed: ticket INF-PCH (open); dev trees currently build without PCHs so that ccache
+  shares objects across trees.
+- Open: merging `r/integration` into `token-injection` (at the next milestone or
   when T1 needs R).
 - Build hazards fixed: ccache served precompiled headers across worktrees (a PCH embeds absolute paths):
   `tools/ccache-launch` keeps PCH compiles out of ccache, and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` (configure-dev.sh;

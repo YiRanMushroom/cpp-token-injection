@@ -290,8 +290,13 @@ From spike S6 (`spikes/s6-source-locations.md`; harness linked against trunk's `
   scratch spellings), from the outermost site inward — the reverse of GCC's layout. Our kinds ("in expansion of
   macro 'name'", "in token sequence injected here", "in code queued by at_runtime here") come from a small *kind*
   field in `SrcMgr::ExpansionInfo` (it has padding room), switched on in
-  `DiagnosticRenderer::emitSingleMacroExpansion`, and written in `SM_SLOC_EXPANSION_ENTRY` (ASTWriter/Reader) so
-  PCH and modules keep it.
+  `DiagnosticRenderer::emitSingleMacroExpansion` (and `Lexer::getImmediateMacroName*` return nothing for our kinds),
+  and written in `SM_SLOC_EXPANSION_ENTRY` (ASTWriter/Reader) so PCH and modules keep it; `SLocEntry` stays 24 B.
+- **Receiver chains** are the only pattern near the limit: a new nested entry per stage costs 3,276 B and 72 entries
+  per 8-stage call (space exhausted at 653,063 calls, measured); reusing locations costs 112 B and 8 entries
+  (1.9 × 10^7 calls). Reuse it is.
+- **Guard**: keep half the space for ordinary code; at 1.5 GB used, stop creating injection entries (give tokens the
+  injection site's location) and warn once, instead of the fatal "ran out of source locations".
 
 ---
 
@@ -485,14 +490,22 @@ a Linux host where it matters.
 
 ## 13. Questions for the owner
 
-1. **License of the native interface headers** in the Clang tree: Apache-2.0 WITH LLVM-exception (this project's own
-   code from the GCC tree's `contrib/token-injection`). Done that way provisionally.
-2. **Decorator option spelling**: `-fdecorators` with `-fmetaclass` (GCC's spelling) as an alias — keep both?
-3. **GCC's own `g++.dg/reflect` tests** (GPL): used only out of tree, as an acceptance run with a pass threshold
-   (proposed 90%)?
+Answered on 2026-12-02: native interface headers under Apache-2.0 WITH LLVM-exception (yes); `-fdecorators` is the
+official name, `-fmetaclass` stays as an alias; GCC's `g++.dg/reflect` tests out of tree only, 90% as a reference
+value with every failure classified (missing feature / different valid diagnostic / bug); constexpr exceptions
+staged, classic evaluator first, bytecode support follows upstream (adopt PR #189410, no parallel implementation).
+Also decided: added members carry a content hash in their Itanium symbol names, computed exactly as GCC does
+(milestones-r1 续二十三; ticket T4-HASH, waiting for GCC's specification and test vectors); macro calls inside
+templates are under discussion (续二十五), so T3-DEPMAC is on hold.
+
+Open:
+
 4. **Bytecode interpreter by default under `-ftoken-injection`** once T1's builtins pass in it (S4 addendum: 2.5x
    cheaper on generator code)?
 5. **Generic lambdas** (S2): code injected at instantiation into the body of a generic lambda cannot add captures
    (the closure is complete before its call operator is instantiated). Proposed: diagnose it.
-6. **Packs in tokens parsed at instantiation** (S2, design A): a template parameter pack cannot be named in injected
+6. **Diagnostic layout of injected code** (S6): Clang prints the error at the outermost site and "expanded from"
+   notes inward; GCC prints the error at the spelling inside the literal and notes at the sites. Keep Clang's layout
+   (`-verify`, SARIF and clangd rely on it) with our wording, or switch to GCC's?
+7. **Packs in tokens parsed at instantiation** (S2, design A): a template parameter pack cannot be named in injected
    tokens (as in GCC, KNOWN_ISSUES 111). Keep as a limitation, or design an expansion syntax?
