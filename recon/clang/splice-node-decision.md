@@ -1,0 +1,79 @@
+# Splice representation: replace, or keep a wrapper node? (w2, 2026-12-03)
+
+Today (R2A, landed): a non-dependent `[: r :]` is replaced at parse time by the expression it designates. A
+declaration becomes a DeclRefExpr (with a class qualifier for class members); a function template becomes a
+UnresolvedLookupExpr without ADL; a variable or concept template-id goes through CheckVarTemplateId /
+CheckConceptTemplateId; a value or object becomes ConstantExpr(OpaqueValueExpr) (prvalue / lvalue). `obj.[:m:]`
+becomes a MemberExpr. Only dependent splices get nodes: CXXSpliceExpr and CXXDependentMemberSpliceExpr.
+clang-p2996 keeps CXXSpliceExpr(model) for every `[: r :]` primary expression, but builds plain MemberExprs for
+`obj.[:m:]`, as we do.
+Facts checked in source **[V]**; estimates **[U]**.
+
+## (a) Where "this was a splice" matters
+
+| place | no-wrapper today | status |
+|---|---|---|
+| decltype of an unparenthesized splice (R2A-DECLTYPE) | Declaration: a DRE gives the declared type, correct. Value: a prvalue gives T, correct. **Object: a ConstantExpr lvalue gives T& (should be T)** | needs a marker. Cheapest: recognise our own ConstantExpr(OpaqueValueExpr without a source expression), which only splices build, or one ConstantExpr bit (Stmt.h, header batch) |
+| Itanium mangling | dependent splices mangle as GCC (`DS <expr> [args] E`, R2A-MANGLE) **[V]**. **Non-dependent splice inside a dependent signature differs from GCC: `decltype([:^^g:](t))` gives ours `clL_Z1giEfp_E`, GCC `cl1gfp_E` (the same as `g(t)`)**; `t + [:^^k:]` agrees **[V]** | needs a marker on the callee (or a "spliced" bit on DeclRefExpr) so that the mangler emits the unresolved name. Clang's DRE bits have room **[U]** |
+| access checking suppressed | done when the splice is built: AS_public in the found set; no lookup, so no access check **[V]** | handled. Watch: TreeTransform must not redo a lookup by name on such a ULE |
+| diagnostics, source ranges | the replacement carries the `[:` location only; ranges do not cover `r :]` | cosmetic. Fixing it fully needs the operand or end location kept somewhere |
+| template arguments | `C<([:r:])>` is an ordinary expression; dependent ones are CXXSpliceExpr; an unparenthesized splice is an error as in GCC **[V]** | handled |
+| R2B type splices | ReflectionSpliceType is **type sugar** (a wrapper that costs nothing: everything canonicalises through it) | a "wrapper" by design |
+| R2B NNS / namespaces | resolved to the Namespace or Type NNS; a dependent one is a Type NNS over the dependent splice type; namespace alias / using-directive name the namespace directly | handled, no wrapper needed |
+| P3293 base splices | ImplicitCastExpr UncheckedDerivedToBase with the base-specifier path (R2B-BASE) | handled; clang-p2996 also builds no wrapper for member access |
+| AST printing / tooling | `-ast-print` prints `x`, not `[: ^^x :]`; clangd and AST matchers see a DRE at the `[:` location | lossy but harmless. Faithful printing needs a wrapper or a side record |
+| re-parsing injected tokens; re-instantiation | tokens are re-parsed from the token sequence, independent of AST form. A non-dependent splice in a template is bound at definition, which is correct ([temp.res]), and TreeTransform re-transforms the DRE | handled |
+| P4101 consteval-only walk (R11) | the info-typed operand is gone from the AST after evaluation, so the walk never sees it. With a wrapper the walk must skip the operand child | the no-wrapper design is simpler here |
+| constant evaluator, CodeGen | see plain DRE / MemberExpr / ConstantExpr: **zero code** | handled |
+
+So two semantic gaps exist, decltype(object) and the mangling of a spliced callee in dependent signatures, plus
+fidelity gaps (ranges, printing). The evaluator never needs to know: splice semantics are resolved before any
+evaluation.
+
+## (b) Cost of a transparent wrapper for non-dependent splices too
+
+Node: CXXSpliceExpr gains a `Model` child (ExprCXX.h; serialization; StmtPrinter/Profile; ComputeDependence;
+ExprClassification by model). This is a header-batch change, but no new node kind.
+
+Sites that must look through it (measured in clang-p2996 **[V]**, which has *no* bytecode support):
+- Sema: 5 `IgnoreSplices()` in SemaExpr.cpp (call callee, CheckAddressOfOperand x3, CheckUseOfCXXMethodAsAddressOfOperand),
+  1 in SemaOverload.cpp (FixOverloadedFunctionReference), getPrimaryDecl, SemaExprMember x2, ExprClassification x2.
+- Classic evaluator: VisitCXXSpliceExpr in the ExprEvaluatorBase (1), MemberPointer VisitUnaryAddrOf (1), the ICE checker
+  switch (1).
+- CodeGen: EmitLValue (1), ScalarExprEmitter (1), AggExprEmitter (1), getMemberPointerConstant (1), CodeGenModule x2. Plus
+  for us: ComplexExprEmitter and ConstExprEmitter **[U]**.
+- Bytecode (ours only): Compiler::VisitCXXSpliceExpr delegate (1), plus an audit of the 14
+  `isa/dyn_cast<DeclRefExpr|MemberExpr>` in Compiler.cpp (the member-pointer `&` path at least) **[V count]**.
+- Total about 25–30 sites in ~15 files, 2–3 build/test cycles **[U]**.
+
+The real cost is the long tail: Sema has 420 DeclRefExpr/MemberExpr pattern matches in 49 files, CodeGen 284 in 20,
+Analysis 89 in 12 **[V]**. Every match that does not look through the wrapper silently changes behaviour for spliced
+names: warnings (-Wunused, self-assign, thread safety, lifetime), builtin-call detection, OpenMP, the static
+analyzer. clang-p2996 patched about 25 of them. The no-wrapper design gets all of them right for free.
+
+## (c) Evaluator infrastructure worth doing now
+
+1. **One mandated-evaluation entry.** Sema calls EvaluateAsMandatedConstantExpr at 8 sites in 6 files (immediate
+   invocations x2, converted constant expressions, consteval blocks, initializers x2, concept atoms, splice
+   operands), each with its own EvalProxy + commitEffects + note forwarding **[V]**. One helper would make effects, diagnostics and
+   "not a constant" wording uniform, and is the place for a cache. Cheap, no header cost beyond SemaReflection.h.
+2. **Reflection-valued ConstantExpr as the uniform result form.** Store the evaluated operand of every
+   splice / reflect site as a ConstantExpr with an APValue reflection result. Re-evaluation in TreeTransform, the
+   mangler and tooling can then read the value instead of re-running the operand. The bytecode compiler already
+   emits a ConstantExpr's APValue directly (Compiler::VisitConstantExpr) **[V]**.
+3. **Caching dependent splice operands per instantiation.** Low value now: a non-dependent splice is evaluated
+   exactly once, because the replacement *is* the cache. A dependent one is evaluated once per instantiation,
+   which is inherent.
+
+## Recommendation
+
+Keep replacement as the semantic form: evaluator and CodeGen see ordinary nodes, the tail stays correct, and
+R11 is simpler. Close the two semantic gaps with **markers, not a node**: a "written as a splice" bit on
+DeclRefExpr / UnresolvedLookupExpr / ConstantExpr, set by SemaSplice, read by decltype and by the mangler. This is
+one header-batch edit (Stmt.h bitfields) plus about 5 sites. If faithful printing or tooling becomes a requirement,
+add the wrapper then, as pure sugar: only Sema/printing look at it, and an IgnoreParens-family step strips it
+before the evaluators and CodeGen. That is the ~25-site cost above, unchanged by waiting.
+
+**Switching now vs after R2B: the same cost.** R2B adds no new non-dependent expression-splice forms. Types use
+sugar anyway; NNS and namespaces resolve to existing forms; base and member splices are MemberExpr/casts in
+clang-p2996 too. So R2B is not blocked by this decision. Only R2A-DECLTYPE should wait for the marker choice.

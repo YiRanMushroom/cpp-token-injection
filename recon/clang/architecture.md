@@ -246,6 +246,22 @@ open cost), tentative-parse scans, decorators (events in a declaration's life, n
 `TokenInjectionHandler` methods become wrappers of `ParseInjected` only after the discussion and four short spikes;
 no landed code is rewritten now.
 
+### 5.1b Splice representation (decision note for the user; full note: `splice-node-decision.md`)
+
+R2A replaces a non-dependent `[: r :]` at parse time by the expression it designates (DeclRefExpr, ULE without ADL,
+MemberExpr, ConstantExpr); only dependent splices have nodes (CXXSpliceExpr, CXXDependentMemberSpliceExpr). The
+user questioned this ("I do not think we can avoid these later … for the constant evaluator it may be worth
+investing in infrastructure"). Findings (w2): the evaluators and CodeGen never need to know "this was a splice";
+two semantic gaps do: decltype of an object splice (T& instead of T) and mangling of a spliced callee in a dependent
+signature (ours `clL_Z1giEfp_E`, GCC `cl1gfp_E`); fidelity gaps: source ranges, `-ast-print`. A wrapper for every
+non-dependent splice (clang-p2996 style) costs ~25–30 look-through sites in ~15 files, plus a long tail of ~420
+Sema / ~284 CodeGen DeclRefExpr/MemberExpr pattern matches that would silently change (clang-p2996 patched ~25).
+Recommendation: keep replacement, add a "written as a splice" bit on DeclRefExpr/ULE/ConstantExpr (one Stmt.h header
+batch + ~5 sites) for decltype and mangling; a sugar-only wrapper later if faithful printing/tooling is needed.
+Evaluator investment worth making now: one mandated-evaluation helper (8 ad-hoc sites today) and reflection-valued
+ConstantExpr as the uniform result form. Switching costs the same now or after R2B (R2B adds no new non-dependent
+expression-splice forms), so R2B continues; only R2A-DECLTYPE waits for the decision.
+
 ### 5.2 Names in tokens parsed at instantiation: design A
 
 The tokens are parsed as **non-dependent code in the instantiation's own Sema state** (GCC's "bind" scheme): the
