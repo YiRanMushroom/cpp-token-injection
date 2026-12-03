@@ -37,6 +37,27 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### Parked state (2026-12-03 ~11:10, preparing for the budget stop)
+
+No worker is running. ti/main = `640a2c50c77a`. Tag `ti-t026` = `f3c2ef226a4d` (OC-CORE + unit-test fix) was
+started at 11:02; its result is recorded below when it finishes. `ti-t025` (376f8cc0f92e): build ok, targeted
+lit 382 pass / 0 fail, metalib 25/25, stress-only 0 (TokenInjection now in the farm: 113 pass, 46 XFAIL, 0 fail;
+190 decorator tests unsupported by design), but its unit-test build broke on `TokenSequenceTest.cpp` (fixed by
+FIX-UTEST-TOKSEQ, 718e51ec7e4d) — not published. GCC reflect run at t025: 421/669.
+
+| Worker | Landed after ti-t025 | Parked (branch, state) | Next step (from the hand-over) |
+|---|---|---|---|
+| w1 | FIX-UTEST-TOKSEQ (718e51ec7e4d), T1-DIGRAPH (640a2c50c77a; not in t026) | T1-HASH: design in ticket notes, `/opt/clang-ti/scratch/w1/t1-hash-wip.patch` (nothing committed) | T1-HASH (follow GCC: reject `#` `##` `%:` `%:%:` in token literals and `tokenize()`); hand-over `/opt/clang-ti/scratch/w1/handover-digraph.md` |
+| w2 | — | nothing | farm on every verified tag (`/opt/clang-ti/scratch/w2/HANDOVER-WRAP3.md`) |
+| w3 | — | T1-INJECT claimed, no code (branch w3 = f3c2ef226a4d) | T1-INJECT incl. the Sema/`<meta>` side of `queue_injection` (declaration agreed with w1, EffectJournal effect, `takePendingInjections`); hook in `ParseConstevalBlockDeclaration`; block-scope drain in place; `/opt/clang-ti/scratch/w3/HANDOVER-INJ-PARSE.md` "run 3" |
+| w4 | OC-CORE (f3c2ef226a4d, in t026) | OC-FREEZE WIP `0310c78be0e5` on `w4-freeze`: lit 0 regressions, but the freeze assertion fires on `HasOnlyCMembers` in 3 files under `-ftoken-injection` (msabi-blocks, instantiate-blocks: 1→0 after completion; explicit-specialization-member: 0→1) | analyse those 3, fix, land; then OC-OVERRIDE, OC-READTRACK; `/opt/clang-ti/scratch/w4/HANDOVER-OC.md` |
+| w5 | — | SPIKE-D written (`spikes/spike-d-undo-statement.md`, review); experiments on w5 (3b5fadbca63b, b5fdce31861c, d12bd74a6576), not for landing | INJ-SPLICE (+ what SPIKE-D adds: late-parse isolation under backtracking, PPCaching copy-from-backtrack-position), then T2-CALL; `/opt/clang-ti/scratch/w5/HANDOVER.md` |
+| w6 | RG-TPO-MANGLE, RG-INFO-DEFAULT-INIT, FIX-CRASH-WHAT-THIS, RG-GCC-SYNC (all in t025) | nothing | reflection follow-ups as they come; `/opt/clang-ti/scratch/w6/HANDOVER.md` |
+
+Spikes done: a (backtracking), b (statement receiver), c (late parts at instantiation), d (undo statement), all in
+`recon/clang/spikes/`. Divergence rows for T2-RECV (spike b section 6) and T3-DEPMAC (spike d) are added when those
+features land.
+
 ### In ti-t024 (since ti-t023)
 - **Splice stress to 0.** Stress mode wraps only where a splice with the same meaning can be written (C++; not
   an overload set or implicit member reference under `&`: a splice designates one entity). Real look-through gaps
