@@ -506,6 +506,80 @@ revisits it. Operators produced by an expansion may select macros again, up to
 a depth limit. An expansion may contain unbalanced braces, but it may not
 close the function, class or namespace definition in which the call appears.
 
+\subsection{Blocks as expressions}
+\label{sec:stmtexpr}
+
+Splicing tokens leaves a macro author two needs that C++ itself does not
+meet: an expression that declares its own variables and may leave early, and
+a statement-level expansion that may declare a name the surrounding block
+already has. We propose two small core-language additions for them. Both are
+independent of token injection and useful without it, but macros are where
+their absence hurts.
+
+The first is the block expression, which GCC and Clang already accept as the
+GNU statement expression:
+
+\begin{lstlisting}
+consteval auto unwrap_or_return(seq r, seq) -> seq {
+  return ^^{ ({ auto&& t = \(r); if (!t) return std::nullopt; *t; }) };
+}
+std::optional<int> f(std::optional<int> a) { int v = a.unwrap_or_return!() + 1; ... }
+\end{lstlisting}
+
+\noindent \code{(\{} \emph{statement-seq} \code{\})} is a primary expression.
+Its statements form a block scope: names declared in it are found before any
+outside it, and are not visible after it. If the last statement is an
+expression statement, the value of the block expression is the value of that
+expression, as a prvalue of its type after the usual decay; otherwise its type
+is \code{void}. Variables declared in the block are destroyed when the block
+expression ends, after its value has been initialized. A jump out of a block
+expression (\code{return}, \code{co\_return}, \code{break}, \code{continue},
+\code{goto}, a thrown exception) is allowed and destroys what the block
+constructed so far, together with any temporaries of the enclosing full
+expression constructed before the block, as for an exception; a jump into one
+is ill-formed. A block expression may appear wherever an expression may appear
+in a function body, including in constant evaluation. For macros it removes the
+best-known pitfall of Section~\ref{sec:splice} at its root: a block expression
+is one operand, however many statements it holds, so it cannot re-associate
+with its neighbours, and its helper variables cannot collide with the caller's.
+
+The second is redeclaration within a block. In a block scope, a variable may
+be declared again with the name of a variable declared earlier \emph{in the
+same block}. The new declaration hides the earlier one from its point of
+declaration to the end of the block; uses before it, and lambdas that captured
+the earlier variable, keep referring to the earlier variable. Both variables
+live until the end of the block and are destroyed in reverse order of
+construction, as any two variables of a block are. For a hiding declaration,
+the point of declaration is after its complete initializer, so that the
+initializer still sees the earlier variable:
+
+\begin{lstlisting}
+void g(std::string_view text) {
+  auto v = parse(text);
+  auto v = validate(v);      // the argument is the first v
+  log!(v);                   // may declare its own helper `n` ...
+  log!(v);                   // ... twice in the same block
+}
+\end{lstlisting}
+
+\noindent The rule is limited on purpose. It applies only to variables
+(structured bindings included) declared in the same compound statement; it does
+not apply to functions, types, namespace or class scope, or to a declaration
+that is not a variable. Function parameters, and names declared in the
+init-statement or condition of an \code{if}, \code{switch}, \code{for} or
+\code{while}, are not in the compound statement and keep today's rule: the
+outermost block of the body may not redeclare them. A jump that bypasses the
+hiding declaration follows the existing rules for bypassing a declaration with
+initialization. The rule makes ill-formed programs well-formed and changes the
+meaning of no valid program. An implementation may warn when hand-written code
+(not an expansion) uses it.
+
+Without the rule, a statement-level macro that declares helper variables
+cannot be expanded twice in one block unless it invents names that nobody else
+uses; with it, a block behaves as a sequence of nested scopes, and the most
+recent declaration of a name is the one that is found. Entity tokens are
+unaffected: a token bound to the earlier variable still designates it.
+
 \subsection{Order of expansion}
 
 The preprocessor runs before everything described here; macro arguments and
@@ -1801,6 +1875,8 @@ Class transformation & Annotation hooks (\code{on\_complete}, \ldots) & Decorato
 Declaration cloning & \code{declaration\_of} & As specified, as far as we could tell \\
 Constructor and destructor splices & Not addressed & \code{[:ctor:](...)}, \code{obj.[:dtor:]()} \\
 Work outside constant evaluation & Not addressed & \code{native\_call}, proposed as separate \\
+Block expressions & Not addressed & \code{(\{ ... \})} as a core expression (the GNU statement expression), proposed with the macros \\
+Redeclaration in a block & Not addressed & A variable may hide an earlier variable of the same compound statement \\
 \bottomrule
 \end{longtable}
 
