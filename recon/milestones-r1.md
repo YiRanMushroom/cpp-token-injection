@@ -1,661 +1,664 @@
-# 里程碑骨架（目标 P4380R1）
+# Milestone skeleton (target P4380R1)
 
-2026-11-30 定。这是重写计划第 3、4 节和改写测试草稿的依据。论文章节号指 P4380R1。
+> Translated from the Chinese original `recon/milestones-r1.zh.md` (frozen as of 2026-12-03). Section headings "Part N" correspond to "续N" ("continuation N") in the Chinese original.
 
-## 开关
+Settled 2026-11-30. This is the basis for rewriting sections 3 and 4 of the plan and for the rewritten test drafts. Paper section numbers refer to P4380R1.
 
-| 开关 | 内容 | 依赖 |
+## Switches
+
+| Switch | Content | Depends on |
 |---|---|---|
-| `-ftoken-injection` | 论文的直接注入部分：字面量、`token` / `token_sequence`、插值、库 API、`queue_injection`、注解 hook、声明克隆 | `-freflection` |
-| `-fproc-macro` | 宏：原始 token 宏 `name!(...)`、`expr.name!(...)`，以及 `macro_expr` 表达式宏 | `-ftoken-injection` |
-| `-ftoken-reflections` | 本项目扩展：`default_argument_of`、`default_initializer_of`、`member_initializers_of`、`function_body_of` | `-ftoken-injection` |
-| `-fmetaclass` | 本项目扩展：`class(metafn) Name { }` | `-freflection` |
-| `-fsplice-ctor-dtor` | 本项目扩展：`[:ctor:](...)`、`obj.[:dtor:]()` | `-freflection` |
+| `-ftoken-injection` | The direct-injection part of the paper: literals, `token` / `token_sequence`, interpolation, library API, `queue_injection`, annotation hooks, declaration cloning | `-freflection` |
+| `-fproc-macro` | Macros: raw token macros `name!(...)`, `expr.name!(...)`, and `macro_expr` expression macros | `-ftoken-injection` |
+| `-ftoken-reflections` | Extension of this project: `default_argument_of`, `default_initializer_of`, `member_initializers_of`, `function_body_of` | `-ftoken-injection` |
+| `-fmetaclass` | Extension of this project: `class(metafn) Name { }` | `-freflection` |
+| `-fsplice-ctor-dtor` | Extension of this project: `[:ctor:](...)`, `obj.[:dtor:]()` | `-freflection` |
 
-## 论文内容
+## Paper content
 
-| 编号 | 内容 | 论文章节 | 依赖 | 出口例子 |
+| ID | Content | Paper section | Depends on | Exit example |
 |---|---|---|---|---|
-| M0 | 环境与基线。已完成 | | | |
-| M1 | token sequence 作为值，内部表示。`^^{ }` 捕获，自有 token 拷贝，按类型分派的 `\(e)`，`id`，相等比较，调试打印。值暂时是 `std::meta::info` 的一个种类。进行中 | §2 开头 | M0 | 构造、插值、比较、打印 |
-| M2 | 类型模型与库。标量 `std::meta::token`，类 `std::meta::token_sequence`；下标、`size`、`subseq`、迭代、`+`、`+=`、`==`；`id`、`str_lit`、`tokenize`、`stringize`、`list_builder`；`token_kind_of`、`identifier_of`、`operator_of`、`punctuator_of`、`symbol_of`；`\(e...)` 与 `\(e...; sep)`；`constexpr_print_str(stringize(ts))`；最后做等价的插值拼写 `${e}` 和 `$e`（`$e` 只用于单个标识符表达式），`\$e` 表示以 `$` 开头的普通标识符（§4.2，用户 2026-11-30 决定要做） | §2 开头、§2.11、§4.1 | M1 | §2 开头的 `poem` 断言 |
-| M3 | 排队注入。`queue_injection(ts)` 注入当前上下文（非模板的类体、namespace、函数体），`queue_injection(ns, ts)` 注入指定 namespace；注入位置诊断链 | §2.1、§2.3、§2.4 | M1 | §2.3 literal testing、§2.4 iterator interface 的非模板部分 |
-| M4 | 宏，**偏离论文，用户 2026-11-30 定案**。宏是普通的 consteval 函数，签名固定为 `consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`，没有 `__macro` 声明。`name!(...)`（也可用 `[]`、`{}`）：`receiver` 是空 sequence，`args` 是括号内的全部 token，原样、不切分、不解析；括号只要求自身配对。编译器按普通名字查找找到 `name`（可以是限定名），求值，把返回的 token 当场解析；语句、声明、表达式三种位置。实参的切分和解析由宏自己做，库以后提供工具（如按顶层逗号切分）。不保证只求值一次。在模板里实参是 token，不依赖模板参数，解析模板时展开，展开结果是普通的模板代码。同一机制对用户开放为 `std::meta::immediate_injection(ts)`（本项目扩展，用户 2026-11-30 定名，开关 `-ftoken-injection`）：调用时立刻把 token 在触发这次求值的位置解析，调用返回前生效，同一次求值里后面的代码看得到注入的声明；可用位置与 `queue_injection(ts)` 相同。“返回前生效”是主会话按名字定的默认 | §3、§3.1 无类型版、§3.4、§3.6、§3.11、§3.12 | M3 | `fwd`、`assert_eq`、`λ`、`defer`、`using_`、`define_op`、`vec` |
-| M5 | 宏的配套设施。`macro_expansion_context()`；`source_text_of`、`source_location_of`（作用于 `token_sequence`）；库函数 `split_commas(token_sequence) -> std::vector<token_sequence>`，在顶层逗号处切分，`()`、`[]`、`{}` 内的不算（论文 §3.12 给出了用 token API 写的实现）；带选项 `split_commas(ts, {.angle_brackets = true})` 时 `<>` 也算括号，`>>` 算两个闭括号，不区分模板尖括号和比较运算符，由写宏的人自己选（用户 2026-12-01 加）。宏的签名要求放宽为“能用 `(token_sequence receiver, token_sequence args)` 两个实参调用”，可以有带默认实参的额外形参，默认实参在展开处求值，例如 `std::meta::info where = std::meta::macro_expansion_context()`（用户 2026-12-01） | §3.2、§3.3、§3.12 | M4 | 断言宏，失败时打印 `source_text_of` 得到的原文 |
-| M6 | 模板。模板内的字面量与插值；类模板实例化时的 consteval block 注入，需要在实例化期间解析 token（可行性已验证，见 `recon/spike-late-parse.md`）。宏本身不依赖这一项 | §2.1、§2.7、§3.1 | M3、M5 | `fwd` 在模板内使用、§2.1 type erasure |
-| M7 | 带接收者的宏调用，**偏离论文，用户 2026-11-30 定案**。`expr.name!(...)` 和 `expr->name!(...)`：`receiver` 是点号（或箭头）左边那个后缀表达式的 token，原样传入；`a + b.f!()` 的接收者是 `b`，`a.b.f!()` 的是 `a.b`。为了确定接收者的范围，编译器先把它当普通表达式解析一遍，然后取这段 token 的拷贝传给宏，已建好的表达式树丢弃（这一遍解析的副作用保留）。`->` 形式时 `receiver` 仍是箭头左边的 token，另由宏自己决定是否解引用；是否需要让宏区分 `.` 和 `->` 未定。`name` 按普通名字查找，不看接收者的类型，不是成员查找，因此在模板里接收者类型依赖模板参数时也是解析模板时直接展开。宏名限定为简单标识符 | §3.10 | M4 | `Logger` 的 `log.debug!(...)`，按本项目写法改写；模板内对依赖类型对象调用 |
-| M8 | 表达式宏，用于按类型重载，**偏离论文，用户 2026-11-30 定案**。在一个普通函数声明（可以是成员函数、函数模板，可以声明在类外）上加注解 `[[=std::meta::macro_expr(^^impl)]]`，返回类型必须写 `decltype(auto)`，不需要函数体。调用写作 `f!(a, b)` 或 `obj.f!(a, b)`：实参按普通表达式解析，按普通函数调用做查找和重载决议（成员查找、ADL、模板推导都照常），只用来选出声明，不做实参转换。选中的声明带注解时，求值 `impl(receiver, args)`，`impl` 的签名和 M4 的宏相同（`receiver` 是点号左边的 token，没有就是空；`args` 是括号里的全部 token，不切分），返回的 token 当场解析成一个表达式，它的类型就是调用的类型。输入输出都只能是表达式。调用依赖模板参数时推迟到实例化再选声明和展开（依赖 M6 的实例化期间解析）。查找顺序：`name!(...)` 的实参都能解析成表达式且查找到带注解的声明时走本项，否则走 M4 / M7 的原始 token 宏。`impl` 收到的是 token 而不是已解析的表达式，是主会话按“宏拿到源码里写的东西”这条原则选的默认，用户未逐条确认。运算符形式也做（用户 2026-11-30：暂时按此做，想法还需打磨）：注解加在 `operator` 声明上，调用处照常写运算符、不写 `!`，重载决议选中带注解的声明时展开，`receiver` 为空，`args` 是各操作数的 token 以逗号连接 | §3.1 带类型版、§3.7、§3.10 | M6、M7 | 同名 `debug` 按实参类型选不同实现；`Logger` 的成员 `debug` 声明在类外 |
-| M9 | 注解 hook。`on_complete(r)`、`on_template_defined(r)`、`inject_members(r)` | §2.2、§2.5、§2.6、§2.10 | M3、M6 | §2.6 `Eq`、§2.10 bitmask |
-| M10 | 声明克隆。`declaration_of`、`clone_naming`、`make_override`、`make_noexcept`、`template_parameter_list_for`、`template_argument_list_for`、`argument_list_for`、`forwarding_call_for` | §2.7、§2.8、§2.9、§4.1 | M6 | §2.7 logging vector、§2.8 mocking |
+| M0 | Environment and baseline. Done | | | |
+| M1 | Token sequence as a value; internal representation. `^^{ }` capture, own token copies, type-dispatched `\(e)`, `id`, equality comparison, debug printing. For now the value is one kind of `std::meta::info`. In progress | start of §2 | M0 | construction, interpolation, comparison, printing |
+| M2 | Type model and library. Scalar `std::meta::token`, class `std::meta::token_sequence`; subscript, `size`, `subseq`, iteration, `+`, `+=`, `==`; `id`, `str_lit`, `tokenize`, `stringize`, `list_builder`; `token_kind_of`, `identifier_of`, `operator_of`, `punctuator_of`, `symbol_of`; `\(e...)` and `\(e...; sep)`; `constexpr_print_str(stringize(ts))`; last, the equivalent interpolation spellings `${e}` and `$e` (`$e` only for a single identifier expression), with `\$e` denoting an ordinary identifier that begins with `$` (§4.2; the user decided on 2026-11-30 to do this) | start of §2, §2.11, §4.1 | M1 | the `poem` assertion at the start of §2 |
+| M3 | Queued injection. `queue_injection(ts)` injects into the current context (non-template class body, namespace, function body); `queue_injection(ns, ts)` injects into the given namespace; diagnostic chain for the injection location | §2.1, §2.3, §2.4 | M1 | §2.3 literal testing, the non-template part of §2.4 iterator interface |
+| M4 | Macros, **deviating from the paper, settled by the user 2026-11-30**. A macro is an ordinary consteval function with the fixed signature `consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`; there is no `__macro` declaration. `name!(...)` (also `[]`, `{}`): `receiver` is an empty sequence, `args` is all tokens inside the brackets, as written, not split, not parsed; the brackets need only be balanced themselves. The compiler finds `name` by ordinary name lookup (it may be a qualified name), evaluates it, and parses the returned tokens on the spot; in three positions: statement, declaration, expression. Splitting and parsing of the arguments is done by the macro itself; the library will later provide tools (such as splitting at top-level commas). Evaluating only once is not guaranteed. Inside a template, the arguments are tokens and do not depend on template parameters; expansion happens when the template is parsed, and the expansion result is ordinary template code. The same mechanism is opened to users as `std::meta::immediate_injection(ts)` (extension of this project, named by the user 2026-11-30, switch `-ftoken-injection`): when called, the tokens are parsed immediately at the location that triggered this evaluation, taking effect before the call returns, so later code in the same evaluation sees the injected declarations; usable in the same positions as `queue_injection(ts)`. "Takes effect before returning" is a default the main session chose from the name | §3, §3.1 untyped version, §3.4, §3.6, §3.11, §3.12 | M3 | `fwd`, `assert_eq`, `λ`, `defer`, `using_`, `define_op`, `vec` |
+| M5 | Supporting facilities for macros. `macro_expansion_context()`; `source_text_of`, `source_location_of` (applied to a `token_sequence`); library function `split_commas(token_sequence) -> std::vector<token_sequence>`, which splits at top-level commas, not counting those inside `()`, `[]`, `{}` (paper §3.12 gives an implementation written with the token API); with the option `split_commas(ts, {.angle_brackets = true})`, `<>` also count as brackets and `>>` counts as two closing brackets, without distinguishing template angle brackets from comparison operators; the macro author chooses (added by the user 2026-12-01). The macro signature requirement is relaxed to "callable with the two arguments `(token_sequence receiver, token_sequence args)`"; there may be extra parameters with default arguments, and the default arguments are evaluated at the expansion site, for example `std::meta::info where = std::meta::macro_expansion_context()` (user 2026-12-01) | §3.2, §3.3, §3.12 | M4 | an assertion macro that prints, on failure, the original text obtained from `source_text_of` |
+| M6 | Templates. Literals and interpolation inside templates; consteval block injection at class template instantiation, which requires parsing tokens during instantiation (feasibility verified, see `recon/spike-late-parse.md`). Macros themselves do not depend on this item | §2.1, §2.7, §3.1 | M3, M5 | `fwd` used inside a template, §2.1 type erasure |
+| M7 | Macro calls with a receiver, **deviating from the paper, settled by the user 2026-11-30**. `expr.name!(...)` and `expr->name!(...)`: `receiver` is the tokens of the postfix expression to the left of the dot (or arrow), passed as written; the receiver of `a + b.f!()` is `b`, that of `a.b.f!()` is `a.b`. To determine the extent of the receiver, the compiler first parses it once as an ordinary expression, then passes a copy of that token range to the macro, and discards the expression tree already built (side effects of this parse are kept). In the `->` form, `receiver` is still the tokens to the left of the arrow, and the macro itself decides whether to dereference; whether macros need to distinguish `.` from `->` is undecided. `name` is found by ordinary name lookup, not looking at the type of the receiver; it is not member lookup, so inside a template, even when the receiver type depends on template parameters, the call is expanded directly when the template is parsed. The macro name is restricted to a simple identifier | §3.10 | M4 | `Logger`'s `log.debug!(...)`, rewritten in this project's style; a call on an object of dependent type inside a template |
+| M8 | Expression macros, for overloading by type, **deviating from the paper, settled by the user 2026-11-30**. On an ordinary function declaration (it may be a member function or a function template, and may be declared outside the class) put the annotation `[[=std::meta::macro_expr(^^impl)]]`; the return type must be written `decltype(auto)`; no function body is needed. The call is written `f!(a, b)` or `obj.f!(a, b)`: the arguments are parsed as ordinary expressions, lookup and overload resolution are done as for an ordinary function call (member lookup, ADL, template deduction all as usual), used only to select a declaration, with no argument conversions. When the selected declaration carries the annotation, `impl(receiver, args)` is evaluated; the signature of `impl` is the same as an M4 macro (`receiver` is the tokens left of the dot, or empty if there is none; `args` is all tokens in the brackets, not split); the returned tokens are parsed on the spot into an expression, whose type is the type of the call. Input and output can only be expressions. When the call depends on template parameters, selecting the declaration and expanding are deferred to instantiation (depends on M6's parsing during instantiation). Lookup order: when all arguments of `name!(...)` parse as expressions and lookup finds an annotated declaration, this item applies; otherwise the raw token macro of M4 / M7 applies. That `impl` receives tokens rather than parsed expressions is a default the main session chose under the principle "a macro gets what is written in the source"; the user has not confirmed it item by item. The operator form is also done (user 2026-11-30: do it this way for now, the idea still needs polishing): the annotation is put on an `operator` declaration, the call site writes the operator as usual, without `!`, and when overload resolution selects the annotated declaration it is expanded, with `receiver` empty and `args` being the tokens of the operands joined by commas | §3.1 typed version, §3.7, §3.10 | M6, M7 | the same name `debug` selecting different implementations by argument type; `Logger`'s member `debug` declared outside the class |
+| M9 | Annotation hooks. `on_complete(r)`, `on_template_defined(r)`, `inject_members(r)` | §2.2, §2.5, §2.6, §2.10 | M3, M6 | §2.6 `Eq`, §2.10 bitmask |
+| M10 | Declaration cloning. `declaration_of`, `clone_naming`, `make_override`, `make_noexcept`, `template_parameter_list_for`, `template_argument_list_for`, `argument_list_for`, `forwarding_call_for` | §2.7, §2.8, §2.9, §4.1 | M6 | §2.7 logging vector, §2.8 mocking |
 
-## 本项目扩展
+## Extensions of this project
 
-| 编号 | 内容 | 依赖 | 出口例子 |
+| ID | Content | Depends on | Exit example |
 |---|---|---|---|
-| X1 | token 反射（计划 §3.3），开关 `-ftoken-reflections`。`default_argument_of(parameter)`、`default_initializer_of(member)` 返回 `token_sequence`。函数体改为两层（用户 2026-12-01 定）：`function_body_of(fn) -> info` 返回函数体的反射，范围严格按标准的 function-body（成员初始化列表加复合语句，或整个函数 try 块），`= default`、`= delete`、无定义时抛异常；作用在它上面的内建函数 `body_tokens_of(body) -> token_sequence`（复合语句，含外层 `{}`）和 `member_initializers_of(body) -> std::vector<std::pair<info, token_sequence>>`（成员的反射，初始化 token 含外层 `()` 或 `{}`）。基类初始化时第一项是基类的反射，委托构造时是被委托的构造函数的反射（用户定）；后两个函数的名字、无初始化列表时返回空 vector，是主会话定的默认。`declaration_tokens_of` 提出后取消。类的定义按同样的两层设计（用户 2026-12-01）：`class_definition_of(cls) -> info`，`member_specification_tokens_of(def) -> token_sequence`（花括号里面的成员声明，不含花括号；模板返回原样 token，实例返回它实际来自的那个定义，含偏特化和显式特化）。按成员拆开的 `member_declarations_of` 用户决定暂不考虑 | M2 | 取出函数体包一层日志后注入成另一个函数；搬运成员初始化器和构造函数初始化列表 |
-| X2 | `class(metafn) Name { }` / `struct(metafn)`，**用户 2026-11-30 定案**。签名 `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence`。编译器把写出的 `{ ... }` 先解析成一个隐藏的原型类，把原型类的反射传给 `metafn`，再把返回的 token 当作真正的 `Name` 的类体解析；`Name` 始终是同一个真实的类。不采用“返回新类的反射”：排队注入在 `metafn` 返回时还没生效，`define_aggregate` 只能定义数据成员。括号里是表达式，要求能用 `info` 调用并返回 `token_sequence`，因此可以写函数模板的特化 `struct(with_mixins<A, B>) Name { }`（用户 2026-12-01）；宏调用按表达式位置展开，`!<...>` 不是宏的括号形式。细则（2026-11-30）：原型类是独立的类型，指向它的反射插入返回的类体后仍指原型类，编译器不做替换（用户定）；要得到最终的 `Name` 须按名字写，原型类的 `identifier_of` 是 `Name`；X1 按 token 取出的内容按名字重新解析，指向最终的类；M10 的 `declaration_of` 返回的是按语义克隆的声明描述（`info`，不是 token），其中的类型仍指原型类；`class(a, b) Name` 从左到右串联，前一个的输出解析成新的隐藏原型类传给后一个（用户定）；`class(metafn) Name;` 报错，普通前向声明照常；类模板在 M6 之后支持（用户 2026-11-30 改定）：每次实例化时实例化原型类、运行 `metafn`、在实例化期间解析返回的 token | M3 | P0707 的 `interface` |
-| X3 | 对模板的查询（用户 2026-11-30 定范围）：反射模板形参（种类、名字、是否是包、默认实参），`requires` 子句和 `noexcept` 说明按 token 返回。只是查询，用于手动拼接克隆函数模板。不做“模板进、模板出”：`metafn` 不接收未实例化的类模板，未实例化模板的成员枚举不在范围内（用户认为太难，放弃）。可行性试验 `recon/spike-template-reflect.md` 进行中，其中关于样板成员和依赖类型插回的两问只作参考 | M2 | 手动克隆一个函数模板 |
-| X4（以后，开工前先和用户讨论） | 本机动态库形式的元函数（用户 2026-11-30 提出，类似 Rust 过程宏的实现方式）。用一个开关加载主机平台的动态库；`std::meta::native_call(^^fn, ts)` 在编译期调用库里的函数：输入 token 转成文本传入，函数在运行时语境里执行，返回的文本切成 `token_sequence`。接口传函数的反射而不是名字字符串（用户定）。函数签名限制为简单的 C 接口，因为声明按目标平台理解而库按主机平台编译。用户的目标用例：编译期编译 shader 并嵌入。GCC 的 `-fplugin` 在本构建中可用，但不需要走它 | M4 | 编译期调用外部工具生成代码 |
-| X5 | 拼接构造函数和析构函数（用户 2026-12-01；P2996 把这一点留到以后）。开关 `-fsplice-ctor-dtor`。`[:ctor:](args...)` 是用该构造函数直接初始化的纯右值；`obj.[:dtor:]()` 是显式析构函数调用。与 token 注入无关，可独立并行 | `-freflection` | 用反射选定一个构造函数来构造对象；显式调用析构函数 |
+| X1 | Token reflections (plan §3.3), switch `-ftoken-reflections`. `default_argument_of(parameter)` and `default_initializer_of(member)` return a `token_sequence`. Function bodies changed to two levels (settled by the user 2026-12-01): `function_body_of(fn) -> info` returns a reflection of the function body, whose extent strictly follows the standard's function-body (member initializer list plus compound statement, or the whole function try block); it throws for `= default`, `= delete` and no definition; built-in functions acting on it are `body_tokens_of(body) -> token_sequence` (the compound statement, including the outer `{}`) and `member_initializers_of(body) -> std::vector<std::pair<info, token_sequence>>` (the member's reflection; the initializer tokens include the outer `()` or `{}`). For a base class initializer the first element is the reflection of the base class; for a delegating constructor it is the reflection of the delegated-to constructor (user decided); the names of the last two functions and returning an empty vector when there is no initializer list are defaults chosen by the main session. `declaration_tokens_of` was proposed and then cancelled. Class definitions follow the same two-level design (user 2026-12-01): `class_definition_of(cls) -> info`, `member_specification_tokens_of(def) -> token_sequence` (the member declarations inside the braces, not including the braces; for a template it returns the tokens as written, for an instance the definition it actually comes from, including partial specializations and explicit specializations (also called full specializations)). The user decided not to consider `member_declarations_of`, which splits by member, for now | M2 | take out a function body, wrap it in a layer of logging, and inject it as another function; move member initializers and constructor initializer lists |
+| X2 | `class(metafn) Name { }` / `struct(metafn)`, **settled by the user 2026-11-30**. Signature `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence`. The compiler first parses the written `{ ... }` into a hidden prototype class, passes the reflection of the prototype class to `metafn`, then parses the returned tokens as the class body of the real `Name`; `Name` is always the same real class. "Return a reflection of a new class" is not adopted: queued injection has not yet taken effect when `metafn` returns, and `define_aggregate` can only define data members. What is in the parentheses is an expression, required to be callable with `info` and to return a `token_sequence`, so a specialization of a function template can be written: `struct(with_mixins<A, B>) Name { }` (user 2026-12-01); macro calls are expanded as in expression position; `!<...>` is not a bracket form of macros. Details (2026-11-30): the prototype class is a separate type; a reflection pointing to it still points to the prototype class after being inserted into the returned class body, and the compiler does not substitute it (user decided); to get the final `Name`, write it by name; the `identifier_of` of the prototype class is `Name`; content that X1 extracts as tokens is re-parsed by name and points to the final class; M10's `declaration_of` returns a semantically cloned declaration description (`info`, not tokens), in which types still point to the prototype class; `class(a, b) Name` chains from left to right, the output of the former being parsed into a new hidden prototype class passed to the latter (user decided); `class(metafn) Name;` is an error, ordinary forward declarations work as usual; class templates are supported after M6 (changed by the user 2026-11-30): at each instantiation, instantiate the prototype class, run `metafn`, and parse the returned tokens during instantiation | M3 | P0707's `interface` |
+| X3 | Queries on templates (scope set by the user 2026-11-30): reflect template parameters (kind, name, whether it is a pack, default argument); `requires` clauses and `noexcept` specifiers returned as tokens. Queries only, for manually assembling cloned function templates. No "template in, template out": `metafn` does not receive uninstantiated class templates, and enumerating members of uninstantiated templates is out of scope (the user considers it too hard and dropped it). The feasibility experiment `recon/spike-template-reflect.md` is in progress; its two questions about pattern members and plugging dependent types back in are for reference only | M2 | manually clone a function template |
+| X4 (later; discuss with the user before starting) | Metafunctions in the form of native dynamic libraries (proposed by the user 2026-11-30, similar to how Rust procedural macros are implemented). A switch loads a dynamic library for the host platform; `std::meta::native_call(^^fn, ts)` calls a function in the library at compile time: the input tokens are converted to text and passed in, the function runs in a run-time context, and the returned text is cut into a `token_sequence`. The interface passes the function's reflection rather than a name string (user decided). The function signature is restricted to a simple C interface, because the declaration is understood for the target platform while the library is compiled for the host platform. The user's target use case: compiling shaders at compile time and embedding them. GCC's `-fplugin` is available in this build, but there is no need to go through it | M4 | calling an external tool at compile time to generate code |
+| X5 | Splicing constructors and destructors (user 2026-12-01; P2996 leaves this for later). Switch `-fsplice-ctor-dtor`. `[:ctor:](args...)` is a prvalue directly initialized with that constructor; `obj.[:dtor:]()` is an explicit destructor call. Unrelated to token injection; can proceed independently in parallel | `-freflection` | constructing an object with a constructor selected by reflection; explicitly calling a destructor |
 
-## 不做
+## Not done
 
-- modules / PCH 的流式化，mangling。
-- 论文的整套宏设计：`__macro` 声明、带类型的形参（实参按表达式解析并转换、保留表达式身份、只求值一次）、宏模板、显式对象参数的成员宏、运算符宏、对表达式的查询函数（`type_of`、`operands_of` 等）。用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
-- 编译器替宏切分实参。括号里的全部内容作为一个 `token_sequence` 传入，由宏自己切。
-- 原始 token 宏按接收者的类型查找（成员宏、ADL）。原始 token 宏只按名字查找；要按类型选择用 M8 的 `macro_expr`。
-- 以下方案在 2026-11-30 的讨论中提出后放弃，未经用户同意不要恢复：编译器按顶层逗号切成多个 `token_sequence` 实参（含花括号剥离、形参包、“最后一个形参取走剩余”）；`std::meta::token` 形参表示已解析的表达式；接收者作为类的 `static consteval` 成员宏的第一个形参并按“成员、普通查找、类型所在 namespace”查找；`[[=callable_by(op)]]` 加按 namespace 关联；`t![0]`；`macro_expr` 的 `impl` 按实参个数收多个 `std::meta::token` 或 `info` 形参。
-- §3.5 `try_`（依赖 do expressions）。
-- §3.13 conditional data members，留到全部里程碑之后评估。
+- Streaming for modules / PCH, mangling.
+- The paper's whole macro design: `__macro` declarations, typed parameters (arguments parsed as expressions and converted, expression identity preserved, evaluated only once), macro templates, member macros with explicit object parameters, operator macros, query functions on expressions (`type_of`, `operands_of`, etc.). The user's reason: a macro should get exactly what the compiler sees in the source, that is, tokens.
+- The compiler splitting arguments for macros. The whole content of the brackets is passed as one `token_sequence`, and the macro splits it itself.
+- Raw token macros looked up by the type of the receiver (member macros, ADL). Raw token macros are looked up only by name; to select by type, use M8's `macro_expr`.
+- The following schemes were proposed in the 2026-11-30 discussion and then dropped; do not revive them without the user's consent: the compiler splitting at top-level commas into several `token_sequence` arguments (including brace stripping, parameter packs, "the last parameter takes the rest"); `std::meta::token` parameters denoting parsed expressions; the receiver as the first parameter of a `static consteval` member macro of the class, looked up as "member, ordinary lookup, namespace of the type"; `[[=callable_by(op)]]` plus association by namespace; `t![0]`; `macro_expr`'s `impl` receiving several `std::meta::token` or `info` parameters by argument count.
+- §3.5 `try_` (depends on do expressions).
+- §3.13 conditional data members, to be evaluated after all milestones.
 
-## 顺序（用户 2026-11-30 定）
+## Order (settled by the user 2026-11-30)
 
-1. M3 合并到 M2 上。
-2. 主线：M4（M5 并入，一起做），M7，M8。宏这条线不依赖 M6。
-3. M6：用户 2026-12-01 让一个 subagent 先做初步调查并实现最基本的类模板例子（单独工作树）；更进一步的范围仍先问用户。
-4. X2：先非模板的类；类模板开工前先问用户。类模板采用“每次实例化变换一次”：实例化原型类，运行 `metafn`，在实例化期间把返回的 token 解析成该特化的类体，依赖 M6。
-5. M10 用户 2026-12-01 决定现在做（包装和转发比搬运代码块更稳，声明克隆是对应的工具），在单独工作树并行。M9 仍暂不做：用户还没有想好，未经用户同意不要开工。
+1. Merge M3 onto M2.
+2. Mainline: M4 (M5 folded in, done together), M7, M8. The macro line does not depend on M6.
+3. M6: on 2026-12-01 the user had a subagent first do a preliminary investigation and implement the most basic class template example (separate worktree); for any further scope, ask the user first.
+4. X2: non-template classes first; ask the user before starting class templates. Class templates use "transform once per instantiation": instantiate the prototype class, run `metafn`, and during instantiation parse the returned tokens into the class body of that specialization; depends on M6.
+5. M10: the user decided on 2026-12-01 to do it now (wrapping and forwarding are more robust than moving blocks of code, and declaration cloning is the corresponding tool), in parallel in a separate worktree. M9 is still not being done for now: the user has not made up their mind; do not start without the user's consent.
 
-并行、不挡主线：X1（单独工作树 `/opt/p3294/gcc-d`）。
+In parallel, not blocking the mainline: X1 (separate worktree `/opt/p3294/gcc-d`).
 
-模板相关的全部搁置（用户 2026-11-30：都非常困难，先等一等）：X3 的模板查询、样板成员枚举、“模板进、模板出”（用户指出主模板的样板对不上显式特化和偏特化）。试验代码留在 `spike-template-reflect` 分支，不合并。M6 和 X2 的类模板支持做到时先问用户。
+Everything template-related is shelved (user 2026-11-30: all very difficult, wait a while): X3's template queries, pattern member enumeration, "template in, template out" (the user pointed out that the pattern of the primary template does not match explicit specializations and partial specializations). The experiment code stays on the `spike-template-reflect` branch and is not merged. When M6 and X2's class template support are reached, ask the user first.
 
-M5 的三个函数（`split_commas`、`source_text_of`、`macro_expansion_context`）都做成编译器内建的元函数，不用库里的 constexpr 代码实现（用户：常量求值更快）。
+The three functions of M5 (`split_commas`, `source_text_of`, `macro_expansion_context`) are all made compiler built-in metafunctions, not implemented as constexpr code in the library (user: constant evaluation is faster).
 
-## 相对旧计划的对应关系
+## Correspondence with the old plan
 
-| 旧 | 新 |
+| Old | New |
 |---|---|
-| 旧 M1 | M1 加 M2 |
-| 旧 M2 排队注入、旧 M6 的 `namespace_inject` | M3 |
-| 旧 M3 `__immediately_inject` | 并入 M4，对外名为 `std::meta::immediate_injection` |
-| 旧 M4 `name!(...)` | M4 加 M5 |
-| 旧 M5 模板、旧 M6 的函数模板 block scope 注入 | M6 |
-| 旧 M7 `expr.func!(...)` | M7，接收者作为第一个实参，括号内容整体作为第二个实参 |
-| 旧 M8 token 反射 | X1 |
-| 旧 M9 `class(metafn)` | X2 |
-
-
-## 2026-12-01 追加决定
-
-- **X4 `native_call` 开始做**（用户）：签名 `std::string_view fn(std::string_view)`，定义在另一个翻译单元，由构建系统编成宿主动态库，用 `-fnative-macro-lib=` 传给编译器；配套 CMake 函数 `target_native_macros`，之后随发布一起提供。用户强调：动机不只是速度，而是有些事情在常量求值里根本做不到（读文件、调外部工具）；这应当是一份独立的提案。分支 `x4-native-call`（gcc-b）。
-- **接收者形式的查找顺序改为成员优先**（用户同意）：对象的类里有这个名字就走成员，否则才是非限定查找到的 raw-token 宏，再否则是带标注的自由函数。此前全局 raw-token 宏会抢在成员前面。
-- **`obj.ns::name!(...)`**（用户同意）：点号后的限定名后跟 `!` 时按普通限定查找找宏。
-- **token sequence 常量的 `name!`**（用户提出）：`name` 是 `token_sequence` 类型的常量时，`name!` 就地展开为它的 token。
-- **仓库**：`.agent-toolkit` 不进仓库（用户），已从历史中清除。论文作者写用户和 Claude。
-
-## 2026-12-01 追加决定（第二批，用户逐条答复）
-
-- M6：`break`/`continue` 与访问说明符两处要修；模板参数可按名字在 token 里用（保持）；注入出错一律硬错误，不做替换失败；不依赖模板参数的块仍按实例化运行，可在不改语义的前提下缓存求值结果。
-- 运算符形式：左操作数作 `receiver`，右操作数作 `args`（与 `a.f!(b)` 一致）；一元运算符操作数作 `receiver`。
-- 类里的静态 raw-token 宏只允许 `C::m!()`，不允许 `c.m!()`（用户：不想要更多歧义）。
-- `name!`：token sequence 常量优先于同名宏。`two! * 3;` 作语句报错可接受。
-- 表达式宏参数的第一次解析什么都允许，无副作用由用户保证，否则未定义。
-- X2 `class(metafn)`：模板和非模板版本都做。
-- M9 标注钩子：不需要，不做。
-- `member_initializers_of`：委托构造函数的条目第一项返回类的反射，不返回目标构造函数。
-- `base_clause_tokens_of` 对特化返回原文（保持）；新增 `class_key_of`（枚举）。
-- 接收者与表达式宏参数带解析缓存：仍是可读的 token，整段原样使用时复用解析结果。
-- 仓库公开；论文署名 Yiran Wang 与 Claude。
-
-## 2026-12-02 决定：接收者形式只匹配宏（取代 12-01 的“成员优先”）
-
-用户：“普通函数和普通函数匹配，宏和宏匹配，成员是否优先不重要，要保证的是 v.size!() 先查成员，接着才是外面的，所以静态成员宏在比较前面。”
-
-- `obj.name!(...)` 只考虑宏：先查对象的类及其基类里名为 `name` 的宏成员（带 `macro_expr` 标注的成员函数、可作 raw-token 宏的静态 consteval 成员函数）；普通成员函数、数据成员视为不存在。找到就用，不再往外找；带标注的成员只在带标注的重载之间做决议。
-- 类里没有宏成员时，再查外层：非限定查找到的 raw-token 宏，然后是带标注的自由函数（非限定查找 + ADL）。
-- 取代 12-01 的两条：“类里有这个名字就走成员，不回退”和“静态 raw-token 成员宏只允许 `C::m!()`”。现在 `c.m!()` 可用，`C::m!()` 照旧。
-- 实现决定（主会话，用户已授权实现细节）：模板里接收者依赖模板参数时，表达式位置的调用整体推迟到实例化再查找和展开，消除模板体与注入 token 之间的不一致。
-- 用户补充（12-02）：模板里的宏调用要完全对齐手写代码的逻辑——普通调用在实例化时才决定的，宏调用也在实例化时才查找和展开。接收者依赖模板参数时，语句位置和表达式位置都推迟；接收者不依赖时照旧在定义处展开（对应非依赖名字在定义处绑定）。
-
-## 2026-12-02 决定：依赖宏调用之后的代码一并推迟（用户选“做法二”）
-
-- 模板里遇到接收者依赖模板参数的宏调用时，把这个调用和它所在代码块里后面的全部 token（到该块的 `}` 为止）一起保存，实例化时再一起解析。宏之前的代码照常在定义时解析和检查。
-- 解决：`t.decl!(k); return k;`、唯一的 `return` 在展开里（“有没有 return”的检查改到实例化时）。
-- 不解决：外层宏声明在模板之后（找不到宏本身）。
-- 代价（已向用户说明）：推迟部分在定义时不检查；其中非依赖名字在实例化处查找；每次实例化重新解析。
-- 实现决定（主会话）：推迟的 token 在实例化时交给普通解析流程，此时宏调用已不依赖，走非模板路径；因此展开结果仍须是完整表达式或完整语句，模板与非模板规则一致，不放开“半截展开”。
-- 在集成分支成为新主线之后实现。
-
-## 2026-12-02 决定：宏展开改为拼接（取代“完整单元”规则）
-
-- 用户：“我认为这个应该放开，我要模仿的就是宏，没有理由不放开。”
-- raw-token 宏（含接收者形式）和 token sequence 常量的 `name!`：展开结果直接拼进调用处的 token 流，像 C 宏一样，可以是半个表达式或半条语句。模板与非模板一致。后果：`two! * 3`（`two` 为 `^^{ 1 + 1 }`）得 4，宏作者需自己加括号。
-- 表达式宏（`macro_expr`）也拼接（用户纠正：“这个只是用于重载决议，你不能假设最后是什么”）：重载决议只选出实现，展开结果拼回调用处，替换调用的全部 token（含接收者）；运算符形式替换整个运算符表达式的 token 后从头接着解析。
-- 推迟区域（依赖宏调用之后的代码）里 `typename`、`template` 允许但不要求；文档说明。
-- 论文要写明：推迟代码块剩余部分是部分放弃两阶段查找，是限制，目前没有更好的方法；之后若有类似特性，大概率也会部分放弃两阶段查找。
-- 取代：12-02 早些时候主会话的“推迟区域仍要求完整单元”的实现决定，以及 seq 变量“表达式里是一个完整表达式”的规则。
-- 运算符形式（12-02 讨论后定）：所有运算符都拼接，与调用形式一致。规则：宏的选择按展开之前的解析结果做出；展开拼接之后解析成什么都不回头推翻已做的决定（不重新选择、不诊断“操作数变了”）。写宏的人在表达式里应自行加括号。操作数整段原样使用时复用解析缓存，连续的运算符宏保持线性；展开里新出现的运算符可以再次选中宏（递归展开），设深度上限。
-
-## 2026-12-02 决定：不带括号的宏调用
-
-- 用户：`expr.macro!` 视为 `expr.macro!()`，先按 `expr.macro!()` 匹配，找不到再是 `expr.macro!`。动机：模仿 Rust，`auto r = result.await!.unwrap_or_ret!();`。
-- 实现解释（主会话）：`expr.name!` 后面不是 `(`/`[`/`{` 时，按空参数的接收者调用查找（只匹配宏、宏成员优先、依赖时推迟、拼接）；找不到任何宏时，若对象的类有名为 `name` 的静态 constexpr `token_sequence` 成员，就把它的 token 拼在 `name!` 的位置（`obj.getter!` → `obj.get()`）。不带接收者的 `name!`：找到宏函数就是 `name!()`，找到 token sequence 变量就是原来的拼接。
-- `!` 与 `=` 的空格：`x.name! != y`（`!` 后有空格）是不带括号的宏调用再比较；`x.name!= y`（`!` 紧贴 `=`）词法分析为 `!=`，是普通比较；`x.name! = y` 是宏调用再赋值。
-- 协程示例用两个宏（用户：宏不可能知道该 return 还是 co_return）：`unwrap_or_return!()` 与 `unwrap_or_co_return!()`；`auto r = result.await!.unwrap_or_co_return!();`。
-- `1.plus!(2)` 不支持（`1.plus` 被词法分析成一个 pp-number），用户接受：写 `(1).plus!(2)` 或 `1 .plus!(2)`。
-
-## 2026-12-02 X2 完成后的决定
-
-- X2 `class(metafn)` 非模板与模板版本已实现（分支 x2-metaclass）。类模板的原型是每次实例化时带着绑定的模板参数把类体重新解析一遍（与 M6 相同），不是隐藏模板的真正实例化；原型类体到实例化才检查，`template_of(proto)` 报错。
-- 原型放进保留的隐藏作用域（用户提议）：命名空间作用域的类放在 `ns::__details_metafunction_generated::__N::Name`（内部链接，每个原型一个编号子命名空间）；类内的类用保留名字的隐藏嵌套类作外壳。原型的标识符不变（元函数靠 `identifier_of(proto)` 写构造函数等）。名字查找和 `members_of` 都看不到这些作用域。解决原型与真实类名字修饰相同的问题。
-
-## 2026-12-02 决定：模板里的运算符宏（第 3 种）与花括号规则
-
-- 问题：模板里依赖模板参数的运算符表达式没有 `!` 标记，定义时按普通依赖表达式解析成树；实例化时才发现选中运算符宏，已无 token 可拼接，只能整体替换，与非模板代码结果不同。
-- 用户选第 3 种：定义模板时为每条语句记下 token 范围；实例化时若某条语句里选中了运算符宏，放弃这条语句及其后已建的树，从该语句的 token 起带着绑定的模板参数重新解析（此时拼接）。没有用到运算符宏的模板照常两阶段检查。做不通则退回运算符宏整体替换。
-- ODR：同一特化在两个翻译单元中若可见的运算符宏不同，函数体不同而符号相同，属非良构不要求诊断；与普通模板中重载集不同的情况相同，写进论文的弱点一章。
-- 花括号：撤回“一次展开里花括号必须配对”的提议（用户：没有必要规定，有些情况确实会不平衡）。实测（主线 f6a00f98ac8）：非模板代码里完全像 C 宏，关掉函数或类再开始新的都可以；模板里依赖调用被推迟时，推迟范围按源码花括号划定，展开越出所在块（关掉函数）或源码本身靠展开补花括号的情况无法处理。实现决定（主会话）：这两种情况给出明确报错（“被推迟的宏调用的展开不能越出所在代码块”），不禁止不配对花括号本身；写进论文弱点一章。
-- 在 X2 与本轮合并完成后的新主线上实现。
-
-## 2026-12-02 决定：宏不能逃逸父实体；stringize 用完全限定名；绑定元素
-
-- 宏展开不能关掉调用处所在的函数定义、类定义、命名空间定义（用户）。在这些实体内部花括号可以不配对。模板内外一致。实现决定（主会话）：模板里依赖宏调用之前打开、要靠展开来关的花括号（源码本身不配对）给出明确报错，因为推迟范围只能按源码划定。
-- `stringize` 打印实体 token 用完全限定名（`::geo::Point`），去掉 `^^`（用户）。实现决定：内置类型照写（`int`），别名保留别名，浮点数用最短可读回写法；`native_call` 的参数文本随之改变。
-- token sequence 中的实体 token、值 token、解析缓存不是普通 token（用户指出）。主会话建议：在模型与论文中正式称为“token 与绑定元素的序列”；绑定元素只能经插值产生，转文本有损；参照 Rust span 与 Racket 语法对象；完整卫生作为方向写进论文，不现在做。
-- 用户补充（12-02）：`stringize` 的结果由实现定义（完全限定名在局部类、闭包类型、成员访问之后、依赖语境等处不适用）；要原样写法用 `source_text_of`。本实现打印完全限定名。`source_text_of` 对拼出来的序列抛 `std::meta::exception`（用户：主要是对用户代码做转换，这种情况不多）。论文按“token 与绑定元素的序列”改写（用户同意）。
-- 用户最终决定（12-02）：去掉 `stringize`；`source_text_of` 只对源码连续一段返回原样文本，拼出来的抛异常；新增 `display_string_of(token_sequence)` / `display_string_of(token)` 作调试信息，沿用原来带 `^^` 的写法，不保证可重新解析。理由：没有办法让通用的转文本结果安全地重新解析。`native_call` 的参数用 `source_text_of`（用户）：必须是源码连续一段，不允许插值或拼接，否则报错；`source_text_of` 给的是预处理之后的文本（实测：`^^{ MAX + 1 }` 得 `100 + 1`），所以 CMake 示例 `^^{ SHADER_PATH }` 不用改。取代本节前面关于 stringize 用完全限定名、由实现定义的决定。
-
-## 2026-12-02 决定：展开顺序；编译期产生的文本不再预处理
-
-- 实测（build-int）：我们的宏从外往内展开——参数是原始 token（`outer!(inner!(1))` 里 outer 收到 `inner!(1)`），结果在原上下文中重新扫描展开我们的宏；生成文本里的 `inner!(41)` 会展开。预处理宏在一切之前展开。
-- `native_call` 是字符串到字符串的变换，相当于一次我们这一层的宏展开（用户）：传入前不展开我们的宏，返回后在原上下文继续解析并展开我们的宏。
-- 预处理在我们所有东西之前，返回之后不再预处理（用户）：`tokenize` 与 `native_call` 返回的文本只做纯词法分析，不展开预处理宏（原实现会展开，且用的是文件末尾的宏状态——`LIMIT` 在两处分别为 1、2，结果都是 3）。
-- `native_call` 返回值（用户，12-02）：原生函数返回 bool 和 C 字符串；true 则把文本拼回，false 则 throw，异常信息为该文本。实现决定（主会话）：`<meta>` 中 `struct native_result { bool ok; const char* text; };`，签名 `std::meta::native_result fn(std::string_view)`；文本以 NUL 结尾、归库所有、编译器立即复制。
-- 原生函数参数也用 C 字符串（用户）：签名 `std::meta::native_result fn(const char* arg)`。实现决定（主会话）：声明为 `extern "C"` 时按不带修饰的名字查找符号，使 MSVC 或其它语言编出的库也能用；C++ 链接的声明仍按修饰名查找。
-
-## 2026-12-02 决定：@ 装饰器（取代 class(metafn)）
-
-- 用户提议用 Python 式的 `@` 表示对声明应用元函数，适用于类、函数、变量、using 等。
-- `@` 直接取代 `class(metafn)` 写法（用户）。类模板沿用已实现的做法，实例化时执行变换。
-- 区分“变换实例化出来的内容”与“变换模板本身”：先只做前者，后者以后讨论（用户）。
-- 函数模板放第二轮：按类模板方式在实例化时变换，限制为变换后的函数与原来产生相同的重载决议（用户）。
-- 主会话的决定：替换语义（与 class(metafn) 一致）；多个 `@` 像 Python 一样自下而上应用；加回 `declaration_tokens_of(proto)` 以便原样重新输出原声明（实现“追加”）。第一轮：类（含类模板）、非模板函数、非模板 using 别名；变量（需要不求值的原型变量）与函数模板第二轮。
-- `@` 的位置有语义（用户）：写在 `template<...>` 之后、实体之前（`template <class T> @value struct Box`）表示变换每个实例化；写在 `template` 之前（`@value template <class T> struct Box`）表示变换模板本身。第一轮只实现前者，后者保留语法并报“尚未实现”。
-- 成员函数上的装饰器（用户，12-02）：仍在声明处执行；`function_body_of` 能否拿到函数体取决于求值位置能否看到已解析的函数体（类外函数能，类内成员函数不能，因为成员函数体在类结束时才解析）。与 P2996 中查询结果取决于求值上下文的思路一致。主会话补充（实现细节）：拿不到时的异常写明原因；新增 `has_definition(fn)`（用户定名），适用于函数、成员函数、构造函数、析构函数，判断求值位置能否看到定义；`= default`/`= delete` 算定义（返回 true），但 `function_body_of` 对它们照旧抛异常（主会话的实现决定）；`declaration_tokens_of` 始终可取到函数体原文 token。
+| old M1 | M1 plus M2 |
+| old M2 queued injection, old M6's `namespace_inject` | M3 |
+| old M3 `__immediately_inject` | folded into M4, publicly named `std::meta::immediate_injection` |
+| old M4 `name!(...)` | M4 plus M5 |
+| old M5 templates, old M6's function template block scope injection | M6 |
+| old M7 `expr.func!(...)` | M7, the receiver as the first argument, the bracket content as a whole as the second argument |
+| old M8 token reflection | X1 |
+| old M9 `class(metafn)` | X2 |
+
+
+## 2026-12-01 additional decisions
+
+- **Start X4 `native_call`** (user): signature `std::string_view fn(std::string_view)`, defined in another translation unit, built by the build system into a host dynamic library, passed to the compiler with `-fnative-macro-lib=`; an accompanying CMake function `target_native_macros`, to be shipped with the release later. The user stressed: the motivation is not only speed, but that some things simply cannot be done in constant evaluation (reading files, calling external tools); this should be a separate proposal. Branch `x4-native-call` (gcc-b).
+- **Lookup order for the receiver form changed to member first** (user agreed): if the object's class has this name, the member is used; otherwise the raw-token macro found by unqualified lookup; otherwise the annotated free function. Previously a global raw-token macro would take precedence over the member.
+- **`obj.ns::name!(...)`** (user agreed): when a qualified name after the dot is followed by `!`, the macro is found by ordinary qualified lookup.
+- **`name!` for token sequence constants** (proposed by the user): when `name` is a constant of type `token_sequence`, `name!` expands in place to its tokens.
+- **Repository**: `.agent-toolkit` does not go into the repository (user); it has been purged from history. The paper's authors are the user and Claude.
+
+## 2026-12-01 additional decisions (second batch, answered item by item by the user)
+
+- M6: two places need fixing, `break`/`continue` and access specifiers; template parameters can be used by name in tokens (kept); injection errors are always hard errors, no substitution failure; blocks that do not depend on template parameters still run per instantiation, and evaluation results may be cached as long as semantics do not change.
+- Operator form: the left operand is the `receiver`, the right operand is the `args` (consistent with `a.f!(b)`); for a unary operator the operand is the `receiver`.
+- Static raw-token macros in a class are only allowed as `C::m!()`, not as `c.m!()` (user: does not want more ambiguity).
+- `name!`: a token sequence constant takes precedence over a macro of the same name. `two! * 3;` being an error as a statement is acceptable.
+- The first parse of expression macro arguments allows anything; the user guarantees there are no side effects, otherwise it is undefined.
+- X2 `class(metafn)`: do both the template and the non-template versions.
+- M9 annotation hooks: not needed, not done.
+- `member_initializers_of`: for a delegating constructor, the first element of the entry returns the reflection of the class, not the target constructor.
+- `base_clause_tokens_of` returns the original text for specializations (kept); add `class_key_of` (an enumeration).
+- Receivers and expression macro arguments carry a parse cache: they are still readable tokens, and when the whole range is used as is, the parse result is reused.
+- The repository is public; the paper is signed by Yiran Wang and Claude.
+
+## 2026-12-02 decision: the receiver form matches only macros (supersedes 12-01's "member first")
+
+The user: "Ordinary functions match ordinary functions, macros match macros; whether members take precedence is not important; what must be guaranteed is that v.size!() looks at members first and only then outside, so static member macros come fairly early." (原话："普通函数和普通函数匹配，宏和宏匹配，成员是否优先不重要，要保证的是 v.size!() 先查成员，接着才是外面的，所以静态成员宏在比较前面。")
+
+- `obj.name!(...)` considers only macros: first look in the object's class and its base classes for macro members named `name` (member functions with a `macro_expr` annotation, static consteval member functions usable as raw-token macros); ordinary member functions and data members are treated as nonexistent. If found, use it and look no further; annotated members are resolved only among the annotated overloads.
+- When the class has no macro member, look outside: the raw-token macro found by unqualified lookup, then annotated free functions (unqualified lookup + ADL).
+- Supersedes two items of 12-01: "if the class has this name, use the member, no fallback" and "static raw-token member macros are only allowed as `C::m!()`". Now `c.m!()` works, and `C::m!()` as before.
+- Implementation decision (main session; the user has delegated implementation details): inside a template, when the receiver depends on template parameters, a call in expression position is deferred as a whole to instantiation for lookup and expansion, removing the inconsistency between the template body and the injected tokens.
+- User addition (12-02): macro calls in templates must align completely with the logic of handwritten code: where an ordinary call is decided only at instantiation, a macro call is also looked up and expanded only at instantiation. When the receiver depends on template parameters, both statement position and expression position are deferred; when the receiver is not dependent, it is expanded at the definition as before (corresponding to non-dependent names being bound at the definition).
+
+## 2026-12-02 decision: code after a dependent macro call is deferred together with it (user chose "approach two")
+
+- Inside a template, on encountering a macro call whose receiver depends on template parameters, save this call together with all the following tokens of the enclosing block (up to that block's `}`), and parse them together at instantiation. Code before the macro is parsed and checked at definition time as usual.
+- Solves: `t.decl!(k); return k;`, and the only `return` being inside the expansion (the "is there a return" check moves to instantiation time).
+- Does not solve: an outer macro declared after the template (the macro itself cannot be found).
+- Costs (explained to the user): the deferred part is not checked at definition time; non-dependent names within it are looked up at the point of instantiation; it is re-parsed for each instantiation.
+- Implementation decision (main session): at instantiation the deferred tokens are handed to the ordinary parsing flow; at that point the macro call is no longer dependent and takes the non-template path; therefore the expansion result must still be a complete expression or complete statement, the rules for templates and non-templates are the same, and "half expansions" are not allowed.
+- To be implemented after the integration branch becomes the new mainline.
+
+## 2026-12-02 decision: macro expansion changed to splicing (supersedes the "complete unit" rule)
+
+- The user: "I think this should be opened up; what I want to imitate is macros, there is no reason not to open it up." (原话："我认为这个应该放开，我要模仿的就是宏，没有理由不放开。")
+- Raw-token macros (including the receiver form) and `name!` for token sequence constants: the expansion result is spliced directly into the token stream at the call site, like a C macro, and may be half an expression or half a statement. Templates and non-templates are consistent. Consequence: `two! * 3` (with `two` being `^^{ 1 + 1 }`) gives 4; macro authors need to add parentheses themselves.
+- Expression macros (`macro_expr`) also splice (user correction: "this is only used for overload resolution, you cannot assume what it ends up being" (原话："这个只是用于重载决议，你不能假设最后是什么")): overload resolution only selects the implementation; the expansion result is spliced back at the call site, replacing all tokens of the call (including the receiver); the operator form replaces the tokens of the whole operator expression and then continues parsing from the start.
+- In the deferred region (the code after a dependent macro call), `typename` and `template` are allowed but not required; document this.
+- The paper must state: deferring the rest of the code block is a partial abandonment of two-phase lookup; it is a limitation, and there is currently no better method; if there are similar features later, they will most likely also partially abandon two-phase lookup.
+- Supersedes: the main session's implementation decision earlier on 12-02 that "the deferred region still requires complete units", and the rule that a seq variable "is one complete expression inside an expression".
+- Operator form (settled after the 12-02 discussion): all operators splice, consistent with the call form. Rule: the choice of macro is made from the parse result before expansion; whatever the result parses into after the expansion is spliced in, decisions already made are not overturned (no re-selection, no diagnostic that "the operands changed"). Macro authors should add parentheses themselves in expressions. When an operand is used as a whole as is, the parse cache is reused, so consecutive operator macros stay linear; operators newly appearing in an expansion can select a macro again (recursive expansion), with a depth limit.
+
+## 2026-12-02 decision: macro calls without brackets
+
+- The user: `expr.macro!` is treated as `expr.macro!()`; first match as `expr.macro!()`, and if nothing is found, then as `expr.macro!`. Motivation: imitating Rust, `auto r = result.await!.unwrap_or_ret!();`.
+- Implementation interpretation (main session): when `expr.name!` is not followed by `(`/`[`/`{`, look it up as a receiver call with empty arguments (matching only macros, macro members first, deferred when dependent, splicing); when no macro is found at all, if the object's class has a static constexpr `token_sequence` member named `name`, its tokens are spliced at the position of `name!` (`obj.getter!` → `obj.get()`). `name!` without a receiver: if a macro function is found it is `name!()`; if a token sequence variable is found it is the original splicing.
+- Whitespace between `!` and `=`: `x.name! != y` (space after `!`) is a bracketless macro call followed by a comparison; `x.name!= y` (`!` directly against `=`) is lexed as `!=` and is an ordinary comparison; `x.name! = y` is a macro call followed by an assignment.
+- The coroutine example uses two macros (user: a macro cannot know whether to return or co_return): `unwrap_or_return!()` and `unwrap_or_co_return!()`; `auto r = result.await!.unwrap_or_co_return!();`.
+- `1.plus!(2)` is not supported (`1.plus` is lexed as one pp-number); the user accepts this: write `(1).plus!(2)` or `1 .plus!(2)`.
+
+## 2026-12-02 decisions after X2 was completed
+
+- X2 `class(metafn)` non-template and template versions are implemented (branch x2-metaclass). The prototype of a class template is the class body re-parsed at each instantiation with the bound template parameters (same as M6), not a real instantiation of a hidden template; the prototype class body is checked only at instantiation, and `template_of(proto)` is an error.
+- Prototypes are placed in a reserved hidden scope (proposed by the user): a namespace-scope class goes in `ns::__details_metafunction_generated::__N::Name` (internal linkage, one numbered sub-namespace per prototype); a class inside a class uses a hidden nested class with a reserved name as the shell. The prototype's identifier does not change (metafunctions rely on `identifier_of(proto)` to write constructors etc.). Neither name lookup nor `members_of` sees these scopes. This solves the problem of the prototype and the real class having the same mangled name.
+
+## 2026-12-02 decision: operator macros in templates (option 3) and the brace rule
+
+- Problem: an operator expression in a template that depends on template parameters has no `!` marker, and at definition it is parsed into a tree as an ordinary dependent expression; only at instantiation is it discovered that an operator macro is selected, when there are no tokens left to splice, so it can only be replaced as a whole, giving a different result from non-template code.
+- The user chose option 3: when defining a template, record the token range of each statement; at instantiation, if an operator macro is selected in some statement, discard the trees already built for this statement and those after it, and re-parse from that statement's tokens with the bound template parameters (splicing at that point). Templates that use no operator macro get the usual two-phase checking. If this cannot be made to work, fall back to replacing the operator macro as a whole.
+- ODR: if the visible operator macros differ for the same specialization in two translation units, the function bodies differ while the symbol is the same; this is ill-formed, no diagnostic required (IFNDR); the same as when overload sets differ in an ordinary template; written into the weaknesses chapter of the paper.
+- Braces: withdraw the proposal that "braces must be balanced within one expansion" (user: there is no need to prescribe it; some cases really are unbalanced). Measured (mainline f6a00f98ac8): in non-template code it behaves exactly like a C macro; closing a function or class and starting a new one both work; in a template, when a dependent call is deferred, the deferred range is delimited by the source braces, and cases where the expansion goes beyond its enclosing block (closing the function) or where the source itself relies on the expansion to supply braces cannot be handled. Implementation decision (main session): these two cases get a clear error ("the expansion of a deferred macro call cannot go beyond its enclosing code block"); unbalanced braces themselves are not prohibited; written into the weaknesses chapter of the paper.
+- To be implemented on the new mainline after X2 and this round's merges are complete.
+
+## 2026-12-02 decision: macros cannot escape the parent entity; stringize uses fully qualified names; bound elements
+
+- A macro expansion cannot close the function definition, class definition or namespace definition in which the call site lies (user). Inside these entities braces may be unbalanced. Consistent inside and outside templates. Implementation decision (main session): in a template, braces opened before a dependent macro call that rely on the expansion to close them (the source itself unbalanced) get a clear error, because the deferred range can only be delimited by the source.
+- `stringize` prints entity tokens with fully qualified names (`::geo::Point`), dropping `^^` (user). Implementation decision: built-in types written as is (`int`), aliases keep the alias, floating-point numbers use the shortest round-trip spelling; the argument text of `native_call` changes accordingly.
+- Entity tokens, value tokens and parse caches in a token sequence are not ordinary tokens (pointed out by the user). Main session's suggestion: in the model and the paper, formally call it a "sequence of tokens and bound elements"; bound elements can only be produced by interpolation, and conversion to text is lossy; refer to Rust spans and Racket syntax objects; full hygiene is written into the paper as a direction, not done now.
+- User addition (12-02): the result of `stringize` is implementation-defined (fully qualified names do not apply to local classes, closure types, after member access, in dependent contexts, etc.); to get the spelling as written use `source_text_of`. This implementation prints fully qualified names. `source_text_of` throws `std::meta::exception` for a sequence that was assembled (user: it is mainly for transforming user code; such cases are rare). The paper is rewritten in terms of a "sequence of tokens and bound elements" (user agreed).
+- The user's final decision (12-02): remove `stringize`; `source_text_of` returns the text as written only for one contiguous stretch of source, and throws for assembled sequences; add `display_string_of(token_sequence)` / `display_string_of(token)` as debugging information, keeping the original spelling with `^^`, with no guarantee of being re-parseable. Reason: there is no way to make a general conversion to text safely re-parseable. The argument of `native_call` uses `source_text_of` (user): it must be one contiguous stretch of source; interpolation or concatenation is not allowed, otherwise it is an error; `source_text_of` gives the text after preprocessing (measured: `^^{ MAX + 1 }` gives `100 + 1`), so the CMake example `^^{ SHADER_PATH }` need not change. Supersedes the decisions earlier in this section that stringize uses fully qualified names and is implementation-defined.
+
+## 2026-12-02 decision: expansion order; text produced at compile time is no longer preprocessed
+
+- Measured (build-int): our macros expand from the outside in: arguments are raw tokens (in `outer!(inner!(1))` outer receives `inner!(1)`), and the result is rescanned in the original context to expand our macros; `inner!(41)` in generated text is expanded. Preprocessor macros are expanded before everything.
+- `native_call` is a string-to-string transformation, equivalent to one macro expansion at our level (user): our macros are not expanded before passing in; after returning, parsing continues in the original context and our macros are expanded.
+- Preprocessing comes before all our things, and after returning there is no more preprocessing (user): the text returned by `tokenize` and `native_call` undergoes only pure lexical analysis, without expanding preprocessor macros (the original implementation expanded them, and used the macro state at the end of the file: with `LIMIT` being 1 and 2 at the two places, the result was 3 in both).
+- Return value of `native_call` (user, 12-02): the native function returns a bool and a C string; if true, the text is spliced back; if false, throw, with the text as the exception message. Implementation decision (main session): in `<meta>`, `struct native_result { bool ok; const char* text; };`, signature `std::meta::native_result fn(std::string_view)`; the text is NUL-terminated, owned by the library, and copied immediately by the compiler.
+- The native function's parameter also uses a C string (user): signature `std::meta::native_result fn(const char* arg)`. Implementation decision (main session): when declared `extern "C"`, the symbol is looked up by the unmangled name, so libraries compiled by MSVC or other languages can also be used; declarations with C++ linkage are still looked up by mangled name.
+
+## 2026-12-02 decision: @ decorators (supersede class(metafn))
+
+- The user proposed using a Python-style `@` to denote applying a metafunction to a declaration, applicable to classes, functions, variables, using, etc.
+- `@` directly replaces the `class(metafn)` spelling (user). Class templates keep the already implemented approach, performing the transformation at instantiation.
+- Distinguish "transforming what is instantiated" from "transforming the template itself": do only the former for now, discuss the latter later (user).
+- Function templates go to the second round: transformed at instantiation in the same way as class templates, with the restriction that the transformed function produces the same overload resolution as the original (user).
+- Main session's decisions: replacement semantics (consistent with class(metafn)); multiple `@` are applied bottom-up as in Python; add back `declaration_tokens_of(proto)` so that the original declaration can be re-emitted as is (to implement "appending"). First round: classes (including class templates), non-template functions, non-template using aliases; variables (needing a prototype variable that is not evaluated) and function templates in the second round.
+- The position of `@` has meaning (user): written after `template<...>` and before the entity (`template <class T> @value struct Box`) it means transforming each instantiation; written before `template` (`@value template <class T> struct Box`) it means transforming the template itself. The first round implements only the former; for the latter the syntax is reserved and reports "not yet implemented".
+- Decorators on member functions (user, 12-02): still executed at the declaration; whether `function_body_of` can get the function body depends on whether the evaluation point can see the parsed function body (out-of-class functions can; in-class member functions cannot, because member function bodies are parsed only at the end of the class). Consistent with the idea in P2996 that query results depend on the evaluation context. Main session's addition (implementation detail): the exception when it cannot be obtained states the reason; add `has_definition(fn)` (named by the user), applicable to functions, member functions, constructors and destructors, telling whether the evaluation point can see the definition; `= default`/`= delete` count as definitions (returns true), but `function_body_of` still throws for them (main session's implementation decision); `declaration_tokens_of` can always obtain the original tokens of the function body.
 
-## 2026-12-02 决定：组合测试发现的设计问题
+## 2026-12-02 decision: design problems found by combination tests
 
-1. 推迟区域按模板代码解析再立即代入当前模板实参（方案 a，用户同意）：`if constexpr` 丢弃分支、`requires` 表达式、参数包恢复正常；区域内宏调用按已知实参直接展开；加“已知实参时自动判断是否为类型”的规则，`typename`/`template` 仍可不写。
-2. `std::meta::lift(ts)`：把一个 token sequence 值变成一个代表该值的 token（与 `\(42)` 产生值 token 同理），用于宏生成宏或注入块时引用外层参数（已向用户解释，按建议做）。
-3. 类里的成员宏（静态与否）在类完整之前不能调用，因为成员函数体在类结束时才解析；接受此限制，报错写明原因。
-4. 普通形式 `name!(...)` 也只匹配宏，忽略同名的非宏实体（用户同意）。
-5. `macro_expansion_context()` 在实例化时展开的调用一律返回特化（用户同意）。
-6. 允许表达式宏声明为隐藏友元（放开 P2996 对非定义友元声明上注解的限制，仅限我们的选项）（用户认为应当可以）。
+1. The deferred region is parsed as template code and then the current template arguments are substituted immediately (option a, user agreed): `if constexpr` discarded branches, `requires` expressions and parameter packs return to normal; macro calls in the region are expanded directly with the known arguments; add the rule "automatically decide whether something is a type when the arguments are known", so `typename`/`template` may still be omitted.
+2. `std::meta::lift(ts)`: turns a token sequence value into one token representing that value (in the same way as `\(42)` produces a value token), used for referring to outer parameters when a macro generates a macro or an injected block (explained to the user; done as suggested).
+3. Member macros in a class (static or not) cannot be called before the class is complete, because member function bodies are parsed only at the end of the class; this restriction is accepted, and the error states the reason.
+4. The plain form `name!(...)` also matches only macros, ignoring non-macro entities of the same name (user agreed).
+5. `macro_expansion_context()` for calls expanded at instantiation always returns the specialization (user agreed).
+6. Allow expression macros to be declared as hidden friends (lifting P2996's restriction on annotations on non-defining friend declarations, only under our option) (the user thinks it should be allowed).
 
-## 2026-12-02 决定：多层插值 `\^(...)` 取代 lift；宏在类外定义；`= default`
+## 2026-12-02 decision: multi-level interpolation `\^(...)` replaces lift; macros defined outside classes; `= default`
 
-- 多层插值（用户）：`\(x)` 属于最近一层字面量；`\^(x)` 往外一层；`\^^(x)` 往外两层，依此类推（`^` 与 `^^` 两种 token 都计数）。外层求值时填掉属于它的插值，其余按相对层数保持正确。取代之前提议的 `lift`。
-- 所有宏在命名空间作用域定义，不再有成员宏；类用友元声明把宏与自己关联，接收者查找时类（及基类）的友元宏取代原来“宏成员”那一步；宏在类中任何位置可用（用户未反对，按此做）。
-- 表达式宏声明写 `= default` 即算有定义（实际不生成函数体），从而可作为隐藏友元；临时写法，论文注明（用户）。
+- Multi-level interpolation (user): `\(x)` belongs to the nearest literal; `\^(x)` to one level further out; `\^^(x)` to two levels further out, and so on (both the `^` and `^^` tokens are counted). When an outer level is evaluated, it fills in the interpolations belonging to it, and the rest stay correct by relative level. Replaces the previously proposed `lift`.
+- All macros are defined at namespace scope; there are no more member macros; a class associates macros with itself through friend declarations, and in receiver lookup the friend macros of the class (and its base classes) replace the former "macro member" step; macros are usable anywhere in the class (the user did not object; done this way).
+- An expression macro declaration written `= default` counts as having a definition (no function body is actually generated), so it can be a hidden friend; a temporary spelling, noted in the paper (user).
 
-## 2026-12-02 决定：装饰器第二轮（变量、函数模板、变量模板）
+## 2026-12-02 decision: decorators second round (variables, function templates, variable templates)
 
-- 不检查变换是否保持重载决议（用户）。重载决议与模板实参推导按变换之前的声明进行，生成的实体不参与；选中后实例化并变换；若变换后的实体在此调用处无法使用，丢弃该候选，在其余候选中重新做重载决议。
-- 变量：原型变量不求值初始化器、不分配存储，只用于反射。
-- 由装饰器子代理在 decorators-2 分支上实现（与主线修 bug 并行）。
-- void 装饰器（用户提议）：元函数返回 void 表示不替换，写出的声明就是真实实体，元函数拿到真实实体的反射，通过 queue_injection 产生副作用（如 std::formatter / std::hash 特化），无原型、无重新解析，性能更好。类在完整后执行（类模板每次实例化后执行），其它实体在声明后执行。
-- 叠加顺序：替换型装饰器先执行，void 装饰器最后作用于真实实体，彼此之间自下而上；void 装饰器写在替换型下面时给出警告，建议写在最上面（用户）。
-- void 装饰器中 `queue_injection(ts)` 默认注入全局命名空间，`queue_injection(ns, ts)` 指定命名空间（用户）。
-- `\^` 的层数问题（用户，12-02）：保留按层数计数、在最终解析处确定层数（用宏的人不知道宏内部结构，在使用处解析合理）。出问题时多输出提示：层数超出最外层时报错说明需要几层、实际有几层、来自哪个宏的展开；找不到名字时提示可能是 token 被放进了新的一层字面量。
+- Do not check whether the transformation preserves overload resolution (user). Overload resolution and template argument deduction are done with the declaration before transformation; the generated entity does not participate; after selection it is instantiated and transformed; if the transformed entity cannot be used at this call site, that candidate is discarded and overload resolution is redone among the remaining candidates.
+- Variables: the prototype variable does not evaluate its initializer and allocates no storage; it is used only for reflection.
+- Implemented by the decorator sub-agent on the decorators-2 branch (in parallel with bug fixing on the mainline).
+- void decorators (proposed by the user): a metafunction returning void means no replacement; the written declaration is the real entity, the metafunction gets the reflection of the real entity and produces side effects through queue_injection (such as std::formatter / std::hash specializations); no prototype, no re-parsing, better performance. For classes it runs after completion (for class templates after each instantiation); for other entities after the declaration.
+- Stacking order: replacing decorators run first, void decorators last on the real entity, bottom-up among themselves; when a void decorator is written below a replacing one, a warning is given, suggesting writing it at the top (user).
+- In void decorators, `queue_injection(ts)` injects into the global namespace by default, and `queue_injection(ns, ts)` specifies the namespace (user).
+- The level-count problem of `\^` (user, 12-02): keep counting by levels and determining the level at the final parse point (the person using a macro does not know its internal structure, so resolving at the point of use is reasonable). When something goes wrong, output more hints: when the level exceeds the outermost level, the error states how many levels are needed, how many there actually are, and from which macro's expansion it comes; when a name is not found, hint that a token may have been put into a new literal level.
 
-## 2026-12-02 决定：草稿只保留模板变换最基础的部分；并行三路
-
-- 变换模板本身（`@` 写在 `template` 前）只做最基础的（用户：草稿里东西已太多）：在模板定义处执行一次；元函数拿到模板本身的反射；`declaration_tokens_of` 返回整个模板声明原文；返回的 token 替换原声明。模板参数查询与变换的细节作为以后的工作。
-- 交给帮手（用户）：签名里未展开宏调用的名字修饰改成跨翻译单元稳定；成员函数模板、静态数据成员模板上的装饰器。
-- 安排（主会话）：当前合并完成后，以合并结果为起点三路并行——主线子代理做设计改动、装饰器子代理（gcc-d）做成员模板装饰器与基础模板变换、新子代理（gcc-c）做名字修饰。
+## 2026-12-02 decision: the draft keeps only the most basic part of template transformation; three parallel lines
+
+- Transforming the template itself (`@` written before `template`) is done only at the most basic level (user: the draft already has too much in it): executed once at the template definition; the metafunction gets the reflection of the template itself; `declaration_tokens_of` returns the original text of the whole template declaration; the returned tokens replace the original declaration. Details of template parameter queries and transformation are future work.
+- Handed to helpers (user): make the mangled names of unexpanded macro calls in signatures stable across translation units; decorators on member function templates and static data member templates.
+- Arrangement (main session): after the current merge is complete, start from the merge result with three parallel lines: the mainline sub-agent does the design changes, the decorator sub-agent (gcc-d) does member template decorators and basic template transformation, and a new sub-agent (gcc-c) does the mangled names.
 
-## 2026-12-02 决定：构造函数 splice 支持 new 与 placement new
+## 2026-12-02 decision: constructor splice supports new and placement new
 
-- 用户同意加上：`new [:ctor:](args)`、`new [:ctor:]{args}`（列表初始化）、`new (placement) [:ctor:](args)`、`::new (...) [:ctor:](...)`。类型为构造函数所属的类，构造函数由反射指定（不做重载决议），分配函数照常按类型选择；数组形式 `new [:ctor:][n]` 报错；构造函数模板需先给出模板实参；常量求值中的 new 照常可用。
-- 安排：合并完成后作为第四路，单独开一个帮手实现。
-- 所有 `macro_expr` 声明都必须写 `= default`（用户指出论文示例缺少；主会话建议定为必须），缺少则报错；已写入主线设计改动这一轮。
-- 四路并行已启动（新主线 e1f442bb75c）：主线子代理（设计改动 1–6 与 `= default`）；装饰器子代理 gcc-d（成员模板装饰器、基础模板变换）；新帮手 gcc-c（未展开宏调用的稳定名字修饰）；新帮手 gcc-b（new / placement new 的构造函数 splice）。
-- `member_initializers_of` 委托构造函数的条目改回返回目标构造函数（用户）：原因是当初在类模板中目标构造函数未实例化时未知；现在查询时按需实例化（与 class_definition_of 一致），实例化出错为硬错误；对未实例化的类模板模式本身抛异常（主会话建议，用户同意）。由 X1 子代理在 gcc-int 分支 delegation-target 上实现。
-- 构造函数 splice 的数组形式（用户）：支持 `new [:ctor:][n]`（含 placement），每个元素都用反射的构造函数构造；该构造函数必须没有参数（所有参数带默认值也不行），否则非良构。非数组形式的 `new`/placement new 支持列表初始化。
-
-## 2026-12-02 决定：合并后做性能基准测试
-
-- 用户对效率悲观（GCC 反射实现本身已有效率问题），同意加基准测试。
-- 设计（主会话）：三个功能相同的对照版本（手写、只用 P2996、用我们的宏/注入/装饰器）；`-ftime-report` 拆分常量求值、解析、实例化、展开与重新解析；用发布版（-O2、release checking）编译器；规模 100/1000/10000 逐级放大；场景：大量带装饰器的类、上万次宏调用与接收者链、大量实例化且含推迟区域的函数模板、token 反射读取大量函数体。
-- 时间：本轮各路合并、用新主线重编发布版编译器之后。
-
-## 2026-12-02 用户关于两阶段查找的立场（只改论文）
-
-- 用户认为不应该有两阶段查找：定义处绑定的理由只部分同意且认为不重要；不支持“早报错”的理由；性能优势不明确，模板大部分依赖时效果有限。
-- 推迟范围应扩展到整个函数体，但现在不改实现，只在论文中写明（作为方向）。
-- 论文写明：问题的根本原因是 C++ 编译模型中解析与常量求值通常被视为相互独立；以后若有类似特性，可能需要修改两阶段查找本身，但难以保证向后兼容；这是 C++ 语言设计的问题，不是所有宏系统都会遇到的问题。
-
-## 2026-12-02 论文中写明的作者立场（用户）
-
-- 思考可追溯到近两年前的思想实验与原型；现在借助 AI 得以直接改动编译器；作者有编译器相关工作经验。
-- token 拼接：追求最大表达力，同时提供避免陷阱的手段，而不是规定展开结果必须是表达式。
-- 表达式宏是作者最不喜欢的部分：与 C++ 模型和宏的定义矛盾，语法完全是临时的；可以引入语言级语法但实验实现困难（要改 parser），且作者不认为这部分不经大改能进入标准，所以没有打磨。
-- 放弃两阶段查找：作者认为标准不会同意，但想不到更好的办法；这是整篇论文最大的开放问题。
-- token 在不同语境下含义不同：所有宏设计都有此问题；作者不认为基于语义的方案能解决，甚至不如 token；C++ 本身歧义多，模板是编译期鸭子类型，脆弱之处也留下了可能性（不是为其辩护）；此问题与两阶段查找问题都没有对所有情况都完美的答案，语言和标准应留出足够的开口让库和贡献者解决或绕开。
-- 论文新增“纯词法宏”的替代方案（用户同意写进论文，不改实现）：宏不能重载、不走 ADL、`expr.macro!()` 只按调用处作用域查找（内层遮蔽外层），则宏的选择与类型无关，raw-token 宏可在写出处展开，模板保持两阶段查找，不需要推迟区域。代价：宏不能按类型改变行为，类型相关逻辑移入生成代码；宏不能与类关联。建议两层结构：核心为词法宏，类型导向宏（表达式宏、运算符宏、与类关联的宏）作为可选扩展承担推迟与部分放弃两阶段查找的代价。
-- 论文补充作者看法（用户）：纯词法宏是作者认为可能的解决方法，语义上可能更准确（宏是为减少重复，完全依赖参数类型会产生很多意想不到的结果）；作者仍希望工具更强，但这更可能被接受；当前实现已可按此写法使用，表达式宏的重载可理解为扩展（实现尚未利用这一点：依赖接收者的调用仍被推迟）。
-- 参数包问题的作者立场（用户，写进论文）：对已存在的实体反射和注入时，可能根本不需要原文 token，而是具体的 meta 信息；实例化后包不存在，一切都是明确的实体；需要具体写法时可由支持库在特定语境下提供；问题可以规避；需要大量工作，作者暂无具体思路。主会话补充：token 反射适合非模板代码和模板本身，对特化优先用实体层面的查询。
-- 范围（用户，写进论文）：对模板本身的变换和直接处理不在本文范围内；本文只提供最基础的工具，作者认为库作者可以在这些工具上做很多。
-
-## 2026-12-02 决定：仓库改名；纯词法宏的编译选项
-
-- GitHub 仓库改名为 `cpp-token-injection`（用户），旧地址自动重定向。
-- 实现纯词法宏模式（用户）：编译选项 `-fmacro-lookup=lexical`（名称为主会话所定，默认 full）。该模式下表达式宏与运算符宏不可用（带 macro_expr 注解报错）；接收者形式只按调用处作用域查找 raw-token 宏（及限定名），不查类的友元宏；所有宏调用在写出处展开，包括模板中依赖接收者的调用，无推迟区域，保持两阶段查找；token sequence 常量、装饰器、注入不受影响。
-- 等实例化的表达式宏调用实参含函数参数包（`cnt!(ts...)`）：现在修（用户）。做法（主会话，依据用户“实例化后一切都是具体实体，用实体不用原文”的立场）：定义处把实参按模板代码解析并保存解析结果；实例化时替换，包展开成 N 个具体实参，用它们做重载决议；交给宏实现的 args 由每个实参的已解析表达式元素组成。由 Opus 子代理在 gcc-c 分支 pack-args（基于合并提交 eb3eedac585）实现。
-- 折叠表达式中的运算符宏（用户同意支持）：折叠必须带括号且标准定义为带隐式括号的嵌套二元运算，所以每一步边界确定；实例化展开折叠时逐步选运算符，选中运算符宏则以左右操作数（已解析表达式元素）调用实现，展开结果作为完整表达式替换这一步（此处拼接与整体替换等价）。与参数包修复一起由同一子代理实现。
-- 逗号运算符宏与调用运算符 `()` 宏（用户同意；`->`、`->*` 暂不需要）。调用运算符：在我们的选项下允许把带 macro_expr 注解、写 `= default` 的 `operator()` 声明成非成员（C++ 本要求成员），由重载决议触发，receiver 为被调用对象、args 为实参，展开结果拼接。与参数包、折叠一起由同一子代理实现。
-- cppsyn 支持库完成（模块形式）。发现两个模块相关的编译器问题：token sequence 常量不能写入模块（sorry）；运算符标记写入 CMI 导致导入方 ICE。交给子代理在 gcc-d 分支 modules-tokens 修复。
-- 新主线 eb3eedac585（四个分支 + 词法模式），主会话核对：token-injection 1956、decorators 130、token-reflections 61、splice-ctor-dtor 75。
-
-## 2026-12-02 决定：宏收到什么；原生函数的结构化接口（写进论文）
-
-- 宏收到“展开发生位置上调用的样子”（用户同意）：在写出处展开时收到原文 token（解析缓存透明）；实例化时才展开时收到实例化后的实参（每个实参一个已解析元素），source_text_of 抛异常。词法模式下宏永远收到原文。
-- 原生函数结构化接口（用户提出仿照 meta 语义、句柄由 GCC 拥有、调用结束统一回收；设计，未实现）：句柄为每次调用一张表的整数下标；带版本号的 C 函数指针表（token 层与 std::meta 同名的反射查询、构造结果）；其上一层仿照 <meta> 的 C++ 头文件；cppsyn 可有三种来源。先进程内，以后可换成独立进程而不改句柄设计。参照 Rust 过程宏的 bridge。
-- 结构化原生接口开始实现（用户：非常值得做，写进论文后即可开始）。C++ 层参考用户的库 metalib（https://github.com/YiRanMushroom/metalib，P2996 的强类型封装：句柄的种类由能力组合，只提供对该种类有意义的查询）。先做与 std::meta 同名的自由函数，再按 metalib 的方式做几个种类的强类型句柄。由 Opus 子代理在 gcc-b 分支 native-structured（基于 eb3eedac585）实现。
-
-## 2026-12-02 决定：组合测试第二轮的设计问题
-
-1. 装饰函数模板时特化按模板代码解析再代入实参（与推迟区域相同；用户同意）。
-2. 装饰器语法收窄（用户同意）：`@` 后只能是名字、限定名、模板实参、调用；其它表达式加括号；属性可写在装饰器前后；声明以 `::` 开头时装饰器要加括号断开。
-3. 类模板上逐实例化 void 装饰器的时机（用户：绝对应该做 A，否则会有 ODR 问题）：实例化一个模板特化前，先完成其模板实参中带逐实例化 void 装饰器的类模板特化，使装饰器的注入先可见。P2996R13 §4.4.8 禁止跨实例化注入，只把“实例化的偏序”作为未采纳的放宽方向；本项目实现其一个具体版本，论文写明。自引用（正在定义）时跳过。由 Opus 子代理在 gcc-c 分支 void-decorator-order 实现。
-
-补充（用户，同日）：只要一个带逐实例化 void 装饰器的类模板特化作为类型本身被引用（模板实参、别名、声明等），因为实例化有副作用，就必须在那里完整实例化；只限于类型本身，不包括指向它的指针或引用：需要完整定义时一定会直接写这个类型本身，那时再实例化。已转告实现的子代理。
-
-最终规则（用户，同日，取代上面的“只限类型本身”）：
-- 触发：被装饰的特化 X 以类型本身被写出时，以及任何模板特化（类、变量、函数模板，含推导出的）的模板实参以任何形式提到 X 时（X、cv X、X*、X&、嵌套在其它模板实参里），先完整实例化 X。按替换和别名展开之后的类型判断。模板实参之外的指针或引用声明（`Box<long>* p;`）本身不触发。正在定义中的 X 跳过。
-- 语言规则：如果实例化 X 改变了与 X 无关的实体的定义（例如 `Box<T>` 的装饰器注入 `std::hash<Pair<T>>`），而程序依赖这个改变，程序非良构，不要求诊断。与标准对显式特化“使用前必须声明”的规定同一风格。
-- 用户：直接 IFNDR，不加额外警告。GCC 原有的同一翻译单元内“实例化之后才特化”的报错保持不变。
-
-## 2026-12-02 决定：结构化原生接口的扩展；双模式 metalib
-
-- 结构化原生接口加三项（用户：都可以，主要开销不在查表）：通用入口 `invoke`（按名字调用任意 std::meta 函数，带标签的 C 值）、`error_at(token, msg)` 把错误报在用户源码的 token 上、`depend_on_file(path)` 写进 -MD 依赖文件。交给 native-structured 分支的代理，接口版本升到 2。
-- 用户提议 fork metalib（用户的库，可随意使用）为本项目的双模式版本：同一份生成逻辑按编译选项在编译期（std::meta）或运行时（结构化原生接口）运行，另有 mock 后端用于不依赖编译器的单元测试。在独立 session（metalib-dual，自己的 worktree 分支）进行，放在本仓库 `metalib/`。
-
-## 2026-12-02 决定：支持库、编译期诊断、插值转换为 info
-
-- 支持库（用户）：改造后的双模式 metalib 作为本项目的支持库，一个很长的头文件；include 之前用宏选择编译期或运行时版本。运行时版本主要是把 consteval 改为 constexpr。写 adapter：从运行时存在的东西（tin 句柄、mock 实体）尝试转换为 metalib 句柄；reflect<^^x> 之类只在编译期。cppsyn 也并入这个头文件。由 metalib-dual session 做（多文件开发，脚本合成单头文件）。
-- 诊断（用户）：error_at 之外加 warning_at（及 note_at），原生接口和编译期都有：`std::meta::error_at(token, msg)` 等，报在用户源码的 token 位置；只在非推测的常量求值中发出；error_at 后求值继续，程序非良构。交给 native-structured 分支的代理。
-- `\(x)`（用户）：x 的类型是可隐式转换为 `std::meta::info` 的类类型时，先尝试转换为 info，产生实体 token，以支持 metalib 这类可隐式转换的句柄。待 gcc-c 的代理完成后分配。
-
-- cppsyn（用户）：保留类型擦除的 token provider，职责只是给出 token；同一套解析器跑在任何来源上（编译期 token_sequence；运行时 tin 序列、mock）。打算用 constexpr 虚函数 + constexpr new/delete，两种模式同一设计；如果做不到，编译期和运行时各一个实现。
-
-## 2026-12-02 决定：用偏特化和 annotate 代替提前实例化（取代上面的实例化顺序规则作为默认）
-
-- 用户同意偏特化方案（"我们想到一块去了"），并提出 `annotate`：对实体加注解。进一步（用户）：一个通用偏特化，对任何带 hash 标记注解的类，转而调用 ADL 找到的 `hash()`；装饰器往类里注入这个隐藏友元定义。
-- 规则：
-  1. `std::meta::annotate(entity, reflect_constant(v))`，等同于在声明上写 `[[=v]]`。（用户修正）不限于当前实体：在可以有副作用的常量求值中（consteval 块、装饰器、宏展开）可以对任何实体加注解，之后的上下文中都有效；推测求值不加。如果实体已有相等的注解（类型和值都相同，包括源码里写的），就不再加。
-  2. 对带逐实例化装饰器的类模板特化调用 `annotations_of` 时先完成它（查询驱动，惰性实例化不变）。
-  3. 逐实例化的 void 装饰器只能修改自己的类（注解、隐藏友元等）；往命名空间注入报错，提示用偏特化加 annotate。
-  4. 已合并的提前实例化规则放到编译选项后面，默认关闭。
-- 实现注意：通用偏特化 `std::hash<T>` 内部不能直接写 `hash(x)`（会找到 injected-class-name），要经一个没有 `hash` 声明的命名空间里的辅助函数调用，只走 ADL。
-- 通用桥接（std::hash、std::formatter 等）放进支持库。由 gcc-c 的代理在分支 annotate 实现。
-
-## 2026-12-02 示例：Minecraft 风格的 mixin（用户提议）
-
-- 用户草图：mixin 类用 `@mixin::mixin_class` 标记，成员用 `@mixin::accessor`、`@mixin::shadow`、`@mixin::inject_predicate(..., at::front)`、`@mixin::replace_token` 等标记（只做 annotate），`@mixin::with(vector_mixin<T>) using log_vec = std::vector<T>` 生成结果。
-- 实现上的调整（Claude）：C++ 不能原地修改 std::vector，`log_vec<T>` 生成为派生自 `std::vector<T>` 的新类模板（包装和转发）；`with` 要变换模板本身，所以写在 template 之前：`@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;`，生成的类模板用 consteval 块在实例化时按 T 生成成员。成员标记的参数用字符串或 token 序列（目标的名字在 mixin 里不可见）。redirect/replace_token 拷贝目标函数体，预计对用到 vector 私有成员的函数失败，正好说明“把代码搬到别的上下文不可靠”。
-- 用户：inject_predicate 之类做成 struct，用指定初始化 `.what = value` 写，更清楚。为此装饰器语法扩展（Claude 提议，随语法分支实现）：名字（可限定、可带模板实参）后面除了一次调用，也可以跟一个花括号初始化列表 `@mixin::inject{ .predicate = p, .at = mixin::at::front }`，构造的对象就是装饰器。
-- 用户：`@` 后面也可以是宏调用，例如 `@mixin::with!{...}`。（用户修正）`@` 只是为了好看：等同于直接写 `m!{...}`，`@` 被丢掉，展开结果原样放回照常解析；结果要装饰器就自己带 `@`，可以为空、一个或多个。随语法分支实现；顺带确认注解 `[[= m!(...)]]` 里的宏调用可用。
-- （用户，取代“`@` 只为好看”）宏装饰器的最终语义：宏用默认参数 `std::meta::info target = std::meta::macro_target()` 拿到被装饰的声明；不在 `@` 后调用时为空反射。顺序：先把声明解析一次成原型；展开所有宏装饰器（都以同一个原型为 target），展开结果放回原位，新出现的宏继续展开直到没有（有深度上限）；元函数不能给同一个声明带入更多元函数，宏可以；最后把元函数装饰器 stable sort：void 的放到后面，其它保持相对顺序；然后和原声明一起重新解析。实现（Claude）：“void 写在替换型下面”的警告只对手写的装饰器保留；元函数结果里新声明的实体可以带自己的装饰器，独立处理。
-- （用户，修订）装饰器宏是一种独立的宏，不是普通宏：`consteval token_sequence m(token_sequence args, info target)`，参数分别是括号里的 token 和被装饰的声明；不用 macro_target()。`@` 后面的宏可以省略 `!`（这时查找不会有问题），元函数和宏看起来一样：名字查找到装饰器宏签名的函数就是宏，括号内容作为原始 token；否则按元函数装饰器解析。用户同意元函数结果里新声明的实体可以带自己的装饰器。
-- （已撤销，见“结构化的装饰器结果”）替换型元函数装饰器返回 `std::optional<token_sequence>`。
-
-## 2026-12-02 决定：结构化的装饰器结果（用户）
-
-- 元函数装饰器可以返回 `std::meta::decorator_result`：种类 keep / redefine / add_members / define_outside / then；成员 `next`（info，下一个 result 的 reflect_constant）串成链表，不需要 sequence。redefine 和 add_members 带 `when::now` / `when::deferred`：now 立即生效（后面的装饰器看得到，代价是重新解析原型），deferred 等所有装饰器跑完后按顺序作为 token 编辑统一应用，只解析一次。then(metafn) 在声明定型后在最终实体上运行（metafn 是 info），只能再返回 keep / define_outside / then。取代 stable sort。原有返回类型保留为简写（token_sequence = redefine now，void 照旧）；（用户）不要 optional 返回形式，不替换就返回 keep()。支持库提供拼链辅助函数。由 gcc-int 的代理在 decorator-grammar 分支实现。
-- mixin 示例（用户审阅后）：shadow 按原名匹配，不改写 token（字段与目标成员同名，函数体原样复制，派生类里自然解析到基类成员）；`mixin::named!{...}` 用宏，名字个数不限；inject 处理函数（用户修正）在 mixin 里写成以 `std::meta::info target` 为模板参数的成员函数模板（`@mixin::inject{...} template <std::meta::info target> void log_call() const`），应用时是模板就以目标函数的反射为模板实参调用，是普通函数就直接调用；新增成员用 `@mixin::unique` 标记，与目标重名报错，没有角色标记的成员报错。
-- （用户）注解属于实体，函数模板本身没有注解。所以模板形式的 inject 处理函数由写在 template 前的装饰器在定义处运行一次，把“模板反射 + 谓词 + 位置”作为注解记在所在的 mixin 类上；生成器从类的注解里找模板处理函数。
-- （用户同意）`decorator_result` 也用于作用在模板上的装饰器（template 前）：redefine 替换整个模板声明；add_members 加到类模板 pattern；define_outside 在最终模板定义之后往外写一次；then 在模板重新定义、定型之后运行（只能再返回 keep / define_outside / then / on_instantiation）。新增 `on_instantiation(metafn)`：给模板挂逐实例化装饰器，效果等同于在 template 后写 `@metafn`，不重新解析模板。作用于特化时（template 后）：define_outside 不允许（除非 eager 选项），其余照旧。
-- （用户）`define_outside(ts, ns)` 可以指定命名空间，默认（空反射）是当前的，即包含该声明的命名空间（类成员则是最外层类所在的命名空间）。
-- （用户）类模板里写在 template 前的成员（模板）装饰器只在类模板定义时运行一次，不随外层每次实例化重跑；为此 annotate 可以作用于类模板：加到 pattern 上，等同于在类模板声明上写 `[[=v]]`，所有特化（包括已实例化的）都带着。
-- （用户）替换后保留注解：原型上的所有注解（源码写的和装饰器 annotate 加的）都转到最终实体（结果里同名同种类的实体）；没有这样的实体时丢弃并警告；结果里重复写的不重复添加。
-- （用户）`std::meta::deannotate(entity, value)`：移除相等的注解（源码写的或 annotate 加的），让变换过程彻底成为有状态的；`annotate(entity, value, allow_duplicates = false)`：为 true 时不检查重复（deannotate 移除所有相等的）。
-- （用户）`std::meta::at_runtime(seq)`：语句在翻译单元动态初始化时运行，不保证顺序。实现（Claude）：编译器在命名空间作用域注入一个内部链接、对查找不可见的变量，其动态初始化执行这些语句；因为不声明可见实体，逐实例化装饰器也可以调用。不另设 decorator_result 操作，装饰器里直接调用即可。由 gcc-d 的新代理在分支 annotate-extras 实现。
-- （用户，讨论后）`at_runtime(seq, allow_duplicates = true)`：默认不去重（语句是动作，不像注解是集合）；显式传 false 时，本翻译单元里已排过相等的 token 序列就不再排。
-- （用户，更正）不允许给模板加注解（注解的值可以依赖模板参数，所以只属于特化）。类模板里写在 template 前的成员模板装饰器，在外层类每次实例化时运行，作用于该特化的成员模板（M<int>::h 是每个外层特化各自的模板），把记录加到类的特化上。撤销“只运行一次 + annotate 可作用于类模板”（571d454bc43 不合并）。
-- （用户不在时由 Claude 决定）`at_runtime` 语句中名字的查找作用域：从 consteval 块调用时是该块所在的命名空间；从装饰器调用时是被装饰声明所在的命名空间（类成员则为最外层类所在的命名空间），与 define_outside 的默认一致，而不是装饰器函数所在的命名空间；从宏展开调用时是展开处的命名空间。
-- （实现）annotate 的去重比较去掉位置包装并忽略顶层 cv，使源码里的 `[[=3]]` 和 annotate 的 3 被视为相等。
-
-## 2026-12-02 第六批合并（主线 dc6917caf7d）中由 Claude 决定的事项（用户不在）
-
-1. 类模板特化完成时的顺序：类自己的装饰器操作（add_members、then、on_instantiation）→ 成员的 void 装饰器 → 类自己的 void 装饰器。
-2. 返回结果的装饰器（token_sequence、decorator_result）和装饰器宏里调用 queue_injection 报错（没有任何东西会处理它排队的内容；应改用 add_members / define_outside）。
-3. template 之后的装饰器在 add_members / define_outside 的 token 里提到的原型实体，重映射到完成的特化（否则隐藏友元找不到）。
-4. 被 deannotate 的注解在替换后保持移除，除非之后的 redefine 自己的 token 又写了它。
-5. 装饰器宏和返回结果的装饰器、then / on_instantiation 都算装饰器求值，所以 annotate 和 at_runtime 在其中可用；at_runtime 的查找命名空间是声明所在的命名空间。
-
-## 2026-12-02 待用户决定：原型的实体 token 是否替换为最终实体（与 X2 冲突）
-
-- 用户早先的决定 X2：替换型装饰器结果里出现的原型反射（`\(proto)`、`\(proto 的成员)`）仍指向原型，编译器不做替换；要指最终的类就写类名（测试 proto-is-separate.C、mangle.C、reserved-scopes.C 依此）。
-- 第六批合并的整合修复（b157e783446，合并代理的决定）已经对 template 之后的装饰器的 add_members / define_outside 做了“原型 → 完成的特化”的替换，这与 X2 部分冲突。
-- 修 bug 的代理按我的要求把替换扩展到普通类和成员（分支 `proto-entity-tokens-remap`，4f45e078f4e，在 gcc-c），这会推翻 X2 并使上述 3 个测试失败，所以没有合并。
-- 需要用户决定：保留 X2（那么 template 之后的那部分替换也应撤回，或明确作为例外），还是放弃 X2（合并该分支，更新这 3 个测试和支持库的注释）。
-
-## 2026-12-02 决定（用户回来后）
-
-- 返回结果的装饰器和装饰器宏里，`queue_injection(ts)` 等同于 `define_outside(ts)`（`queue_injection(ns, ts)` 等同于 `define_outside(ts, ns)`，`queue_injection(cls, ts)` 对被装饰的类等同于 deferred 的 `add_members`），不再报错。
-- `then` 改名为 `on_finalize`；返回 void 的装饰器是 `on_finalize(自己)` 的简写（在最终实体上运行）。所有 on_finalize 按挂上的顺序在声明定型后运行；“void 写在替换型下面”的警告取消。
-- 新增 `on_class_completing(metafn)`（用户：名字明确表示时机）：成员装饰器挂上，metafn 在所在类的右花括号处、类完成之前运行，看得到全部成员，可以 add_members；多个按成员声明顺序；类模板按特化。完整顺序：类的装饰器（原型）→ 正式解析类体、成员装饰器 → 右花括号处 on_class_completing → 类完成 → 所有 on_finalize。
-- 注解规则的表述（用户认可）：最终实体的注解 = 所有装饰器跑完后原型上的注解 + redefine 提供的新 token 里写的注解；原 token 重新解析时其中写的注解不再重复计入。
-- 用户同意保留：at_runtime 只做成普通函数；特化完成时的顺序（类操作 → 成员 → 类，现以 on_finalize 统一）。
-- （用户）取消 void 装饰器语法：装饰器必须返回 `decorator_result`（或 `token_sequence` 简写）；只加注解的装饰器返回 `keep()`，需要最终实体的工作放进 `on_finalize`。代价：每个带装饰器的声明都会解析原型（多一次解析），实现上能简单优化就优化。
-- （用户）新增时机 `on_definition(metafn)`：实体得到定义时运行（类内定义的成员函数在类完成、函数体解析后；先声明后定义的在定义处），补上 token 反射的使用时机；`on_derived(metafn)`：基类挂上后，每个派生类（直接和间接，继承下去）在其右花括号、完成之前运行，类似 Python 的 `__init_subclass__`。不加翻译单元末尾的时机（用户：和 at_runtime 基本是同一个东西）。
-
-## 2026-12-02 合并 on-finalize（主线 cf2879792a2）时代理做的决定（Claude 认可，待用户看）
-
-- 类模板上写在 template 之后的装饰器：如果都返回 decorator_result（且不依赖模板参数），模板保持普通类模板，装饰器在每个完成的特化上运行（此时 redefine 报错）；返回 token_sequence 或依赖模板参数的才走逐实例化原型。
-- on_finalize 里的 queue_injection(ts) 按 define_outside 的规则注入到声明所在的命名空间（原来 void 装饰器默认是全局命名空间）。
-- 只声明的类 `@d struct S;` 现在可以加装饰器（on_definition 需要）。
-- on_derived 对每个派生类各运行一次，最基的基类先运行，不在挂上它的类本身运行。
-- 成员的 on_finalize 在最外层类完成、成员函数体解析之后运行。
-- 每个带装饰器的声明都解析原型；返回 keep 时下一个装饰器前不重新解析。
-
-## 2026-12-02：装饰器重新设计（层次 A，去掉 redefine）
-
-用户决定（2026-12-02）：
-
-- 装饰器直接作用于真正的、还开放着的实体，不再有原型。类在 `}` 处完成之前保持开放；函数体的解析推迟到装饰器跑完。
-- 去掉 `redefine`，连同返回 `token_sequence` 的简写和 `when` 参数。装饰器只能返回 `decorator_result`。
-- 细粒度操作代替 redefine：`add_members`；`std::meta::remove(r)`（成员或注解的反射，取代 `deannotate`）；`define_base(描述)` 返回基类反射，`add_base` 加入（含虚基类）；签名改动 = `remove(f)` + `define_outside`。
-- 改动随时生效、立即可见。装饰器不想看到自己的改动，就先查完再改。
-- 完整性、一致性检查推到所有元函数结束之后统一做，报错时说明是谁删的、谁加的。
-- 迭代时只跑涉及改动的测试，大的里程碑再跑全套。
-- 早先的 X2（原型的实体 token 仍指向原型）随原型一起消失，那个未决问题不再存在。
-
-Claude 提出、用户原则同意（“我认为是可以的”）的部分：
-
-- `set_body(f, tokens)`、`set_initializer(v, tokens)`。
-- `add_members` 加进来的成员照常解析，其上的装饰器当场运行，与手写成员同等。
-- 类完成之前是一个工作队列：`on_class_completing` 钩子、运行中新挂的钩子排到队尾、新加基类的 `on_derived` 也排进来；轮数上限 256，超限报错并列出最近的元函数。
-- 类模板：每个特化在完成之前开放，装饰器对特化运行。
-
-未决（用户 2026-12-02 提出，Claude 给了建议，等用户确认）：
-
-- 什么时候允许改类、外部 consteval 块能不能改、要不要显式 freeze。Claude 的建议：类只在“开放”期间可改（从 `{` 到 `}` 处工作队列跑完），之后冻结；外部 consteval 块对已冻结的类调用修改操作报错；实现先按这个做。
-
-用户决定（2026-12-02，续）：不提供显式 `freeze`，冻结由编译器做。类在 `}` 处工作队列跑完、类完成时自动冻结；函数在函数体解析时、变量在初始化器解析时冻结。冻结后调用修改操作报错；外部 consteval 块因此不能改已定义的类。上面“未决”一条就此了结。`std::meta::is_open(r)` 查询是 Claude 的提议，用户未表态，暂按提供来做。
-
-用户决定（2026-12-02，续二）：类在 `}` 之后不立即冻结。在第一次需要完整类型之前，外部代码（如命名空间作用域的 consteval 块）仍可改动类；第一次需要完整类型时由编译器完成并冻结，之后的布局类改动报错。没有显式 freeze。不同翻译单元在不同位置完成而定义不同，按不诊断的非良构处理（同模板实例化点）。推迟的具体范围由 Claude 定，只要用户看到的效果一致。
-
-Claude 的实现决定：
-- 开启反射（`-freflection`）时，所有有名字的类都推迟完成；不开时一切照旧，GCC 原有测试不受影响。只有全部推迟才能让效果一致：对已在 `}` 处完成的类，没有可靠办法知道它是否被用过。
-- 例外（`}` 处立即完成，用户观察不到区别）：lambda 的闭包类型、无名类、类模板特化（实例化本身就是因为需要完整类型而触发的）。
-- 翻译单元结束时，还没完成的类统一完成。
-- 冻结之后仍允许的改动：加非虚成员函数、静态成员、嵌套类型、别名（之前的查询结果不更新，是用户的责任）。加删非静态数据成员、基类、虚函数、用户提供的特殊成员，以及任何删除，报错并指出类是在哪里被要求完整的。
-- 排在层次 A 核心之后做（改的是同一段类完成代码）。
-
-用户决定（2026-12-02，续三）：类完成之后仍可加非虚成员函数、静态成员、嵌套类型、别名（给已定义的类加成员函数是这个设计的一个用途）。
-- 访问权限：加进来的是真正的成员，可访问私有成员；不担心，反射本来就能破坏封装。
-- 名字冲突（与类将来自己加的成员、或其他库加的扩展同名）：接受，同签名报重定义；出现问题再决定。
-- 规范措辞（Claude 提议）：等同于之后才声明的重载。加入不改变之前代码的含义；若同一构造在不同位置含义不同（如模板特化的不同实例化点），不诊断的非良构。加进来的成员函数是内联、外部链接，各翻译单元加入的内容必须相同（ODR）。
-
-用户决定（2026-12-02，续四）：原生接口的 `invoke` 改为接受函数的反射（保留按名字的形式作薄包装）；模板实参靠先 `substitute` 再调用；可调用任何 constexpr/consteval 函数；参数可统一用反射。同时给 consteval 代码提供 `std::meta::invoke(info fn, args...)`，用于调用非常量反射指向的函数：`invoke<R>(fn, args...)` 返回 `R`（类型不符报错），不带 `R` 的形式返回结果的反射（返回类型约定是 Claude 的提议，用户同意）。不提供 `invoke<fn>(args...)`：`fn` 常常不是常量，是常量时用拼接即可。
-
-用户决定（2026-12-02，续五）：类型可以通过约定跨原生边界传递：实现 constexpr 的序列化和反序列化（`to_wire` / `from_wire`，名字为 Claude 提议），转成接口支持的基础值。Claude 的细节（用户同意“可以这样”）：传输格式是基础值的列表（可嵌套，可含反射），不是字节串；简单聚合类用反射自动生成；带一个由成员名和类型算出的校验值，两边定义不一致时报错。类型的定义须在两边都包含的头文件里。
-
-用户决定（2026-12-02，续六）：整个仓库用 GPLv3（或更高版本），包括支持库、cppsyn、metalib、示例、论文。libstdc++ 的改动保留 GCC 运行时库例外（上游文件本来就带，不能去掉）。贡献要求 `Signed-off-by`（DCO），不做版权转让。GCC 分支要推到 GitHub 作为二进制发布的对应源码。
-
-用户决定（2026-12-02，续七，看过层次 A 核心、add_base、remove 的报告后）：
-- 一条被装饰的声明有多个声明符（`@d int a, b;`）：报错，要求拆成多条声明。
-- 变量的装饰器在初始化器解析之前运行（`auto` 变量此时类型未推导）：可以。
-- 一个装饰器失败：直接报错（现状即如此：硬错误，同一声明上其余装饰器不再运行）。
-- `add_base` 带初始化器而类的默认构造函数是隐式或 `= default` 的：保留报错，改成用户提供的构造函数是用户和库作者的责任，编译器不参与。
-- `deannotate` 去掉，由 `remove` 取代（之前已定，这次落实）。
-- 完成后给类加隐藏友元必须允许（hashable 模式）；层次 A 核心里“完成后一律报错”只是过渡，由推迟完成分支放宽。
-
-用户决定（2026-12-02，续八）：非预处理器的宏和任何注入的 token 不能改变翻译单元的模块结构。它们在预处理和依赖扫描之后才执行，所以注入或展开出的 token 里出现模块声明（`module x;`、`export module x;`、`module;`、`module :private;`）或导入声明（`import ...;`、`export import ...;`）一律报错。Claude 的补充（待用户确认）：普通声明前的 `export`（如 `define_outside(^^{ export int f(); })`）不影响依赖扫描，仍然允许。
-另：自由函数的删除按对称规则做（用户同意）：只能在函数第一次声明、自己的装饰器运行时删除。GCC 分支推到 GitHub 的方式：改写历史把私人邮箱换成 noreply 再推（用户：压缩或强推都可以），在本轮分支全部合并之后做。
-
-用户决定（2026-12-02，续九）：
-- 注入的 token 里普通声明前的 `export` 允许；模块声明和导入声明报错（用户确认“可以这么规定”）。
-- 共享类型跨原生边界：默认用装饰器 `@tin::wire`（原生库用本编译器编译时两边都能运行装饰器），`TIN_WIRE` 宏保留作退路（原生库用普通 C++17 编译器时）。
-- 目标：100% 的 C++ 兼容性。最后的里程碑必须做兼容性验证（Claude 的方案，用户提出自举 GCC）：(1) GCC 完整 C++ 测试集和 libstdc++ 测试集与基点逐项对比；(2) 三阶段自举 GCC；(3) 一个大型外部项目（倾向 Boost 的一部分，或开选项跑 libstdc++ 测试集）在打开全部选项的情况下编译并跑测试，用基点编译器同样以 C++26 模式作对照。不开选项时要求零差异；开选项时合法程序含义不变，诊断顺序不保证。
-
-用户的方向（2026-12-02，Clang 移植，尚在规划，未决定开工）：不直接建在 P2996 分支上，而是以 LLVM 主干为基底、大量参考 P2996 分支。第一个里程碑不是 token 注入，而是把需要的 C++26 功能做进 Clang：反射（P2996 及配套）、引入包的结构化绑定（P1061）、展开语句 `template for`（P1306）等。规划由单独的会话调查，产出 `recon/clang-port-plan.md`。
-用户补充（同日）：Clang 这边各部分要尽量分开以便维护：主干上的 C++26 反射工作与 token 注入是两层，token 注入通过少数明确的接入点依赖反射；token 注入内部的各功能也尽量分开。Clang 的构建采用动态链接以降低链接和迭代的时间。
-
-用户决定（2026-12-02，续十）：
-- lambda 上的 `set_body` 不做：lambda 本来就是半不透明的。
-- 带类内初始化器的静态数据成员、类模板特化的成员、默认实参，都要支持 `set_initializer`（默认实参写作 `set_initializer(参数的反射, tokens)`，由函数自己的装饰器调用）。
-- `is_open(r)` 的统一含义（Claude 定，用户看过未反对）：现在对它做修改是否会被接受。只声明没定义的函数不算开放。
-- 提供查看展开结果的输出选项（展开日志、类的最终定义、编译期打印 token 序列）；只给人看，不保证能重新编译。
-
-用户决定（2026-12-02，续十一）：Clang 移植开工。
-- 基底是 LLVM 主干上的分支，参考 P2996 分支；多个代理并行。
-- 顺序：先把基础设施做好，再实现反射（及其余需要的 C++26 功能），然后是 token 注入。
-- 设计上把 Clang 的分层当作契机：设计出与我们思路一致的清晰接口，不沿用 GCC 上处处打洞的做法。
-- 不考虑 Objective-C/Objective-C++ 兼容，那两种模式下装饰器不可用。
-- constexpr 异常是已知的麻烦项，要提前评估。
-- 计划文档：`recon/clang-port-plan.md`（第 3 版，Clang 一侧的数字是估计，待第 0 阶段的小试验确认）。
-- Claude 的备注：Clang 分支的代码必须沿用 LLVM 的许可证（Apache-2.0 加 LLVM 例外），不是 GPLv3；不能把 GCC 自身的代码搬过去，各功能在 Clang 上重新实现。
-
-用户决定（2026-12-02，续十二）：
-- `is_open` 的实际行为确认保留：开放类里只声明的成员函数是开放的（`set_body` 接受），命名空间作用域里只声明的函数不算。给了函数体之后类外再定义，是普通的重定义错误（已验证）；Claude 补一条 note 指出函数体来自哪次 `set_body`。
-- 新增“翻译单元结束时”的钩子（用户提出）：登记一段代码块，在翻译单元结束时于全局作用域解析；块里是普通声明，要做操作由用户自己写 `consteval { }`。动机：`@default_body` 这类“用户没写才补”的装饰器，只有到翻译单元末尾才知道有没有定义。
-- Claude 定的实现细节（待用户看）：做成普通的元函数（暂名 `std::meta::at_translation_unit_end(token_sequence)`），任何常量求值里都能调用，装饰器里也能；按登记顺序运行，运行中新登记的接着运行，有轮数上限；运行时机在“推迟完成的类”被完成之前，所以块里还能修改这些类；模块接口单元在写出 CMI 之前运行。在推迟完成合并进主线之后实现。
-- Claude 的备注：这个钩子只能看到本翻译单元。函数在别的翻译单元里定义时，“没写才补”要靠弱符号（装饰器宏给默认实现加 `[[gnu::weak]]`，已测试可用）或把默认实现做成 inline。
-
-用户决定（2026-12-02，续十三）：
-- 不做推迟完成。原因：开 `-ftoken-injection` 后它会改变合法标准程序的含义（成员函数体推迟解析，看得到 `}` 之后的声明），不满足“用户看到的效果相同”；而且在 `}` 之后改变布局本身是大改动，不合理。类照标准在 `}` 处完成。
-- 类写完之后可以改的，只限于不影响布局的添加：非虚成员函数及成员模板、静态成员函数、静态数据成员、嵌套类型、别名、枚举项、友元（含隐藏友元）。影响布局的修改（数据成员、基类、虚函数等）只能由类自己的装饰器和工作队列在 `}` 处做。
-- “翻译单元结束时”的钩子取消：它鼓励的“没写才补”写法跨翻译单元时是 ODR 问题，应避免。
-- 推迟完成的完整实现保留在分支 `lazy-complete-full` 上备查，不进主线。
-- `@d static inline int x;`（没有类内初始化器的 inline 静态成员）应当能用 `set_initializer` 补初始化器，与命名空间作用域的 `@d int x;` 一致（Claude 判断这是实现上的不一致，不是设计规则，已安排修）。
-
-用户决定（2026-12-02，续十四）：
-- 要能询问一个实体是否已经有定义：`std::meta::has_definition(info)` 从只支持函数扩展到变量、静态数据成员、类、枚举、模板等。用途：会改变 ABI 或会让类外定义失配的装饰器（例如把 `static int y;` 换成 `static long y;`）可以在没有定义时直接报错，要求声明和定义写在一起。
-- 新增 `std::meta::is_inline(info)`：询问变量、函数、命名空间是不是 inline。
-
-用户决定（2026-12-02，续十五）：已经被提及的实体不能 `remove`。用户要求“使用”要有精确的定义，它不是 ODR 使用。Claude 起草的定义（待用户审，先按此实现）：
-
-> 程序构造 *提及（refers to）* 实体 E，如果该构造不是 E 自己的声明的一部分，并且满足以下之一：
-> 1. 一个表达式或转换 *命名（names）* E，含义同 [basic.def.odr] 对函数和变量的“named by”：函数是重载决议选中的那个（包括隐式调用：构造、析构、转换函数、重载运算符、取成员函数地址）；变量是指称它的 id-expression。表达式是否可能被求值无关（`sizeof`、`decltype`、`noexcept`、`requires` 里的也算）。
-> 2. 一个 type-name、template-name、namespace-name、枚举项名、using-declarator、nested-name-specifier 或 class-or-decltype 指称 E（E 是类型、模板、命名空间、枚举项、非静态数据成员等）。
-> 3. 一个拼接（`[: r :]`、`typename [: r :]`、`template [: r :]`）指称 E。
-> 4. 指称 E 的 id-expression 作为成员访问（`a.E`、`p->E`）或成员指针（`&C::E`）出现。
+- The user agreed to add: `new [:ctor:](args)`, `new [:ctor:]{args}` (list initialization), `new (placement) [:ctor:](args)`, `::new (...) [:ctor:](...)`. The type is the class the constructor belongs to; the constructor is specified by the reflection (no overload resolution); the allocation function is selected by type as usual; the array form `new [:ctor:][n]` is an error; constructor templates need template arguments given first; new in constant evaluation works as usual.
+- Arrangement: after the merge is complete, as a fourth line, a separate helper implements it.
+- All `macro_expr` declarations must be written `= default` (the user pointed out that the paper's examples lack it; the main session suggested making it mandatory); missing it is an error; already included in this round of mainline design changes.
+- Four parallel lines have started (new mainline e1f442bb75c): the mainline sub-agent (design changes 1–6 and `= default`); decorator sub-agent gcc-d (member template decorators, basic template transformation); new helper gcc-c (stable mangled names for unexpanded macro calls); new helper gcc-b (constructor splice for new / placement new).
+- The entry of `member_initializers_of` for a delegating constructor changed back to returning the target constructor (user): the reason was that originally, in a class template, the target constructor was unknown when not instantiated; now it is instantiated on demand at query time (consistent with class_definition_of), and instantiation errors are hard errors; for the uninstantiated class template pattern itself it throws (main session's suggestion, user agreed). Implemented by the X1 sub-agent on the gcc-int branch delegation-target.
+- Array form of the constructor splice (user): support `new [:ctor:][n]` (including placement), with each element constructed by the reflected constructor; that constructor must have no parameters (all parameters having default values does not count either), otherwise it is ill-formed. Non-array `new`/placement new supports list initialization.
+
+## 2026-12-02 decision: performance benchmarks after the merge
+
+- The user is pessimistic about efficiency (the GCC reflection implementation itself already has efficiency problems) and agreed to add benchmarks.
+- Design (main session): three functionally equivalent comparison versions (handwritten, P2996 only, using our macros/injection/decorators); `-ftime-report` broken down into constant evaluation, parsing, instantiation, expansion and re-parsing; a release build (-O2, release checking) of the compiler; scale increased step by step 100/1000/10000; scenarios: many decorated classes, tens of thousands of macro calls and receiver chains, function templates with many instantiations containing deferred regions, token reflection reading many function bodies.
+- Timing: after this round's lines are merged and the release compiler is rebuilt from the new mainline.
+
+## 2026-12-02 the user's position on two-phase lookup (paper only)
+
+- The user thinks there should be no two-phase lookup: agrees only partly with the rationale of binding at the definition and considers it unimportant; does not support the "report errors early" rationale; the performance advantage is unclear, and the effect is limited when most of a template is dependent.
+- The deferred range should be extended to the whole function body, but the implementation is not changed now; it is only written in the paper (as a direction).
+- The paper states: the root cause of the problem is that in the C++ compilation model, parsing and constant evaluation are usually regarded as independent of each other; if there are similar features later, it may be necessary to modify two-phase lookup itself, but backward compatibility is hard to guarantee; this is a problem of C++ language design, not a problem every macro system runs into.
+
+## 2026-12-02 the authors' position as stated in the paper (user)
+
+- The thinking goes back to thought experiments and prototypes from nearly two years ago; now, with the help of AI, it has become possible to modify the compiler directly; the author has experience with compiler-related work.
+- Token splicing: pursue maximum expressiveness while providing means to avoid pitfalls, rather than prescribing that the expansion result must be an expression.
+- Expression macros are the part the author likes least: they contradict the C++ model and the definition of a macro, and the syntax is entirely ad hoc; language-level syntax could be introduced, but it is hard in an experimental implementation (the parser would have to change), and the author does not think this part can enter the standard without major changes, so it was not polished.
+- Abandoning two-phase lookup: the author thinks the standard will not agree, but cannot think of a better way; this is the biggest open problem of the whole paper.
+- Tokens mean different things in different contexts: every macro design has this problem; the author does not think a semantics-based approach can solve it, and it may be even worse than tokens; C++ itself has many ambiguities, templates are compile-time duck typing, and the fragile places also leave possibilities open (this is not a defense of them); neither this problem nor the two-phase lookup problem has an answer that is perfect in all cases, and the language and the standard should leave enough openings for libraries and contributors to solve or work around them.
+- The paper adds the alternative of "purely lexical macros" (the user agreed to write it into the paper, without changing the implementation): if macros cannot be overloaded, do not go through ADL, and `expr.macro!()` is looked up only in the scope of the call site (inner shadows outer), then the choice of macro is independent of types, raw-token macros can be expanded where written, templates keep two-phase lookup, and no deferred region is needed. Cost: macros cannot change behavior by type, and type-related logic moves into the generated code; macros cannot be associated with classes. A suggested two-layer structure: the core is lexical macros, and type-directed macros (expression macros, operator macros, macros associated with classes) as an optional extension bear the cost of deferral and of partially abandoning two-phase lookup.
+- The paper adds the author's view (user): purely lexical macros are what the author considers a possible solution, and they may be semantically more accurate (macros are for reducing repetition, and depending entirely on argument types produces many unexpected results); the author still wants stronger tools, but this is more likely to be accepted; the current implementation can already be used in this style, and overloading of expression macros can be understood as an extension (the implementation does not yet exploit this: calls with dependent receivers are still deferred).
+- The author's position on the parameter pack problem (user, written into the paper): when reflecting on and injecting existing entities, the original tokens may not be needed at all, but rather concrete meta information; after instantiation, packs no longer exist and everything is a definite entity; when a concrete spelling is needed, a support library can provide it in specific contexts; the problem can be avoided; it requires a lot of work, and the author has no concrete idea yet. Main session's addition: token reflection suits non-template code and templates themselves; for specializations, prefer entity-level queries.
+- Scope (user, written into the paper): transforming and directly processing templates themselves is outside the scope of this paper; this paper provides only the most basic tools, and the author thinks library authors can do a lot on top of these tools.
+
+## 2026-12-02 decision: repository renamed; compiler option for purely lexical macros
+
+- The GitHub repository is renamed to `cpp-token-injection` (user); the old address redirects automatically.
+- Implement the purely lexical macro mode (user): compiler option `-fmacro-lookup=lexical` (name chosen by the main session; default full). In this mode expression macros and operator macros are unavailable (a macro_expr annotation is an error); the receiver form looks up raw-token macros (and qualified names) only in the scope of the call site, not the friend macros of the class; all macro calls are expanded where written, including calls with dependent receivers in templates; there is no deferred region, and two-phase lookup is kept; token sequence constants, decorators and injection are unaffected.
+- Expression macro calls waiting for instantiation whose arguments contain a function parameter pack (`cnt!(ts...)`): fix now (user). Approach (main session, based on the user's position that "after instantiation everything is a concrete entity; use entities, not original text"): at the definition, parse the arguments as template code and save the parse result; at instantiation, substitute, expanding the pack into N concrete arguments, and use them for overload resolution; the args handed to the macro implementation consist of the parsed expression element of each argument. Implemented by an Opus sub-agent on the gcc-c branch pack-args (based on the merge commit eb3eedac585).
+- Operator macros in fold expressions (the user agreed to support them): a fold must be parenthesized and the standard defines it as nested binary operations with implicit parentheses, so the boundary of each step is determined; when expanding a fold at instantiation, select the operator step by step; if an operator macro is selected, call the implementation with the left and right operands (parsed expression elements), and the expansion result replaces this step as a complete expression (here splicing and replacing as a whole are equivalent). Implemented together with the parameter pack fix by the same sub-agent.
+- Comma operator macros and call operator `()` macros (user agreed; `->` and `->*` are not needed for now). Call operator: under our option, an `operator()` with a macro_expr annotation and written `= default` may be declared as a non-member (C++ otherwise requires a member); it is triggered by overload resolution, with receiver being the called object and args the arguments; the expansion result is spliced. Implemented together with packs and folds by the same sub-agent.
+- The cppsyn support library is complete (in module form). Two module-related compiler problems were found: token sequence constants cannot be written into a module (sorry); operator tokens written into the CMI cause an ICE in the importer. Handed to a sub-agent to fix on the gcc-d branch modules-tokens.
+- New mainline eb3eedac585 (four branches + lexical mode), checked by the main session: token-injection 1956, decorators 130, token-reflections 61, splice-ctor-dtor 75.
+
+## 2026-12-02 decision: what a macro receives; structured interface for native functions (written into the paper)
+
+- A macro receives "what the call looks like at the place where expansion happens" (user agreed): when expanded where written, it receives the original tokens (the parse cache is transparent); when expanded only at instantiation, it receives the instantiated arguments (one parsed element per argument), and source_text_of throws. In lexical mode a macro always receives the original text.
+- Structured interface for native functions (proposed by the user: modeled on the meta semantics, with handles owned by GCC and reclaimed together at the end of the call; design, not implemented): a handle is an integer index into a per-call table; a versioned table of C function pointers (at the token level, reflection queries with the same names as std::meta, and result construction); one layer above it, a C++ header modeled on <meta>; cppsyn can have three sources. In-process first; later it can be switched to a separate process without changing the handle design. Modeled on the bridge of Rust procedural macros.
+- Implementation of the structured native interface starts (user: very worth doing; can start once it is written into the paper). The C++ layer refers to the user's library metalib (https://github.com/YiRanMushroom/metalib, a strongly typed wrapper of P2996: the kind of a handle is composed of capabilities, and only queries meaningful for that kind are provided). First do free functions with the same names as std::meta, then do strongly typed handles for a few kinds in the manner of metalib. Implemented by an Opus sub-agent on the gcc-b branch native-structured (based on eb3eedac585).
+
+## 2026-12-02 decision: design problems from the second round of combination tests
+
+1. When decorating a function template, specializations are parsed as template code and then the arguments are substituted (same as the deferred region; user agreed).
+2. Decorator syntax narrowed (user agreed): after `@` only a name, qualified name, template arguments, or a call; other expressions in parentheses; attributes may be written before or after decorators; when the declaration starts with `::`, the decorator needs parentheses to separate it.
+3. Timing of per-instantiation void decorators on class templates (user: should absolutely do A, otherwise there will be ODR problems): before instantiating a template specialization, first complete the class template specializations with per-instantiation void decorators among its template arguments, so that the decorators' injections become visible first. P2996R13 §4.4.8 prohibits injection across instantiations and only mentions "a partial order of instantiations" as a relaxation direction not adopted; this project implements one concrete version of it, stated in the paper. Skipped for self-reference (while being defined). Implemented by an Opus sub-agent on the gcc-c branch void-decorator-order.
+
+Addition (user, same day): as soon as a class template specialization with a per-instantiation void decorator is referenced as the type itself (template argument, alias, declaration, etc.), because instantiation has side effects, it must be completely instantiated there; this is limited to the type itself and does not include pointers or references to it: when a complete definition is needed, the type itself will certainly be written directly, and it is instantiated then. Passed on to the implementing sub-agent.
+
+Final rule (user, same day; supersedes "limited to the type itself" above):
+- Trigger: when the decorated specialization X is written as the type itself, and when the template arguments of any template specialization (class, variable or function template, including deduced ones) mention X in any form (X, cv X, X*, X&, nested in other template arguments), X is first completely instantiated. Judged on the type after substitution and alias expansion. Pointer or reference declarations outside template arguments (`Box<long>* p;`) do not themselves trigger. An X that is being defined is skipped.
+- Language rule: if instantiating X changes the definition of an entity unrelated to X (for example `Box<T>`'s decorator injects `std::hash<Pair<T>>`), and the program depends on this change, the program is ill-formed, no diagnostic required. The same style as the standard's rule for explicit specializations that they "must be declared before use".
+- The user: plain IFNDR, no extra warning. GCC's existing error for "specialization after instantiation" within the same translation unit stays unchanged.
+
+## 2026-12-02 decision: extensions to the structured native interface; dual-mode metalib
+
+- Three additions to the structured native interface (user: all fine; the main cost is not in table lookups): a general entry point `invoke` (calls any std::meta function by name, with tagged C values), `error_at(token, msg)` which reports an error on a token in the user's source, and `depend_on_file(path)` which writes into the -MD dependency file. Handed to the agent of the native-structured branch; the interface version is raised to 2.
+- The user proposed forking metalib (the user's library, free to use) into a dual-mode version for this project: the same generation logic runs, depending on a compiler option, at compile time (std::meta) or at run time (structured native interface), with an additional mock backend for unit tests that do not depend on the compiler. Done in a separate session (metalib-dual, its own worktree branch), placed in this repository under `metalib/`.
+
+## 2026-12-02 decision: support library, compile-time diagnostics, interpolation converting to info
+
+- Support library (user): the reworked dual-mode metalib is this project's support library, one very long header; before including it, a macro selects the compile-time or run-time version. The run-time version mainly changes consteval to constexpr. Write an adapter: try to convert things that exist at run time (tin handles, mock entities) into metalib handles; things like reflect<^^x> only at compile time. cppsyn is also merged into this header. Done by the metalib-dual session (multi-file development, a script assembles the single header).
+- Diagnostics (user): besides error_at, add warning_at (and note_at), in both the native interface and at compile time: `std::meta::error_at(token, msg)` etc., reported at the token position in the user's source; emitted only in non-speculative constant evaluation; after error_at, evaluation continues and the program is ill-formed. Handed to the agent of the native-structured branch.
+- `\(x)` (user): when the type of x is a class type implicitly convertible to `std::meta::info`, first try converting to info, producing an entity token, to support implicitly convertible handles such as metalib's. To be assigned after the gcc-c agent finishes.
+
+- cppsyn (user): keep the type-erased token provider, whose only responsibility is providing tokens; the same parser runs on any source (compile-time token_sequence; run-time tin sequences, mock). The plan is to use constexpr virtual functions + constexpr new/delete, the same design for both modes; if that cannot be done, one implementation each for compile time and run time.
+
+## 2026-12-02 decision: use partial specialization and annotate instead of early instantiation (replacing the instantiation order rule above as the default)
+
+- The user agreed to the partial specialization scheme ("we had the same idea" (原话："我们想到一块去了")) and proposed `annotate`: adding an annotation to an entity. Further (user): one general partial specialization that, for any class carrying a hash marker annotation, instead calls the `hash()` found by ADL; the decorator injects this hidden friend definition into the class.
+- Rules:
+  1. `std::meta::annotate(entity, reflect_constant(v))` is equivalent to writing `[[=v]]` on the declaration. (User correction) Not limited to the current entity: in a constant evaluation that may have side effects (consteval block, decorator, macro expansion), annotations can be added to any entity, and they are effective in all later contexts; speculative evaluation does not add them. If the entity already has an equal annotation (same type and value, including one written in the source), it is not added again.
+  2. When `annotations_of` is called on a class template specialization with a per-instantiation decorator, it is completed first (query-driven; lazy instantiation is otherwise unchanged).
+  3. A per-instantiation void decorator can only modify its own class (annotations, hidden friends, etc.); injecting into a namespace is an error, with a hint to use partial specialization plus annotate.
+  4. The already merged early-instantiation rule is put behind a compiler option, off by default.
+- Implementation note: inside the general partial specialization `std::hash<T>`, `hash(x)` cannot be written directly (it would find the injected-class-name); it must be called through a helper function in a namespace that has no `hash` declaration, so that only ADL applies.
+- General bridges (std::hash, std::formatter, etc.) go into the support library. Implemented by the gcc-c agent on branch annotate.
+
+## 2026-12-02 example: Minecraft-style mixins (proposed by the user)
+
+- The user's sketch: a mixin class is marked with `@mixin::mixin_class`, members are marked with `@mixin::accessor`, `@mixin::shadow`, `@mixin::inject_predicate(..., at::front)`, `@mixin::replace_token` etc. (they only annotate), and `@mixin::with(vector_mixin<T>) using log_vec = std::vector<T>` generates the result.
+- Adjustments for the implementation (Claude): C++ cannot modify std::vector in place, so `log_vec<T>` is generated as a new class template derived from `std::vector<T>` (wrapping and forwarding); `with` has to transform the template itself, so it is written before template: `@mixin::with(^^vector_mixin) template <class T> using log_vec = std::vector<T>;`, and the generated class template uses a consteval block to generate members according to T at instantiation. The arguments of member markers use strings or token sequences (the target's names are not visible in the mixin). redirect/replace_token copy the target function body, which is expected to fail for functions that use private members of vector, which illustrates precisely that "moving code into another context is unreliable".
+- The user: make things like inject_predicate a struct, written with designated initializers `.what = value`, which is clearer. For this, the decorator syntax is extended (proposed by Claude, implemented with the syntax branch): after a name (possibly qualified, possibly with template arguments), besides one call, a braced initializer list may follow, `@mixin::inject{ .predicate = p, .at = mixin::at::front }`, and the constructed object is the decorator.
+- The user: after `@` there may also be a macro call, for example `@mixin::with!{...}`. (User correction) `@` is only for looks: it is equivalent to writing `m!{...}` directly; `@` is dropped, and the expansion result is put back as is and parsed as usual; if the result wants decorators it carries its own `@`, and there may be none, one or several. Implemented with the syntax branch; at the same time, confirm that macro calls inside annotations `[[= m!(...)]]` work.
+- (User, superseding "`@` is only for looks") Final semantics of macro decorators: a macro gets the decorated declaration with the default parameter `std::meta::info target = std::meta::macro_target()`; when not called after `@`, it is a null reflection. Order: first parse the declaration once into a prototype; expand all macro decorators (all with the same prototype as target), put the expansion results back in place, and keep expanding newly appearing macros until there are none (with a depth limit); a metafunction cannot bring more metafunctions to the same declaration, a macro can; finally stable-sort the metafunction decorators: void ones go to the back, the others keep their relative order; then re-parse together with the original declaration. Implementation (Claude): the warning "void written below a replacing one" is kept only for handwritten decorators; entities newly declared in a metafunction's result may carry their own decorators and are processed independently.
+- (User, revision) A decorator macro is a separate kind of macro, not an ordinary macro: `consteval token_sequence m(token_sequence args, info target)`, the parameters being the tokens in the brackets and the decorated declaration respectively; macro_target() is not used. A macro after `@` may omit the `!` (lookup has no problem in that case), so metafunctions and macros look the same: if name lookup finds a function with the decorator macro signature, it is a macro and the bracket content is taken as raw tokens; otherwise it is parsed as a metafunction decorator. The user agreed that entities newly declared in a metafunction's result may carry their own decorators.
+- (Revoked, see "Structured decorator results") Replacing metafunction decorators return `std::optional<token_sequence>`.
+
+## 2026-12-02 decision: structured decorator results (user)
+
+- A metafunction decorator may return `std::meta::decorator_result`: kinds keep / redefine / add_members / define_outside / then; the member `next` (info, the reflect_constant of the next result) links them into a list, so no sequence is needed. redefine and add_members carry `when::now` / `when::deferred`: now takes effect immediately (later decorators see it, at the cost of re-parsing the prototype); deferred waits until all decorators have run and then applies them in order as token edits all at once, parsing only once. then(metafn) runs on the final entity after the declaration is settled (metafn is an info), and may only return keep / define_outside / then again. Replaces the stable sort. The original return types are kept as shorthand (token_sequence = redefine now, void as before); (user) no optional return form; to not replace, return keep(). The support library provides helper functions for building the chain. Implemented by the gcc-int agent on the decorator-grammar branch.
+- The mixin example (after the user's review): shadow matches by original name and does not rewrite tokens (the field has the same name as the target member, the function body is copied as is, and in the derived class it naturally resolves to the base class member); `mixin::named!{...}` uses a macro, with any number of names; the inject handler (user correction) is written in the mixin as a member function template with `std::meta::info target` as its template parameter (`@mixin::inject{...} template <std::meta::info target> void log_call() const`); when applied, if it is a template it is called with the reflection of the target function as template argument, and if it is an ordinary function it is called directly; new members are marked with `@mixin::unique`, a name clash with the target is an error, and members without a role marker are an error.
+- (User) Annotations belong to entities; a function template itself has no annotations. So the template-form inject handler is run once at the definition by a decorator written before template, which records "template reflection + predicate + position" as an annotation on the enclosing mixin class; the generator finds the template handlers from the class's annotations.
+- (User agreed) `decorator_result` is also used for decorators acting on templates (before template): redefine replaces the whole template declaration; add_members adds to the class template pattern; define_outside writes outward once after the final template definition; then runs after the template has been redefined and settled (and may only return keep / define_outside / then / on_instantiation again). New `on_instantiation(metafn)`: attaches a per-instantiation decorator to the template, with the same effect as writing `@metafn` after template, without re-parsing the template. When acting on specializations (after template): define_outside is not allowed (unless the eager option), the rest as before.
+- (User) `define_outside(ts, ns)` can specify a namespace; the default (null reflection) is the current one, that is, the namespace containing the declaration (for class members, the namespace in which the outermost class lies).
+- (User) Member (template) decorators written before template inside a class template run only once when the class template is defined, not re-run for each instantiation of the enclosing class; for this, annotate can act on a class template: added to the pattern, equivalent to writing `[[=v]]` on the class template declaration, and carried by all specializations (including those already instantiated).
+- (User) Annotations are kept after replacement: all annotations on the prototype (written in the source and added by decorators' annotate) are transferred to the final entity (the entity of the same name and kind in the result); when there is no such entity they are dropped with a warning; annotations written again in the result are not added twice.
+- (User) `std::meta::deannotate(entity, value)`: removes equal annotations (written in the source or added by annotate), making the transformation process thoroughly stateful; `annotate(entity, value, allow_duplicates = false)`: when true, duplicates are not checked (deannotate removes all equal ones).
+- (User) `std::meta::at_runtime(seq)`: the statements run during the dynamic initialization of the translation unit, with no guaranteed order. Implementation (Claude): the compiler injects at namespace scope a variable with internal linkage, invisible to lookup, whose dynamic initialization executes these statements; because it declares no visible entity, per-instantiation decorators can also call it. No separate decorator_result operation; just call it directly in the decorator. Implemented by a new gcc-d agent on branch annotate-extras.
+- (User, after discussion) `at_runtime(seq, allow_duplicates = true)`: no deduplication by default (statements are actions, unlike annotations which are a set); when false is passed explicitly, a token sequence equal to one already queued in this translation unit is not queued again.
+- (User, correction) Annotations may not be added to templates (the value of an annotation may depend on template parameters, so it belongs only to specializations). Member template decorators written before template inside a class template run at each instantiation of the enclosing class, acting on that specialization's member template (M<int>::h is a separate template for each enclosing specialization), and add the record to the class's specialization. Revokes "run only once + annotate can act on class templates" (571d454bc43 is not merged).
+- (Decided by Claude while the user was away) Lookup scope for names in `at_runtime` statements: when called from a consteval block, the namespace in which that block lies; when called from a decorator, the namespace in which the decorated declaration lies (for class members, the namespace in which the outermost class lies), consistent with the default of define_outside, not the namespace in which the decorator function lies; when called from a macro expansion, the namespace of the expansion site.
+- (Implementation) The deduplication comparison of annotate strips the location wrapper and ignores top-level cv, so that `[[=3]]` in the source and 3 from annotate are treated as equal.
+
+## 2026-12-02 matters decided by Claude in the sixth merge batch (mainline dc6917caf7d) (user away)
+
+1. Order when a class template specialization is completed: the class's own decorator operations (add_members, then, on_instantiation) → the members' void decorators → the class's own void decorators.
+2. Calling queue_injection in decorators that return results (token_sequence, decorator_result) and in decorator macros is an error (nothing would process what it queues; add_members / define_outside should be used instead).
+3. Prototype entities mentioned in the tokens of add_members / define_outside by decorators after template are remapped to the completed specialization (otherwise hidden friends cannot be found).
+4. Annotations removed by deannotate stay removed after replacement, unless a later redefine writes them again in its own tokens.
+5. Decorator macros, decorators that return results, and then / on_instantiation all count as decorator evaluation, so annotate and at_runtime are usable in them; the lookup namespace of at_runtime is the namespace in which the declaration lies.
+
+## 2026-12-02 pending the user's decision: whether entity tokens of the prototype are replaced by the final entity (conflicts with X2)
+
+- The user's earlier decision X2: prototype reflections appearing in the result of a replacing decorator (`\(proto)`, `\(a member of proto)`) still point to the prototype, and the compiler does not substitute them; to refer to the final class, write the class name (the tests proto-is-separate.C, mangle.C, reserved-scopes.C rely on this).
+- The integration fix of the sixth merge batch (b157e783446, a decision of the merge agent) already does the "prototype → completed specialization" substitution for add_members / define_outside of decorators after template, which partly conflicts with X2.
+- The bug-fixing agent, at my request, extended the substitution to ordinary classes and members (branch `proto-entity-tokens-remap`, 4f45e078f4e, in gcc-c); this would overturn X2 and make the above 3 tests fail, so it was not merged.
+- The user needs to decide: keep X2 (then the substitution for the after-template part should also be withdrawn, or made an explicit exception), or abandon X2 (merge that branch, update these 3 tests and the comments of the support library).
+
+## 2026-12-02 decisions (after the user came back)
+
+- In decorators that return results and in decorator macros, `queue_injection(ts)` is equivalent to `define_outside(ts)` (`queue_injection(ns, ts)` is equivalent to `define_outside(ts, ns)`, and `queue_injection(cls, ts)` for the decorated class is equivalent to a deferred `add_members`); it is no longer an error.
+- `then` is renamed `on_finalize`; a decorator returning void is shorthand for `on_finalize(itself)` (running on the final entity). All on_finalize run in the order they were attached, after the declaration is settled; the warning "void written below a replacing one" is cancelled.
+- New `on_class_completing(metafn)` (user: the name states the timing clearly): attached by a member decorator, metafn runs at the closing brace of the enclosing class, before the class is complete, sees all members, and can add_members; several run in member declaration order; for class templates, per specialization. Complete order: the class's decorators (prototype) → formal parsing of the class body, member decorators → on_class_completing at the closing brace → class complete → all on_finalize.
+- Statement of the annotation rule (approved by the user): the annotations of the final entity = the annotations on the prototype after all decorators have run + the annotations written in the new tokens provided by redefine; annotations written in the original tokens are not counted again when those tokens are re-parsed.
+- The user agreed to keep: at_runtime as only an ordinary function; the order when a specialization is completed (class operations → members → class, now unified as on_finalize).
+- (User) Cancel the void decorator syntax: decorators must return `decorator_result` (or the `token_sequence` shorthand); a decorator that only adds annotations returns `keep()`, and work needing the final entity goes into `on_finalize`. Cost: every decorated declaration parses a prototype (one extra parse); in the implementation, optimize where it can be done simply.
+- (User) New timing `on_definition(metafn)`: runs when the entity gets its definition (for member functions defined in the class, after the class is complete and the function body is parsed; for those declared first and defined later, at the definition), supplying a point at which token reflection can be used; `on_derived(metafn)`: after it is attached to a base class, it runs for each derived class (direct and indirect, inherited downward) at its closing brace, before completion, similar to Python's `__init_subclass__`. No end-of-translation-unit timing is added (user: it is basically the same thing as at_runtime).
+
+## 2026-12-02 decisions made by the agent when merging on-finalize (mainline cf2879792a2) (approved by Claude, for the user to review)
+
+- Decorators written after template on a class template: if they all return decorator_result (and do not depend on template parameters), the template stays an ordinary class template and the decorators run on each completed specialization (redefine is an error in that case); only those returning token_sequence or depending on template parameters go through the per-instantiation prototype.
+- queue_injection(ts) in on_finalize injects into the namespace in which the declaration lies, following the rule of define_outside (previously the default for void decorators was the global namespace).
+- A class that is only declared, `@d struct S;`, can now carry decorators (needed for on_definition).
+- on_derived runs once for each derived class, the most-base class first, and does not run on the class it is attached to.
+- A member's on_finalize runs after the outermost class is complete and member function bodies are parsed.
+- Every decorated declaration parses a prototype; when keep is returned, there is no re-parse before the next decorator.
+
+## 2026-12-02: decorator redesign (level A, redefine removed)
+
+User decisions (2026-12-02):
+
+- Decorators act directly on the real entity, which is still open; there is no prototype any more. A class stays open until it is completed at `}`; parsing of function bodies is deferred until the decorators have run.
+- Remove `redefine`, together with the `token_sequence` return shorthand and the `when` parameter. Decorators can only return `decorator_result`.
+- Fine-grained operations replace redefine: `add_members`; `std::meta::remove(r)` (a reflection of a member or an annotation; replaces `deannotate`); `define_base(description)` returns a base class reflection, and `add_base` adds it (including virtual base classes); a signature change = `remove(f)` + `define_outside`.
+- Changes take effect at any time and are visible immediately. A decorator that does not want to see its own changes queries first and then changes.
+- Completeness and consistency checks are pushed to after all metafunctions finish and done together; errors state who removed and who added.
+- While iterating, run only the tests concerned by the change; run the full suite at big milestones.
+- The earlier X2 (entity tokens of the prototype still point to the prototype) disappears together with the prototype, and that open question no longer exists.
+
+Parts proposed by Claude and agreed in principle by the user ("I think that is fine" (原话："我认为是可以的")):
+
+- `set_body(f, tokens)`, `set_initializer(v, tokens)`.
+- Members added by `add_members` are parsed as usual, and decorators on them run on the spot, the same as for handwritten members.
+- Before a class is complete there is a work queue: `on_class_completing` hooks, hooks newly attached while running go to the end of the queue, and `on_derived` of newly added base classes is queued too; the limit is 256 rounds; exceeding it is an error listing the most recent metafunctions.
+- Class templates: each specialization is open before completion, and decorators run on the specialization.
+
+Open (raised by the user 2026-12-02; Claude gave a suggestion, awaiting the user's confirmation):
+
+- When a class may be changed, whether external consteval blocks may change it, and whether an explicit freeze is needed. Claude's suggestion: a class can be changed only while "open" (from `{` until the work queue at `}` has finished), and is frozen afterwards; an external consteval block calling a modifying operation on a frozen class is an error; implement it this way first.
+
+User decision (2026-12-02, continued): no explicit `freeze` is provided; freezing is done by the compiler. A class is frozen automatically when the work queue at `}` has finished and the class is complete; a function is frozen when its body is parsed, a variable when its initializer is parsed. After freezing, calling a modifying operation is an error; external consteval blocks therefore cannot change an already defined class. The "Open" item above is thereby settled. The `std::meta::is_open(r)` query is Claude's proposal; the user has not expressed a view; for now it is provided.
+
+User decision (2026-12-02, Part 2): a class is not frozen immediately after `}`. Before a complete type is first needed, external code (such as a consteval block at namespace scope) can still change the class; when a complete type is first needed, the compiler completes and freezes it, and later layout-affecting changes are errors. No explicit freeze. If different translation units complete it at different points and the definitions differ, it is treated as ill-formed, no diagnostic required (as with points of instantiation of templates). The concrete extent of the deferral is decided by Claude, as long as the effect seen by the user is consistent.
+
+Claude's implementation decisions:
+- When reflection is enabled (`-freflection`), all named classes defer completion; when not enabled, everything is as before, and GCC's existing tests are unaffected. Only deferring all of them makes the effect consistent: for a class already completed at `}`, there is no reliable way to know whether it has been used.
+- Exceptions (completed immediately at `}`; the user cannot observe a difference): closure types of lambdas, unnamed classes, class template specializations (instantiation itself is triggered because a complete type is needed).
+- At the end of the translation unit, classes not yet completed are all completed.
+- Changes still allowed after freezing: adding non-virtual member functions, static members, nested types, aliases (earlier query results are not updated; that is the user's responsibility). Adding or removing non-static data members, base classes, virtual functions, user-provided special members, and any removal are errors pointing out where the class was required to be complete.
+- Done after the level A core (it changes the same piece of class completion code).
+
+User decision (2026-12-02, Part 3): after a class is complete, non-virtual member functions, static members, nested types and aliases can still be added (adding member functions to an already defined class is one use of this design).
+- Access: what is added is a real member and can access private members; no concern, since reflection can already break encapsulation.
+- Name clashes (with members the class itself adds in the future, or with extensions added by other libraries): accepted; the same signature is reported as a redefinition; decide when problems arise.
+- Normative wording (proposed by Claude): equivalent to overloads declared later. Adding does not change the meaning of earlier code; if the same construct has different meanings at different points (such as different points of instantiation of a template specialization), it is ill-formed, no diagnostic required. Added member functions are inline with external linkage, and what each translation unit adds must be identical (ODR).
+
+User decision (2026-12-02, Part 4): `invoke` of the native interface changes to accept the function's reflection (keeping the by-name form as a thin wrapper); template arguments by first doing `substitute` and then calling; any constexpr/consteval function can be called; arguments can uniformly use reflections. At the same time, provide consteval code with `std::meta::invoke(info fn, args...)`, for calling the function a non-constant reflection points to: `invoke<R>(fn, args...)` returns `R` (an error if the type does not match), and the form without `R` returns a reflection of the result (the return type convention is Claude's proposal, the user agreed). `invoke<fn>(args...)` is not provided: `fn` is often not a constant, and when it is a constant, splicing suffices.
+
+User decision (2026-12-02, Part 5): types can be passed across the native boundary by convention: implement constexpr serialization and deserialization (`to_wire` / `from_wire`, names proposed by Claude), converting into basic values supported by the interface. Claude's details (the user agreed "that works" (原话："可以这样")): the transfer format is a list of basic values (possibly nested, possibly containing reflections), not a byte string; simple aggregate classes are generated automatically with reflection; there is a check value computed from member names and types, and an error is reported when the definitions on the two sides are inconsistent. The type's definition must be in a header included on both sides.
+
+User decision (2026-12-02, Part 6): the whole repository uses GPLv3 (or later), including the support library, cppsyn, metalib, the examples and the paper. Changes to libstdc++ keep the GCC Runtime Library Exception (the upstream files already carry it and it cannot be removed). Contributions require `Signed-off-by` (DCO); no copyright assignment. The GCC branches are to be pushed to GitHub as the corresponding source for binary releases.
+
+User decisions (2026-12-02, Part 7, after reviewing the reports on the level A core, add_base and remove):
+- A decorated declaration with several declarators (`@d int a, b;`): an error, requiring it to be split into several declarations.
+- A variable's decorators run before its initializer is parsed (the type of an `auto` variable is not yet deduced at that point): acceptable.
+- One decorator failing: report an error directly (this is the current state: a hard error, and the remaining decorators on the same declaration no longer run).
+- `add_base` with an initializer while the class's default constructor is implicit or `= default`: keep the error; changing it to a user-provided constructor is the responsibility of the user and the library author, and the compiler does not take part.
+- `deannotate` is removed, replaced by `remove` (decided earlier, carried out this time).
+- Adding hidden friends to a class after completion must be allowed (the hashable pattern); "always an error after completion" in the level A core is only transitional, to be relaxed by the deferred-completion branch.
+
+User decision (2026-12-02, Part 8): non-preprocessor macros and any injected tokens cannot change the module structure of the translation unit. They run only after preprocessing and dependency scanning, so module declarations (`module x;`, `export module x;`, `module;`, `module :private;`) or import declarations (`import ...;`, `export import ...;`) appearing in injected or expanded tokens are always an error. Claude's addition (awaiting the user's confirmation): `export` in front of an ordinary declaration (such as `define_outside(^^{ export int f(); })`) does not affect dependency scanning and is still allowed.
+Also: removal of free functions follows the symmetric rule (user agreed): a function can only be removed at its first declaration, while its own decorators are running. How the GCC branches are pushed to GitHub: rewrite history to replace the private email address with a noreply address and then push (user: squashing or force-pushing are both fine), done after all branches of this round are merged.
+
+User decisions (2026-12-02, Part 9):
+- `export` in front of an ordinary declaration in injected tokens is allowed; module declarations and import declarations are errors (the user confirmed "it can be specified this way" (原话："可以这么规定")).
+- Shared types across the native boundary: by default use the decorator `@tin::wire` (when the native library is compiled with this compiler, both sides can run decorators); the `TIN_WIRE` macro is kept as a fallback (when the native library uses an ordinary C++17 compiler).
+- Goal: 100% C++ compatibility. The final milestone must include compatibility verification (Claude's scheme; the user proposed bootstrapping GCC): (1) the complete GCC C++ test suite and the libstdc++ test suite compared item by item against the base point; (2) a three-stage bootstrap of GCC; (3) a large external project (leaning toward a part of Boost, or running the libstdc++ test suite with the options on) compiled and tested with all options enabled, with the base-point compiler likewise in C++26 mode as the control. Without the options, zero differences are required; with the options, the meaning of valid programs does not change, and the order of diagnostics is not guaranteed.
+
+The user's direction (2026-12-02, Clang port, still being planned, start not yet decided): do not build directly on the P2996 branch, but use LLVM trunk as the base, referring heavily to the P2996 branch. The first milestone is not token injection but putting the needed C++26 features into Clang: reflection (P2996 and companions), structured bindings introducing packs (P1061), expansion statements `template for` (P1306), etc. The planning is investigated by a separate session, producing `recon/clang-port-plan.md`.
+User addition (same day): on the Clang side the parts should be kept as separate as possible for maintainability: the C++26 reflection work on trunk and token injection are two layers, with token injection depending on reflection through a few clear connection points; the features within token injection are also kept as separate as possible. The Clang build uses dynamic linking to reduce link and iteration time.
+
+User decisions (2026-12-02, Part 10):
+- `set_body` on lambdas is not done: lambdas are semi-opaque anyway.
+- Static data members with in-class initializers, members of class template specializations, and default arguments must all support `set_initializer` (for default arguments, written `set_initializer(reflection of the parameter, tokens)`, called by the function's own decorator).
+- The unified meaning of `is_open(r)` (decided by Claude; the user saw it and did not object): whether a modification made to it now would be accepted. A function that is only declared and not defined does not count as open.
+- Provide output options for viewing expansion results (expansion log, final definition of classes, compile-time printing of token sequences); for human eyes only, with no guarantee of being recompilable.
+
+User decision (2026-12-02, Part 11): the Clang port starts.
+- The base is a branch on LLVM trunk, referring to the P2996 branch; several agents in parallel.
+- Order: first get the infrastructure right, then implement reflection (and the other needed C++26 features), then token injection.
+- In the design, treat Clang's layering as an opportunity: design clear interfaces consistent with our ideas, rather than carrying over the approach on GCC of punching holes everywhere.
+- Objective-C/Objective-C++ compatibility is not considered; decorators are unavailable in those two modes.
+- constexpr exceptions are a known troublesome item and need early evaluation.
+- Plan document: `recon/clang-port-plan.md` (version 3; the numbers on the Clang side are estimates, to be confirmed by the small experiments of phase 0).
+- Claude's remark: the code of the Clang branch must keep LLVM's license (Apache-2.0 with LLVM exception), not GPLv3; GCC's own code cannot be carried over, and each feature is reimplemented on Clang.
+
+User decisions (2026-12-02, Part 12):
+- The actual behavior of `is_open` is confirmed and kept: a member function only declared in an open class is open (`set_body` accepts it); a function only declared at namespace scope does not count. Defining it again outside the class after a body has been given is an ordinary redefinition error (verified); Claude adds a note pointing out which `set_body` the body came from.
+- New "end of translation unit" hook (proposed by the user): register a code block, parsed at global scope at the end of the translation unit; the block contains ordinary declarations, and to perform operations the user writes `consteval { }` themselves. Motivation: decorators like `@default_body` that "supply only if the user did not write it" can only know whether there is a definition at the end of the translation unit.
+- Implementation details decided by Claude (for the user to review): made an ordinary metafunction (provisionally named `std::meta::at_translation_unit_end(token_sequence)`), callable in any constant evaluation, decorators included; run in registration order, with newly registered ones during the run running next, with a round limit; the run happens before the "classes with deferred completion" are completed, so the block can still modify those classes; in module interface units, it runs before the CMI is written. Implemented after deferred completion is merged into the mainline.
+- Claude's remark: this hook can only see this translation unit. When a function is defined in another translation unit, "supply only if not written" has to rely on weak symbols (the decorator macro adds `[[gnu::weak]]` to the default implementation; tested to work) or on making the default implementation inline.
+
+User decisions (2026-12-02, Part 13):
+- Deferred completion is not done. Reason: with `-ftoken-injection` on, it would change the meaning of valid standard programs (member function bodies parsed later see declarations after `}`), which does not satisfy "the effect seen by the user is the same"; moreover, changing the layout after `}` is itself a big change and unreasonable. Classes are completed at `}` as the standard says.
+- What can be changed after a class is written is limited to additions that do not affect layout: non-virtual member functions and member templates, static member functions, static data members, nested types, aliases, enumerators, friends (including hidden friends). Layout-affecting modifications (data members, base classes, virtual functions, etc.) can only be made by the class's own decorators and work queue at `}`.
+- The "end of translation unit" hook is cancelled: the "supply only if not written" style it encourages is an ODR problem across translation units and should be avoided.
+- The complete implementation of deferred completion is kept on the branch `lazy-complete-full` for reference and does not go into the mainline.
+- `@d static inline int x;` (an inline static member without an in-class initializer) should be able to get an initializer with `set_initializer`, consistent with `@d int x;` at namespace scope (Claude judges this to be an inconsistency in the implementation, not a design rule; a fix has been scheduled).
+
+User decisions (2026-12-02, Part 14):
+- It must be possible to ask whether an entity already has a definition: `std::meta::has_definition(info)` extended from supporting only functions to variables, static data members, classes, enumerations, templates, etc. Use: decorators that would change the ABI or make an out-of-class definition mismatch (for example replacing `static int y;` with `static long y;`) can report an error directly when there is no definition, requiring declaration and definition to be written together.
+- New `std::meta::is_inline(info)`: asks whether a variable, function or namespace is inline.
+
+User decision (2026-12-02, Part 15): an entity that has already been referred to cannot be `remove`d. The user requires "use" to have a precise definition; it is not ODR-use. The definition drafted by Claude (for the user to review; implemented this way for now):
+
+> A program construct *refers to* an entity E if the construct is not part of a declaration of E itself, and one of the following holds:
+> 1. An expression or conversion *names* E, with the same meaning as "named by" in [basic.def.odr] for functions and variables: for a function, the one selected by overload resolution (including implicit calls: construction, destruction, conversion functions, overloaded operators, taking the address of a member function); for a variable, an id-expression denoting it. Whether the expression is potentially evaluated is irrelevant (those in `sizeof`, `decltype`, `noexcept`, `requires` count too).
+> 2. A type-name, template-name, namespace-name, enumerator name, using-declarator, nested-name-specifier or class-or-decltype denotes E (E being a type, template, namespace, enumerator, non-static data member, etc.).
+> 3. A splice (`[: r :]`, `typename [: r :]`, `template [: r :]`) denotes E.
+> 4. An id-expression denoting E appears as a member access (`a.E`, `p->E`) or a pointer to member (`&C::E`).
 >
-> 以下不是提及：reflect-expression 的操作数（`^^E`）；只取得或查询 E 的反射的元函数调用；尚未解析的完整类语境中的 token（成员函数体、默认实参、默认成员初始化器、noexcept 说明），直到它们被解析。
+> The following are not references: the operand of a reflect-expression (`^^E`); metafunction calls that only obtain or query the reflection of E; tokens in complete-class contexts not yet parsed (member function bodies, default arguments, default member initializers, noexcept specifiers), until they are parsed.
 >
-> 规则：`std::meta::remove(r)` 被求值时，如果 r 表示的实体已经被翻译单元中此前的某个构造提及，则不是常量表达式（报错并指出提及处）。
+> Rule: when `std::meta::remove(r)` is evaluated, if the entity represented by r has already been referred to by some earlier construct in the translation unit, it is not a constant expression (an error pointing out the place of reference).
 
-与 `= delete` 的关系：这个定义就是“若 E 是已删除的函数，程序会因提及它而非良构”的那个范围，推广到所有种类的实体。它比 ODR 使用宽（不求值的也算），与访问检查的范围相近但不含 `^^` 的操作数。
+Relation to `= delete`: this definition is exactly the extent of "if E is a deleted function, the program is ill-formed because it refers to it", generalized to all kinds of entities. It is broader than ODR-use (unevaluated ones count too), and close to the extent of access checking but excluding the operand of `^^`.
 
-用户决定（2026-12-02，续十六）：撤回续十五的“提及”定义（不一致：`size_of(^^y)` 与 `sizeof(y)` 得到同样的信息，却一个算一个不算）。改为用户提出的规则：
-- 规范层面：如果程序中某个构造的含义或生成的代码依赖于另一个实体的定义，而该定义此后被元函数改变或删除，使得这个构造若在改变之后重新求值会有不同的含义（或变为非良构），则程序非良构，不要求诊断。无论依赖是直接写名字还是经过反射查询得到的，规则相同。
-- Claude 的补充（待用户审）：(1) 先例是标准里已有的类作用域规则（类中使用的名字在类完成后重新求值必须指向同一声明，否则非良构、不要求诊断）和实例化点规则；(2) 规则约束的是留在程序里的构造（声明的类型、初始化器、生成的代码），元函数内部为了决定怎么改而做的查询不受约束；(3) 实现层面，凡是会让旧实体残留在程序里的情况（被 ODR 使用的已删除变量或函数、出现在留存成员类型或模板实参里的已删除类型、常量值里指向它的指针或引用）必须诊断，因为这些会导致符号冲突或错误的代码生成；只依赖属性或值的情况不诊断。
+User decision (2026-12-02, Part 16): withdraw the definition of "refers to" from Part 15 (inconsistent: `size_of(^^y)` and `sizeof(y)` obtain the same information, yet one counts and the other does not). Replaced by the rule proposed by the user:
+- Normative level: if the meaning or generated code of some construct in the program depends on the definition of another entity, and that definition is later changed or removed by a metafunction such that the construct, if re-evaluated after the change, would have a different meaning (or become ill-formed), the program is ill-formed, no diagnostic required. The rule is the same whether the dependency is by writing the name directly or obtained through a reflection query.
+- Claude's addition (for the user to review): (1) the precedents are the existing class scope rule in the standard (a name used in a class must, when re-evaluated after the class is complete, refer to the same declaration, otherwise ill-formed, no diagnostic required) and the point-of-instantiation rules; (2) the rule constrains constructs that remain in the program (types of declarations, initializers, generated code); queries made inside a metafunction to decide how to change things are not constrained; (3) at the implementation level, all cases that would leave the old entity remaining in the program (a removed variable or function that is ODR-used, a removed type appearing in the type of a remaining member or in template arguments, a pointer or reference to it in a constant value) must be diagnosed, because these lead to symbol conflicts or wrong code generation; cases that depend only on properties or values are not diagnosed.
 
-用户决定（2026-12-02，续十七）：`remove` 的可诊断规则按“被查找到”定义（取代续十五的草案；续十六的“非良构、不要求诊断”仍是规范层面的总规则）：
-- 一个声明只要被名字查找找到过，就不能再被删除或替换。查找包括非限定查找、限定查找、成员访问查找和实参依赖查找；进入了查找结果（重载集）就算，即使最后没被重载决议选中、或只是被查了一下。因此 `^^y` 的操作数、拼接、不求值操作数都算，写法之间不再有不一致。
-- 自然不算的：`}` 时尚未解析的部分（成员函数体、默认实参、默认成员初始化器），因为还没有发生查找；通过枚举得到反射（`members_of` 等）不是查找。声明自己的声明符和装饰器不算。
-- Claude 加的例外（待用户确认）：`consteval` 块里的查找不算，否则类体内 `consteval { remove(^^y); }` 这种常规写法自相矛盾。实现成单独的判定，便于更改。
-- 理由（用户）：类型和实体是最基本的属性；想不出“先提到、后变换”的正当用法。
-用户补充（同日）：在常量求值中被查找到的也算，不能再动。Claude 的理解（已向用户复述，待确认）：`consteval` 块不设例外，类体内 `consteval { remove(^^y); }` 因 `^^y` 的查找而报错；删除只能通过不经查找得到的反射进行（成员自己的装饰器收到的反射，或用 `members_of` 等枚举）。实现上保留一个内部开关以便对比两种做法。
-用户补充（同日）：“包括初始化也是，只要查找到就不行。”Claude 的理解（已向用户复述）：被查找到的声明不能再被任何操作改动，不只是 `remove`，也包括 `set_initializer` 和 `set_body`；对类做添加的操作（`add_members`、`add_base`、`annotate`）不受类名被查找的影响。
+User decision (2026-12-02, Part 17): the diagnosable rule for `remove` is defined by "has been found by lookup" (supersedes the draft of Part 15; the "ill-formed, no diagnostic required" of Part 16 remains the general rule at the normative level):
+- Once a declaration has been found by name lookup, it can no longer be removed or replaced. Lookup includes unqualified lookup, qualified lookup, member access lookup and argument-dependent lookup; entering the lookup result (overload set) counts, even if it is ultimately not selected by overload resolution, or was merely looked up. Therefore the operand of `^^y`, splices and unevaluated operands all count, and there is no longer any inconsistency between spellings.
+- Naturally not counted: the parts not yet parsed at `}` (member function bodies, default arguments, default member initializers), because no lookup has happened yet; obtaining a reflection by enumeration (`members_of` etc.) is not lookup. The declaration's own declarator and decorators do not count.
+- Exception added by Claude (awaiting the user's confirmation): lookups inside `consteval` blocks do not count; otherwise the routine spelling `consteval { remove(^^y); }` in a class body would contradict itself. Implemented as a separate check, so it is easy to change.
+- Reason (user): types and entities are the most basic properties; one cannot think of a legitimate use of "mention first, transform later".
+User addition (same day): what is found by lookup during constant evaluation counts too and can no longer be touched. Claude's understanding (restated to the user, awaiting confirmation): there is no exception for `consteval` blocks; `consteval { remove(^^y); }` in a class body is an error because of the lookup of `^^y`; removal can only be done through reflections obtained without lookup (the reflection a member's own decorator receives, or enumeration with `members_of` etc.). In the implementation, an internal switch is kept to compare the two approaches.
+User addition (same day): "Initialization included too: as soon as it is found by lookup, it is not allowed." (原话："包括初始化也是，只要查找到就不行。") Claude's understanding (restated to the user): a declaration found by lookup can no longer be changed by any operation, not only `remove` but also `set_initializer` and `set_body`; operations that add to a class (`add_members`, `add_base`, `annotate`) are not affected by the class name having been looked up.
 
-用户决定（2026-12-02，续十八）：放弃“被查找到就不能动”的追踪方案（函数有重载和 ADL，太复杂，做不完整），改为按“谁、在什么时候”限制（取代续十五、续十七；续十六的总规则保留）：
-- 实体只能被它自己的装饰器改动或删除，且只能在它自己的声明期间：变量在初始化器开始解析之前，函数在函数体开始解析之前，成员在它自己的声明处。`remove`、`set_body`、`set_initializer` 只能由目标自己的装饰器调用。
-- 类级别的工作（类装饰器、工作队列钩子、类体内的 consteval 块）只能添加：`add_members`、`add_base`、`annotate`；不能删除或改写已有成员。
-- 强力的替换工具（用户提出）：类自己的装饰器可以删除整个类这个实体，再注入一个同名的新定义，本质就是整体替换。即“只能删除自身，不能动别的东西”。`@interface`、值类型这类整体改写用它来写。
-- 类完成之后固定；只有类自己装饰器的 on_finalize 能添加不影响布局的东西。放弃“类写完后从别处的 consteval 块给它加成员”。（Claude 的理解，已向用户复述：用户说“我认为你说的可以”。）
-- Claude 定的实现细节（待用户看）：类的自我删除在 `}` 处做（函数体尚未解析、布局未算）；只能在第一次声明时；类体内声明的友元函数随类一起删除；注入的替换文本是普通代码，上面的装饰器照常运行，由库作者负责不重复应用。
-- 每种操作都等价于用户在那个位置直接写了另一段代码，因此不需要定义“被使用”，不需要追踪查找。
+User decision (2026-12-02, Part 18): abandon the tracking scheme "cannot be touched once found by lookup" (functions have overloads and ADL; too complicated to do completely); instead restrict by "who, and when" (supersedes Parts 15 and 17; the general rule of Part 16 is kept):
+- An entity can only be changed or removed by its own decorators, and only during its own declaration: a variable before its initializer starts being parsed, a function before its body starts being parsed, a member at its own declaration. `remove`, `set_body` and `set_initializer` can only be called by the target's own decorators.
+- Class-level work (class decorators, work queue hooks, consteval blocks in the class body) can only add: `add_members`, `add_base`, `annotate`; it cannot remove or rewrite existing members.
+- A powerful replacement tool (proposed by the user): a class's own decorator can remove the entire class entity and then inject a new definition with the same name, which is essentially wholesale replacement. That is, "can only remove itself, cannot touch anything else". Wholesale rewrites like `@interface` and value types are written with it.
+- After a class is complete it is fixed; only the on_finalize of the class's own decorators can add things that do not affect layout. "Adding members to a class from a consteval block elsewhere after the class is written" is abandoned. (Claude's understanding, restated to the user: the user said "I think what you said works" (原话："我认为你说的可以").)
+- Implementation details decided by Claude (for the user to review): the self-removal of a class is done at `}` (function bodies not yet parsed, layout not computed); only at the first declaration; friend functions declared in the class body are removed together with the class; the injected replacement text is ordinary code, the decorators on it run as usual, and the library author is responsible for not applying them twice.
+- Each operation is equivalent to the user writing another piece of code directly at that position, so there is no need to define "used" and no need to track lookups.
 
-用户决定（2026-12-02，续十九）：类被自己的装饰器删除后，它后面的阶段和元函数全部丢弃。
-- Claude 定的细节（待用户看）：丢弃的范围是这个类上排在后面的装饰器、已排队的工作队列钩子（on_class_completing、on_derived）、on_definition、on_finalize，以及类的成员装饰器排队的 on_finalize 和 define_outside；尚未解析的成员函数体不再解析。调用 `remove` 的那个装饰器自己返回的结果里，`define_outside`（注入替换）照常执行；其余针对已删除类的操作（`add_members`、`on_finalize` 等）是错误，不静默忽略。丢弃时在 `-fdump-lang-injection` 的日志里留记录。
-- 备注：`@interface` 这类“给每个成员加说明符”的用法，整体替换并不减少要生成的 token；更合适的是就地修改说明符的操作（如 make_virtual / make_pure）加上“把某个装饰器应用到每个成员”的形式。两者都不存在，是否要做待用户决定。
+User decision (2026-12-02, Part 19): after a class is removed by its own decorator, all its later phases and metafunctions are discarded.
+- Details decided by Claude (for the user to review): what is discarded is the decorators queued later on this class, the work queue hooks already queued (on_class_completing, on_derived), on_definition, on_finalize, and the on_finalize and define_outside queued by the class's member decorators; member function bodies not yet parsed are no longer parsed. In the result returned by the decorator that calls `remove` itself, `define_outside` (injecting the replacement) is executed as usual; other operations targeting the removed class (`add_members`, `on_finalize`, etc.) are errors, not silently ignored. When discarding, a record is left in the `-fdump-lang-injection` log.
+- Remark: for uses like `@interface` that "add a specifier to each member", wholesale replacement does not reduce the tokens to be generated; more suitable would be operations that modify specifiers in place (such as make_virtual / make_pure) plus a form for "applying a decorator to each member". Neither exists; whether to do them is for the user to decide.
 
-用户决定（2026-12-02，续二十，修正续十九）：类被替换后，剩下的装饰器和钩子应当落到新的类上，而不是丢弃。因此替换不能只靠 `remove(自己)` 加 `define_outside`（编译器不知道注入的东西就是替换物），需要一个“直接返回新定义的 token”的操作。
-- Claude 定的形式（待用户看）：装饰器结果操作 `replace(token_sequence)`（暂名；即旧 `redefine` 的收窄版：只能由实体自己的装饰器对自己使用）。旧声明整体丢弃，token 在原位置按同一作用域解析；token 必须声明一个与原实体同名同类的实体，它接收排在后面的装饰器和此前已排队的钩子（on_finalize、on_class_completing、on_derived、on_definition）；可以同时带其他声明。旧类成员的装饰器排队的工作丢弃（新文本里写了装饰器的成员会重新运行自己的装饰器）。
-- `remove(自己)` 保留为纯删除：没有新实体，后面的装饰器和钩子无处可落，丢弃并在展开日志里记录。
-- 等价模型：`@a @b @c D`，b 把 D 替换为 D'，等同于用户写了 `@c D'`，且 a 排队的钩子作用于 D'。
+User decision (2026-12-02, Part 20, correcting Part 19): after a class is replaced, the remaining decorators and hooks should land on the new class rather than be discarded. Therefore replacement cannot rely only on `remove(itself)` plus `define_outside` (the compiler does not know that the injected thing is the replacement); an operation that "directly returns the tokens of the new definition" is needed.
+- The form decided by Claude (for the user to review): the decorator result operation `replace(token_sequence)` (provisional name; that is, a narrowed version of the old `redefine`: usable only by an entity's own decorators on itself). The old declaration is discarded as a whole, and the tokens are parsed at the original position in the same scope; the tokens must declare an entity with the same name and kind as the original entity, which receives the decorators queued later and the hooks already queued (on_finalize, on_class_completing, on_derived, on_definition); it may carry other declarations at the same time. Work queued by the decorators of the old class's members is discarded (members for which the new text writes decorators run their own decorators again).
+- `remove(itself)` is kept as pure removal: there is no new entity, the later decorators and hooks have nowhere to land, and they are discarded and recorded in the expansion log.
+- Equivalence model: `@a @b @c D`, where b replaces D with D', is equivalent to the user writing `@c D'`, with the hooks queued by a acting on D'.
 
-用户决定（2026-12-02，续二十一，修正续十九）：实体的自我删除改成一个结果动作（与 `replace` 同类），而不是在 `}` 处立即删除并丢弃后续工作。
-- 用途（用户）：某个类可能完全是为了元函数的副作用而存在，之后并不真正使用。
-- 语义：实体照常完整处理——所有装饰器、工作队列、完成、on_definition、on_finalize 都运行，什么都不丢弃——在它的 finalize 工作结束之后（此后不再有钩子）作为最后一步被删除：名字从作用域解除绑定，之后看不到这个定义。期间生成的东西保留，可以继续引用这个实体。
-- Claude 定的细节（待用户看）：暂定写法为无参数的 `std::meta::remove()`，可与 `.with_next` 组合；同一作用域里之后不能再声明同名的类（旧实体可能仍被引用，同名会造成符号冲突），需要换定义用 `replace`；与 `replace` 同时返回是错误；函数、变量、成员统一用这个动作形式，立即生效的 `remove(info)` 只保留给标注（若丢掉立即形式会失去“函数体不解析、初始化器不运行”的能力，由实现方报告后再定）。
-用户补充（同日，对续二十一）：删除后同一作用域可以再声明同名的东西，不加限制（例子：最后 remove 这个类，同时注入一个同名的 using 别名）；外部正在使用旧实体的情况不太可能，出现符号冲突由作者负责。改成 finalize 之后删除导致“被删函数的函数体仍会被解析”，用户认为没有问题，不加额外机制。
-用户补充（同日）：自我删除的动作不应叫 `std::meta::remove`，它应当是结果种类里的一个新枚举项。Claude 定的写法（暂名，待用户看）：`decorator_result::kind` 由整数改为限定作用域枚举 `std::meta::decorator_action`，新增枚举项 `replace` 和 `discard`；工厂函数 `replace(token_sequence)` 和 `discard()`。带参数的 `remove(info)` 名称不变，只保留给规则仍允许的用途（被装饰实体自己的标注）。
+User decision (2026-12-02, Part 21, correcting Part 19): an entity's self-removal becomes a result action (of the same kind as `replace`), instead of being removed immediately at `}` with later work discarded.
+- Use (user): a class may exist entirely for the side effects of metafunctions and not actually be used afterwards.
+- Semantics: the entity is processed completely as usual (all decorators, the work queue, completion, on_definition and on_finalize run; nothing is discarded), and after its finalize work ends (there are no more hooks after that) it is removed as the last step: the name is unbound from the scope, and the definition is not visible afterwards. Things generated in the meantime are kept and can continue to refer to this entity.
+- Details decided by Claude (for the user to review): the provisional spelling is the parameterless `std::meta::remove()`, combinable with `.with_next`; a class with the same name can no longer be declared later in the same scope (the old entity may still be referenced, and the same name would cause symbol conflicts); to change the definition, use `replace`; returning it together with `replace` is an error; functions, variables and members uniformly use this action form, and the immediately effective `remove(info)` is kept only for annotations (if the immediate form were dropped, the ability to "not parse the function body, not run the initializer" would be lost; to be decided after the implementer reports).
+User addition (same day, on Part 21): after removal, something with the same name can be declared again in the same scope, without restriction (example: finally remove this class and at the same time inject a using alias with the same name); the case of outside code currently using the old entity is unlikely, and if symbol conflicts occur, the author is responsible. Changing to removal after finalize means "the body of a removed function is still parsed"; the user considers this no problem and adds no extra mechanism.
+User addition (same day): the self-removal action should not be called `std::meta::remove`; it should be a new enumerator among the result kinds. The spelling decided by Claude (provisional names, for the user to review): `decorator_result::kind` changes from an integer to the scoped enumeration `std::meta::decorator_action`, with the new enumerators `replace` and `discard`; factory functions `replace(token_sequence)` and `discard()`. The name of the parameterized `remove(info)` is unchanged, kept only for uses the rules still allow (annotations of the decorated entity itself).
 
-用户决定（2026-12-02，续二十二）：元编程添加进类的成员函数不是类完整定义的一部分，具有内部链接（每个翻译单元各有一份）。这样不同翻译单元添加的内容不同也不构成 ODR 问题；同一翻译单元里重复添加照常报错。类在模块里（被导出）时，添加的实体归属该模块。
-- Claude 的说明（已向用户提出，待确认）：(1) 先例是 Clang 的 `internal_linkage` 属性，libc++ 曾用它达到同样目的；(2) 模块里应当是“归属模块、导入方可调用”，而不是严格意义上的 module linkage（那样导入方调用不了）；模块里类只定义一次，本来就没有这个问题，无需改动链接；(3) 只适用于非虚成员函数（含成员模板、隐藏友元）；虚函数、数据成员、基类属于布局，仍是类定义的一部分；(4) 添加的函数必须在本翻译单元里有定义；(5) 待定：添加的静态数据成员和嵌套类型是否同样处理。
-- 因此不做“类的形状哈希进符号名”的方案（布局分歧仍按一般规则：非良构，不要求诊断）。
-用户确认（同日，对续二十二）：只给成员函数开这个口子。添加的静态数据成员保持普通链接，重复或不一致仍是普通的 ODR 违规。链接方式模仿一个与类一起声明的自由函数：类在头文件里（全局模块）时添加的成员函数是内部链接；类在模块里被导出时，添加的成员函数对外可见，归属加入它的那个模块。添加的嵌套类型暂不处理，记为已知限制（Claude 的建议，用户未反对）。
-用户决定（同日，续二十二补充）：添加的嵌套类型按普通实体处理，写成规则而不是已知限制：各翻译单元添加的嵌套类型必须相同，不同就是普通的 ODR 违规，不要求诊断。用户的看法：没有非把类型注入到类内部不可的理由，多数情况可以用 define_outside 放到命名空间作用域。
+User decision (2026-12-02, Part 22): member functions added to a class by metaprogramming are not part of the class's complete definition and have internal linkage (one copy per translation unit). Thus different translation units adding different content does not constitute an ODR problem; adding twice in the same translation unit is an error as usual. When the class is in a module (exported), the added entities belong to that module.
+- Claude's explanation (put to the user, awaiting confirmation): (1) the precedent is Clang's `internal_linkage` attribute, which libc++ once used for the same purpose; (2) in a module it should be "belongs to the module, callable by importers", not module linkage in the strict sense (with which importers could not call it); in a module the class is defined only once, so the problem does not exist in the first place, and the linkage need not change; (3) applies only to non-virtual member functions (including member templates and hidden friends); virtual functions, data members and base classes belong to the layout and are still part of the class definition; (4) an added function must have a definition in this translation unit; (5) undecided: whether added static data members and nested types are treated the same way.
+- Therefore the scheme of "hashing the shape of the class into the symbol name" is not done (layout divergence still follows the general rule: ill-formed, no diagnostic required).
+User confirmation (same day, on Part 22): this opening is made only for member functions. Added static data members keep ordinary linkage, and duplicates or inconsistencies are still ordinary ODR violations. The linkage imitates a free function declared together with the class: when the class is in a header (global module), the added member functions have internal linkage; when the class is exported from a module, the added member functions are visible outside and belong to the module that added them. Added nested types are not handled for now and are recorded as a known limitation (Claude's suggestion; the user did not object).
+User decision (same day, supplement to Part 22): added nested types are treated as ordinary entities, written as a rule rather than a known limitation: the nested types added by each translation unit must be identical; if they differ, it is an ordinary ODR violation, no diagnostic required. The user's view: there is no reason why a type must be injected inside a class; in most cases define_outside can put it at namespace scope.
 
-## 续二十三：添加的成员一律在符号名里带内容哈希（2026-12-02，用户决定，取代续二十二的内部链接）
+## Part 23: added members always carry a content hash in the symbol name (2026-12-02, user decision, supersedes the internal linkage of Part 22)
 
-- 元编程添加到类里的非虚成员函数（含成员模板、隐藏友元）、静态数据成员、嵌套类型，都保持普通（外部）链接，但符号名里带一个由"添加的声明的记号内容"算出的哈希。内容相同的跨翻译单元合并为一个实体；内容不同的是不同符号，互不冲突。
-- 不再使用内部链接（续二十二作废的部分）。类在具名模块里时不需要哈希。
-- 虚函数、特殊成员函数、非静态数据成员、基类仍是类定义的一部分，各翻译单元必须一致。
-- 仍然是 ODR 违规且不要求诊断的：记号相同但其中的名字指向不同实体（与手写 inline 实体相同）；仅声明的添加函数在不同翻译单元有不同的类外定义；把带哈希的嵌套类型用作另一个类的数据成员而两边内容不同（哈希不穿透到包含它的类）。
-- 实现在前端（名字重整），用 GCC 现有的 ABI tag 机制。
+- Non-virtual member functions (including member templates and hidden friends), static data members and nested types added to a class by metaprogramming all keep ordinary (external) linkage, but the symbol name carries a hash computed from "the token content of the added declaration". Identical content across translation units is merged into one entity; different content gives different symbols, which do not conflict with each other.
+- Internal linkage is no longer used (the part of Part 22 that is voided). When the class is in a named module, no hash is needed.
+- Virtual functions, special member functions, non-static data members and base classes are still part of the class definition and must be consistent across translation units.
+- Still ODR violations with no diagnostic required: identical tokens whose names refer to different entities (the same as for handwritten inline entities); an added function that is only declared having different out-of-class definitions in different translation units; using a hashed nested type as a data member of another class while the content differs between the two sides (the hash does not propagate to the containing class).
+- Implemented in the front end (name mangling), using GCC's existing ABI tag mechanism.
 
-## 续二十四：模块反射与 add_module_export（2026-12-02，用户设计，细节经讨论确定）
+## Part 24: module reflection and add_module_export (2026-12-02, designed by the user, details settled through discussion)
 
-- `std::meta::reflect_module!(a.b:part)`：宏形式，模块名直接写不加引号；得到该模块的反射。前提是当前翻译单元已经 import 该模块（或它就是当前模块）。
-- `std::meta::current_module()`：当前模块的反射；非模块翻译单元返回空反射（Claude 的建议，用户未反对）。
-- `is_module_interface_unit()`、`is_module_implementation_unit()`（以及 `is_module_partition_unit()`）：关于当前翻译单元的无参查询。
-- `std::meta::add_module_export(what, ns = {})`：不指定导出到哪个模块，总是当前模块；当前不是模块接口单元或该实体不能导出时 throw。
-  - 本模块的实体（模块链接）：标记为导出；ns 必须省略或等于其所在命名空间。
-  - 全局模块或其他模块的实体：等同于在 ns（省略则为实体原命名空间）里 `export using`。
-  - 命名空间别名不能用 using 声明，特别处理为 `export namespace A = B;`；命名空间本身为 `export namespace N {}`。
-  - 模块的反射：等同于 `export import m;`；ns 必须省略、为空反射或全局命名空间，否则 throw。
-- 属于"只增不改"的操作，任何地方可调用（装饰器里对自身调用即 `@export_entity` 的效果）。
-- 偏离标准：export 不在首次声明上、export import 不在其他声明之前，作为扩展写明。
+- `std::meta::reflect_module!(a.b:part)`: macro form, the module name written directly without quotes; yields the reflection of that module. Precondition: the current translation unit has already imported that module (or it is the current module).
+- `std::meta::current_module()`: the reflection of the current module; a non-module translation unit returns a null reflection (Claude's suggestion; the user did not object).
+- `is_module_interface_unit()`, `is_module_implementation_unit()` (and `is_module_partition_unit()`): parameterless queries about the current translation unit.
+- `std::meta::add_module_export(what, ns = {})`: does not specify which module to export to; always the current module; throws when the current unit is not a module interface unit or the entity cannot be exported.
+  - Entities of this module (module linkage): marked as exported; ns must be omitted or equal to the namespace in which it lies.
+  - Entities of the global module or of other modules: equivalent to `export using` in ns (if omitted, the entity's original namespace).
+  - Namespace aliases cannot be used in using-declarations; specially handled as `export namespace A = B;`; a namespace itself as `export namespace N {}`.
+  - The reflection of a module: equivalent to `export import m;`; ns must be omitted, a null reflection, or the global namespace, otherwise it throws.
+- It is an "add only, never change" operation, callable anywhere (calling it on itself in a decorator has the effect of `@export_entity`).
+- Deviations from the standard: export not on the first declaration, export import not before other declarations; written down as extensions.
 
-## 续二十五：通过模板参数传宏、依赖宏调用的名字查找（2026-12-02，用户决定）
+## Part 25: passing macros through template parameters; name lookup for dependent macro calls (2026-12-02, user decision)
 
-- 新增三种调用写法：`[:M:]!(...)`、`expr.[:M:]!(...)`、`P::m!(...)`（P 是模板参数）。M 不依赖时当场确定宏，与按名字找到的宏相同；依赖时推迟到实例化。
-- 依赖的宏调用（包括已有的依赖接收者写法）的名字查找规则与普通模板一致：非限定名字按模板定义处的可见性查找；依赖调用的 ADL 在实例化处补充。逻辑上是两步，实现上在定义处记录查找语境（位置标记加作用域），实例化时在该语境中解析展开结果，对实参记号和宏产生的记号同样适用。
-- 已知偏差：实例化时无法区分调用原本是否依赖，ADL 对所有调用都在实例化处进行。
-- 宏展开的结果不得使外层结构在何处结束变得不确定：展开结果中的括号（圆括号、方括号、花括号）必须平衡，否则程序非良构，无需诊断（实现实际会报错）。
-- 实现安排：等 own-decorator 合入主线后开工（改同一个解析器文件）。
-用户修正（同日，对续二十五的括号规则）：不是要求每个宏的展开结果自身括号平衡。规则是：对任何一个由括号界定的作用域，其中的宏展开与否，都不得改变与它的开括号配对的那个闭括号的位置。也就是说单个宏可以产出不平衡的括号（如一个只产出左花括号的宏和一个只产出右花括号的宏在同一作用域里配对使用），只要外层在哪里结束不受影响。违反时程序非良构，无需诊断。上面"展开结果中的括号必须平衡"一条作废，现有的不平衡括号宏的测试保持不变。
+- Three new call spellings: `[:M:]!(...)`, `expr.[:M:]!(...)`, `P::m!(...)` (P being a template parameter). When M is not dependent, the macro is determined on the spot, the same as a macro found by name; when dependent, deferred to instantiation.
+- Name lookup for dependent macro calls (including the existing spelling with a dependent receiver) follows the same rules as ordinary templates: unqualified names are looked up with visibility as of the template definition; ADL for dependent calls is added at the point of instantiation. Logically it is two steps; in the implementation, the lookup context (location marker plus scope) is recorded at the definition, and at instantiation the expansion result is parsed in that context, applying equally to argument tokens and to tokens produced by the macro.
+- Known deviation: at instantiation it cannot be distinguished whether a call was originally dependent, so ADL is performed at the point of instantiation for all calls.
+- The result of a macro expansion must not make it uncertain where the outer structure ends: brackets in the expansion result (parentheses, square brackets, braces) must be balanced, otherwise the program is ill-formed, no diagnostic required (the implementation in fact reports an error).
+- Implementation arrangement: start after own-decorator is merged into the mainline (it changes the same parser file).
+User correction (same day, on the bracket rule of Part 25): it is not required that each macro's expansion result be balanced in itself. The rule is: for any scope delimited by brackets, whether the macros in it are expanded or not must not change the position of the closing bracket paired with its opening bracket. That is, a single macro may produce unbalanced brackets (such as a macro producing only a left brace and a macro producing only a right brace, used as a pair in the same scope), as long as where the outer structure ends is unaffected. On violation, the program is ill-formed, no diagnostic required. The item above, "brackets in the expansion result must be balanced", is voided; the existing tests for macros with unbalanced brackets stay unchanged.
 
-## 续二十六：模板里的宏一律推迟（2026-12-02，用户决定，补充续二十五）
+## Part 26: macros in templates are always deferred (2026-12-02, user decision, supplementing Part 25)
 
-- 目标只有一条：不改变任何不使用宏的现有代码的含义。
-- 模板里的宏调用（表达式和语句位置）一律当作依赖的处理，不再区分宏或接收者是否依赖：只要有宏，就从该语句起推迟到实例化（沿用现有的推迟区域：所在最内层块的剩余部分）。
-- 实例化时宏替换之后，结果像手写代码一样处理；名字查找与手写模板一致：非限定名字按模板定义处的可见性，ADL 在实例化处。
-- 其余细微差别（不查依赖基类、未写 typename/template 时的解析方式等）不专门模拟，不视为问题。
-- 取代"不依赖的宏在模板定义时就展开"的现状。
+- There is only one goal: do not change the meaning of any existing code that does not use macros.
+- Macro calls in templates (expression and statement positions) are always treated as dependent, no longer distinguishing whether the macro or the receiver is dependent: as soon as there is a macro, deferral to instantiation starts from that statement (reusing the existing deferred region: the rest of the innermost enclosing block).
+- After macro substitution at instantiation, the result is processed like handwritten code; name lookup is the same as in handwritten templates: unqualified names with visibility as of the template definition, ADL at the point of instantiation.
+- Other subtle differences (not looking into dependent base classes, how things are parsed when typename/template is not written, etc.) are not specially emulated and are not regarded as problems.
+- Supersedes the current state that "non-dependent macros are expanded at template definition time".
 
-## 续二十七：表达式宏的声明语法（2026-12-02，Claude 提案，用户同意）
+## Part 27: declaration syntax for expression macros (2026-12-02, Claude's proposal, user agreed)
 
-- 声明形式模仿调用：`consteval name!(参数表) = 实现函数;`，可带 template 头。例：
-  `consteval debug!(this const Ann& self) = debug_impl;`、`consteval assert_eq!(auto&& a, auto&& b) = assert_eq_impl;`
-- 第一个参数带 `this`（显式对象参数的写法）的是接收者宏，用 `obj.name!(...)` 调用；不带的用 `name!(a, b)` 调用。
-- 参数表只用于重载决议；实现函数拿到的仍是各实参的记号。不写返回类型。
-- 对宏取反射等于对其实现函数取反射（用户的设想；因此经反射传递后按原始记号宏调用，不再按参数类型选择）。
-- 取代 `[[=std::meta::macro_expr(^^impl)]]` 注解写法。原始记号宏不变，仍是形状为 (token_sequence, token_sequence) 的 consteval 函数。
-- 不用 `@`：声明开头的 `@name(...)` 已表示应用装饰器。
-- 实现安排：与续二十五、二十六同一个任务，在 own-decorator 合入主线后开工；旧注解写法在测试迁移完之前继续接受（Claude 的实现决定）。
+- The declaration form imitates the call: `consteval name!(parameter list) = implementation function;`, optionally with a template head. Examples:
+  `consteval debug!(this const Ann& self) = debug_impl;`, `consteval assert_eq!(auto&& a, auto&& b) = assert_eq_impl;`
+- One whose first parameter carries `this` (the explicit object parameter spelling) is a receiver macro, called with `obj.name!(...)`; one without is called with `name!(a, b)`.
+- The parameter list is used only for overload resolution; the implementation function still receives the tokens of each argument. No return type is written.
+- Taking the reflection of a macro equals taking the reflection of its implementation function (the user's idea; therefore, after being passed through a reflection, it is called as a raw token macro and no longer selected by parameter types).
+- Replaces the annotation spelling `[[=std::meta::macro_expr(^^impl)]]`. Raw token macros do not change; they are still consteval functions of shape (token_sequence, token_sequence).
+- `@` is not used: `@name(...)` at the start of a declaration already means applying a decorator.
+- Implementation arrangement: the same task as Parts 25 and 26, started after own-decorator is merged into the mainline; the old annotation spelling continues to be accepted until the tests have been migrated (Claude's implementation decision).
 
-## 续二十八：Clang 移植的三个决定（2026-12-02，用户决定）
+## Part 28: three decisions for the Clang port (2026-12-02, user decision)
 
-- constexpr 异常不在经典求值器里实现（上游不会接受），只在字节码解释器上做，提前采用上游 PR #189410；元函数核心保持与求值器无关。Clang 会话确认主线上的字节码解释器能编译使用 std::string / std::vector 的元函数代码。
-- 宏的实参绝不在传入前求值，实现拿到的是记号。理由：先求值就无法写短路的宏（类似 &&）和完全不求值某个实参的宏。因此不采用 Revzin 实现里"有类型、求值一次"的表达式参数。
-- 移植他人代码不联系作者，但必须写明参考或复制自谁（仓库、分支、提交，复制还是改写），并保留许可证要求的版权声明。
+- constexpr exceptions are not implemented in the classic evaluator (upstream would not accept it), only in the bytecode interpreter, adopting upstream PR #189410 early; the metafunction core stays independent of the evaluator. The Clang session confirmed that the bytecode interpreter on the mainline can compile metafunction code that uses std::string / std::vector.
+- Macro arguments are never evaluated before being passed in; the implementation receives tokens. Reason: evaluating first makes it impossible to write short-circuiting macros (like &&) and macros that do not evaluate some argument at all. Therefore the "typed, evaluated once" expression parameters of Revzin's implementation are not adopted.
+- Porting other people's code does not involve contacting the authors, but it must be stated whom it was referred to or copied from (repository, branch, commit, copied or rewritten), and the copyright notices required by the license must be kept.
 
-## 续二十九：装饰器的运行顺序（2026-12-02，用户决定）
+## Part 29: the order in which decorators run (2026-12-02, user decision)
 
-- 一个声明上有多个装饰器时，写在前面的先运行（`@a @b @c D`：a、b、c 的顺序），不是离声明最近的先运行。
-- 因此 replace 的模型按字面成立：`@a @b @c D` 中 b 返回 replace(D') 时，a 已运行（它排入的钩子转给 D'），c 在 D' 上运行。
-- 用户确认：annotate 不受"只有自身装饰器"限制是有意的；同一结果里 replace 不能与 add_members、discard、第二个 replace 组合（保持报错）。
-用户决定（同日，对续二十八的补充）：Clang 移植全部走字节码解释器，原型阶段不再顾及经典求值器。字节码解释器在我们的分支里设为默认，新工作只在它上面实现和测试。依据是 recon/clang/bytecode-maturity.md 的调查结果。
+- When a declaration has several decorators, the one written first runs first (`@a @b @c D`: in the order a, b, c), not the one closest to the declaration.
+- Therefore the model of replace holds literally: in `@a @b @c D`, when b returns replace(D'), a has already run (the hooks it queued are transferred to D'), and c runs on D'.
+- The user confirmed: that annotate is not subject to the "only its own decorators" restriction is intentional; in the same result, replace cannot be combined with add_members, discard or a second replace (it stays an error).
+User decision (same day, supplementing Part 28): the Clang port goes entirely through the bytecode interpreter, and the prototype phase no longer takes the classic evaluator into account. The bytecode interpreter is made the default in our branch, and new work is implemented and tested only on it. The basis is the findings of recon/clang/bytecode-maturity.md.
 
-## 续三十：带装饰器的模板暂不允许特化（2026-12-02，用户决定）
+## Part 30: decorated templates may not be specialized for now (2026-12-02, user decision)
 
-- 带装饰器的模板（类模板和函数模板，装饰器在模板头之前或之后都算）暂时不能有显式特化和偏特化，写了就报错。这样绕开"特化跑谁的钩子""偏特化无法反射"这组问题。
-- 绕开的办法是转发：需要特化的模板本身不带装饰器，由它转发（继承或调用）到一个带装饰器的实现模板。
-- 显式实例化、重载（不同的函数模板）不受影响。模板体里只有 consteval 块而没有装饰器的模板不受影响（Claude 的界定：特化整体替换模板体，不涉及钩子归属）。
-- 讨论中达成但暂不需要的结论（留作以后放开限制时的起点）：一个特化从哪个模板来就跑哪个模板的钩子；偏特化要自己写钩子，可用模板头之后的位置（装饰器拿到具体特化的反射）。
-- 另：实例化时解析的记号（实例化钩子注入的、推迟的宏区域）统一按模板定义处的可见性查找，加实例化处的 ADL（用户确认这是唯一正确的做法）。
+- Decorated templates (class templates and function templates, with the decorator either before or after the template head) cannot have explicit specializations or partial specializations for now; writing one is an error. This sidesteps the set of problems "whose hooks does a specialization run" and "partial specializations cannot be reflected".
+- The workaround is forwarding: the template that needs specializing carries no decorators itself, and forwards (by inheritance or call) to a decorated implementation template.
+- Explicit instantiation and overloading (different function templates) are unaffected. Templates whose body has only consteval blocks and no decorators are unaffected (Claude's delimitation: a specialization replaces the template body as a whole and does not involve the ownership of hooks).
+- Conclusions reached in the discussion but not needed for now (kept as the starting point for when the restriction is lifted later): a specialization runs the hooks of the template it comes from; a partial specialization has to write its own hooks, and can use the position after the template head (the decorator gets the reflection of the concrete specialization).
+- Also: tokens parsed at instantiation (those injected by instantiation hooks, deferred macro regions) are uniformly looked up with visibility as of the template definition, plus ADL at the point of instantiation (the user confirmed this is the only correct approach).
 
-## 续三十一：特化与装饰器（2026-12-02，用户决定，修改续三十）
+## Part 31: specializations and decorators (2026-12-02, user decision, modifying Part 30)
 
-- 全特化（显式特化）是与主模板无关的独立实体：不运行主模板的任何装饰器、元函数和钩子，看起来就像定义一个普通的类或函数。它可以有自己的装饰器（Claude 的补充：作为普通实体的装饰器）。类和函数都如此；函数没有偏特化，所以函数只有这一条。
-- 带装饰器的模板的偏特化暂不支持（报错）。原因：反射模型里没有偏特化这个实体，对特化取 template_of 目前返回主模板，相关问题现在回答不了。"特化的元函数"整体记为以后讨论。续三十中"全特化也报错"一条作废。
-- 函数的 replace：普通函数可以直接 replace；函数模板只能在模板声明处（对模板本身运行的装饰器）replace；实例化之后对特化只能改函数体（set_body）。
-- 类模板在实例化钩子里 replace：未讨论，保持不支持。
+- An explicit specialization (full specialization) is an independent entity unrelated to the primary template: it runs none of the primary template's decorators, metafunctions or hooks, and looks just like defining an ordinary class or function. It can have its own decorators (Claude's addition: as decorators of an ordinary entity). This holds for both classes and functions; functions have no partial specializations, so for functions there is only this item.
+- Partial specializations of decorated templates are not supported for now (an error). Reason: there is no partial specialization entity in the reflection model; template_of on a specialization currently returns the primary template, and the related questions cannot be answered now. "Metafunctions of specializations" as a whole is recorded for later discussion. The item in Part 30 that "explicit specializations are also an error" is voided.
+- replace for functions: ordinary functions can be replaced directly; function templates can be replaced only at the template declaration (by decorators running on the template itself); after instantiation, only the function body of a specialization can be changed (set_body).
+- replace in instantiation hooks of class templates: not discussed; stays unsupported.
 
-## 续三十二：类模板在实例化时 replace（2026-12-02，用户决定）
+## Part 32: class templates replaced at instantiation (2026-12-02, user decision)
 
-- 类模板的特化在实例化钩子里可以 replace，完全支持：第一次需要实例化时，还没有任何代码用到这个特化里面的东西。类模板成员在类实例化时同样可以 replace，成员可以 discard（Claude 按此前的表补充）；整个特化不能 discard。
-- 替换进来的记号里的名字，仍按模板原定义处的可见性查找（加实例化处的 ADL）。要用到非依赖的、只有在写元函数的地方才看得到的东西，用 `\( )` 把它的反射插进记号，不靠名字查找。
-- 实现安排：依赖宏任务里的"定义处可见性"机制，等其合入后开工。
+- Specializations of class templates can be replaced in instantiation hooks, fully supported: when instantiation is first needed, no code has yet used anything inside this specialization. Class template members can likewise be replaced when the class is instantiated, and members can be discarded (Claude's addition following the earlier table); the whole specialization cannot be discarded.
+- Names in the replacing tokens are still looked up with visibility as of the template's original definition (plus ADL at the point of instantiation). To use something non-dependent that is visible only where the metafunction is written, insert its reflection into the tokens with `\( )` instead of relying on name lookup.
+- Implementation arrangement: depends on the "visibility as of the definition" mechanism of the dependent macro task; start after it is merged.
 
-## 续三十三：对抗测试建议表与 Clang 两项（2026-12-02，用户确认）
+## Part 33: the adversarial test recommendation table and two Clang items (2026-12-02, user confirmed)
 
-- **对抗测试 13 行建议表整体采纳**（见 `recon/adversarial-r1.md`）：被丢弃实体给内部链接和唯一符号名；被丢弃的变量照常生成；
-  on_finalize 只能加类和基类里还没有的名字，`define_outside` 都在 on_finalize 之后；`replace` 的"同种类"为固定清单，
-  成员静态性不变；先 `discard` 后 `replace` 时丢弃转给替换后的实体；只有首次且带定义的声明上的装饰器能改实体，
-  `discard` 只在首次声明上；非静态数据成员、虚函数、匿名联合体、命名空间、特化不能 `discard`；替换记号里的访问说明符
-  不外泄；完成后的类可加的东西写成允许清单；注入链加深度上限；被替换类的成员注册的 `at_runtime` 一并丢弃；
-  块作用域的 `define_outside` 落在所在块内；被丢弃实体的反射完全可用但 `members_of` 不再列出，被替换实体的反射只能
-  比较和显示。保持不变：`set_body` 可覆盖手写函数体且可多次；`annotate` 不受限；按特化运行的装饰器可用 `define_outside`。
-  实现：分支 `adv-fixes`（gcc-f）。
-- **Clang 求值顺序**：接受。同一个表达式里多个 consteval 调用的副作用顺序不保证（窄化检查会提前求值）；需要顺序用 consteval 块。
-- **Clang 别名反射重整**：跟 GCC 分支的写法走，做成开关。
+- **The 13-row recommendation table from the adversarial tests is adopted as a whole** (see `recon/adversarial-r1.md`): discarded entities get internal linkage and unique symbol names; discarded variables are emitted as usual;
+  on_finalize can only add names not yet present in the class and its base classes, and `define_outside` always comes after on_finalize; the "same kind" of `replace` is a fixed list,
+  and member staticness does not change; when `discard` comes before `replace`, the discard is transferred to the replaced entity; only decorators on the first declaration that carries a definition can change the entity,
+  and `discard` only on the first declaration; non-static data members, virtual functions, anonymous unions, namespaces and specializations cannot be `discard`ed; access specifiers in replacing tokens
+  do not leak out; what can be added to a completed class is written as an allow list; the injection chain gets a depth limit; `at_runtime` registered by members of a replaced class is discarded together with it;
+  `define_outside` at block scope lands within the enclosing block; reflections of discarded entities are fully usable but `members_of` no longer lists them, and reflections of replaced entities can only be
+  compared and displayed. Unchanged: `set_body` can override a handwritten function body and can be applied several times; `annotate` is unrestricted; decorators running per specialization can use `define_outside`.
+  Implementation: branch `adv-fixes` (gcc-f).
+- **Clang evaluation order**: accepted. The order of side effects of several consteval calls in the same expression is not guaranteed (narrowing checks evaluate early); when order is needed, use consteval blocks.
+- **Clang mangling of alias reflections**: follow the spelling of the GCC branch, made a switch.
 
-## 续三十四：接收者写法的范围（2026-12-02，用户确认）
+## Part 34: the scope of the receiver spelling (2026-12-02, user confirmed)
 
-- **表达式宏严格区分**：声明里第一个参数是 `this` 的只能用 `obj.name!(...)` 调用，没有的只能用 `name!(...)` 调用，
-  两种不互通（不做统一调用语法）；同一个名字可以两种都声明。
-- **raw 宏不区分**：仍是 `name(receiver, args)`，普通调用时 `receiver` 为空；只想支持一种写法的宏自己检查并报错。
-- **接收者必须是合法的后缀表达式**（编译器先解析一遍以确定起点，只检查不求值）。类型名、命名空间、任意记号不能作
-  接收者，这类东西走参数（`m!(int)`）。不再扩展。
-- 接收者写法按普通名字查找宏，不做成员查找，接收者类型只用于表达式宏的重载筛选（等同"扩展方法"），论文里要写明。
+- **Expression macros distinguish strictly**: one whose declaration has `this` as its first parameter can only be called with `obj.name!(...)`, and one without can only be called with `name!(...)`;
+  the two do not interoperate (no uniform call syntax); the same name can be declared both ways.
+- **Raw-token macros do not distinguish**: still `name(receiver, args)`, with `receiver` empty for a plain call; a macro that wants to support only one spelling checks and reports an error itself.
+- **The receiver must be a valid postfix expression** (the compiler parses it once to determine where it starts; it only checks and does not evaluate). Type names, namespaces and arbitrary tokens cannot be
+  receivers; such things go through the arguments (`m!(int)`). No further extension.
+- The receiver spelling looks up macros by ordinary name lookup, not member lookup; the receiver type is used only for overload filtering of expression macros (equivalent to "extension methods"); this must be stated in the paper.
 
-## 续三十五：成员的显式特化（2026-12-02，用户确认）
+## Part 35: explicit specializations of members (2026-12-02, user confirmed)
 
-- 类模板成员的显式特化（`template <> int S<char>::m()`）也是独立实体：类模板里写在该成员上的装饰器在 `S<char>`
-  隐式实例化时不对它运行；写在特化自身上的装饰器照常运行。静态数据成员、成员类、成员模板的显式特化同样处理。
-  实现并入分支 `adv-fixes`（原 KNOWN_ISSUES 520）。
-- 记录（agent 的决定，保留）：只有成员带装饰器、模板本身不带装饰器的类模板不算"被装饰"，其偏特化仍允许。
+- An explicit specialization of a class template member (`template <> int S<char>::m()`) is also an independent entity: decorators written on that member in the class template do not run on it when `S<char>`
+  is implicitly instantiated; decorators written on the specialization itself run as usual. Explicit specializations of static data members, member classes and member templates are handled the same way.
+  Implementation folded into branch `adv-fixes` (formerly KNOWN_ISSUES 520).
+- Record (the agent's decision, kept): a class template in which only members carry decorators and the template itself carries none does not count as "decorated", and its partial specializations are still allowed.
 
-## 续三十六：实例化时 replace 的前提（2026-12-02，用户确认）
+## Part 36: precondition for replace at instantiation (2026-12-02, user confirmed)
 
-- 类模板特化在实例化时被 `replace` 之前，模板本身的类必须对这组实参合法（钩子看到的是已实例化的类）。
-  `template <class T> struct Box { T v; };` 的 `Box<void>` 报错，即使钩子本来会替换它。**这是规则，不算限制或缺陷**：
-  原本就不合法的东西，`replace` 多半也救不回来。不加"成员生成之前运行"的新钩子；需要时手写显式特化（独立实体）。
-- 实现已合入主线 2a6cd534960（原 KNOWN_ISSUES 540 改为按设计）。
+- Before a class template specialization is `replace`d at instantiation, the template's own class must be valid for that set of arguments (the hook sees the instantiated class).
+  `Box<void>` of `template <class T> struct Box { T v; };` is an error, even if the hook would have replaced it. **This is a rule, not a limitation or defect**:
+  something that was invalid to begin with can mostly not be rescued by `replace` either. No new hook "run before members are generated" is added; when needed, write an explicit specialization by hand (an independent entity).
+- The implementation has been merged into the mainline 2a6cd534960 (former KNOWN_ISSUES 540 changed to "by design").
 
-## 续三十七：Clang 的范围与 splice 表示（2026-12-02，用户）
+## Part 37: the scope of Clang and the representation of splices (2026-12-02, user)
 
-- **Clang 仓库**：`YiRanMushroom/clang-token-injection`（llvm/llvm-project 的 fork，公开，默认分支 `token-injection`）；
-  旧 fork `clang-p2996-ms-mangle` 由用户删除。已验证的标签增量推送。
-- **停下来讨论之前的范围**：记号注入之前的全部基础设施，包括 P4101（仅 consteval 的值）。
-- **非依赖 splice 不留包装节点**（现状，移植自 Revzin 的树）：用户打问号，认为之后躲不掉需要知道"这里原来是 splice"
-  的场合；暂时可以，但要专门决定，常量求值器上值得投资基础设施。已要求 Clang 会话在类型/模板 splice 动工前写决策说明
-  （需要包装节点的场合、保留透明包装节点的成本、现在改与之后改的代价），结论回报后再定。
+- **Clang repository**: `YiRanMushroom/clang-token-injection` (a fork of llvm/llvm-project, public, default branch `token-injection`);
+  the old fork `clang-p2996-ms-mangle` was deleted by the user. Incremental pushing of tags has been verified.
+- **Scope before stopping for discussion**: all infrastructure before token injection, including P4101 (consteval-only values).
+- **Non-dependent splices leave no wrapper node** (current state, ported from Revzin's tree): the user put a question mark on this, thinking that later there will unavoidably be occasions where one needs to know "this was originally a splice";
+  acceptable for now, but it needs a dedicated decision, and investing in infrastructure on the constant evaluator is worthwhile. The Clang session has been asked to write a decision note before starting on type/template splices
+  (occasions that need a wrapper node, the cost of keeping transparent wrapper nodes, the cost of changing now versus later); decide after the conclusion is reported back.
 
-## 续三十八：对抗修复合入、第 6 条改写、splice 节点、lambda 例子（2026-12-03，用户）
+## Part 38: adversarial fixes merged, item 6 rewritten, splice nodes, lambda example (2026-12-03, user)
 
-- 对抗测试修复合入 GCC 主线 59ce2ca8454（11 个缺陷，13 条规则；被丢弃实体带 `discardedN` ABI 标签；`-finjection-depth=`）。
-- **第 6 条改写为三条**（原"只有首次且带定义的声明"过严，与已有用法冲突）：(a) `discard`、`replace` 只在首次声明上；
-  (b) `set_body` / `set_initializer` 为所在的那个声明提供函数体或初始化器：可在定义上，也可在尚无定义的声明上，之后再
-  手写定义是重定义错误，不会静默丢弃；后一次声明补默认实参仍允许；(c) 给类加成员只能由类定义上的装饰器做，前置声明上不行。
-  这与对抗测试之前的实际行为基本相同，新增的只是 (a) 中的 `discard` 限制、(c)、以及"不静默丢弃"。
-- **第 9 条**：允许清单加隐藏友元（与续二十三一致）。
-- **Clang 的 splice 表示**：改为保留透明包装节点（理由：外围工具需要足够信息）；集中看穿；加压力开关（给所有变量引用和
-  成员访问套同样的节点，用 Clang 现有测试找漏处）。标记位方案作废。
-- **`lambda[&]{k: std::string, v -> k + v*2}`**：不支持。运算符宏的操作数必须是表达式（靠重载决议选择），这一限制保留，
-  否则歧义更多。自由语法用带 `!` 的 raw 宏：`lambda!{[&] k: std::string, v -> k + v*2}`。
+- The adversarial test fixes were merged into the GCC mainline 59ce2ca8454 (11 defects, 13 rules; discarded entities carry the `discardedN` ABI tag; `-finjection-depth=`).
+- **Item 6 rewritten as three items** (the original "only the first declaration that carries a definition" was too strict and conflicted with existing usage): (a) `discard` and `replace` only on the first declaration;
+  (b) `set_body` / `set_initializer` provide a function body or initializer for the declaration they are on: either on the definition or on a declaration that has no definition yet; writing a definition by hand
+  afterwards is a redefinition error and is not silently discarded; a later declaration adding default arguments is still allowed; (c) adding members to a class can only be done by decorators on the class definition, not on a forward declaration.
+  This is basically the same as the actual behavior before the adversarial tests; what is new is only the `discard` restriction in (a), (c), and "not silently discarded".
+- **Item 9**: hidden friends added to the allow list (consistent with Part 23).
+- **Clang's splice representation**: changed to keeping transparent wrapper nodes (reason: peripheral tools need enough information); seeing through them is centralized; a stress switch is added (wrapping all variable references and
+  member accesses in the same node, using Clang's existing tests to find what was missed). The flag-bit scheme is voided.
+- **`lambda[&]{k: std::string, v -> k + v*2}`**: not supported. Operands of operator macros must be expressions (selection relies on overload resolution); this restriction is kept,
+  otherwise there is more ambiguity. Free syntax uses a raw-token macro with `!`: `lambda!{[&] k: std::string, v -> k + v*2}`.
 
-## 续三十九：用户休息期间的授权（2026-12-03）
+## Part 39: authorization while the user rests (2026-12-03)
 
-- 用户："现在你替我做决定，模仿我做决定的风格，来指挥那个 clang 的构建，在测试都通过（可以用 metalib 的构建去测试）后，
-  保证接下来是一个好的起点、不用一直收拾之前的遗留，把电脑关掉。"
-- 执行方式（Claude 定）：Clang 会话的问题改发主会话，由主会话按用户风格决定并记录；真正大的语言设计问题不定，留给用户。
-  停止点的定义：C++26 反射各提案测试通过（含 splice 包装节点系列、P4101）；验收以 metalib 的 24 个测试和 `support/tests`
-  的非注入部分在我们的 clang 上通过为首要标准，其次是移植的库测试、GCC 反射测试对照、一次完整 check-clang 无回归；
-  无进行中或待验证的票，做不完的记为带复现的开放票；最终标签推送，status.md 改写成交接页；所有后台任务停止后关机。
-  预算约 8 小时，到时在下一个干净的标签收尾。GCC 这边等内容哈希和第 6 条收尾合入后不再开新任务。
-- 以下"用户不在时的决定"逐条追加在本节。
-- **取舍标准（用户，2026-12-03）**："不要 hack，考虑清楚应该是什么样，而不仅仅是简单；考虑维护，不仅仅是改动多不多，
-  而是有新的东西进来的时候是不是还要添加一堆东西；应该是基础设施好了之后，其他的可以机械化应用新的更改。"
-  用于用户不在时的所有实现和设计取舍，已转给 Clang 会话。
-- **Clang 的行为基准（用户，2026-12-03）**：功能上没有重大设计问题了，GCC 上已确定；Clang 的行为应与现在的 GCC 一致，
-  除非认为 GCC 的行为有逻辑问题，这种情况记录下来（`recon/clang/gcc-divergences.md`）并先绕开。
+- The user: "Now you make decisions for me, imitating my decision-making style, and direct that clang build; once the tests all pass (you can use the metalib build to test),
+  make sure what comes next is a good starting point that does not need constant cleaning up of earlier leftovers, then shut down the computer." (原话："现在你替我做决定，模仿我做决定的风格，来指挥那个 clang 的构建，在测试都通过（可以用 metalib 的构建去测试）后，保证接下来是一个好的起点、不用一直收拾之前的遗留，把电脑关掉。")
+- How it is carried out (decided by Claude): questions from the Clang session are sent to the main session instead, which decides in the user's style and records the decision; really big language design questions are not decided but left to the user.
+  Definition of the stop point: the tests of the C++26 reflection proposals pass (including the splice wrapper node series and P4101); for acceptance, the primary criterion is that metalib's 24 tests and the non-injection part of `support/tests`
+  pass on our clang, followed by the ported library tests, comparison against the GCC reflection tests, and one complete check-clang with no regressions;
+  no tickets in progress or awaiting verification, with whatever cannot be finished recorded as open tickets with reproductions; the final tag is pushed, and status.md is rewritten as a handover page; shut down after all background tasks have stopped.
+  Budget about 8 hours; when it is reached, wrap up at the next clean tag. On the GCC side, no new tasks are started after the content hash and item 6 wrap-up are merged.
+- The following "decisions while the user is away" are appended item by item in this section.
+- **Criterion for trade-offs (user, 2026-12-03)**: "No hacks; think clearly about what it should be, not just what is simple; consider maintenance, not just whether the change is large,
+  but whether a pile of things must be added whenever something new comes in; once the infrastructure is good, other things should be able to apply new changes mechanically." (原话："不要 hack，考虑清楚应该是什么样，而不仅仅是简单；考虑维护，不仅仅是改动多不多，而是有新的东西进来的时候是不是还要添加一堆东西；应该是基础设施好了之后，其他的可以机械化应用新的更改。")
+  Used for all implementation and design trade-offs while the user is away; passed on to the Clang session.
+- **Behavioral reference for Clang (user, 2026-12-03)**: functionally there are no major design problems left; they have been settled on GCC; Clang's behavior should be consistent with the current GCC,
+  unless GCC's behavior is considered to have a logical problem, in which case it is recorded (`recon/clang/gcc-divergences.md`) and worked around for now.
+

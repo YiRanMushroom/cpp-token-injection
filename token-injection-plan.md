@@ -1,238 +1,242 @@
-# GCC Token Injection 实验项目说明
+# GCC Token Injection experimental project description
 
-状态：M0 完成，M1 进行中
-日期：2026-11-30
+> Translated from the Chinese original `token-injection-plan.zh.md` (frozen as of 2026-12-03).
 
-> **目标变更（2026-11-30）**：规范目标从 P3294R2 改为 P4380R1 "Token Sequence Injection"。
+Status: M0 done, M1 in progress
+Date: 2026-11-30
 
-## 1. 这个项目是什么
+> **Change of target (2026-11-30)**: the specification target changed from P3294R2 to P4380R1 "Token Sequence Injection".
 
-在 GCC trunk 的 fork 上实现 P4380R1 "Token Sequence Injection"：token sequence 的直接注入（字面量、`token` / `token_sequence` 类型、插值、库 API、`queue_injection`、注解 hook、声明克隆）和 token sequence 宏（原始 token 宏 `name!(...)`、`expr.name!(...)`，以及 `macro_expr` 表达式宏；宏的设计偏离论文，见第 3.2 节），并在其上保留两个本项目自己的扩展：token 反射和 `class(metafn)` 类变换。
+## 1. What this project is
 
-这是高度实验性的项目。优先级从高到低：
+Implement P4380R1 "Token Sequence Injection" on a fork of GCC trunk: direct injection of token sequences (literals, the `token` / `token_sequence` types, interpolation, library API, `queue_injection`, annotation hooks, declaration cloning) and token sequence macros (raw token macros `name!(...)`, `expr.name!(...)`, and `macro_expr` expression macros; the macro design deviates from the paper, see section 3.2), and on top of that keep two extensions of this project: token reflection and the `class(metafn)` class transformation.
 
-1. 尽快开工，尽快看到功能跑起来。
-2. 验证设计是否可行，积累"论文哪里没说清"的记录。
-3. 实现的严谨性。不严谨、甚至少量内存问题在早期可以接受，记录下来，之后由 subagent 专门修复。
+This is a highly experimental project. Priorities from high to low:
 
-不以合入 GCC 上游为目标。
+1. Start as soon as possible and see features running as soon as possible.
+2. Verify whether the design is feasible, and accumulate a record of "where the paper is unclear".
+3. Rigor of the implementation. Lack of rigor, even a few memory problems, are acceptable early on; record them, and later a subagent fixes them specifically.
 
-## 2. 规范来源与现状
+Merging into GCC upstream is not a goal.
 
-- 论文：P3294R2，2024-10-15，作者 Andrei Alexandrescu、Barry Revzin、Daveed Vandevoorde。
+## 2. Specification sources and current state
+
+- Paper: P3294R2, 2024-10-15, authors Andrei Alexandrescu, Barry Revzin, Daveed Vandevoorde.
   https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3294r2.html
-- WG21 tracker：https://github.com/cplusplus/papers/issues/1946
-  目标 C++29，停留在 SG7，2026 年 5 月被标为 needs-revision。R2 之后 tracker 上没有新修订。
-- 论文原文的引入符是 `^{`。P2996 把反射运算符改为 `^^` 之后，本项目统一用 `^^{`。
-- 参考实现：EDG（Compiler Explorer 上可用，interpolator 拼写与论文不同）；bloomberg/clang-p2996 PR #359（第三方，未合并，Apache 2.0 with LLVM exception，只可对照思路，不可拷贝代码）。
+- WG21 tracker: https://github.com/cplusplus/papers/issues/1946
+  Targeting C++29, stuck in SG7, marked needs-revision in May 2026. No new revision on the tracker after R2.
+- The introducer in the paper's original text is `^{`. After P2996 changed the reflection operator to `^^`, this project uniformly uses `^^{`.
+- Reference implementations: EDG (available on Compiler Explorer; the interpolator spelling differs from the paper); bloomberg/clang-p2996 PR #359 (third party, not merged, Apache 2.0 with LLVM exception; only the ideas may be compared, code may not be copied).
 
-- 后继论文：P4380R1 "Token Sequence Injection"，2026-10-22，同一批作者，受众 EWG，自称是 P3294R2 的 follow-up。
+- Successor paper: P4380R1 "Token Sequence Injection", 2026-10-22, the same authors, audience EWG, describing itself as a follow-up to P3294R2.
   https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p4380r1.html
-  论文称全部例子已在 Clang 中实现，Compiler Explorer 上的 "barry prototypes" 编译器可用，可作为行为对照。
-- 相邻但不相关：P4395R0 "Reflecting Function Bodies"（2026-10-23，Bloomberg，SG7）走语义路线，`body_of` 返回语句的反射而非 token，不影响本项目。
+  The paper says all examples have been implemented in Clang; the "barry prototypes" compiler on Compiler Explorer is available and can serve as a behavioral reference.
+- Adjacent but unrelated: P4395R0 "Reflecting Function Bodies" (2026-10-23, Bloomberg, SG7) takes the semantic route, with `body_of` returning reflections of statements rather than tokens; it does not affect this project.
 
-规范仍会变。本项目以 P4380R1 为固定目标，P3294R2 只作为动机和背景参考。
+The specification will still change. This project takes P4380R1 as its fixed target; P3294R2 serves only as motivation and background reference.
 
-### 2.1 P4380R1 相对旧计划的变化
+### 2.1 Changes in P4380R1 relative to the old plan
 
-以下来自对 P4380R1 引言、§2 开头、§2.2、§2.5、§2.6、§3 开头和 §4 的直接阅读。
+The following comes from directly reading P4380R1's introduction, the start of §2, §2.2, §2.5, §2.6, the start of §3 and §4.
 
-| 项目 | 旧计划（按 R2） | P4380R1 |
+| Item | Old plan (per R2) | P4380R1 |
 |---|---|---|
-| 字面量 | `^^{ ... }` | 相同 |
-| 类型 | `std::meta::info` | 类 `std::meta::token_sequence`，是标量类型 `std::meta::token` 的随机访问 range |
-| 插值 | `\(e)`、`\id(...)`、`\tokens(e)` | 只有 `\(e)`，按 `e` 的类型分派；另一种拼写 `${e}`，`e` 是单个标识符时可写 `$e`。论文没有在两种拼写之间定案 |
-| `\(e)` 的分派 | 无 | token sequence：原地展开。其他 `info`：一个含义为该反射所指实体的人造 token。`token` / `operators` / `punctuator`：对应的 token。其余：一个含义为该值的 token |
-| pack | 无 | `\(e...)` 以逗号分隔展开，`\(e...; sep)` 指定分隔符 |
-| 标识符与字符串 | `\id(...)` | `std::meta::id(...)`、`std::meta::str_lit(...)` 返回 token；`tokenize(...)` 把文本 lex 成 sequence；`stringize` 反向 |
-| 拼接 | 只能靠 `\tokens` | `+`、`+=`、`list_builder` |
-| 遍历 | 不做 | 下标、`subseq`、`size`、`token_kind_of`、`identifier_of`、`operator_of`、`punctuator_of` |
-| 注入 | `queue_injection(e)`、`namespace_inject(ns, e)` | `queue_injection(ts)`、`queue_injection(ns, ts)` |
-| 隐式注入 | 无 | 注解对象上的 hook：`on_complete(r)`、`on_template_defined(r)`、`inject_members(r)`，写法 `struct [[=Eq]] P { ... };` |
-| 宏声明 | 普通 consteval 函数 | `__macro name(params) { ... }`，关键字是论文的占位 |
-| 宏调用 | `name!(...)` | `name!(...)`，另可写 `name![...]`、`name!{...}`；运算符宏在调用处不写 `!` |
-| 宏参数 | 单个 token sequence | 带类型的参数（实参按表达式解析，宏内是该表达式的反射，表达式身份保留）或 `token_sequence` 参数（原样取 token）；可多参数 |
-| 带接收者 | `expr.func!(...)` | 成员宏，显式对象参数 `__macro operator[](this Self&& self, size_t idx)` |
-| 表达式查询 | 无 | `type_of`、`source_text_of`、`operands_of`、`macro_expansion_context` 等 |
-| 声明克隆 | 无 | `declaration_of(fn, clone_naming)`、`argument_list_for`、`forwarding_call_for` 等 |
+| Literal | `^^{ ... }` | Same |
+| Type | `std::meta::info` | Class `std::meta::token_sequence`, a random-access range of the scalar type `std::meta::token` |
+| Interpolation | `\(e)`, `\id(...)`, `\tokens(e)` | Only `\(e)`, dispatched on the type of `e`; another spelling `${e}`, and `$e` when `e` is a single identifier. The paper does not settle between the two spellings |
+| Dispatch of `\(e)` | None | Token sequence: expanded in place. Other `info`: one artificial token meaning the entity the reflection refers to. `token` / `operators` / `punctuator`: the corresponding token. Others: one token meaning that value |
+| Pack | None | `\(e...)` expands separated by commas, `\(e...; sep)` specifies the separator |
+| Identifiers and strings | `\id(...)` | `std::meta::id(...)`, `std::meta::str_lit(...)` return tokens; `tokenize(...)` lexes text into a sequence; `stringize` the reverse |
+| Concatenation | Only via `\tokens` | `+`, `+=`, `list_builder` |
+| Traversal | Not done | Subscript, `subseq`, `size`, `token_kind_of`, `identifier_of`, `operator_of`, `punctuator_of` |
+| Injection | `queue_injection(e)`, `namespace_inject(ns, e)` | `queue_injection(ts)`, `queue_injection(ns, ts)` |
+| Implicit injection | None | Hooks on annotation objects: `on_complete(r)`, `on_template_defined(r)`, `inject_members(r)`, written `struct [[=Eq]] P { ... };` |
+| Macro declaration | Ordinary consteval function | `__macro name(params) { ... }`; the keyword is a placeholder of the paper |
+| Macro call | `name!(...)` | `name!(...)`, also `name![...]`, `name!{...}`; operator macros do not write `!` at the call site |
+| Macro parameters | A single token sequence | Typed parameters (the argument is parsed as an expression; inside the macro it is the reflection of that expression, with expression identity preserved) or `token_sequence` parameters (taking tokens as is); several parameters possible |
+| With receiver | `expr.func!(...)` | Member macros, explicit object parameter `__macro operator[](this Self&& self, size_t idx)` |
+| Expression queries | None | `type_of`, `source_text_of`, `operands_of`, `macro_expansion_context`, etc. |
+| Declaration cloning | None | `declaration_of(fn, clone_naming)`, `argument_list_for`, `forwarding_call_for`, etc. |
 
-本项目自己的扩展在新目标下的位置：
+Where this project's own extensions stand under the new target:
 
-- `__immediately_inject`：作为语法不保留。同一机制用于实现宏，并对用户开放为库函数 `std::meta::immediate_injection(ts)`（第 3.1 节）。
-- `expr.func!(...)`：保留。接收者的 token 作为 `receiver` 传给按普通名字查找到的宏（第 3.2 节）。
-- 第 3.3 节的四个 `*_of` 函数：论文没有对应物，保留为本项目扩展。
-- 第 3.4 节的 `class(metafn) Name { }`：保留，与论文的注解 hook 并存。两者模型不同，hook 是往用户写的类体里追加成员，`class(metafn)` 是由函数重新生成整个类体。
+- `__immediately_inject`: not kept as syntax. The same mechanism is used to implement macros and is opened to users as the library function `std::meta::immediate_injection(ts)` (section 3.1).
+- `expr.func!(...)`: kept. The receiver's tokens are passed as `receiver` to the macro found by ordinary name lookup (section 3.2).
+- The four `*_of` functions of section 3.3: the paper has no counterpart; kept as extensions of this project.
+- `class(metafn) Name { }` of section 3.4: kept, coexisting with the paper's annotation hooks. The two have different models: a hook appends members to the class body the user wrote, while `class(metafn)` has a function regenerate the whole class body.
 
-本项目有意与 P4380R1 不一致的地方（用户 2026-11-30 定案，细节和汇总表在第 3.2 节）：
+Places where this project deliberately differs from P4380R1 (settled by the user 2026-11-30; details and the summary table are in section 3.2):
 
-- 论文的整套宏设计不做：`__macro` 声明、带类型的形参、宏模板、显式对象参数的成员宏、运算符宏、对表达式的查询函数。用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
-- 宏是普通的 consteval 函数，签名固定：`(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`。
-- `name!(...)`：`receiver` 为空，`args` 是括号里的全部 token。编译器不切分实参。
-- `expr.name!(...)`、`expr->name!(...)`：`receiver` 是左边的 token。宏按普通名字查找，不看接收者的类型。
-- 本项目另加 `std::meta::immediate_injection(ts)`：立刻在触发求值的位置解析 token，调用返回前生效。论文只有排队的 `queue_injection`。
-- 需要按类型选择时用表达式宏：在普通函数声明上加 `[[=std::meta::macro_expr(^^impl)]]`，返回类型写 `decltype(auto)`，由普通的函数调用规则选出声明，再求值 `impl(receiver, args)`。
+- The paper's whole macro design is not done: `__macro` declarations, typed parameters, macro templates, member macros with explicit object parameters, operator macros, query functions on expressions. The user's reason: a macro should get exactly what the compiler sees in the source, that is, tokens.
+- A macro is an ordinary consteval function with a fixed signature: `(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`.
+- `name!(...)`: `receiver` is empty, `args` is all tokens inside the brackets. The compiler does not split arguments.
+- `expr.name!(...)`, `expr->name!(...)`: `receiver` is the tokens on the left. The macro is looked up by ordinary name lookup, not looking at the type of the receiver.
+- This project additionally adds `std::meta::immediate_injection(ts)`: parses the tokens immediately at the location that triggered the evaluation, taking effect before the call returns. The paper has only the queued `queue_injection`.
+- When selection by type is needed, use expression macros: put `[[=std::meta::macro_expr(^^impl)]]` on an ordinary function declaration, write the return type as `decltype(auto)`, let the ordinary function call rules select the declaration, then evaluate `impl(receiver, args)`.
 
-## 3. 语法
+## 3. Syntax
 
-本节的 § 号指 P4380R1 的章节，"第 N 节"指本文。
+In this section, § numbers refer to sections of P4380R1, and "section N" refers to this document.
 
-开关：
+Switches:
 
-| 开关 | 内容 | 依赖 |
+| Switch | Content | Depends on |
 |---|---|---|
-| `-ftoken-injection` | 论文的直接注入部分（3.1） | `-freflection` |
-| `-fproc-macro` | 宏：原始 token 宏 `name!(...)`、`expr.name!(...)`，以及 `macro_expr` 表达式宏（3.2） | `-ftoken-injection` |
-| `-ftoken-reflections` | 本项目扩展：token 反射（3.3） | `-ftoken-injection` |
-| `-fmetaclass` | 本项目扩展：`class(metafn) Name { }`（3.4） | `-freflection` |
+| `-ftoken-injection` | The direct-injection part of the paper (3.1) | `-freflection` |
+| `-fproc-macro` | Macros: raw token macros `name!(...)`, `expr.name!(...)`, and `macro_expr` expression macros (3.2) | `-ftoken-injection` |
+| `-ftoken-reflections` | Extension of this project: token reflection (3.3) | `-ftoken-injection` |
+| `-fmetaclass` | Extension of this project: `class(metafn) Name { }` (3.4) | `-freflection` |
 
-P4380R1 是例子论文，没有规范措辞。每条规则后面标出依据：
+P4380R1 is an examples paper with no normative wording. Each rule is followed by its basis:
 
-| 标记 | 含义 |
+| Mark | Meaning |
 |---|---|
-| 明文 | 论文正文写明 |
-| API | 只出现在 §4.1 的 API 列表里（签名加注释） |
-| 示例 | 论文没有写成规则，只能从例子看出 |
-| 未说明 | 论文没有说。后面跟本项目的默认做法 |
-| 偏离 | 本项目有意与论文不同的设计 |
+| Explicit | Stated in the paper's text |
+| API | Appears only in the API list of §4.1 (signature plus comment) |
+| Example | Not written as a rule in the paper; can only be inferred from examples |
+| Unspecified | The paper does not say. Followed by this project's default |
+| Deviation | A design in which this project deliberately differs from the paper |
 
-标为"未说明"的默认做法都待用 "barry prototypes" 编译器核对，核对结果记入 `IMPLEMENTATION_NOTES.md`。
+[translation note: the marks are 明文, API, 示例, 未说明, 偏离 in the Chinese original]
 
-### 3.1 直接注入（开关 `-ftoken-injection`，依赖 `-freflection`）
+Defaults marked "Unspecified" are all to be checked against the "barry prototypes" compiler, and the results recorded in `IMPLEMENTATION_NOTES.md`.
 
-**字面量**
+### 3.1 Direct injection (switch `-ftoken-injection`, depends on `-freflection`)
+
+**Literals**
 
 ```cpp
 #include <meta>
 constexpr std::meta::token_sequence t = ^^{ int x = 1; };
 ```
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 引入符是 `^^{ ... }`，类型是 `std::meta::token_sequence` | 明文 §2 |
-| 必须先包含 `<meta>` 才能写字面量 | 明文 §2 |
-| 只有花括号必须配对，圆括号和方括号可以不配对 | 明文 §2 |
-| 内容只做 lex。写下时不解析、不检查，解析和语义分析全部在注入点进行 | 明文 §2 |
-| token 取自预处理之后，不能用 `##` 粘贴 | 明文 §2 |
-| 空序列写 `^^{ }` 或 `token_sequence()` | API |
-| 相邻的字符串字面量是否在捕获时拼接 | 未说明。默认：捕获时不拼接，各自是一个 token；注入后被解析时按普通规则拼接 |
-| 直接注入是否卫生 | 未说明。默认：不卫生，名字在注入点查找 |
-| 序列里出现 `#pragma` 产生的 token | 未说明。默认：报错 |
+| The introducer is `^^{ ... }`, the type is `std::meta::token_sequence` | Explicit §2 |
+| `<meta>` must be included before a literal can be written | Explicit §2 |
+| Only braces must be balanced; parentheses and square brackets need not be | Explicit §2 |
+| The content is only lexed. When written it is not parsed or checked; parsing and semantic analysis all happen at the injection point | Explicit §2 |
+| Tokens are taken after preprocessing; `##` pasting cannot be used | Explicit §2 |
+| The empty sequence is written `^^{ }` or `token_sequence()` | API |
+| Whether adjacent string literals are concatenated at capture | Unspecified. Default: not concatenated at capture, each is one token; concatenated by the ordinary rules when parsed after injection |
+| Whether direct injection is hygienic | Unspecified. Default: not hygienic; names are looked up at the injection point |
+| Tokens produced by `#pragma` appearing in a sequence | Unspecified. Default: an error |
 
-**类型**
+**Types**
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| `std::meta::token` 是新的标量类型 | 明文 §2、§4 |
-| `std::meta::token_sequence` 是类类型，是 `token` 的随机访问 range，可下标 | 明文 §2、§4 |
-| 值语义，每个拷贝互相独立。存储由编译器持有，拷贝、`subseq`、下标、拼接都便宜 | 明文 §2 |
-| `data()`、`begin()`、`end()` 返回 `token const*`，即从常量求值看是连续存储 | API；§3.12 用了 `lb[-1]`、`item.end() - 1` |
-| 两个 sequence 可用 `==` 比较，sequence 也可与单个 token 比较：`poem[0] == ^^{ if }` | 明文 §2、API |
-| 两个 token 何时相等 | 未说明。默认：种类相同且内容相同（标识符比名字，字面量比值，人造 token 比所指实体或值），不比位置和空白。后果：`0x10` 与 `16` 相等，因为 GCC 的数字 token 不保留拼写 |
-| token sequence 作模板实参 | 未说明。默认：不支持，报 sorry |
+| `std::meta::token` is a new scalar type | Explicit §2, §4 |
+| `std::meta::token_sequence` is a class type, a random-access range of `token`, subscriptable | Explicit §2, §4 |
+| Value semantics; each copy is independent. Storage is held by the compiler; copying, `subseq`, subscripting and concatenation are all cheap | Explicit §2 |
+| `data()`, `begin()`, `end()` return `token const*`, i.e., contiguous storage as seen from constant evaluation | API; §3.12 uses `lb[-1]`, `item.end() - 1` |
+| Two sequences can be compared with `==`, and a sequence can also be compared with a single token: `poem[0] == ^^{ if }` | Explicit §2, API |
+| When two tokens are equal | Unspecified. Default: same kind and same content (identifiers compare names, literals compare values, artificial tokens compare the referenced entity or value), not comparing location and whitespace. Consequence: `0x10` equals `16`, because GCC's number tokens do not keep their spelling |
+| A token sequence as a template argument | Unspecified. Default: not supported, reports sorry |
 
-**插值**
+**Interpolation**
 
-只有一个插值符 `\(e)`，括号必需（否则 `\u` 可能开始一个 UCN）。含义按 `e` 的类型依次判断（明文 §2）：
+There is only one interpolator, `\(e)`; the parentheses are required (otherwise `\u` might start a UCN). The meaning is determined by the type of `e`, in order (Explicit §2):
 
-| 顺序 | `e` 的类型 | 结果 |
+| Order | Type of `e` | Result |
 |---|---|---|
-| 1 | 是或可转换为 `token_sequence` | `e` 的 token 原地插入。`list_builder` 靠转换走这一条（示例 §2.1） |
-| 2 | 否则，是或可转换为 `info` | 一个人造 token，含义是该反射所指的实体。`\(^^int)` 是类型 `int`，不是关键字 `int`；`\(^^std::vector<int>)` 是一个 token，不是六个 |
-| 3 | 否则，是 `token`、`std::meta::operators` 或 `std::meta::punctuator` | 对应的那个 token |
-| 4 | 其余 | 一个 token，含义是 `e` 的值。它不是字面量 token |
+| 1 | Is or is convertible to `token_sequence` | The tokens of `e` are inserted in place. `list_builder` takes this path through conversion (Example §2.1) |
+| 2 | Otherwise, is or is convertible to `info` | One artificial token meaning the entity the reflection refers to. `\(^^int)` is the type `int`, not the keyword `int`; `\(^^std::vector<int>)` is one token, not six |
+| 3 | Otherwise, is `token`, `std::meta::operators` or `std::meta::punctuator` | That corresponding token |
+| 4 | Others | One token meaning the value of `e`. It is not a literal token |
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 第 2 条的实体 token 可直接出现在这些位置：类型（`\(r) (*f)(...)`）、`.` 之后的成员名（`__lhs.\(s)`）、模板名（`\(tmpl)<Ts...>`）、嵌套名限定的开头（`\(CT)::should_continue`）、表达式、克隆声明的声明符位置（`\(d) { ... }`）。论文从不写 `[:\(r):]` | 示例 §2.1、§2.5、§2.6、§2.7、§3.5 |
-| pack：`\(e...)` 逐个插值，以逗号分隔；`\(e...; sep)` 以 `sep` 分隔，`sep` 是任何可插值的值 | 明文 §2；示例 §3.9 |
-| 字面量嵌套时，插值属于包含它的最内层字面量，在那个内层字面量被求值时求值 | 明文 §3.10 |
-| 非嵌套情形下插值表达式何时解析、何时求值 | 未说明。默认：在字面量处解析，在字面量表达式被求值时求值 |
-| 第 4 条接受哪些类型 | 未说明。例子里有整数、`string_view`（§2.2）、`char const*`（§2.3）、`source_location`（§3.2）。默认：先支持整数、`bool`、`string_view`、`char const*`，其余类型用到时再加 |
-| 等价拼写 `${e}`，`e` 是任意表达式 | 明文 §4.2 |
-| `$e` 只在 `e` 是单个标识符表达式时可用 | 明文 §4.2 |
-| `\$e` 表示一个以 `$` 开头的普通标识符，不是插值 | 明文 §4.2 |
-| 论文两种拼写都实现了，没有在二者之间定案 | 明文 §4、§4.2。本项目两种都做，`$` 这一组在 M2 的最后 |
+| The entity token of item 2 can appear directly in these positions: type (`\(r) (*f)(...)`), member name after `.` (`__lhs.\(s)`), template name (`\(tmpl)<Ts...>`), the start of a nested-name qualifier (`\(CT)::should_continue`), expression, the declarator position of a cloned declaration (`\(d) { ... }`). The paper never writes `[:\(r):]` | Example §2.1, §2.5, §2.6, §2.7, §3.5 |
+| Pack: `\(e...)` interpolates one by one, separated by commas; `\(e...; sep)` separates by `sep`, where `sep` is any interpolatable value | Explicit §2; Example §3.9 |
+| When literals are nested, an interpolation belongs to the innermost literal containing it and is evaluated when that inner literal is evaluated | Explicit §3.10 |
+| When the interpolation expression is parsed and when it is evaluated in the non-nested case | Unspecified. Default: parsed at the literal, evaluated when the literal expression is evaluated |
+| Which types item 4 accepts | Unspecified. The examples have integers, `string_view` (§2.2), `char const*` (§2.3), `source_location` (§3.2). Default: support integers, `bool`, `string_view`, `char const*` first; add other types when they are used |
+| Equivalent spelling `${e}`, where `e` is any expression | Explicit §4.2 |
+| `$e` is usable only when `e` is a single identifier expression | Explicit §4.2 |
+| `\$e` denotes an ordinary identifier beginning with `$`, not an interpolation | Explicit §4.2 |
+| The paper implements both spellings and does not settle between them | Explicit §4, §4.2. This project does both; the `$` group comes at the end of M2 |
 
-**库 API**（按 §4.1 的分组，全部是 `consteval`，在 `<meta>` 的 `std::meta` 内）
+**Library API** (grouped as in §4.1; all are `consteval`, in `std::meta` in `<meta>`)
 
-Token sequence：
+Token sequence:
 
-| 名字 | 内容 | 依据 |
+| Name | Content | Basis |
 |---|---|---|
-| `token` | 未指明的标量类型 | API |
-| `token_sequence` 构造 | 默认构造；`initializer_list<token>`；`explicit` 的从 `token` 的 range 构造 | API |
-| 访问 | `data`、`begin`、`end`、`size`、`empty`、`operator[]`、`front`、`back` | API |
-| 切片 | `subseq(pos, n = npos)` | 明文 §2、API |
-| 拼接 | `+`、`+=`，右操作数是 sequence 或单个 token；另有 `token + token_sequence`。拼接不发生 token 粘贴 | 明文 §2、API |
-| 相等 | `==`，对 sequence 和对单个 token | 明文 §2、API |
-| `id(args...) -> token` | 把任意个整数或字符串拼成一个标识符 token，`id("p", 0)` 是 `p0` | 明文 §2.1 |
-| `str_lit(args...) -> token` | 把参数拼成一个字符串字面量 token。§2.2 的正文说返回 sequence，签名是 `token`，以签名为准 | 明文 §2.2、API |
-| `tokenize(args...) -> token_sequence` | 把参数拼成文本后 lex，`tokenize(v, "ull")` 得到带后缀的字面量 | 明文 §2.3 |
-| `stringize(ts) -> char const*`、`stringize(tok)` | 反向转换 | 明文 §2.3 |
-| `list_builder` | 构造时给分隔符序列；`+=` 一个 sequence 或 token，空片段跳过；可转换为 `token_sequence` | 明文 §2.1 |
+| `token` | An unspecified scalar type | API |
+| `token_sequence` construction | Default construction; `initializer_list<token>`; `explicit` construction from a range of `token` | API |
+| Access | `data`, `begin`, `end`, `size`, `empty`, `operator[]`, `front`, `back` | API |
+| Slicing | `subseq(pos, n = npos)` | Explicit §2, API |
+| Concatenation | `+`, `+=`, the right operand being a sequence or a single token; also `token + token_sequence`. Concatenation does not paste tokens | Explicit §2, API |
+| Equality | `==`, for sequences and for single tokens | Explicit §2, API |
+| `id(args...) -> token` | Concatenates any number of integers or strings into one identifier token; `id("p", 0)` is `p0` | Explicit §2.1 |
+| `str_lit(args...) -> token` | Concatenates the arguments into one string literal token. The text of §2.2 says it returns a sequence, the signature says `token`; the signature prevails | Explicit §2.2, API |
+| `tokenize(args...) -> token_sequence` | Concatenates the arguments into text and then lexes it; `tokenize(v, "ull")` gives a literal with a suffix | Explicit §2.3 |
+| `stringize(ts) -> char const*`, `stringize(tok)` | The reverse conversion | Explicit §2.3 |
+| `list_builder` | Given a separator sequence at construction; `+=` a sequence or token, empty pieces skipped; convertible to `token_sequence` | Explicit §2.1 |
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| `id` 的结果不是合法标识符，或与关键字同拼写 | 未说明。默认：报错 |
+| The result of `id` is not a valid identifier, or has the same spelling as a keyword | Unspecified. Default: an error |
 
-Token 分类：
+Token classification:
 
-| 名字 | 内容 | 依据 |
+| Name | Content | Basis |
 |---|---|---|
-| `token_kind` | `identifier`、`keyword`、`literal`、`punctuator`、`annotation`、`unknown` | API |
-| `token_kind_of(tok)` | | API；示例 §3.4、§3.6、§3.12 |
-| `identifier_of(tok) -> string_view` | token 必须是标识符 | API |
-| `operator_of(tok) -> operators` | token 必须是运算符 | API |
-| `punctuator`、`punctuator_of(tok)`、`symbol_of(p) -> string_view` | 枚举项在 §4.1 里省略。§3.12 用到 `left_paren`、`left_square`、`left_brace`、三个 `right_`、`comma`、`colon_colon` | API、示例 |
+| `token_kind` | `identifier`, `keyword`, `literal`, `punctuator`, `annotation`, `unknown` | API |
+| `token_kind_of(tok)` | | API; Example §3.4, §3.6, §3.12 |
+| `identifier_of(tok) -> string_view` | The token must be an identifier | API |
+| `operator_of(tok) -> operators` | The token must be an operator | API |
+| `punctuator`, `punctuator_of(tok)`, `symbol_of(p) -> string_view` | The enumerators are omitted in §4.1. §3.12 uses `left_paren`, `left_square`, `left_brace`, the three `right_` ones, `comma`, `colon_colon` | API, Example |
 
-调试打印：`std::constexpr_print_str(stringize(ts))`，来自 P2758（示例 §2.11）。M1 阶段类型模型还没有落地，用内部内建 `__report_tokens(ts)` 代替，它不属于论文。
+Debug printing: `std::constexpr_print_str(stringize(ts))`, from P2758 (Example §2.11). In the M1 phase the type model has not landed yet, so the internal built-in `__report_tokens(ts)` is used instead; it is not part of the paper.
 
-**注入**
+**Injection**
 
-| 名字 | 内容 | 依据 |
+| Name | Content | Basis |
 |---|---|---|
-| `queue_injection(ts) -> void` | 注入到"当前上下文" | API |
-| `queue_injection(ns, ts) -> void` | 注入到 `ns` 指定的 namespace。例子里用 `^^std` 和 `parent_of(tmpl)` | API；示例 §2.2、§2.5 |
+| `queue_injection(ts) -> void` | Injects into "the current context" | API |
+| `queue_injection(ns, ts) -> void` | Injects into the namespace designated by `ns`. The examples use `^^std` and `parent_of(tmpl)` | API; Example §2.2, §2.5 |
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 排队的 token 何时注入 | 未说明。默认：发出调用的那次最外层常量求值（consteval block 或 hook 调用）结束后立即注入，按排队顺序；求值结果不是常量时丢弃队列。两个重载同一时刻生效 |
-| 在 consteval block 和 hook 之外调用 | 未说明。默认：报错 |
-| 没有返回值，拿不到被注入实体的反射 | API |
-| 一个序列可以含多个成员声明，可以含 `public:` 这样的访问说明符 | 示例 §2.4、§2.5、§2.7、§2.10 |
-| 可注入成员模板、变量模板、friend 定义、构造函数；向 `std` 注入显式特化和偏特化；在 `main` 里的 consteval block 注入语句；注入宏声明 | 示例 §2.1、§2.2、§2.3、§2.4、§2.5、§3.10 |
-| 一次注入能否留下未闭合的构造 | 未说明。默认：不能，每次注入必须是完整的声明序列或语句序列 |
-| 注入的访问说明符在注入结束后是否继续生效 | 未说明。默认：继续生效，与把 token 原样写在该处一致 |
-| 类模板里的 consteval block 在实例化时才执行，注入的成员只出现在特化里 | 明文 §2.1（顺带提到） |
-| 模板定义处的非依赖代码看不到之后才注入的名字 | 明文 §2.1，论文记为未解决问题。本项目不处理，照论文的做法把相关代码也写成注入的 token |
-| 注入的 token 里按名字使用外围模板参数 | 未说明，例子都用 `\(info)` 带入类型。默认：不保证可见 |
-| 函数模板内的 block scope 注入 | 未说明，没有例子。默认：报 sorry，M6 评估 |
-| 诊断指向字面量源文本里的那个 token；`id(...)` 造出的标识符指向 `id` 调用处 | 示例 §2.11 |
+| When queued tokens are injected | Unspecified. Default: immediately after the outermost constant evaluation that issued the call (a consteval block or hook call) ends, in queue order; if the evaluation result is not constant, the queue is discarded. Two overloads take effect at the same moment |
+| Calling outside consteval blocks and hooks | Unspecified. Default: an error |
+| There is no return value; the reflection of the injected entity cannot be obtained | API |
+| One sequence can contain several member declarations, and can contain access specifiers like `public:` | Example §2.4, §2.5, §2.7, §2.10 |
+| Member templates, variable templates, friend definitions and constructors can be injected; explicit specializations (also called full specializations) and partial specializations can be injected into `std`; a consteval block in `main` can inject statements; macro declarations can be injected | Example §2.1, §2.2, §2.3, §2.4, §2.5, §3.10 |
+| Whether one injection can leave an unclosed construct | Unspecified. Default: no; each injection must be a complete sequence of declarations or statements |
+| Whether an injected access specifier remains in effect after the injection ends | Unspecified. Default: it remains in effect, consistent with writing the tokens as is at that place |
+| A consteval block in a class template runs only at instantiation, and the injected members appear only in the specialization | Explicit §2.1 (mentioned in passing) |
+| Non-dependent code at the template definition cannot see names injected later | Explicit §2.1; the paper records it as an unsolved problem. This project does not handle it; following the paper, the related code is also written as injected tokens |
+| Using enclosing template parameters by name in injected tokens | Unspecified; the examples all bring in types with `\(info)`. Default: visibility not guaranteed |
+| Block scope injection inside function templates | Unspecified; no example. Default: reports sorry; evaluated in M6 |
+| Diagnostics point to that token in the source text of the literal; identifiers made by `id(...)` point to the `id` call site | Example §2.11 |
 
-本项目另加一条诊断注记 "in token sequence injected here"，指向发出注入的位置。
+This project additionally adds a diagnostic note "in token sequence injected here", pointing to the location that issued the injection.
 
-**立即注入（本项目扩展，偏离）**
+**Immediate injection (extension of this project, Deviation)**
 
-`std::meta::immediate_injection(ts) -> void`，用户 2026-11-30 定名。论文没有这个函数。开关 `-ftoken-injection`，在 M4 实现，与宏展开是同一个机制。
+`std::meta::immediate_injection(ts) -> void`, named by the user 2026-11-30. The paper has no such function. Switch `-ftoken-injection`, implemented in M4, the same mechanism as macro expansion.
 
 | | `queue_injection(ts)` | `immediate_injection(ts)` |
 |---|---|---|
-| token 何时解析 | 发出调用的那次求值结束之后 | 调用时立刻解析，位置是触发这次求值的地方 |
-| 同一次求值里后面的代码 | 看不到注入的声明 | 看得到。调用返回前生效；这一点是按名字定的默认，待用户确认 |
+| When the tokens are parsed | After the evaluation that issued the call ends | Parsed immediately at the call, at the place that triggered this evaluation |
+| Later code in the same evaluation | Does not see the injected declarations | Sees them. Takes effect before the call returns; this point is a default chosen from the name, awaiting the user's confirmation |
 
-可用的位置与 `queue_injection(ts)` 相同。
+Usable in the same positions as `queue_injection(ts)`.
 
 ```cpp
 namespace config {
     consteval {
         std::meta::immediate_injection(^^{ int answer = 42; });
-        // 到这里 config::answer 已经声明，members_of(^^config, ...) 里有它。
-        // 换成 queue_injection，要到这个 consteval block 求值结束后才有。
+        // By this point config::answer is already declared, and members_of(^^config, ...) contains it.
+        // With queue_injection instead, it would exist only after this consteval block finishes evaluating.
     }
 }
 ```
 
-成员注入的例子（本项目写的，用 P4380R1 的拼写）：
+An example of member injection (written by this project, using P4380R1's spelling):
 
 ```cpp
 consteval auto make_getter(std::string_view name, std::meta::info type)
@@ -248,27 +252,27 @@ struct S {
     int m_x;
     consteval { queue_injection(make_getter("x", ^^int)); }
 };
-// S 现在有 int const& get_x() const;
+// S now has int const& get_x() const;
 ```
 
-**注解 hook**
+**Annotation hooks**
 
-hook 是注解值的类型上的成员函数，由编译器调用（明文 §2、§2.5）：
+A hook is a member function on the type of the annotation value, called by the compiler (Explicit §2, §2.5):
 
-| hook | 调用时机 | 作用 |
+| hook | When called | Effect |
 |---|---|---|
-| `on_complete(info r) -> void` | `r` 表示的类变完整时。也用于 enum（示例 §2.10） | 在类外做事：用 `queue_injection` 往某个 namespace 注入，或做检查 |
-| `on_template_defined(info r) -> void` | `r` 表示的类模板定义时，早于任何特化 | 同上 |
-| `inject_members(info r) -> token_sequence` | 紧挨着类的 `}` 之前，特殊成员定义之前 | 返回的 token 注入到这个类里 |
+| `on_complete(info r) -> void` | When the class represented by `r` becomes complete. Also used for enums (Example §2.10) | Does things outside the class: injects into some namespace with `queue_injection`, or performs checks |
+| `on_template_defined(info r) -> void` | When the class template represented by `r` is defined, before any specialization | Same as above |
+| `inject_members(info r) -> token_sequence` | Immediately before the class's `}`, before the special members are defined | The returned tokens are injected into this class |
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 写法是普通注解：`struct [[=Eq]] P { ... };`，也可用于类模板和 enum | 示例 §2.6、§2.10 |
-| hook 可以是 `const` 成员函数，也可以是静态成员函数 | 示例 §2.6、§2.10 |
-| hook 里的单参数 `queue_injection(ts)` 注入到哪里 | 未说明。§2.10 里 enum 的 `on_complete` 产生了 namespace 作用域的运算符。默认：被注解实体所在的作用域 |
-| 同一实体上多个带 hook 的注解的调用顺序 | 未说明。默认：按注解书写顺序 |
+| Written as an ordinary annotation: `struct [[=Eq]] P { ... };`; can also be used on class templates and enums | Example §2.6, §2.10 |
+| A hook can be a `const` member function or a static member function | Example §2.6, §2.10 |
+| Where a single-argument `queue_injection(ts)` in a hook injects | Unspecified. In §2.10 the enum's `on_complete` produces operators at namespace scope. Default: the scope in which the annotated entity lies |
+| The calling order of several annotations with hooks on the same entity | Unspecified. Default: the order in which the annotations are written |
 
-`Eq` 的简化写法（§2.6 去掉了"有成员不可比较时定义为 deleted"的分支和 `operator!=`）：
+A simplified version of `Eq` (§2.6 with the branch "defined as deleted when some member is not comparable" and `operator!=` removed):
 
 ```cpp
 struct Eq_t {
@@ -289,27 +293,27 @@ struct [[=Eq]] P { int x; int y; };
 static_assert(P{1, 2} == P{1, 2});
 ```
 
-**声明克隆**
+**Declaration cloning**
 
-论文的理由（明文 §2.7）：逐个遍历形参的低层接口做不对（新模板形参的命名冲突、源类的私有名字、默认实参、转发调用时哪些模板实参要显式给出），所以由编译器整体克隆。
+The paper's reasoning (Explicit §2.7): a low-level interface that iterates over parameters one by one cannot get it right (name clashes of new template parameters, private names of the source class, default arguments, which template arguments must be given explicitly in the forwarding call), so the compiler clones as a whole.
 
-| 名字 | 内容 | 依据 |
+| Name | Content | Basis |
 |---|---|---|
-| `declaration_of(info fn, clone_naming = {}) -> info` | 返回一个描述克隆声明的反射。结果是 `info`，不是 token。在声明符位置插值：`\(d) { 函数体 }`。也接受类模板，克隆其模板头（§2.9） | 明文 §2.7、API |
-| `clone_naming` | `name`（token sequence，空表示沿用原名）、`template_parameter_prefix`（默认 `"T"`，得到 `T0, T1, ...`）、`parameter_prefix`（默认 `"p"`，得到 `p0, p1, ...`） | 明文 §2.7 |
-| `is_declaration_spec(info)` | 判断是否是这种反射 | API |
-| `make_override(d)`、`make_noexcept(d)` | 得到加了 `override` / `noexcept` 的克隆。克隆默认去掉 `noexcept`，论文把 `noexcept` 的正确处理列为未解决问题 | 明文 §2.8 |
-| `template_parameter_list_for(d, opts)` | token sequence，如 `class T0, size_t T1, class... T2` | API |
-| `template_argument_list_for(d)` | 如 `T0, T1, T2...`；非末尾的 pack 被拒绝 | API |
-| `argument_list_for(d, opts)` | 对克隆的形参名的转发实参列表；`{.forward = false}` 时只列名字 | API |
-| `forwarding_call_for(d, receiver, opts)` | 完整的调用 `(receiver).name<T0...>(args...)`，`receiver` 按成员的 cv/ref 限定转换 | 明文 §2.7、API |
+| `declaration_of(info fn, clone_naming = {}) -> info` | Returns a reflection describing the cloned declaration. The result is an `info`, not tokens. Interpolated in declarator position: `\(d) { function body }`. Also accepts class templates, cloning their template head (§2.9) | Explicit §2.7, API |
+| `clone_naming` | `name` (a token sequence; empty means keeping the original name), `template_parameter_prefix` (default `"T"`, giving `T0, T1, ...`), `parameter_prefix` (default `"p"`, giving `p0, p1, ...`) | Explicit §2.7 |
+| `is_declaration_spec(info)` | Tells whether it is such a reflection | API |
+| `make_override(d)`, `make_noexcept(d)` | Give a clone with `override` / `noexcept` added. Clones drop `noexcept` by default; the paper lists correct handling of `noexcept` as an unsolved problem | Explicit §2.8 |
+| `template_parameter_list_for(d, opts)` | A token sequence, such as `class T0, size_t T1, class... T2` | API |
+| `template_argument_list_for(d)` | Such as `T0, T1, T2...`; a non-trailing pack is rejected | API |
+| `argument_list_for(d, opts)` | The forwarding argument list for the cloned parameter names; with `{.forward = false}` only the names are listed | API |
+| `forwarding_call_for(d, receiver, opts)` | The complete call `(receiver).name<T0...>(args...)`, with `receiver` converted according to the member's cv/ref qualifiers | Explicit §2.7, API |
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 克隆保留默认实参 | 示例 §2.8 |
-| 克隆的对象可以来自别的翻译单元或标准库，`std::vector<T>` 的成员可以克隆 | 示例 §2.7 |
+| Clones keep default arguments | Example §2.8 |
+| The cloned object can come from another translation unit or the standard library; members of `std::vector<T>` can be cloned | Example §2.7 |
 
-用法（§2.7 的核心几行，`m` 是 `std::vector<T>` 的一个成员函数的反射）：
+Usage (the core lines of §2.7, `m` being the reflection of a member function of `std::vector<T>`):
 
 ```cpp
 auto d = std::meta::declaration_of(m);
@@ -323,13 +327,13 @@ public:
 });
 ```
 
-另有一处对现有反射的要求：`members_of` 要能作用于正在定义的类，看到已经声明的成员（明文 §2.4）。friend 声明看不到。
+There is one more requirement on existing reflection: `members_of` must be able to act on a class being defined and see the members already declared (Explicit §2.4). Friend declarations are not seen.
 
-### 3.2 宏（开关 `-fproc-macro`，依赖 `-ftoken-injection`）
+### 3.2 Macros (switch `-fproc-macro`, depends on `-ftoken-injection`)
 
-本项目的宏偏离论文，用户 2026-11-30 定案。先列论文的形式（本项目不做），再列本项目的形式，末尾是两者差别的汇总表。
+This project's macros deviate from the paper, settled by the user 2026-11-30. First the paper's form is listed (not done by this project), then this project's form, and at the end a summary table of the differences.
 
-#### 论文的形式
+#### The paper's form
 
 ```cpp
 __macro id(int x) {
@@ -340,59 +344,59 @@ static_assert(id!(1 + 2) * 3 == 9);
 static_assert(std::same_as<decltype(id!(2L)), int>);
 ```
 
-| 规则 | 依据 |
+| Rule | Basis |
 |---|---|
-| 关键字 `__macro`，论文称它只是占位。声明的形状与函数或函数模板相同，不写返回类型 | 明文 §3；示例 |
-| 宏体返回一个 token sequence，宏调用被它替换 | 明文 §3 |
-| 带类型的形参（`int x`、`T&& t`、`Args&&... args`）：实参在调用处按表达式解析，并转换到形参类型。宏体内形参不是该类型的值，而是反映实参表达式的 `std::meta::info` | 明文 §3 |
-| `std::meta::token_sequence` 形参：调用处不解析，原样取 token | 明文 §3 |
-| 两种形参可以混用：`__macro maybe(bool cond, std::meta::token_sequence decl)` | 示例 §3.13 |
-| 调用写 `name!(...)`、`name![...]`、`name!{...}`。只有花括号形式允许末尾多一个逗号 | 明文 §3.9 |
-| 多个 `token_sequence` 形参在逗号处切分：`define_op!(left_shift, x << y)` | 明文 §3.6 |
-| 括号内部的逗号不切分 | 示例 §3.4、§3.12 |
-| 插值一个带类型的形参得到的是那个实参表达式，不是它的 token：`id!(1 + 2) * 3` 是 9。转换在进入宏时完成：`decltype(id!(2L))` 是 `int` | 明文 §3 |
-| 展开会使同一个实参表达式求值多于一次时报错 | 明文 §3.3 |
-| 带类型的宏"部分卫生"：展开引入的局部名字不会与实参里的名字冲突。`token_sequence` 形参的宏不卫生 | 明文 §3.2、§3.4 |
-| 展开结果里还可以有宏调用 | 示例 §3.2、§3.6 |
-| 成员宏必须有显式对象参数（`__macro debug(this Logger& self, ...)`），调用写 `log.debug!(...)` | 明文 §3.7；示例 §3.10 |
-| 运算符可以是宏（`operator[]`、`operator or` / `operator and`、`operator()`），调用处不写 `!`，`or` / `and` 有真正的短路 | 明文 §3.7；示例 §3.8 |
-| 宏声明可以出现在被注入的 token 里 | 示例 §3.10 |
-| 宏用 `std::constexpr_error_str(tag, message)`（P2758）或抛异常报告失败 | 示例 §3.4、§3.5、§3.8、§3.12 |
-| 宏的查找、重载、限定名、ADL，宏与普通函数之间怎样选择，模板里何时展开 | 未说明 |
+| Keyword `__macro`, which the paper says is only a placeholder. The declaration has the same shape as a function or function template, without a return type | Explicit §3; Example |
+| The macro body returns a token sequence, which replaces the macro call | Explicit §3 |
+| Typed parameters (`int x`, `T&& t`, `Args&&... args`): the argument is parsed as an expression at the call site and converted to the parameter type. Inside the macro body the parameter is not a value of that type but a `std::meta::info` reflecting the argument expression | Explicit §3 |
+| `std::meta::token_sequence` parameters: not parsed at the call site; tokens are taken as is | Explicit §3 |
+| The two kinds of parameters can be mixed: `__macro maybe(bool cond, std::meta::token_sequence decl)` | Example §3.13 |
+| Calls are written `name!(...)`, `name![...]`, `name!{...}`. Only the brace form allows one extra trailing comma | Explicit §3.9 |
+| Several `token_sequence` parameters are split at commas: `define_op!(left_shift, x << y)` | Explicit §3.6 |
+| Commas inside brackets do not split | Example §3.4, §3.12 |
+| Interpolating a typed parameter gives that argument expression, not its tokens: `id!(1 + 2) * 3` is 9. The conversion is done on entering the macro: `decltype(id!(2L))` is `int` | Explicit §3 |
+| An error when the expansion would evaluate the same argument expression more than once | Explicit §3.3 |
+| Typed macros are "partially hygienic": local names introduced by the expansion do not clash with names in the arguments. Macros with `token_sequence` parameters are not hygienic | Explicit §3.2, §3.4 |
+| The expansion result can contain further macro calls | Example §3.2, §3.6 |
+| Member macros must have an explicit object parameter (`__macro debug(this Logger& self, ...)`), called as `log.debug!(...)` | Explicit §3.7; Example §3.10 |
+| Operators can be macros (`operator[]`, `operator or` / `operator and`, `operator()`); the call site does not write `!`, and `or` / `and` have real short-circuiting | Explicit §3.7; Example §3.8 |
+| Macro declarations can appear in injected tokens | Example §3.10 |
+| Macros report failure with `std::constexpr_error_str(tag, message)` (P2758) or by throwing an exception | Example §3.4, §3.5, §3.8, §3.12 |
+| Lookup of macros, overloading, qualified names, ADL, how to choose between macros and ordinary functions, when to expand in templates | Unspecified |
 
-论文里可以出现宏调用的位置：
+Positions where macro calls can appear in the paper:
 
-| 位置 | 例子 | 依据 |
+| Position | Example | Basis |
 |---|---|---|
-| 表达式 | `id!(1 + 2) * 3`、`check!(f() == g())` | 明文 §3 |
-| 语句 | `defer!{ ... };`，展开是一条以 `;` 结尾的声明语句 | 明文 §3.11 |
-| namespace 作用域的声明 | `define_op!(negate, -x);`、`using_!(lib::{a, b});`。论文指出这里只允许宏调用，不是允许任意表达式 | 明文 §3.6 |
-| 成员声明 | `maybe!(B, int sometimes);` | 示例 §3.13 |
-| mem-initializer-list | `, init_if_member!(sometimes(y))`，这个位置的展开只能产生 mem-initializer-list | 明文 §3.13 |
+| Expression | `id!(1 + 2) * 3`, `check!(f() == g())` | Explicit §3 |
+| Statement | `defer!{ ... };`, the expansion being a declaration statement ending with `;` | Explicit §3.11 |
+| Declaration at namespace scope | `define_op!(negate, -x);`, `using_!(lib::{a, b});`. The paper points out that only macro calls are allowed here, not arbitrary expressions | Explicit §3.6 |
+| Member declaration | `maybe!(B, int sometimes);` | Example §3.13 |
+| mem-initializer-list | `, init_if_member!(sometimes(y))`; an expansion in this position can only produce a mem-initializer-list | Explicit §3.13 |
 
-论文的查询函数（§4.1），参数是带类型形参得到的表达式反射：`type_of`、`source_text_of`、`source_location_of`、`is_binary_operation`、`operator_of`、`operands_of`、`is_constant_expression`、`as_lvalue`；另有只能在宏体里用的 `macro_expansion_context()`，返回展开落入的函数、类或 namespace。
+The paper's query functions (§4.1), whose parameters are the expression reflections obtained from typed parameters: `type_of`, `source_text_of`, `source_location_of`, `is_binary_operation`, `operator_of`, `operands_of`, `is_constant_expression`, `as_lvalue`; also `macro_expansion_context()`, usable only inside a macro body, which returns the function, class or namespace the expansion lands in.
 
-#### 本项目的形式
+#### This project's form
 
-没有 `__macro` 声明。两种宏并存，都是普通的 consteval 函数，签名相同：
+There is no `__macro` declaration. Two kinds of macros coexist; both are ordinary consteval functions with the same signature:
 
 ```cpp
 consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args)
     -> std::meta::token_sequence;
 ```
 
-| | 原始 token 宏（M4、M7） | 表达式宏（M8） |
+| | Raw token macros (M4, M7) | Expression macros (M8) |
 |---|---|---|
-| 用途 | 一般的宏 | 需要按实参类型重载、做成成员、走 ADL 或模板推导时 |
-| 写什么 | 上面那个签名的 consteval 函数 | 一个带 `[[=std::meta::macro_expr(^^impl)]]` 注解的普通函数声明，加上面那个签名的 `impl` |
-| 怎样找到宏 | 普通名字查找，不看接收者的类型 | 按普通函数调用做查找和重载决议，选出声明 |
-| 宏拿到什么 | 源码里写的 token | 同左（默认，待用户确认） |
-| 展开结果 | 语句、声明或表达式 | 只能是一个表达式 |
-| 模板里 | 解析模板时展开 | 调用依赖模板参数时，实例化时展开 |
+| Use | General macros | When overloading by argument type, making it a member, going through ADL or template deduction is needed |
+| What to write | A consteval function with the signature above | An ordinary function declaration with the annotation `[[=std::meta::macro_expr(^^impl)]]`, plus an `impl` with the signature above |
+| How the macro is found | Ordinary name lookup, not looking at the type of the receiver | Lookup and overload resolution as for an ordinary function call, selecting a declaration |
+| What the macro gets | The tokens written in the source | Same as on the left (default, awaiting the user's confirmation) |
+| Expansion result | Statement, declaration or expression | Only one expression |
+| In templates | Expanded when the template is parsed | When the call depends on template parameters, expanded at instantiation |
 
-用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
+The user's reason: a macro should get exactly what the compiler sees in the source, that is, tokens.
 
-**原始 token 宏**
+**Raw token macros**
 
 ```cpp
 consteval auto debug(std::meta::token_sequence receiver, std::meta::token_sequence args)
@@ -405,45 +409,45 @@ consteval auto defer(std::meta::token_sequence, std::meta::token_sequence body)
     return ^^{ auto _ = scope_guard([&]{ \(body); }); };
 }
 
-log.debug!("hi");                      // receiver 是 log，args 是 "hi"
-defer!{ std::println("deferred"); };   // receiver 是空 sequence
+log.debug!("hi");                      // receiver is log, args is "hi"
+defer!{ std::println("deferred"); };   // receiver is an empty sequence
 ```
 
-不带接收者的调用（M4）：
+Calls without a receiver (M4):
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| 宏是普通的 consteval 函数，签名固定为上面那一个 | |
-| `name!(...)`，也可用 `name![...]`、`name!{...}` | 括号只要求自身配对 |
-| `receiver` 是空 sequence；`args` 是括号内的全部 token | 原样，不切分，不解析 |
-| 编译器按普通名字查找找到 `name`，可以是限定名 | |
-| 求值后把返回的 token 当场解析 | 语句、声明、表达式三种位置 |
-| 实参的切分和解析由宏自己做 | 库提供 `split_commas`（M5） |
-| 不保证只求值一次 | 同一段 token 可以插值多次 |
-| 在模板里，实参是 token，不依赖模板参数，解析模板时展开 | 展开结果是普通的模板代码 |
+| A macro is an ordinary consteval function whose signature is fixed as the one above | |
+| `name!(...)`, also `name![...]`, `name!{...}` | The brackets need only be balanced themselves |
+| `receiver` is an empty sequence; `args` is all tokens inside the brackets | As written, not split, not parsed |
+| The compiler finds `name` by ordinary name lookup; it may be a qualified name | |
+| After evaluation, the returned tokens are parsed on the spot | In three positions: statement, declaration, expression |
+| Splitting and parsing of the arguments is done by the macro itself | The library provides `split_commas` (M5) |
+| Evaluating only once is not guaranteed | The same stretch of tokens can be interpolated several times |
+| In a template, the arguments are tokens and do not depend on template parameters; expanded when the template is parsed | The expansion result is ordinary template code |
 
-带接收者的调用（M7）：
+Calls with a receiver (M7):
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| `expr.name!(...)` 和 `expr->name!(...)` | |
-| `receiver` 是点号或箭头左边那个后缀表达式的 token，原样传入 | `a + b.f!()` 的接收者是 `b`，`a.b.f!()` 的是 `a.b`，要整个 `a + b` 需写括号 |
-| 为了确定接收者的范围，编译器先把它当普通表达式解析一遍，然后取这段 token 的拷贝传给宏，已建好的表达式树丢弃 | 这一遍解析的副作用保留 |
-| `->` 形式时 `receiver` 仍是箭头左边的 token，是否解引用由宏自己决定 | 是否要让宏能区分 `.` 和 `->`，未定 |
-| `name` 按普通名字查找，不看接收者的类型，不是成员查找 | 接收者类型依赖模板参数时，也是解析模板时直接展开 |
-| 宏名限定为简单标识符 | |
-| 成员函数内没有隐式的 `*this` | 写 `this->name!(...)` |
+| `expr.name!(...)` and `expr->name!(...)` | |
+| `receiver` is the tokens of the postfix expression to the left of the dot or arrow, passed as written | The receiver of `a + b.f!()` is `b`, that of `a.b.f!()` is `a.b`; to get the whole `a + b`, parentheses must be written |
+| To determine the extent of the receiver, the compiler first parses it once as an ordinary expression, then passes a copy of that token range to the macro, and discards the expression tree already built | Side effects of this parse are kept |
+| In the `->` form, `receiver` is still the tokens to the left of the arrow; the macro itself decides whether to dereference | Whether macros should be able to distinguish `.` from `->` is undecided |
+| `name` is found by ordinary name lookup, not looking at the type of the receiver; it is not member lookup | Even when the receiver type depends on template parameters, the call is expanded directly when the template is parsed |
+| The macro name is restricted to a simple identifier | |
+| There is no implicit `*this` inside member functions | Write `this->name!(...)` |
 
-定案没有规定的细节，本项目的默认做法：
+Details the settled design does not specify, with this project's defaults:
 
-| 问题 | 默认 |
+| Question | Default |
 |---|---|
-| `name !(x)`（中间有空白）和 `name!=(x)` | 不看空白，`标识符 !` 后跟开括号就是宏调用；`!=` 是另一个 token，不是宏调用 |
-| 各位置对展开结果形式的要求 | 表达式位置必须恰好是一个完整表达式；语句位置必须是完整的语句序列；声明位置必须是完整的声明序列 |
-| 声明和语句位置的调用后面的 `;` | 不属于调用，按空声明或空语句解析 |
-| 展开结果里的宏调用 | 照常展开，因为展开结果按普通代码解析 |
+| `name !(x)` (with whitespace in between) and `name!=(x)` | Whitespace is ignored; `identifier !` followed by an opening bracket is a macro call; `!=` is a different token and not a macro call |
+| Requirements on the form of the expansion result in each position | In expression position it must be exactly one complete expression; in statement position a complete sequence of statements; in declaration position a complete sequence of declarations |
+| The `;` after a call in declaration and statement position | Not part of the call; parsed as an empty declaration or empty statement |
+| Macro calls in the expansion result | Expanded as usual, because the expansion result is parsed as ordinary code |
 
-**表达式宏**
+**Expression macros**
 
 ```cpp
 consteval auto debug_text(std::meta::token_sequence receiver, std::meta::token_sequence args)
@@ -463,80 +467,80 @@ struct Logger {
     [[=std::meta::macro_expr(^^debug_number)]] decltype(auto) debug(long);
 };
 
-log.debug!("hi");   // 重载决议选中第一个声明，展开为 (log).log_text("hi")
-log.debug!(42);     // 选中第二个声明，展开为 (log).log_number(42)
+log.debug!("hi");   // overload resolution selects the first declaration, expands to (log).log_text("hi")
+log.debug!(42);     // selects the second declaration, expands to (log).log_number(42)
 ```
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| 在一个普通函数声明上加注解 `[[=std::meta::macro_expr(^^impl)]]` | 可以是成员函数、函数模板，可以声明在类外。不需要函数体 |
-| 返回类型必须写 `decltype(auto)` | |
-| 调用写作 `f!(a, b)` 或 `obj.f!(a, b)` | |
-| 实参按普通表达式解析，按普通函数调用做查找和重载决议 | 成员查找、ADL、模板推导都照常。这一步只用来选出声明，不做实参转换 |
-| 选中的声明带注解时，求值 `impl(receiver, args)` | `receiver` 是点号左边的 token，没有就是空；`args` 是括号里的全部 token，不切分 |
-| `impl` 返回的 token 当场解析成一个表达式，它的类型就是调用的类型 | 输入和输出都只能是表达式 |
-| 调用依赖模板参数时，推迟到实例化再选声明和展开 | 依赖 M6 的实例化期间解析 |
-| 与原始 token 宏之间的选择：`name!(...)` 的实参都能解析成表达式，并且查找到带注解的声明时，走表达式宏；否则走原始 token 宏 | |
-| `impl` 收到的是 token，不是已解析的表达式 | 未经用户逐条确认。这是按"宏拿到源码里写的东西"的原则选的默认，待用户确认 |
-| 运算符形式：注解加在 `operator` 声明上，调用处照常写运算符，不写 `!`。重载决议选中带注解的声明时展开 | 要做（用户 2026-11-30：暂时按此做，想法还需打磨）。`receiver` 为空，`args` 是各操作数的 token 以逗号连接；这种传法是默认，待用户确认 |
+| Put the annotation `[[=std::meta::macro_expr(^^impl)]]` on an ordinary function declaration | It may be a member function or a function template, and may be declared outside the class. No function body is needed |
+| The return type must be written `decltype(auto)` | |
+| The call is written `f!(a, b)` or `obj.f!(a, b)` | |
+| The arguments are parsed as ordinary expressions; lookup and overload resolution are done as for an ordinary function call | Member lookup, ADL, template deduction all as usual. This step only selects a declaration and does no argument conversions |
+| When the selected declaration carries the annotation, `impl(receiver, args)` is evaluated | `receiver` is the tokens left of the dot, or empty if there is none; `args` is all tokens in the brackets, not split |
+| The tokens returned by `impl` are parsed on the spot into an expression, whose type is the type of the call | Input and output can only be expressions |
+| When the call depends on template parameters, selecting the declaration and expanding are deferred to instantiation | Depends on M6's parsing during instantiation |
+| Choice between this and raw token macros: when all arguments of `name!(...)` parse as expressions and lookup finds an annotated declaration, the expression macro applies; otherwise the raw token macro applies | |
+| `impl` receives tokens, not parsed expressions | Not confirmed item by item by the user. This is a default chosen under the principle "a macro gets what is written in the source", awaiting the user's confirmation |
+| Operator form: the annotation is put on an `operator` declaration; the call site writes the operator as usual, without `!`. When overload resolution selects the annotated declaration, it is expanded | To be done (user 2026-11-30: do it this way for now, the idea still needs polishing). `receiver` is empty, and `args` is the tokens of the operands joined by commas; this way of passing is a default, awaiting the user's confirmation |
 
-**配套设施（M5）**
+**Supporting facilities (M5)**
 
-| 函数 | 内容 |
+| Function | Content |
 |---|---|
-| `macro_expansion_context() -> info` | 展开落入的函数、类或 namespace。与论文相同 |
-| `source_text_of(ts) -> string_view` | 一段 token 的源码拼写 |
+| `macro_expansion_context() -> info` | The function, class or namespace the expansion lands in. Same as the paper |
+| `source_text_of(ts) -> string_view` | The source spelling of a stretch of tokens |
 | `source_location_of(ts) -> source_location` | |
-| `split_commas(ts) -> std::vector<token_sequence>` | 在顶层逗号处切分，`()`、`[]`、`{}` 内的逗号不算。论文 §3.12 给出了用 token API 写的实现 |
+| `split_commas(ts) -> std::vector<token_sequence>` | Splits at top-level commas; commas inside `()`, `[]`, `{}` do not count. Paper §3.12 gives an implementation written with the token API |
 
-**实现约定**
+**Implementation conventions**
 
-- 宏展开与 `std::meta::immediate_injection`（第 3.1 节）共用一个内部机制：解析器走到宏调用处，当场求值宏，把返回的 token 拷到一块独立的缓冲区，从那里继续解析，不回退，也不重新解析之前的内容。
-- 论文例子里多语句的表达式展开用 P2806 的 `do { ... }` 表达式。GCC 没有 P2806，测试改写为 GNU 语句表达式 `({ ... })`。
+- Macro expansion and `std::meta::immediate_injection` (section 3.1) share one internal mechanism: when the parser reaches a macro call, it evaluates the macro on the spot, copies the returned tokens into a separate buffer, and continues parsing from there, without backtracking and without re-parsing earlier content.
+- In the paper's examples, multi-statement expression expansions use P2806's `do { ... }` expressions. GCC has no P2806, so the tests are rewritten with GNU statement expressions `({ ... })`.
 
-#### 与论文不一致之处（汇总）
+#### Differences from the paper (summary)
 
-| 项目 | 论文 | 本项目 |
+| Item | Paper | This project |
 |---|---|---|
-| 宏的声明 | `__macro name(params) { ... }` | 没有 `__macro`。签名固定的 consteval 函数 |
-| 形参 | 带类型的形参（宏体内是表达式的反射）和 `token_sequence` 形参，可混用 | 固定两个 `token_sequence`：`receiver` 和 `args` |
-| 实参切分 | 编译器在逗号处切给多个 `token_sequence` 形参 | 编译器不切，宏自己切，库提供 `split_commas` |
-| 表达式身份、只求值一次、进入时转换 | 带类型的形参有这些保证 | 没有。宏拿到的是 token |
-| 宏模板 | 有 | 没有 |
-| 成员宏 | 显式对象参数的 `__macro`，在类里声明 | `expr.name!(...)` 把左边的 token 作为 `receiver`，宏按普通名字查找；要按类型选择用 `macro_expr` |
-| 按类型重载 | 带类型的形参 | `macro_expr` 注解的函数声明，由普通重载决议选出 |
-| 运算符宏 | `__macro operator[](this Self&& self, size_t idx)` | `macro_expr` 注解加在 `operator` 声明上 |
-| 对表达式的查询函数（`type_of`、`operands_of` 等） | 有 | 不做。只有 `macro_expansion_context`、`source_text_of`、`source_location_of` |
-| 多语句的表达式展开 | P2806 的 `do { ... }` 表达式 | 测试改写为 `({ ... })` |
-| `try_`（§3.5）、conditional data members（§3.13），以及成员声明和 mem-initializer-list 位置的宏调用 | 有 | 不做，见第 4 节 |
+| Macro declaration | `__macro name(params) { ... }` | No `__macro`. A consteval function with a fixed signature |
+| Parameters | Typed parameters (inside the macro body, reflections of expressions) and `token_sequence` parameters, mixable | Fixed two `token_sequence`s: `receiver` and `args` |
+| Argument splitting | The compiler splits at commas for several `token_sequence` parameters | The compiler does not split; the macro splits itself, and the library provides `split_commas` |
+| Expression identity, evaluated only once, conversion on entry | Typed parameters have these guarantees | None. The macro gets tokens |
+| Macro templates | Yes | No |
+| Member macros | `__macro` with an explicit object parameter, declared in the class | `expr.name!(...)` passes the tokens on the left as `receiver`, and the macro is looked up by ordinary name lookup; to select by type, use `macro_expr` |
+| Overloading by type | Typed parameters | Function declarations annotated with `macro_expr`, selected by ordinary overload resolution |
+| Operator macros | `__macro operator[](this Self&& self, size_t idx)` | The `macro_expr` annotation is put on an `operator` declaration |
+| Query functions on expressions (`type_of`, `operands_of`, etc.) | Yes | Not done. Only `macro_expansion_context`, `source_text_of`, `source_location_of` |
+| Multi-statement expression expansions | P2806's `do { ... }` expressions | Tests rewritten with `({ ... })` |
+| `try_` (§3.5), conditional data members (§3.13), and macro calls in member declaration and mem-initializer-list positions | Yes | Not done, see section 4 |
 
-### 3.3 Token 反射（本项目扩展，开关 `-ftoken-reflections`，依赖 `-ftoken-injection`）
+### 3.3 Token reflection (extension of this project, switch `-ftoken-reflections`, depends on `-ftoken-injection`)
 
-本项目自行设计。把已经写下的源码片段作为 token sequence 取回，四个函数都返回 `std::meta::token_sequence`：
+Designed by this project. Retrieves source fragments that have already been written as token sequences; all four functions return `std::meta::token_sequence`:
 
-| 函数 | 参数 | 返回 |
+| Function | Parameter | Returns |
 |---|---|---|
-| `std::meta::default_argument_of(p)` | 函数形参的反射 | 默认实参 `=` 之后的 token，不含 `=` |
-| `std::meta::default_initializer_of(m)` | 非静态数据成员的反射 | 默认成员初始化器。`= e` 形式返回 `e`；`{ ... }` 形式返回含花括号的整体 |
-| `std::meta::member_initializers_of(c)` | 构造函数的反射 | `:` 之后的 mem-initializer-list，不含 `:` 和函数体 |
-| `std::meta::function_body_of(f)` | 任意函数的反射 | 函数体，含最外层花括号 |
+| `std::meta::default_argument_of(p)` | Reflection of a function parameter | The tokens after the `=` of the default argument, not including `=` |
+| `std::meta::default_initializer_of(m)` | Reflection of a non-static data member | The default member initializer. For the `= e` form returns `e`; for the `{ ... }` form returns the whole including braces |
+| `std::meta::member_initializers_of(c)` | Reflection of a constructor | The mem-initializer-list after `:`, not including `:` and the function body |
+| `std::meta::function_body_of(f)` | Reflection of any function | The function body, including the outermost braces |
 
-与论文的声明克隆的区别：`declaration_of` 返回整个声明的不透明克隆（一个 `info`，形参名规范化为 `T0`、`p0`，不带函数体），本节的函数返回声明里某一部分的原样 token。论文没有取回函数体、默认实参或初始化器 token 的函数。
+Difference from the paper's declaration cloning: `declaration_of` returns an opaque clone of the whole declaration (an `info`, with parameter names normalized to `T0`, `p0`, without the function body), while the functions in this section return the tokens of some part of the declaration as written. The paper has no functions to retrieve the tokens of function bodies, default arguments or initializers.
 
-暂定规则（实现时可调，调了记入 `IMPLEMENTATION_NOTES.md`）：
+Provisional rules (adjustable during implementation; adjustments recorded in `IMPLEMENTATION_NOTES.md`):
 
-- 没有对应内容时抛 `std::meta::exception`：形参没有默认实参、成员没有初始化器、函数只有声明没有定义、`= default`、`= delete`、隐式生成的函数。配套谓词沿用 P2996 已有的 `has_default_argument`、`has_default_member_initializer`。
-- 构造函数没有 mem-initializer-list 时 `member_initializers_of` 返回空 sequence，不抛异常。
-- function-try-block 的 `function_body_of` 返回从 `try` 到最后一个 handler 结束的全部 token，这时 mem-initializer-list 在返回值内部。
-- 对模板的特化取反射时，返回的是模板定义处的原始 token，不做替换。和注入一样是不卫生的，模板参数名在注入点不一定在作用域内。
-- 返回的 token 是预处理之后的，宏已展开。
-- 只对当前翻译单元内写下的实体有效。来自 module 或 PCH 的实体抛异常。
+- When there is no corresponding content, throw `std::meta::exception`: the parameter has no default argument, the member has no initializer, the function has only a declaration and no definition, `= default`, `= delete`, implicitly generated functions. The companion predicates reuse P2996's existing `has_default_argument` and `has_default_member_initializer`.
+- When a constructor has no mem-initializer-list, `member_initializers_of` returns an empty sequence and does not throw.
+- For a function-try-block, `function_body_of` returns all tokens from `try` to the end of the last handler; in this case the mem-initializer-list is inside the return value.
+- When the reflection is taken of a specialization of a template, the original tokens at the template definition are returned, without substitution. Like injection, this is not hygienic; template parameter names are not necessarily in scope at the injection point.
+- The returned tokens are those after preprocessing, with macros expanded.
+- Valid only for entities written in the current translation unit. Entities from a module or PCH throw.
 
-实现上的含义：打开开关时，parser 要在解析之前为每个默认实参、成员初始化器、mem-initializer-list、函数体拷贝一份 token，挂在对应声明上。只记范围不够，主缓冲区里的 token 会被解析原地改写，并且在翻译单元解析结束时释放（见第 7 节）。
+Implications for the implementation: when the switch is on, the parser must copy the tokens of each default argument, member initializer, mem-initializer-list and function body before parsing them, and attach the copy to the corresponding declaration. Recording only the range is not enough: tokens in the main buffer are rewritten in place by parsing, and are freed when parsing of the translation unit ends (see section 7).
 
-### 3.4 类变换：`class(metafn) Name { ... };`（本项目扩展，开关 `-fmetaclass`，依赖 `-freflection`）
+### 3.4 Class transformation: `class(metafn) Name { ... };` (extension of this project, switch `-fmetaclass`, depends on `-freflection`)
 
-本项目自行设计，写法来自 P0707 metaclasses。用户 2026-11-30 定案。
+Designed by this project; the spelling comes from P0707 metaclasses. Settled by the user 2026-11-30.
 
 ```cpp
 consteval auto interface(std::meta::info proto) -> std::meta::token_sequence {
@@ -544,7 +548,7 @@ consteval auto interface(std::meta::info proto) -> std::meta::token_sequence {
     for (std::meta::info m : members_of(proto, std::meta::access_context::unchecked())) {
         if (!is_function(m) || is_special_member_function(m))
             continue;
-        // params：由 parameters_of(m) 拼出的形参列表，拼接过程从略
+        // params: the parameter list assembled from parameters_of(m); the assembly is omitted
         body += ^^{ virtual \(return_type_of(m)) \(id(identifier_of(m)))(\(params)) = 0; };
     }
     return body;
@@ -554,87 +558,87 @@ struct(interface) Shape {
     int area() const;
     void scale_by(double factor);
 };
-// Shape 的类体是 interface 返回的 token：虚析构函数加两个纯虚函数
+// The class body of Shape is the tokens returned by interface: a virtual destructor plus two pure virtual functions
 ```
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| `class` 或 `struct` 关键字后紧跟括号，括号内是一个 consteval 函数的名字 | |
-| 签名 `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence` | |
-| 编译器把写出的 `{ ... }` 先解析成一个隐藏的原型类 | 原型类是完整类型，名字对用户不可见 |
-| 把原型类的反射传给 `metafn` | |
-| 返回的 token 当作真正的 `Name` 的类体解析 | `Name` 始终是同一个真实的类，不是别名 |
+| The `class` or `struct` keyword is immediately followed by parentheses containing the name of a consteval function | |
+| Signature `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence` | |
+| The compiler first parses the written `{ ... }` into a hidden prototype class | The prototype class is a complete type; its name is invisible to the user |
+| The reflection of the prototype class is passed to `metafn` | |
+| The returned tokens are parsed as the class body of the real `Name` | `Name` is always the same real class, not an alias |
 
-不采用"`metafn` 返回一个新类的反射"：排队注入在 `metafn` 返回时还没生效，`define_aggregate` 只能定义数据成员。
+"`metafn` returns a reflection of a new class" is not adopted: queued injection has not yet taken effect when `metafn` returns, and `define_aggregate` can only define data members.
 
-与论文的 `inject_members` hook 的比较：
+Comparison with the paper's `inject_members` hook:
 
 | | `inject_members` hook | `class(metafn)` |
 |---|---|---|
-| 写法 | 注解 `struct [[=Eq]] P { ... };` | 类关键字后的括号 |
-| 模型 | 追加：token 加进用户写的类体 | 替换：`Name` 的类体完全由函数返回的 token 决定，用户写的类体只作为输入 |
-| 调用时机 | `}` 之前，类还不完整 | 原型类的类体结束后，原型类已完整 |
-| 能否改动或删除用户写下的成员 | 论文没有展示这样的手段 | 能，类体由函数重新生成 |
-| 类模板 | 支持 | 第一版不支持 |
+| Spelling | Annotation `struct [[=Eq]] P { ... };` | Parentheses after the class key |
+| Model | Append: tokens are added into the class body the user wrote | Replace: the class body of `Name` is determined entirely by the tokens the function returns; the class body the user wrote serves only as input |
+| When called | Before `}`, while the class is not yet complete | After the class body of the prototype class ends, when the prototype class is complete |
+| Can members the user wrote be changed or removed | The paper shows no such means | Yes, the class body is regenerated by the function |
+| Class templates | Supported | Not supported in the first version |
 
-两者都会存在：hook 在 M9，`class(metafn)` 在 X2。P0707 的 `interface`（把每个成员函数变成纯虚函数）要改动已有成员，用 hook 写不出来。
+Both will exist: the hook in M9, `class(metafn)` in X2. P0707's `interface` (turning each member function into a pure virtual function) needs to change existing members and cannot be written with a hook.
 
-定案没有规定的细节，本项目的默认做法：
+Details the settled design does not specify, with this project's defaults:
 
-- 要原样保留原型类的成员，`metafn` 得自己把它们重新生成成 token（X1 的 token 反射可用；M10 的声明克隆也可用，但克隆出的声明里提到原型类的类型仍指原型类，见下表）。
-- 括号内的每一项是一个可以是限定名的函数名，不接受实参。
+- To keep the prototype class's members as they are, `metafn` must regenerate them as tokens itself (X1's token reflection can be used; M10's declaration cloning can also be used, but types mentioning the prototype class in the cloned declaration still refer to the prototype class, see the table below).
+- Each item in the parentheses is a function name, possibly qualified, and accepts no arguments.
 
-细则（2026-11-30）：
+Details (2026-11-30):
 
-| 规则 | 说明 |
+| Rule | Explanation |
 |---|---|
-| 原型类是独立的类型。指向它的反射插入返回的类体后仍指原型类，编译器不做替换 | 用户定 |
-| 要得到最终的 `Name` 须按名字写：`\(id(identifier_of(proto)))` | 原型类的 `identifier_of` 是 `Name` |
-| X1 按 token 取出的内容按名字重新解析 | 指向最终的类 |
-| M10 的 `declaration_of` 返回的是按语义克隆的声明描述（`info`，不是 token） | 其中的类型仍指原型类。例如克隆原型类的成员 `Shape* clone()`，返回类型是原型类的指针 |
-| `class(a, b) Name { ... }` 从左到右串联 | `a` 的输出解析成一个新的隐藏原型类，它的反射传给 `b`；最后一个的输出才是 `Name` 的类体。用户定 |
-| `class(metafn) Name;` 报错 | 普通的前向声明 `class Name;` 照常可用 |
-| 类模板推迟，不在 X2 第一版内 | 用户定。将来的做法：每次实例化时实例化原型类，运行 `metafn`，在实例化期间解析返回的 token，依赖 M6 |
+| The prototype class is a separate type. A reflection pointing to it still points to the prototype class after being inserted into the returned class body; the compiler does not substitute it | User decided |
+| To get the final `Name`, it must be written by name: `\(id(identifier_of(proto)))` | The `identifier_of` of the prototype class is `Name` |
+| Content that X1 extracts as tokens is re-parsed by name | It refers to the final class |
+| M10's `declaration_of` returns a semantically cloned declaration description (`info`, not tokens) | Types in it still refer to the prototype class. For example, cloning the prototype class's member `Shape* clone()` gives a return type that is a pointer to the prototype class |
+| `class(a, b) Name { ... }` chains from left to right | The output of `a` is parsed into a new hidden prototype class whose reflection is passed to `b`; only the output of the last one is the class body of `Name`. User decided |
+| `class(metafn) Name;` is an error | An ordinary forward declaration `class Name;` works as usual |
+| Class templates deferred, not in the first version of X2 | User decided. The future approach: at each instantiation, instantiate the prototype class, run `metafn`, and parse the returned tokens during instantiation; depends on M6 |
 
-## 4. 里程碑
+## 4. Milestones
 
-每个里程碑的出口标准是"列出的例子能编译并运行出正确结果"。严谨性问题记入 `KNOWN_ISSUES.md`，不阻塞进入下一个里程碑。章节号指 P4380R1。论文例子里的 `do { ... }` 表达式改写为 `({ ... })`。
+The exit criterion of each milestone is "the listed examples compile and run with correct results". Rigor problems are recorded in `KNOWN_ISSUES.md` and do not block moving on to the next milestone. Section numbers refer to P4380R1. `do { ... }` expressions in the paper's examples are rewritten as `({ ... })`.
 
-| 编号 | 内容 | 开关 | 依赖 | 状态 |
+| ID | Content | Switch | Depends on | Status |
 |---|---|---|---|---|
-| M0 | 环境与基线 | | | 完成 |
-| M1 | token sequence 作为值，内部表示 | `-ftoken-injection` | M0 | 进行中 |
-| M2 | 类型模型与库 | `-ftoken-injection` | M1 | |
-| M3 | 排队注入 | `-ftoken-injection` | M1 | |
-| M4 | 宏（偏离论文） | `-fproc-macro` | M3 | |
-| M5 | 宏的配套设施 | `-fproc-macro` | M4 | |
-| M6 | 模板 | `-ftoken-injection` | M3、M5 | |
-| M7 | 带接收者的宏调用（偏离论文） | `-fproc-macro` | M4 | |
-| M8 | 表达式宏（偏离论文） | `-fproc-macro` | M6、M7 | |
-| M9 | 注解 hook | `-ftoken-injection` | M3、M6 | |
-| M10 | 声明克隆 | `-ftoken-injection` | M6 | |
-| X1 | token 反射（本项目扩展） | `-ftoken-reflections` | M2 | |
-| X2 | `class(metafn) Name { }`（本项目扩展） | `-fmetaclass` | M3 | |
+| M0 | Environment and baseline | | | Done |
+| M1 | Token sequence as a value; internal representation | `-ftoken-injection` | M0 | In progress |
+| M2 | Type model and library | `-ftoken-injection` | M1 | |
+| M3 | Queued injection | `-ftoken-injection` | M1 | |
+| M4 | Macros (deviating from the paper) | `-fproc-macro` | M3 | |
+| M5 | Supporting facilities for macros | `-fproc-macro` | M4 | |
+| M6 | Templates | `-ftoken-injection` | M3, M5 | |
+| M7 | Macro calls with a receiver (deviating from the paper) | `-fproc-macro` | M4 | |
+| M8 | Expression macros (deviating from the paper) | `-fproc-macro` | M6, M7 | |
+| M9 | Annotation hooks | `-ftoken-injection` | M3, M6 | |
+| M10 | Declaration cloning | `-ftoken-injection` | M6 | |
+| X1 | Token reflection (extension of this project) | `-ftoken-reflections` | M2 | |
+| X2 | `class(metafn) Name { }` (extension of this project) | `-fmetaclass` | M3 | |
 
-### M0 环境与基线（完成）
+### M0 Environment and baseline (done)
 
-- WSL 内克隆、打补丁、配置、构建，跑通现有反射测试。环境见第 6 节。
-- 首次完整构建 730 秒。
-- `g++.dg/reflect` 基线：4962 个通过，6 个非预期失败。6 个都在 `diag2.C`，由预先打上的 metalib 补丁引起，不是要追的回归。
+- Clone, patch, configure and build inside WSL, and get the existing reflection tests passing. Environment in section 6.
+- First complete build 730 seconds.
+- `g++.dg/reflect` baseline: 4962 passes, 6 unexpected failures. All 6 are in `diag2.C`, caused by the metalib patch applied beforehand, not regressions to chase.
 
-### M1 token sequence 作为值，内部表示（进行中）
+### M1 Token sequence as a value; internal representation (in progress)
 
-论文 §2 开头。
+Start of paper §2.
 
-- `^^{ ... }` 的捕获与花括号配对检查。token 拷贝到序列自己的存储里，不指向主缓冲区。
-- 让 `\` 在 `-ftoken-injection` 下通过 `c-lex.cc` 到达 parser。
-- 按类型分派的 `\(e)`。
-- `id`。
-- 相等比较。
-- 调试打印 `__report_tokens`。
-- 值暂时是 `std::meta::info` 的一个种类，类型模型到 M2 再换。
+- Capture of `^^{ ... }` and the brace balance check. Tokens are copied into the sequence's own storage and do not point into the main buffer.
+- Let `\` reach the parser through `c-lex.cc` under `-ftoken-injection`.
+- Type-dispatched `\(e)`.
+- `id`.
+- Equality comparison.
+- Debug printing `__report_tokens`.
+- For now the value is one kind of `std::meta::info`; the type model is switched in M2.
 
-出口：能构造、插值、比较、打印 token sequence。此阶段没有注入。
+Exit: token sequences can be constructed, interpolated, compared and printed. There is no injection at this stage.
 
 ```cpp
 static_assert(^^{ a b } == ^^{ a b });
@@ -642,19 +646,19 @@ static_assert(^^{ a b } != ^^{ a c });
 consteval { __report_tokens(^^{ int \(std::meta::id("x", 1)) = \(42); }); }
 ```
 
-### M2 类型模型与库
+### M2 Type model and library
 
-论文 §2 开头、§2.11、§4.1。
+Paper start of §2, §2.11, §4.1.
 
-- 标量类型 `std::meta::token`，类 `std::meta::token_sequence`。字面量的类型换成 `token_sequence`。
-- 下标、`size`、`subseq`、迭代、`+`、`+=`、`==`。常量求值要把一个序列呈现为可以用 `token const*` 寻址的连续 `token` 对象。
-- `id`、`str_lit`、`tokenize`、`stringize`、`list_builder`。
-- `token_kind_of`、`identifier_of`、`operator_of`、`punctuator_of`、`symbol_of`。
-- `\(e...)` 与 `\(e...; sep)`。
-- `constexpr_print_str(stringize(ts))`。基线的 libstdc++ 是否已有 P2758 的库接口未核对，开工时核对；前端已有 `__builtin_constexpr_diag`。
-- 最后做等价的插值拼写（§4.2）：`${e}` 用于任意表达式，`$e` 只用于单个标识符表达式，`\$e` 表示以 `$` 开头的普通标识符。GCC 默认接受标识符里的 `$`，所以 `$e` 作为一个标识符 token 到达 parser，在捕获字面量时识别。
+- Scalar type `std::meta::token`, class `std::meta::token_sequence`. The type of literals is switched to `token_sequence`.
+- Subscript, `size`, `subseq`, iteration, `+`, `+=`, `==`. Constant evaluation must present a sequence as contiguous `token` objects addressable with `token const*`.
+- `id`, `str_lit`, `tokenize`, `stringize`, `list_builder`.
+- `token_kind_of`, `identifier_of`, `operator_of`, `punctuator_of`, `symbol_of`.
+- `\(e...)` and `\(e...; sep)`.
+- `constexpr_print_str(stringize(ts))`. Whether the baseline libstdc++ already has P2758's library interface has not been checked; check when starting; the front end already has `__builtin_constexpr_diag`.
+- Last, the equivalent interpolation spellings (§4.2): `${e}` for any expression, `$e` only for a single identifier expression, `\$e` denoting an ordinary identifier beginning with `$`. GCC accepts `$` in identifiers by default, so `$e` reaches the parser as one identifier token and is recognized when capturing the literal.
 
-出口：§2 开头的 `poem` 断言。
+Exit: the `poem` assertion at the start of §2.
 
 ```cpp
 constexpr auto poem = ^^{
@@ -668,215 +672,215 @@ static_assert(poem.subseq(0, 1) == ^^{ if });
 static_assert(poem.size() == 16);
 ```
 
-### M3 排队注入
+### M3 Queued injection
 
-论文 §2.1、§2.3、§2.4。
+Paper §2.1, §2.3, §2.4.
 
-- `queue_injection(ts)` 注入当前上下文：类体、namespace、函数体。只覆盖词法上不在任何模板内的 consteval block；模板内的先报 sorry，留给 M6。
-- `queue_injection(ns, ts)` 注入指定 namespace。
-- 队列挂在当前 consteval block 的求值上下文上，不是全局的。求值结束后由 parser 在 block 之后消费：把 token 拷进一块永久保留的缓冲区，压入 lexer，运行一个嵌套的声明循环或语句循环。
-- 注入位置诊断链（"in token sequence injected here"）。
-- §2.4 的例子需要 `members_of` 作用于正在定义的类。
-- 先用 3.1 的 getter 例子冒烟。
+- `queue_injection(ts)` injects into the current context: class body, namespace, function body. Covers only consteval blocks lexically not inside any template; those inside templates report sorry for now, left to M6.
+- `queue_injection(ns, ts)` injects into the given namespace.
+- The queue hangs on the evaluation context of the current consteval block, not globally. After evaluation ends, the parser consumes it after the block: copies the tokens into a permanently kept buffer, pushes them onto the lexer, and runs a nested declaration loop or statement loop.
+- Diagnostic chain for the injection location ("in token sequence injected here").
+- The example of §2.4 needs `members_of` to act on a class being defined.
+- Smoke-test first with the getter example of 3.1.
 
-出口：§2.3 literal testing；§2.4 iterator interface 的非模板部分。
+Exit: §2.3 literal testing; the non-template part of §2.4 iterator interface.
 
-### M4 宏（偏离论文，用户 2026-11-30 定案）
+### M4 Macros (deviating from the paper, settled by the user 2026-11-30)
 
-论文 §3、§3.1 无类型版、§3.4、§3.6、§3.11、§3.12。设计见第 3.2 节"原始 token 宏"。
+Paper §3, §3.1 untyped version, §3.4, §3.6, §3.11, §3.12. Design in section 3.2, "Raw token macros".
 
-- 宏是普通的 consteval 函数，签名固定为 `consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`。没有 `__macro` 声明。
-- `name!(...)`，也可用 `[]`、`{}`。`receiver` 是空 sequence，`args` 是括号内的全部 token，原样、不切分、不解析。括号只要求自身配对。
-- 编译器按普通名字查找找到 `name`（可以是限定名），求值，把返回的 token 当场解析。
-- 语句、声明、表达式三种位置。语句和声明位置在进入任何试探性解析之前识别；表达式位置用 firewall 加 `CPP_PREPARSED_EXPR`（见第 8 节第 1 条）。
-- 实参的切分和解析由宏自己做，库以后提供工具。
-- 不保证只求值一次。
-- 在模板里实参是 token，不依赖模板参数，解析模板时展开，展开结果是普通的模板代码。
-- 同一机制对用户开放为 `std::meta::immediate_injection(ts)`（本项目扩展，用户 2026-11-30 定名，开关 `-ftoken-injection`）：调用时立刻把 token 在触发这次求值的位置解析，调用返回前生效，同一次求值里后面的代码看得到注入的声明。可用位置与 `queue_injection(ts)` 相同。"返回前生效"是按名字定的默认，待用户确认。
+- A macro is an ordinary consteval function with the fixed signature `consteval auto name(std::meta::token_sequence receiver, std::meta::token_sequence args) -> std::meta::token_sequence`. There is no `__macro` declaration.
+- `name!(...)`, also `[]`, `{}`. `receiver` is an empty sequence, `args` is all tokens inside the brackets, as written, not split, not parsed. The brackets need only be balanced themselves.
+- The compiler finds `name` by ordinary name lookup (it may be a qualified name), evaluates it, and parses the returned tokens on the spot.
+- Three positions: statement, declaration, expression. Statement and declaration positions are recognized before entering any tentative parsing; expression position uses a firewall plus `CPP_PREPARSED_EXPR` (see section 8, item 1).
+- Splitting and parsing of the arguments is done by the macro itself; the library will later provide tools.
+- Evaluating only once is not guaranteed.
+- Inside a template, the arguments are tokens and do not depend on template parameters; expansion happens when the template is parsed, and the expansion result is ordinary template code.
+- The same mechanism is opened to users as `std::meta::immediate_injection(ts)` (extension of this project, named by the user 2026-11-30, switch `-ftoken-injection`): when called, the tokens are parsed immediately at the location that triggered this evaluation, taking effect before the call returns, so later code in the same evaluation sees the injected declarations. Usable in the same positions as `queue_injection(ts)`. "Takes effect before returning" is a default chosen from the name, awaiting the user's confirmation.
 
-出口：`fwd`、`assert_eq`、`λ`、`defer`、`using_`、`define_op`、`vec`。
+Exit: `fwd`, `assert_eq`, `λ`, `defer`, `using_`, `define_op`, `vec`.
 
-### M5 宏的配套设施
+### M5 Supporting facilities for macros
 
-论文 §3.2、§3.3、§3.12。
+Paper §3.2, §3.3, §3.12.
 
-- `macro_expansion_context()`。
-- `source_text_of`、`source_location_of`，作用于 `token_sequence`。
-- 库函数 `split_commas(token_sequence) -> std::vector<token_sequence>`，在顶层逗号处切分，`()`、`[]`、`{}` 内的不算。论文 §3.12 给出了用 token API 写的实现。
+- `macro_expansion_context()`.
+- `source_text_of`, `source_location_of`, applied to a `token_sequence`.
+- Library function `split_commas(token_sequence) -> std::vector<token_sequence>`, which splits at top-level commas, not counting those inside `()`, `[]`, `{}`. Paper §3.12 gives an implementation written with the token API.
 
-出口：断言宏，失败时打印 `source_text_of` 得到的原文。
+Exit: an assertion macro that prints, on failure, the original text obtained from `source_text_of`.
 
-### M6 模板
+### M6 Templates
 
-论文 §2.1、§2.7、§3.1。
+Paper §2.1, §2.7, §3.1.
 
-- 模板内的字面量与插值，插值里的表达式参与模板替换。
-- 类模板实例化时的 consteval block 注入，需要在实例化期间解析 token。可行性已验证，见 `recon/spike-late-parse.md`。实现上的要点见第 8 节第 7 条。
-- 原始 token 宏本身不依赖这一项；M8 的表达式宏依赖它。
-- 函数模板内的 block scope 注入在这里评估，做不了就保留 sorry。
+- Literals and interpolation inside templates; expressions in interpolations take part in template substitution.
+- Consteval block injection at class template instantiation, which requires parsing tokens during instantiation. Feasibility verified, see `recon/spike-late-parse.md`. Key points for the implementation are in section 8, item 7.
+- Raw token macros themselves do not depend on this item; M8's expression macros depend on it.
+- Block scope injection inside function templates is evaluated here; if it cannot be done, sorry is kept.
 
-出口：`fwd` 在模板内使用；§2.1 type erasure。
+Exit: `fwd` used inside a template; §2.1 type erasure.
 
-### M7 带接收者的宏调用（偏离论文，用户 2026-11-30 定案）
+### M7 Macro calls with a receiver (deviating from the paper, settled by the user 2026-11-30)
 
-论文 §3.10。设计见第 3.2 节"原始 token 宏"。
+Paper §3.10. Design in section 3.2, "Raw token macros".
 
-- `expr.name!(...)` 和 `expr->name!(...)`。`receiver` 是点号（或箭头）左边那个后缀表达式的 token，原样传入。`a + b.f!()` 的接收者是 `b`，`a.b.f!()` 的是 `a.b`。
-- 为了确定接收者的范围，编译器先把它当普通表达式解析一遍，然后取这段 token 的拷贝传给宏，已建好的表达式树丢弃。这一遍解析的副作用保留。
-- `->` 形式时 `receiver` 仍是箭头左边的 token，由宏自己决定是否解引用。是否需要让宏区分 `.` 和 `->` 未定。
-- `name` 按普通名字查找，不看接收者的类型，不是成员查找。因此在模板里接收者类型依赖模板参数时，也是解析模板时直接展开。
-- 宏名限定为简单标识符。
+- `expr.name!(...)` and `expr->name!(...)`. `receiver` is the tokens of the postfix expression to the left of the dot (or arrow), passed as written. The receiver of `a + b.f!()` is `b`, that of `a.b.f!()` is `a.b`.
+- To determine the extent of the receiver, the compiler first parses it once as an ordinary expression, then passes a copy of that token range to the macro, and discards the expression tree already built. Side effects of this parse are kept.
+- In the `->` form, `receiver` is still the tokens to the left of the arrow, and the macro itself decides whether to dereference. Whether macros need to distinguish `.` from `->` is undecided.
+- `name` is found by ordinary name lookup, not looking at the type of the receiver; it is not member lookup. Therefore, inside a template, even when the receiver type depends on template parameters, the call is expanded directly when the template is parsed.
+- The macro name is restricted to a simple identifier.
 
-出口：`Logger` 的 `log.debug!(...)`，按本项目写法改写；模板内对依赖类型对象调用。
+Exit: `Logger`'s `log.debug!(...)`, rewritten in this project's style; a call on an object of dependent type inside a template.
 
-### M8 表达式宏（偏离论文，用户 2026-11-30 定案）
+### M8 Expression macros (deviating from the paper, settled by the user 2026-11-30)
 
-论文 §3.1 带类型版、§3.7、§3.10。设计见第 3.2 节"表达式宏"。用于按类型重载。
+Paper §3.1 typed version, §3.7, §3.10. Design in section 3.2, "Expression macros". Used for overloading by type.
 
-- 在一个普通函数声明（可以是成员函数、函数模板，可以声明在类外）上加注解 `[[=std::meta::macro_expr(^^impl)]]`。返回类型必须写 `decltype(auto)`，不需要函数体。
-- 调用写作 `f!(a, b)` 或 `obj.f!(a, b)`。实参按普通表达式解析，按普通函数调用做查找和重载决议（成员查找、ADL、模板推导都照常），只用来选出声明，不做实参转换。
-- 选中的声明带注解时，求值 `impl(receiver, args)`。`impl` 的签名和 M4 的宏相同：`receiver` 是点号左边的 token，没有就是空；`args` 是括号里的全部 token，不切分。
-- 返回的 token 当场解析成一个表达式，它的类型就是调用的类型。输入输出都只能是表达式。
-- 调用依赖模板参数时推迟到实例化再选声明和展开，依赖 M6 的实例化期间解析。
-- 查找顺序：`name!(...)` 的实参都能解析成表达式且查找到带注解的声明时走本项，否则走 M4 / M7 的原始 token 宏。
-- `impl` 收到的是 token 而不是已解析的表达式，是按"宏拿到源码里写的东西"这条原则选的默认，用户未逐条确认。
-- 运算符形式也做（用户 2026-11-30：暂时按此做，想法还需打磨）：注解加在 `operator` 声明上，调用处照常写运算符、不写 `!`，重载决议选中带注解的声明时展开。`receiver` 为空，`args` 是各操作数的 token 以逗号连接；这种传法是默认，待用户确认。
+- On an ordinary function declaration (it may be a member function or a function template, and may be declared outside the class) put the annotation `[[=std::meta::macro_expr(^^impl)]]`. The return type must be written `decltype(auto)`; no function body is needed.
+- The call is written `f!(a, b)` or `obj.f!(a, b)`. The arguments are parsed as ordinary expressions, lookup and overload resolution are done as for an ordinary function call (member lookup, ADL, template deduction all as usual), used only to select a declaration, with no argument conversions.
+- When the selected declaration carries the annotation, `impl(receiver, args)` is evaluated. The signature of `impl` is the same as an M4 macro: `receiver` is the tokens left of the dot, or empty if there is none; `args` is all tokens in the brackets, not split.
+- The returned tokens are parsed on the spot into an expression, whose type is the type of the call. Input and output can only be expressions.
+- When the call depends on template parameters, selecting the declaration and expanding are deferred to instantiation; depends on M6's parsing during instantiation.
+- Lookup order: when all arguments of `name!(...)` parse as expressions and lookup finds an annotated declaration, this item applies; otherwise the raw token macro of M4 / M7 applies.
+- That `impl` receives tokens rather than parsed expressions is a default chosen under the principle "a macro gets what is written in the source"; the user has not confirmed it item by item.
+- The operator form is also done (user 2026-11-30: do it this way for now, the idea still needs polishing): the annotation is put on an `operator` declaration, the call site writes the operator as usual, without `!`, and when overload resolution selects the annotated declaration it is expanded. `receiver` is empty, and `args` is the tokens of the operands joined by commas; this way of passing is a default, awaiting the user's confirmation.
 
-出口：同名 `debug` 按实参类型选不同实现；`Logger` 的成员 `debug` 声明在类外。
+Exit: the same name `debug` selecting different implementations by argument type; `Logger`'s member `debug` declared outside the class.
 
-### M9 注解 hook
+### M9 Annotation hooks
 
-论文 §2.2、§2.5、§2.6、§2.10。
+Paper §2.2, §2.5, §2.6, §2.10.
 
-- `on_complete(r)`、`on_template_defined(r)`、`inject_members(r)`。
+- `on_complete(r)`, `on_template_defined(r)`, `inject_members(r)`.
 
-出口：§2.6 `Eq`；§2.10 bitmask。
+Exit: §2.6 `Eq`; §2.10 bitmask.
 
-### M10 声明克隆
+### M10 Declaration cloning
 
-论文 §2.7、§2.8、§2.9、§4.1。
+Paper §2.7, §2.8, §2.9, §4.1.
 
-- `declaration_of`、`clone_naming`、`make_override`、`make_noexcept`。`declaration_of` 返回 `info`，是按语义克隆的不透明声明描述，不是 token。
-- `template_parameter_list_for`、`template_argument_list_for`、`argument_list_for`、`forwarding_call_for`。只有这四个片段函数返回 `token_sequence`。
-- 克隆声明的反射可以在声明符位置插值。
+- `declaration_of`, `clone_naming`, `make_override`, `make_noexcept`. `declaration_of` returns an `info`, an opaque, semantically cloned declaration description, not tokens.
+- `template_parameter_list_for`, `template_argument_list_for`, `argument_list_for`, `forwarding_call_for`. Only these four fragment functions return `token_sequence`.
+- The reflection of a cloned declaration can be interpolated in declarator position.
 
-出口：§2.7 logging vector；§2.8 mocking。
+Exit: §2.7 logging vector; §2.8 mocking.
 
-### X1 Token 反射（`-ftoken-reflections`）
+### X1 Token reflection (`-ftoken-reflections`)
 
-- 第 3.3 节的四个函数，返回 `token_sequence`。
-- parser 在解析前拷贝四类 token，挂在声明上。
+- The four functions of section 3.3, returning `token_sequence`.
+- The parser copies the four kinds of tokens before parsing and attaches them to the declarations.
 
-出口：把一个函数的函数体用 `function_body_of` 取出，包一层日志后用 `queue_injection` 注入成另一个函数；把一个类的成员初始化器和构造函数初始化列表搬到另一个类。
+Exit: take out a function's body with `function_body_of`, wrap it in a layer of logging, and inject it with `queue_injection` as another function; move a class's member initializers and constructor initializer list to another class.
 
-### X2 类变换 `class(metafn) Name { ... }`（`-fmetaclass`）
+### X2 Class transformation `class(metafn) Name { ... }` (`-fmetaclass`)
 
-用户 2026-11-30 定案。设计见第 3.4 节。
+Settled by the user 2026-11-30. Design in section 3.4.
 
-- 签名 `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence`。
-- 解析 `class (` / `struct (`，把写出的 `{ ... }` 先解析成一个隐藏的原型类。
-- 原型类的类体结束后求值 `metafn(^^原型类)`。
-- 把返回的 token 当作真正的 `Name` 的类体解析。`Name` 始终是同一个真实的类。
-- 不采用"返回新类的反射"：排队注入在 `metafn` 返回时还没生效，`define_aggregate` 只能定义数据成员。
-- 原型类是独立的类型，指向它的反射插入返回的类体后仍指原型类，编译器不做替换（用户定）。要得到最终的 `Name` 须按名字写，原型类的 `identifier_of` 是 `Name`。X1 按 token 取出的内容按名字重新解析，指向最终的类；M10 的 `declaration_of` 返回的是按语义克隆的声明描述（`info`，不是 token），其中的类型仍指原型类。
-- `class(a, b) Name` 从左到右串联，前一个的输出解析成新的隐藏原型类传给后一个（用户定）。
-- `class(metafn) Name;` 报错，普通前向声明照常。
-- 类模板推迟，不在 X2 第一版内（用户定）。将来的做法是每次实例化时实例化原型类、运行 `metafn`、在实例化期间解析返回的 token，依赖 M6。
+- Signature `consteval auto metafn(std::meta::info proto) -> std::meta::token_sequence`.
+- Parse `class (` / `struct (`, and first parse the written `{ ... }` into a hidden prototype class.
+- After the class body of the prototype class ends, evaluate `metafn(^^prototype class)`.
+- Parse the returned tokens as the class body of the real `Name`. `Name` is always the same real class.
+- "Return a reflection of a new class" is not adopted: queued injection has not yet taken effect when `metafn` returns, and `define_aggregate` can only define data members.
+- The prototype class is a separate type; a reflection pointing to it still points to the prototype class after being inserted into the returned class body, and the compiler does not substitute it (user decided). To get the final `Name`, write it by name; the `identifier_of` of the prototype class is `Name`. Content that X1 extracts as tokens is re-parsed by name and points to the final class; M10's `declaration_of` returns a semantically cloned declaration description (`info`, not tokens), in which types still point to the prototype class.
+- `class(a, b) Name` chains from left to right, the output of the former being parsed into a new hidden prototype class passed to the latter (user decided).
+- `class(metafn) Name;` is an error; ordinary forward declarations work as usual.
+- Class templates deferred, not in the first version of X2 (user decided). The future approach is, at each instantiation, to instantiate the prototype class, run `metafn`, and parse the returned tokens during instantiation; depends on M6.
 
-出口：P0707 的 `interface` 例子，所有成员函数变成纯虚函数并加上虚析构函数。
+Exit: P0707's `interface` example, with all member functions turned into pure virtual functions and a virtual destructor added.
 
-### 不做
+### Not done
 
-- modules / PCH 的流式化，mangling。token sequence 因此不能作模板实参。
-- 论文的整套宏设计：`__macro` 声明、带类型的形参（实参按表达式解析并转换、保留表达式身份、只求值一次）、宏模板、显式对象参数的成员宏、运算符宏、对表达式的查询函数（`type_of`、`operands_of` 等）。用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
-- 编译器替宏切分实参。括号里的全部内容作为一个 `token_sequence` 传入，由宏自己切。
-- 原始 token 宏按接收者的类型查找（成员宏、ADL）。原始 token 宏只按名字查找；要按类型选择用 M8 的 `macro_expr`。
-- 2026-11-30 讨论中提出后放弃的方案，列在第 9 节，未经用户同意不要恢复。
-- §3.5 `try_`（依赖 do expressions）。
-- §3.13 conditional data members，连同成员声明位置和 mem-initializer-list 位置的宏调用，留到全部里程碑之后评估。
+- Streaming for modules / PCH, mangling. Token sequences therefore cannot be template arguments.
+- The paper's whole macro design: `__macro` declarations, typed parameters (arguments parsed as expressions and converted, expression identity preserved, evaluated only once), macro templates, member macros with explicit object parameters, operator macros, query functions on expressions (`type_of`, `operands_of`, etc.). The user's reason: a macro should get exactly what the compiler sees in the source, that is, tokens.
+- The compiler splitting arguments for macros. The whole content of the brackets is passed as one `token_sequence`, and the macro splits it itself.
+- Raw token macros looked up by the type of the receiver (member macros, ADL). Raw token macros are looked up only by name; to select by type, use M8's `macro_expr`.
+- Schemes proposed in the 2026-11-30 discussion and then dropped are listed in section 9; do not revive them without the user's consent.
+- §3.5 `try_` (depends on do expressions).
+- §3.13 conditional data members, together with macro calls in member declaration position and mem-initializer-list position, to be evaluated after all milestones.
 
-### 并行安排
+### Parallel arrangement
 
-- M1 落地后：M2 在主工作树（`/opt/p3294/gcc`），M3 在第二工作树（`/opt/p3294/gcc-b`）。M2 主要改 `reflect.cc`、`constexpr.cc`、`<meta>`，M3 主要改 `parser.cc`、`semantics.cc`，冲突面小。
-- M2、M3 合并后：M4 在主工作树，X1 在第二工作树。
-- 之后 M5、M7、M8 串行，都在 `parser.cc` 的宏路径上；M6、M9、M10、X2 可以和它们并行。
+- After M1 lands: M2 in the main worktree (`/opt/p3294/gcc`), M3 in the second worktree (`/opt/p3294/gcc-b`). M2 mainly changes `reflect.cc`, `constexpr.cc`, `<meta>`; M3 mainly changes `parser.cc`, `semantics.cc`; the conflict surface is small.
+- After M2 and M3 are merged: M4 in the main worktree, X1 in the second worktree.
+- After that M5, M7, M8 are serial, all on the macro path of `parser.cc`; M6, M9, M10, X2 can run in parallel with them.
 
-### 与 2026-11-30 之前的里程碑编号的对应
+### Correspondence with milestone numbering before 2026-11-30
 
-`recon/` 下的侦察报告和 `tests-draft/` 下的测试草稿用的是旧编号，对照时查这张表。
+The reconnaissance reports under `recon/` and the test drafts under `tests-draft/` use the old numbering; consult this table when comparing.
 
-| 旧 | 新 |
+| Old | New |
 |---|---|
-| 旧 M1 | M1 加 M2 |
-| 旧 M2 排队注入、旧 M6 的 `namespace_inject` | M3 |
-| 旧 M3 `__immediately_inject` | 并入 M4，对外名为 `std::meta::immediate_injection` |
-| 旧 M4 `name!(...)` | M4 加 M5 |
-| 旧 M5 模板、旧 M6 的函数模板 block scope 注入 | M6 |
-| 旧 M7 `expr.func!(...)` | M7，接收者作为第一个实参，括号内容整体作为第二个实参 |
-| 旧 M8 token 反射 | X1 |
-| 旧 M9 `class(metafn)` | X2 |
+| old M1 | M1 plus M2 |
+| old M2 queued injection, old M6's `namespace_inject` | M3 |
+| old M3 `__immediately_inject` | folded into M4, publicly named `std::meta::immediate_injection` |
+| old M4 `name!(...)` | M4 plus M5 |
+| old M5 templates, old M6's function template block scope injection | M6 |
+| old M7 `expr.func!(...)` | M7, the receiver as the first argument, the bracket content as a whole as the second argument |
+| old M8 token reflection | X1 |
+| old M9 `class(metafn)` | X2 |
 
-## 5. 工作方式
+## 5. Way of working
 
-### 5.1 两个阶段
+### 5.1 Two phases
 
-**快速阶段（各里程碑的首次实现）**
+**Fast phase (first implementation of each milestone)**
 
-- 代码几乎全部由 AI 编写。
-- 两个工作树，各有自己的构建目录：`/opt/p3294/gcc` 配 `/opt/p3294/build`，`/opt/p3294/gcc-b` 配 `/opt/p3294/build-b`。并行的两个里程碑各占一个。
-- `gcc/cp/parser.cc` 在每个工作树里同一时间只有一个写入者。
-- 开发构建用 `-O0 -g1`，不构建用不到的运行时库（配置见第 6 节）。改动后重新构建 `cc1plus` 需要 14 到 19 秒。
-- 每次改动只跑新功能的测试加 `g++.dg/reflect` 子集，不跑全量回归。
-- 运行编译器时把 GC 阈值调到很大，使垃圾回收基本不触发：
+- Code is written almost entirely by AI.
+- Two worktrees, each with its own build directory: `/opt/p3294/gcc` with `/opt/p3294/build`, `/opt/p3294/gcc-b` with `/opt/p3294/build-b`. Two parallel milestones each occupy one.
+- `gcc/cp/parser.cc` has only one writer at a time in each worktree.
+- Development builds use `-O0 -g1` and do not build runtime libraries that are not needed (configuration in section 6). Rebuilding `cc1plus` after a change takes 14 to 19 seconds.
+- Each change runs only the tests of the new feature plus a subset of `g++.dg/reflect`, not the full regression suite.
+- When running the compiler, set the GC thresholds very high so that garbage collection basically never triggers:
   `--param ggc-min-expand=10000 --param ggc-min-heapsize=8388608`
-  理由：GCC 内部用垃圾回收管理内存，这个项目最可能出的内存问题不是泄露，而是对象被提前回收导致随机崩溃，那会干扰功能验证。关掉回收可以把这类问题整体推迟到加固阶段。
-  关掉回收挡不住显式释放。主 token 缓冲区在翻译单元解析结束时被直接释放，所以 token sequence 的值和注入用的缓冲区从一开始就必须持有自己的拷贝（见第 8 节第 4、5 条）。
-- 发现但不修的问题写入 `KNOWN_ISSUES.md`，每条注明里程碑和复现方法。
+  Reason: GCC manages memory internally with garbage collection, and the memory problem this project is most likely to have is not leaks but objects being collected prematurely, causing random crashes, which would interfere with functional verification. Turning collection off postpones this whole class of problems to the hardening phase.
+  Turning collection off does not stop explicit freeing. The main token buffer is freed directly when parsing of the translation unit ends, so token sequence values and the buffers used for injection must hold their own copies from the start (see section 8, items 4 and 5).
+- Problems found but not fixed are written into `KNOWN_ISSUES.md`, each noting the milestone and how to reproduce.
 
-**加固阶段（每两到三个里程碑之后，或全部完成之后）**
+**Hardening phase (after every two to three milestones, or after everything is done)**
 
-由 subagent 执行，与功能开发分开：
+Carried out by a subagent, separately from feature development:
 
-- 全量 `make check-c++`，与基线对比，修复回归。
-- GC 压力测试：`--param ggc-min-expand=0 --param ggc-min-heapsize=0`，强制每个可回收点都回收，把偶发问题变成必现。
-- 专项审查：GTY 标注、注入缓冲区的生命周期、`processing_template_decl` 相关路径、试探性解析期间的展开。
-- 清理 `KNOWN_ISSUES.md`。
+- Full `make check-c++`, compared with the baseline; fix regressions.
+- GC stress test: `--param ggc-min-expand=0 --param ggc-min-heapsize=0`, forcing collection at every collectable point, turning sporadic problems into reproducible ones.
+- Targeted review: GTY markings, the lifetime of injection buffers, paths related to `processing_template_decl`, expansion during tentative parsing.
+- Clean up `KNOWN_ISSUES.md`.
 
-### 5.2 代码审查
+### 5.2 Code review
 
-没有熟悉 GCC 内部的人。审查由独立的 AI 会话完成，该会话不参与编写被审查的代码。人工审查只针对语言设计层面的决定（第 3 节里标为"未说明"的默认做法，以及第 3.3、3.4 节的内容），不针对 GCC 内部实现。
+There is no one familiar with GCC internals. Review is done by an independent AI session that does not take part in writing the code under review. Human review targets only language-design decisions (the defaults marked "Unspecified" in section 3, and the content of sections 3.3 and 3.4), not the GCC internal implementation.
 
-### 5.3 测试
+### 5.3 Tests
 
-- 放在 `gcc/testsuite/g++.dg/token-injection/`，dejagnu 格式。`g++.dg/dg.exp` 会自动递归进没有自己 `.exp` 的子目录，不需要新的 `.exp`。
-- 文件头：`// { dg-do compile { target c++26 } }` 和 `// { dg-additional-options "-freflection -ftoken-injection" }`。默认带 `-pedantic-errors`，新语法触发的 pedwarn 会变成错误。
-- 来源：论文例子改写；每条语法规则的正例和反例。草稿在 `tests-draft/`。
-- 每个里程碑的出口例子必须有对应测试。
+- Placed in `gcc/testsuite/g++.dg/token-injection/`, in dejagnu format. `g++.dg/dg.exp` automatically recurses into subdirectories that have no `.exp` of their own, so no new `.exp` is needed.
+- File header: `// { dg-do compile { target c++26 } }` and `// { dg-additional-options "-freflection -ftoken-injection" }`. `-pedantic-errors` is on by default, so pedwarns triggered by new syntax become errors.
+- Sources: rewritten paper examples; positive and negative examples for each syntax rule. Drafts are in `tests-draft/`.
+- The exit examples of each milestone must have corresponding tests.
 
-### 5.4 实现笔记
+### 5.4 Implementation notes
 
-维护 `IMPLEMENTATION_NOTES.md`，记录：
+Maintain `IMPLEMENTATION_NOTES.md`, recording:
 
-- 论文没说清或互相矛盾的地方，以及本项目的处理。
-- 与论文不一致的地方及原因。
-- 第 3.3、3.4 节自行设计部分的理由。
-- 与 "barry prototypes" 编译器对照出的行为差异。
+- Places where the paper is unclear or self-contradictory, and how this project handles them.
+- Places that differ from the paper, and why.
+- The rationale for the self-designed parts of sections 3.3 and 3.4.
+- Behavioral differences found by comparison with the "barry prototypes" compiler.
 
-这是项目对外最有价值的产出。
+This is the project's most valuable output for outsiders.
 
-## 6. 环境
+## 6. Environment
 
-- WSL2，发行版 `Ubuntu-24.04`。从 Windows 侧调用：`MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -e bash -lc '...'`。
-- 全部内容在 `/opt/p3294` 下，位于 Linux 文件系统内：`gcc`、`gcc-b`（两个工作树），`build`、`build-b`（对应的构建目录），`install`，`ccache`，`logs`，`scratch`。路径固定，ccache 拷到另一台机器上才能命中。
-- 基线：commit `871ec62eab32d9d079279b95aa308c837b3a3c95`，即快照 gcc-17-20261122，与 metalib 项目共用。基线固定，不持续追 trunk。选 trunk 而非 `releases/gcc-16` 的理由：反射修复先进 trunk；constexpr `std::format` 在 16.1 之后才进 trunk，论文例子用它在编译期生成名字。
-- 分支 `token-injection`，最前面的两个 commit 是 metalib 的两个反射补丁，打完补丁后的 HEAD 是 `11bd34f69fc`。第二工作树的分支 `wt-b` 从这个 HEAD 建出。
-- 还没有 GitHub fork，没有推送过任何东西。分支只在本地。
-- ccache，每次构建都带这组环境变量：
+- WSL2, distribution `Ubuntu-24.04`. Called from the Windows side: `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -e bash -lc '...'`.
+- Everything is under `/opt/p3294`, inside the Linux file system: `gcc`, `gcc-b` (two worktrees), `build`, `build-b` (the corresponding build directories), `install`, `ccache`, `logs`, `scratch`. The paths are fixed so that ccache can hit when copied to another machine.
+- Baseline: commit `871ec62eab32d9d079279b95aa308c837b3a3c95`, i.e., snapshot gcc-17-20261122, shared with the metalib project. The baseline is fixed and does not keep tracking trunk. Reasons for choosing trunk rather than `releases/gcc-16`: reflection fixes go into trunk first; constexpr `std::format` went into trunk only after 16.1, and the paper's examples use it to generate names at compile time.
+- Branch `token-injection`; the first two commits are metalib's two reflection patches, and the HEAD after applying the patches is `11bd34f69fc`. The second worktree's branch `wt-b` is created from this HEAD.
+- There is no GitHub fork yet, and nothing has been pushed. The branches are local only.
+- ccache; every build carries this set of environment variables:
   `CCACHE_DIR=/opt/p3294/ccache CCACHE_BASEDIR=/opt/p3294 CCACHE_NOHASHDIR=1`
-- `gperf` 用于从 `metafns.gperf` 重新生成 `gcc/cp/metafns.h`。M1 侦察时发行版里没有装，加第一个 metafunction 之前装上。
-- 同一时间只跑一个重的构建或测试。
+- `gperf` is used to regenerate `gcc/cp/metafns.h` from `metafns.gperf`. It was not installed in the distribution during M1 reconnaissance; install it before adding the first metafunction.
+- Only one heavy build or test run at a time.
 
-完整配置（基线验证用，首次完整构建 730 秒，`-j28`，构建目录 5.6G）：
+Full configuration (for baseline verification; first complete build 730 seconds, `-j28`, build directory 5.6G):
 
 ```sh
 ../gcc/configure --prefix=/opt/p3294/install \
@@ -885,7 +889,7 @@ static_assert(poem.size() == 16);
     CC="ccache gcc" CXX="ccache g++"
 ```
 
-开发配置（完整构建 516 秒，`-j14`，构建目录 1.8G）在上面的基础上加：
+Development configuration (complete build 516 seconds, `-j14`, build directory 1.8G) adds to the above:
 
 ```sh
     --disable-libsanitizer --disable-libgomp --disable-libitm --disable-libvtv \
@@ -893,136 +897,136 @@ static_assert(poem.size() == 16);
     CFLAGS="-O0 -g1" CXXFLAGS="-O0 -g1"
 ```
 
-日常命令：
+Everyday commands:
 
 ```sh
-make -C /opt/p3294/build/gcc -j28 cc1plus                 # 改了 gcc/cp 或 gcc/c-family 之后
-make check-c++ RUNTESTFLAGS="dg.exp=reflect/*"            # 反射测试子集
+make -C /opt/p3294/build/gcc -j28 cc1plus                 # after changing gcc/cp or gcc/c-family
+make check-c++ RUNTESTFLAGS="dg.exp=reflect/*"            # reflection test subset
 ```
 
-`--disable-bootstrap` 使增量构建降到秒级，代价是编译器不自举验证，实验项目可以接受。开发配置下重新构建 `cc1plus`：改 `cp-tree.h` 后 14 秒，改 `parser.cc` 后 19 秒（`-j28`，不用 ccache）。
+`--disable-bootstrap` brings incremental builds down to seconds, at the cost of no bootstrap verification of the compiler, which is acceptable for an experimental project. Rebuilding `cc1plus` under the development configuration: 14 seconds after changing `cp-tree.h`, 19 seconds after changing `parser.cc` (`-j28`, without ccache).
 
-`g++.dg/reflect` 基线结果保存在 `/opt/p3294/logs/reflect-baseline.sum`：4962 个通过，38 个预期失败，6 个非预期失败（全在 `diag2.C`）。
+The `g++.dg/reflect` baseline result is saved in `/opt/p3294/logs/reflect-baseline.sum`: 4962 passes, 38 expected failures, 6 unexpected failures (all in `diag2.C`).
 
-## 7. GCC 代码定位
+## 7. Locations in the GCC code
 
-以下在打完补丁的基线（HEAD `11bd34f69fc`）上核对过，行号对应这个 HEAD，带 `≈` 的可能差一两行。出处是 `recon/m1-tokens-and-reflection.md` 和 `recon/m2-m3-injection-points.md`，更细的行号和编辑清单在那两份报告里。
+The following were checked on the patched baseline (HEAD `11bd34f69fc`); line numbers correspond to this HEAD, and those with `≈` may be off by a line or two. Sources are `recon/m1-tokens-and-reflection.md` and `recon/m2-m3-injection-points.md`; finer line numbers and edit lists are in those two reports.
 
-| 位置 | 内容 |
+| Location | Content |
 |---|---|
-| `gcc/cp/parser.h:42-73` | `cp_token`。`u.value` 是树，或 `u.tree_check_value` |
-| `gcc/cp/parser.h:84-128` | `cp_lexer`。`buffer` 是 `vec<cp_token, va_gc> *`，`next_token`、`last_token`、`saved_tokens` 是不被 GC 追踪的裸指针 |
-| `gcc/cp/parser.h:137-143` | `cp_token_cache`。只有 `first`、`last` 两个裸指针，GC 不通过它标记 token |
-| `gcc/cp/parser.cc:766` | `cp_lexer_new_main`，解析开始前把整个翻译单元 lex 进缓冲区 |
-| `gcc/cp/parser.cc:5710-5712` | `cp_parser_translation_unit` 末尾释放主 token 缓冲区 |
-| `gcc/cp/parser.cc:10265` | `cp_parser_reflect_expression`。`^^{` 的分支点在 10275（消费 `^^` 之后）与 10281（第一次试探性解析之前）之间。现在 `^^{` 走到 10374 的硬错误，语法是空闲的 |
-| `gcc/cp/parser.cc:4889`、`4903` | `cp_parser_push_lexer_for_tokens`、`cp_parser_pop_lexer`，把一段缓存的 token 重新推给 parser。成员函数体（`37073`、`37331`）和默认实参（`39233`、`37443`）的延迟解析在用 |
-| `gcc/cp/parser.cc:14155-14194` | OpenMP 属性代码：自己分配 lexer、拷入 token、追加 `CPP_EOF` 再压入。注入缓冲区的先例 |
-| `gcc/cp/parser.cc:17950-17968` | `cp_parser_consteval_block`。consteval block 被解析成一个立即调用的 `static consteval` lambda，放在 `static_assert` 里。排队注入的消费点在 `finish_static_assert` 返回之后 |
-| `gcc/cp/parser.cc:31152`、`17603`、`15129` | 类成员、namespace 声明、语句的三个循环：`cp_parser_member_specification_opt`、`cp_parser_declaration_seq_opt`、`cp_parser_statement_seq_opt`。都在 `CPP_EOF` 处退出 |
-| `gcc/cp/parser.cc:14337`、`17662`、`31235`、`8505` | 宏调用的识别点：`cp_parser_statement`、`cp_parser_declaration`、`cp_parser_member_declaration`、`cp_parser_postfix_expression` 的入口，都在各自开始试探性解析之前 |
-| `gcc/cp/parser.cc:39443`、`39521`、`39458` | 试探性解析：`cp_parser_parse_tentatively`、`cp_parser_parse_definitely`、`cp_parser_commit_to_tentative_parse` |
-| `gcc/cp/parser.cc:5739`、`5753` | `cp_parser_start_tentative_firewall`、`cp_parser_end_tentative_firewall`。后者把已解析的一段折叠成一个 `CPP_PREPARSED_EXPR` token。lambda 和语句表达式在用 |
-| `gcc/cp/parser.cc:39177` | `cp_parser_cache_group`，按括号配对预扫描。不能直接用来捕获 `^^{ }`：它对 `(` 也计数，深度为 0 时遇到 `;` 会中止 |
-| `gcc/c-family/c-lex.cc:728-743` | `c_lex_with_flags` 的 `case CPP_OTHER`：对 `\` 报 "stray" 错误并丢弃这个 token，parser 看不到它。插值必须改这里。libcpp 不用改 |
-| `gcc/c-family/c-common.h:414-433` | C++ 专有的 token 种类：`CPP_TEMPLATE_ID`、`CPP_NESTED_NAME_SPECIFIER`、`CPP_DECLTYPE`、`CPP_PREPARSED_EXPR`。新种类加在这里 |
-| `gcc/cp/cp-tree.def:600`、`gcc/cp/cp-tree.h:1934`、`1952-1978` | `REFLECT_EXPR` 只有一个操作数（句柄）。种类不是操作数，存在 `address_space` 的 8 个位里，枚举是 `reflect_kind` |
-| `gcc/cp/reflect.cc:99`、`141` | `get_reflection_raw`（static）和 `get_reflection`。token 用前者，后者带着只对实体有意义的检查 |
-| `gcc/cp/reflect.cc:9150` | `compare_reflections`，`==` 的实现。由 `constexpr.cc:5848-5852` 和 `tree.cc:4546` 调用 |
-| `gcc/cp/reflect.cc:8057` | `process_metafunction`，metafunction 的分发 |
-| `gcc/cp/reflect.cc:6336` | `eval_define_aggregate`，现有的有副作用的 metafunction，`queue_injection` 的样板。"不在 consteval block 里"的拒绝在 6421-6429 |
-| `gcc/cp/reflect.cc:9583` | `reflection_mangle_prefix`，遇到不认识的反射走到 `gcc_unreachable`（9728）。要显式加 sorry |
-| `gcc/cp/metafns.gperf`、`gcc/cp/metafns.h` | metafunction 名字到实现的分发表，以及由它生成、已入库的头文件。重新生成的规则在 `gcc/cp/Make-lang.in:192-204`，需要 `gperf`。现在没有 `void` 返回种类，也没有按值的 `string_view` 实参种类 |
-| `gcc/cp/constexpr.cc:4602-4628` | `cxx_eval_call_expression` 里的 metafunction 分支 |
-| `gcc/cp/constexpr.cc:≈1182`、`1211`、`1413` | `constexpr_global_ctx`、其中的 `consteval_block` 字段、访问函数 `cxx_constexpr_consteval_block`。注入队列放在这里 |
-| `gcc/cp/semantics.cc:13750` | `finish_static_assert`。consteval block 在 13793-13797 由 `cxx_constant_value` 求值，只求值一次 |
-| `gcc/cp/pt.cc:30461-30465` | 模板上下文里的 `LAMBDA_EXPR` 一律是类型依赖的，所以模板内的 consteval block 一律推迟 |
-| `gcc/cp/pt.cc:20484-20503`、`12908`、`13183-13184` | 推迟的 consteval block 在 `tsubst_stmt` 里求值；`instantiate_class_template` 的成员循环调用它。类模板实例化时的注入点在 13184 之后 |
-| `gcc/cp/pt.cc:23677`、`1968`、`30371`；`gcc/cp/decl2.cc:3123` | 会往 `REFLECT_EXPR` 句柄里看的地方，要为 token sequence 加提前返回 |
-| `gcc/cp/error.cc:4004`、`4470` | `cp_diagnostic_text_starter` 和 `maybe_print_constexpr_context`。注入位置诊断链照后者写 |
-| `gcc/cp/decl.cc:5734-5741`、`gcc/cp/cp-tree.h:7260-7270`、`gcc/cp/constexpr.cc:2984`、`gcc/cp/tree.cc:561`、`gcc/cp/cp-gimplify.cc:1053` | 前端内建函数。`__builtin_constexpr_diag` 是"常量求值期间打印"的样板 |
-| `gcc/cp/module.cc:6411`、`6586-6596` | 模块流式化。没有为新节点写的分支时会无声丢掉内容，要显式加 sorry |
-| `gcc/c-family/c.opt:2372-2374` | `-freflection` 的定义，新开关加在它后面 |
-| `gcc/c-family/c-opts.cc:1284-1286` | 开关之间的依赖检查放在这里 |
-| `libstdc++-v3/include/std/meta` | `<meta>` 头文件 |
-| `libstdc++-v3/src/c++23/std.cc.in`、`libstdc++-v3/include/bits/version.def:2443-2451` | `import std;` 的导出列表和特性测试宏。库里新增名字时要一起改 |
-| `gcc/testsuite/g++.dg/reflect/` | 现有反射测试，665 个 `.C`，没有 `.exp` |
+| `gcc/cp/parser.h:42-73` | `cp_token`. `u.value` is a tree, or `u.tree_check_value` |
+| `gcc/cp/parser.h:84-128` | `cp_lexer`. `buffer` is a `vec<cp_token, va_gc> *`; `next_token`, `last_token`, `saved_tokens` are raw pointers not tracked by the GC |
+| `gcc/cp/parser.h:137-143` | `cp_token_cache`. Only two raw pointers, `first` and `last`; the GC does not mark tokens through it |
+| `gcc/cp/parser.cc:766` | `cp_lexer_new_main`, which lexes the whole translation unit into the buffer before parsing starts |
+| `gcc/cp/parser.cc:5710-5712` | The end of `cp_parser_translation_unit` frees the main token buffer |
+| `gcc/cp/parser.cc:10265` | `cp_parser_reflect_expression`. The branch point for `^^{` is between 10275 (after consuming `^^`) and 10281 (before the first tentative parse). Currently `^^{` reaches the hard error at 10374, so the syntax is free |
+| `gcc/cp/parser.cc:4889`, `4903` | `cp_parser_push_lexer_for_tokens`, `cp_parser_pop_lexer`, which push a stretch of cached tokens back to the parser. Used by deferred parsing of member function bodies (`37073`, `37331`) and default arguments (`39233`, `37443`) |
+| `gcc/cp/parser.cc:14155-14194` | OpenMP attribute code: allocates its own lexer, copies tokens in, appends `CPP_EOF`, then pushes it. A precedent for the injection buffer |
+| `gcc/cp/parser.cc:17950-17968` | `cp_parser_consteval_block`. A consteval block is parsed into an immediately invoked `static consteval` lambda placed in a `static_assert`. The consumption point for queued injection is after `finish_static_assert` returns |
+| `gcc/cp/parser.cc:31152`, `17603`, `15129` | The three loops for class members, namespace declarations and statements: `cp_parser_member_specification_opt`, `cp_parser_declaration_seq_opt`, `cp_parser_statement_seq_opt`. All exit at `CPP_EOF` |
+| `gcc/cp/parser.cc:14337`, `17662`, `31235`, `8505` | Recognition points for macro calls: the entries of `cp_parser_statement`, `cp_parser_declaration`, `cp_parser_member_declaration`, `cp_parser_postfix_expression`, all before their respective tentative parsing starts |
+| `gcc/cp/parser.cc:39443`, `39521`, `39458` | Tentative parsing: `cp_parser_parse_tentatively`, `cp_parser_parse_definitely`, `cp_parser_commit_to_tentative_parse` |
+| `gcc/cp/parser.cc:5739`, `5753` | `cp_parser_start_tentative_firewall`, `cp_parser_end_tentative_firewall`. The latter folds an already parsed stretch into one `CPP_PREPARSED_EXPR` token. Used by lambdas and statement expressions |
+| `gcc/cp/parser.cc:39177` | `cp_parser_cache_group`, which pre-scans by bracket balance. It cannot be used directly to capture `^^{ }`: it also counts `(`, and aborts on `;` at depth 0 |
+| `gcc/c-family/c-lex.cc:728-743` | `case CPP_OTHER` of `c_lex_with_flags`: reports a "stray" error for `\` and discards the token, so the parser never sees it. Interpolation must change this. libcpp need not change |
+| `gcc/c-family/c-common.h:414-433` | C++-specific token kinds: `CPP_TEMPLATE_ID`, `CPP_NESTED_NAME_SPECIFIER`, `CPP_DECLTYPE`, `CPP_PREPARSED_EXPR`. New kinds are added here |
+| `gcc/cp/cp-tree.def:600`, `gcc/cp/cp-tree.h:1934`, `1952-1978` | `REFLECT_EXPR` has only one operand (the handle). The kind is not an operand; it is stored in the 8 bits of `address_space`, and the enumeration is `reflect_kind` |
+| `gcc/cp/reflect.cc:99`, `141` | `get_reflection_raw` (static) and `get_reflection`. Tokens use the former; the latter carries checks meaningful only for entities |
+| `gcc/cp/reflect.cc:9150` | `compare_reflections`, the implementation of `==`. Called by `constexpr.cc:5848-5852` and `tree.cc:4546` |
+| `gcc/cp/reflect.cc:8057` | `process_metafunction`, the dispatch of metafunctions |
+| `gcc/cp/reflect.cc:6336` | `eval_define_aggregate`, the existing metafunction with side effects, the template for `queue_injection`. The rejection "not inside a consteval block" is at 6421-6429 |
+| `gcc/cp/reflect.cc:9583` | `reflection_mangle_prefix`, which reaches `gcc_unreachable` (9728) on an unknown reflection. A sorry must be added explicitly |
+| `gcc/cp/metafns.gperf`, `gcc/cp/metafns.h` | The dispatch table from metafunction names to implementations, and the header generated from it and checked in. The regeneration rule is in `gcc/cp/Make-lang.in:192-204` and needs `gperf`. Currently there is no `void` return kind and no by-value `string_view` argument kind |
+| `gcc/cp/constexpr.cc:4602-4628` | The metafunction branch in `cxx_eval_call_expression` |
+| `gcc/cp/constexpr.cc:≈1182`, `1211`, `1413` | `constexpr_global_ctx`, its `consteval_block` field, and the accessor `cxx_constexpr_consteval_block`. The injection queue goes here |
+| `gcc/cp/semantics.cc:13750` | `finish_static_assert`. The consteval block is evaluated at 13793-13797 by `cxx_constant_value`, only once |
+| `gcc/cp/pt.cc:30461-30465` | A `LAMBDA_EXPR` in a template context is always type-dependent, so consteval blocks inside templates are always deferred |
+| `gcc/cp/pt.cc:20484-20503`, `12908`, `13183-13184` | Deferred consteval blocks are evaluated in `tsubst_stmt`; the member loop of `instantiate_class_template` calls it. The injection point at class template instantiation is after 13184 |
+| `gcc/cp/pt.cc:23677`, `1968`, `30371`; `gcc/cp/decl2.cc:3123` | Places that look into the `REFLECT_EXPR` handle; early returns must be added for token sequences |
+| `gcc/cp/error.cc:4004`, `4470` | `cp_diagnostic_text_starter` and `maybe_print_constexpr_context`. The diagnostic chain for the injection location is written after the latter |
+| `gcc/cp/decl.cc:5734-5741`, `gcc/cp/cp-tree.h:7260-7270`, `gcc/cp/constexpr.cc:2984`, `gcc/cp/tree.cc:561`, `gcc/cp/cp-gimplify.cc:1053` | Front-end built-in functions. `__builtin_constexpr_diag` is the template for "printing during constant evaluation" |
+| `gcc/cp/module.cc:6411`, `6586-6596` | Module streaming. Without a branch written for a new node, content is silently dropped; a sorry must be added explicitly |
+| `gcc/c-family/c.opt:2372-2374` | The definition of `-freflection`; new switches are added after it |
+| `gcc/c-family/c-opts.cc:1284-1286` | Dependency checks between switches go here |
+| `libstdc++-v3/include/std/meta` | The `<meta>` header |
+| `libstdc++-v3/src/c++23/std.cc.in`, `libstdc++-v3/include/bits/version.def:2443-2451` | The export list for `import std;` and the feature-test macros. Must be changed together when the library adds names |
+| `gcc/testsuite/g++.dg/reflect/` | Existing reflection tests, 665 `.C` files, no `.exp` |
 
-核对出的事实，实现时不能想当然：
+Facts established by checking, which must not be assumed otherwise during implementation:
 
-- 主 token 缓冲区只活到解析结束。`cp_parser_translation_unit` 末尾把它释放，`the_parser` 在 `parser.cc:58237` 清空，都早于翻译单元末尾的模板实例化。token sequence 必须拷贝自己的 token。
-- 缓冲区里的 token 会被解析原地改写：改成 `CPP_TEMPLATE_ID`、`CPP_NESTED_NAME_SPECIFIER`、`CPP_DECLTYPE`、`CPP_PREPARSED_EXPR`，或标记 `purged_p`；`cp_lexer_new_from_tokens` 还会把范围后一个 token 暂时覆写成 `CPP_EOF`（`parser.cc:962-967`）。已经解析过的一段不再是原来的 token。
-- 字符串字面量在 lex 时不拼接。C++ 前端传了 `C_LEX_STRING_NO_JOIN`（`parser.cc:773`），每个字符串 token 保留原始拼写，拼接和字符集转换发生在解析字符串字面量时（`parser.cc:4955`）。
-- 数字和字符字面量在 lex 时已经转成常量，源码拼写没有了。
-- 关键字在 lex 时确定（`parser.cc:1151-1160`）。事后造出来的标识符不会自动变成关键字 token。
-- GCC 默认接受标识符里的 `$`，所以字面量里的 `$e` 是一个标识符 token，`${e}` 以标识符 `$` 开头。`$` 这组插值在捕获字面量时识别，不用改 lexer。这一条没有在侦察报告里核对行号。
-- `^^` 在任何 C++26 模式下都会被 lex 成 `CPP_REFLECT_OP`，与 `-freflection` 无关（`libcpp/lex.cc:4378-4385`）。
-- `CPP_PREPARSED_EXPR` 的 `u.value` 直接是一棵已建好的表达式树，`cp_parser_primary_expression` 在接受字面量的地方接受它（`parser.cc:6686`）。`\(e)` 的值 token 和实体 token 仿照它。
-- 现有代码里没有在模板实例化期间解析 token 的先例。`DEFERRED_PARSE` 只在 `parser.cc` 内部解析，所有 `cp_parser_late_*` 都是 static。
+- The main token buffer lives only until the end of parsing. The end of `cp_parser_translation_unit` frees it, and `the_parser` is cleared at `parser.cc:58237`, both before the template instantiations at the end of the translation unit. Token sequences must copy their own tokens.
+- Tokens in the buffer are rewritten in place by parsing: changed into `CPP_TEMPLATE_ID`, `CPP_NESTED_NAME_SPECIFIER`, `CPP_DECLTYPE`, `CPP_PREPARSED_EXPR`, or marked `purged_p`; `cp_lexer_new_from_tokens` also temporarily overwrites the token after the range with `CPP_EOF` (`parser.cc:962-967`). A stretch that has been parsed is no longer the original tokens.
+- String literals are not concatenated at lex time. The C++ front end passes `C_LEX_STRING_NO_JOIN` (`parser.cc:773`); each string token keeps its original spelling, and concatenation and charset conversion happen when the string literal is parsed (`parser.cc:4955`).
+- Number and character literals are already converted to constants at lex time; the source spelling is gone.
+- Keywords are determined at lex time (`parser.cc:1151-1160`). An identifier made up afterwards does not automatically become a keyword token.
+- GCC accepts `$` in identifiers by default, so `$e` in a literal is one identifier token, and `${e}` starts with the identifier `$`. The `$` group of interpolations is recognized when capturing the literal, with no need to change the lexer. The line numbers for this item were not checked in the reconnaissance reports.
+- `^^` is lexed as `CPP_REFLECT_OP` in any C++26 mode, regardless of `-freflection` (`libcpp/lex.cc:4378-4385`).
+- The `u.value` of `CPP_PREPARSED_EXPR` is directly an already built expression tree, and `cp_parser_primary_expression` accepts it where it accepts literals (`parser.cc:6686`). The value tokens and entity tokens of `\(e)` are modeled on it.
+- There is no precedent in the existing code for parsing tokens during template instantiation. `DEFERRED_PARSE` is parsed only inside `parser.cc`, and all `cp_parser_late_*` are static.
 
-## 8. 已知风险
+## 8. Known risks
 
-1. **试探性解析期间的展开**。GCC 的 parser 会先按一种文法试着解析，失败则回滚 token 位置。回滚只恢复 token 位置，不撤销语义副作用，也不撤销对 token 的改写。对策：语句和声明位置的宏调用在进入试探性解析之前识别；表达式位置用 firewall，展开并解析一次后把整个调用折叠成一个 `CPP_PREPARSED_EXPR` token，回滚后重扫看到的是这一个 token。代价：展开不能只提供表达式的一部分；被放弃的试探分支里的宏调用照样求值并报硬错误。block scope 的 consteval block 本身就在 `cp_parser_statement` 的试探性声明解析里（`parser.cc:14637`），消费注入队列之前要先提交那次试探。影响 M3、M4、M7、M8。
-2. **模板内的 consteval block 一律推迟**。只要词法上在任何模板里，包括不依赖模板参数的 block 和类模板的非模板成员函数里的 block，都不在解析时求值（`pt.cc:30464`）。M3 的目标上下文因此只含模板之外的代码，其余归 M6。
-3. **注入需要嵌套的循环实例**。三个声明循环都在 `CPP_EOF` 处退出，压入的 lexer 喂不了同一个循环实例。消费队列时要在压入 lexer 之后另起一个循环实例，要求它停在 `CPP_EOF`，再弹出。嵌套实例会留下状态：`current_access_specifier`，以及 linkage 和 export 的标志。
-4. **注入缓冲区必须永久保留，并且每次注入拷贝一份**。类内被注入的成员函数体、默认实参、NSDMI 只留下指向缓冲区的裸指针，要到最外层类结束时才解析，那时注入用的 lexer 早已弹出。缓冲区不能归压入的 lexer 所有，必须挂在 GC 根上，末尾留一个给 `CPP_EOF` 覆写的空位。解析会改写 token，所以同一个 token sequence 值注入两次要两份拷贝，值本身的存储不能直接交给 lexer。
-5. **主 token 缓冲区在解析结束时释放**，实例化轮次之间还会运行 `ggc_collect`（`decl2.cc:5890`）。把 GC 阈值调大挡不住这次显式释放。
-6. **括号扫描先于 parser 看到 `^^{` 和 `name!(`**。`cp_parser_cache_group`（类内成员函数体）、`cp_parser_cache_defarg`、`cp_parser_skip_to_closing_parenthesis_1` 等按括号配对预扫描 token，`()`、`[]`、`{}` 都计数。字面量里不配对的圆括号或方括号，只要出现在类内成员函数体或默认实参里，就会在 parser 看到之前被错误地切开。对策二选一：要求这些位置里三种括号都配对，或者教这些扫描函数把 `^^{ ... }` 和 `name!( ... )` 当作一个整体跳过。
-7. **在实例化期间解析没有先例**。很多实例化发生在翻译单元解析完之后，那时全局 parser 已经销毁；解析中途触发的实例化则碰上一个状态任意的 parser。要为注入新建一个 parser，并把 `cp_parser_class_specifier` 尾部的延迟解析（默认实参、noexcept、NSDMI、函数体）抽出来，在 `finish_struct_1` 之后对被注入的成员再跑一遍，新 parser 要活到那时。实例化时模板参数不在作用域内，类型要通过 `\(info)` 带入。实例化时注入的成员没有模板信息，显式实例化、遍历成员的代码可能出问题（推断）。`the_parser` 是全局变量，pragma 处理会用它，所以序列里的 pragma token 直接拒绝。影响 M6、M9。
-8. **接收者和表达式宏实参的 token 要在解析之前留底**。带接收者的调用和表达式宏都是先把一段 token 按表达式解析，再把同一段 token 的拷贝交给宏。主缓冲区里的 token 会被解析原地改写（`CPP_TEMPLATE_ID`、`CPP_NESTED_NAME_SPECIFIER`、`CPP_DECLTYPE`、`CPP_PREPARSED_EXPR`、`purged_p`），解析之后再去拷，拿到的不是源码里的 token。而解析一个后缀表达式之前并不知道后面有没有 `.name!`。要么在解析前就留底，要么先向前扫描找到 `!`。影响 M7、M8。
-9. **同一段 token 被解析两遍**。接收者（以及表达式宏的实参）先为定范围或选声明解析一遍，树丢弃，副作用保留；展开结果里再解析一遍。lambda 的闭包类型、触发的模板实例化、警告都会出现两次。影响 M7、M8。
-10. **表达式宏与原始 token 宏之间的选择要试探**。规则是"实参都能解析成表达式并且查找到带注解的声明"才走表达式宏，这要求先试着把实参按表达式解析，失败再退回原始 token。这次试探落在第 1 条的范围里，失败的那次解析的副作用撤不掉。影响 M8。
-11. **表达式宏在重载决议之后展开**。选出声明时 parser 正停在调用表达式中间，可能还在试探性解析里；展开要在这个位置把一段新的 token 解析成表达式。调用依赖模板参数时，选声明和展开都推迟到实例化，这时要解析的不只是宏写的 token，还有用户写的实参 token，它们里面的名字要在实例化时的作用域里重新查找（第 7 条、第 16 条）。影响 M8。
-12. **带 `macro_expr` 注解的函数只有声明、没有函数体**。它是一个真实的函数声明，可以被取地址、绑定到函数指针、不带 `!` 被调用。这些用法若不拦住，会留下一个链接时才报的未定义引用。影响 M8。
-13. **`queue_injection` 在嵌套的常量求值里会被拒绝**，如果照搬 `define_aggregate` 的检查。block 体内局部 `constexpr` 变量的初始化器是另一次最外层求值，那里看不到所在的 consteval block。
-14. **规范**。P4380R1 没有规范措辞，行为是从例子推断的，可以用 Compiler Explorer 上的 "barry prototypes" Clang 对照。`__macro` 关键字和插值拼写都是论文明说的占位，本项目的宏不用 `__macro`（第 3.2 节）。论文自己列了三个未解决问题：提前声明之后才注入的名字（§2.1）、克隆声明的 `noexcept`（§2.8）、常量宏实参的传递方式（§3.13）。
-15. **对其他提案的依赖**。论文的宏例子大量使用 P2806 的 do 表达式，调试和报错用 P2758。前者 GCC 没有，测试要改写。
-16. **函数模板实例化中的 block scope 注入**没有先例，论文也没有例子。实例化出的局部变量通过 `local_specializations` 查找，不通过绑定层，被注入的 token 按名字找不到它们（推断）。
-17. **延迟解析的注入内容丢失诊断注记**。被注入的类内函数体在注入帧弹出之后才解析。"injected here" 的位置要绑在缓冲区上，不能绑在消费队列的动态范围上。
-18. **`cp_parser_statement` 的 `saved_token_sentinel` 绑在 lexer 对象上**（`parser.cc:≈14355`）。在这个函数里处理宏调用，返回时 `parser->lexer` 必须还是同一个对象。
+1. **Expansion during tentative parsing**. GCC's parser first tries parsing by one grammar and, on failure, rolls back the token position. The rollback restores only the token position; it does not undo semantic side effects, nor the rewriting of tokens. Countermeasure: macro calls in statement and declaration positions are recognized before entering tentative parsing; expression position uses a firewall: after expanding and parsing once, the whole call is folded into one `CPP_PREPARSED_EXPR` token, and the rescan after a rollback sees this one token. Cost: an expansion cannot provide only part of an expression; macro calls in abandoned tentative branches are evaluated all the same and report hard errors. A block scope consteval block is itself inside the tentative declaration parse of `cp_parser_statement` (`parser.cc:14637`), and that tentative parse must be committed before consuming the injection queue. Affects M3, M4, M7, M8.
+2. **Consteval blocks inside templates are always deferred**. As long as it is lexically inside any template, including blocks that do not depend on template parameters and blocks in non-template member functions of class templates, it is not evaluated at parse time (`pt.cc:30464`). M3's target contexts therefore include only code outside templates; the rest belongs to M6.
+3. **Injection needs nested loop instances**. All three declaration loops exit at `CPP_EOF`, and a pushed lexer cannot feed the same loop instance. When consuming the queue, another loop instance must be started after pushing the lexer, required to stop at `CPP_EOF`, and then the lexer is popped. Nested instances leave state behind: `current_access_specifier`, and the linkage and export flags.
+4. **The injection buffer must be kept permanently, and each injection makes a copy**. Member function bodies, default arguments and NSDMIs injected into a class leave only raw pointers into the buffer, and are parsed only when the outermost class ends, by which time the lexer used for injection has long been popped. The buffer cannot be owned by the pushed lexer; it must hang on a GC root, with an empty slot at the end for `CPP_EOF` to overwrite. Parsing rewrites tokens, so injecting the same token sequence value twice needs two copies, and the value's own storage cannot be handed directly to the lexer.
+5. **The main token buffer is freed when parsing ends**, and `ggc_collect` also runs between instantiation rounds (`decl2.cc:5890`). Raising the GC thresholds does not stop this explicit freeing.
+6. **Bracket scanning sees `^^{` and `name!(` before the parser does**. `cp_parser_cache_group` (in-class member function bodies), `cp_parser_cache_defarg`, `cp_parser_skip_to_closing_parenthesis_1` etc. pre-scan tokens by bracket balance, counting `()`, `[]` and `{}`. Unbalanced parentheses or square brackets in a literal, as soon as they appear in an in-class member function body or default argument, will be cut wrongly before the parser sees them. Countermeasure, one of two: require all three kinds of brackets to be balanced in these positions, or teach these scanning functions to skip `^^{ ... }` and `name!( ... )` as a whole.
+7. **Parsing during instantiation has no precedent**. Many instantiations happen after the translation unit has been parsed, when the global parser has already been destroyed; instantiations triggered in the middle of parsing meet a parser in an arbitrary state. A new parser must be created for injection, and the deferred parsing at the tail of `cp_parser_class_specifier` (default arguments, noexcept, NSDMI, function bodies) must be extracted and run again for the injected members after `finish_struct_1`; the new parser must live until then. At instantiation the template parameters are not in scope, and types must be brought in through `\(info)`. Members injected at instantiation have no template information, and explicit instantiation and code that iterates over members may have problems (inference). `the_parser` is a global variable used by pragma handling, so pragma tokens in a sequence are rejected outright. Affects M6, M9.
+8. **The tokens of receivers and expression macro arguments must be saved before parsing**. Calls with a receiver and expression macros both first parse a stretch of tokens as an expression and then hand a copy of the same stretch to the macro. Tokens in the main buffer are rewritten in place by parsing (`CPP_TEMPLATE_ID`, `CPP_NESTED_NAME_SPECIFIER`, `CPP_DECLTYPE`, `CPP_PREPARSED_EXPR`, `purged_p`); copying after parsing does not give the tokens in the source. And before parsing a postfix expression it is not known whether `.name!` follows. Either save before parsing, or first scan ahead to find the `!`. Affects M7, M8.
+9. **The same stretch of tokens is parsed twice**. The receiver (and the arguments of expression macros) is parsed once to determine the extent or select the declaration; the tree is discarded and the side effects kept; it is parsed again in the expansion result. Closure types of lambdas, triggered template instantiations and warnings all appear twice. Affects M7, M8.
+10. **The choice between expression macros and raw token macros needs a tentative attempt**. The rule is that the expression macro applies only when "all arguments parse as expressions and lookup finds an annotated declaration", which requires first trying to parse the arguments as expressions and falling back to raw tokens on failure. This attempt falls within the scope of item 1, and the side effects of the failed parse cannot be undone. Affects M8.
+11. **Expression macros are expanded after overload resolution**. When the declaration is selected, the parser is stopped in the middle of the call expression, possibly still within tentative parsing; the expansion must parse a new stretch of tokens into an expression at this position. When the call depends on template parameters, selection and expansion are both deferred to instantiation; at that point what must be parsed is not only the tokens the macro wrote but also the argument tokens the user wrote, and names in them must be looked up again in the scope at instantiation (items 7 and 16). Affects M8.
+12. **Functions with the `macro_expr` annotation have only a declaration and no function body**. It is a real function declaration that can have its address taken, be bound to a function pointer, or be called without `!`. If these uses are not intercepted, they leave an undefined reference reported only at link time. Affects M8.
+13. **`queue_injection` would be rejected in nested constant evaluation** if the check of `define_aggregate` were copied as is. The initializer of a local `constexpr` variable inside the block body is another outermost evaluation, in which the enclosing consteval block is not visible.
+14. **Specification**. P4380R1 has no normative wording; behavior is inferred from examples, and can be compared with the "barry prototypes" Clang on Compiler Explorer. The `__macro` keyword and the interpolation spellings are placeholders, as the paper says explicitly; this project's macros do not use `__macro` (section 3.2). The paper itself lists three unsolved problems: names injected after being declared in advance (§2.1), `noexcept` of cloned declarations (§2.8), and how constant macro arguments are passed (§3.13).
+15. **Dependence on other proposals**. The paper's macro examples use P2806's do expressions heavily, and P2758 for debugging and error reporting. GCC does not have the former, so the tests must be rewritten.
+16. **Block scope injection in function template instantiations** has no precedent, and the paper has no example. Instantiated local variables are looked up through `local_specializations`, not through binding levels, so injected tokens cannot find them by name (inference).
+17. **Injected content parsed later loses its diagnostic note**. Injected in-class function bodies are parsed only after the injection frame has been popped. The "injected here" location must be bound to the buffer, not to the dynamic extent of consuming the queue.
+18. **The `saved_token_sentinel` of `cp_parser_statement` is bound to the lexer object** (`parser.cc:≈14355`). When macro calls are handled in this function, `parser->lexer` must still be the same object on return.
 
-## 9. 设计上已经讨论并否决的方案
+## 9. Designs already discussed and rejected
 
-- **注入后回退 parser 重新解析**：否决。能回退的只有 token 位置，已生效的声明无法撤销，重新解析会得到重定义。排队方案利用的是"consteval block 求值时 parser 恰好停在 block 之后"这一事实，不需要回退。
-- **整个翻译单元多遍编译**：否决。遍与遍之间只能传文本，反射值传不过去；第一遍在缺少注入内容时本身就可能编译失败。
-- **把展开结果插进主 token 缓冲区**：否决。缓冲区是一个连续数组，大量裸指针指向它（lexer 的当前位置和保存的位置、各处的 `cp_token_cache`、parser 栈帧里的局部变量），插入会使它们失效。用独立缓冲区加压入的 lexer。
-- **论文的整套宏设计**（`__macro` 声明、带类型的形参、宏模板、显式对象参数的成员宏、运算符宏、对表达式的查询函数）：不做。用户的理由：宏应当准确拿到编译器在源码里看到的东西，也就是 token。
-- **原始 token 宏按接收者的类型查找**（成员宏、ADL）：否决。原始 token 宏只按名字查找，要按类型选择用 `macro_expr`。
-- 2026-11-30 的讨论中提出后放弃的方案，未经用户同意不要恢复：
-  - 编译器按顶层逗号把实参切成多个 `token_sequence`，连同花括号剥离、形参包、"最后一个形参取走剩余"。
-  - 用 `std::meta::token` 形参表示已解析的表达式。
-  - 接收者作为类的 `static consteval` 成员宏的第一个形参，按"成员、普通查找、类型所在 namespace"查找。
-  - `[[=callable_by(op)]]` 加按 namespace 关联。
-  - 调用处写 `t![0]`。
-  - `macro_expr` 的 `impl` 按实参个数收多个 `std::meta::token` 或 `info` 形参。
-- **`expr.!func(...)` 前缀标记**：讨论过把 `!` 放在成员名之前，好处是宏名可以是限定名或 template-id。否决：论文带接收者的调用写作 `obj.name!(...)`，与 `name!(...)` 一致，调用处的拼写以论文为准。
-- **跟随 EDG 的 interpolator 拼写**（`\[...]`、`\[: :]`、`\{ }`、`\val( )`、`\str( )`）：否决。以目标论文的插值符为准：`\(e)` 按类型分派，覆盖了这些拼写各自的用途；论文的等价拼写 `${e}` / `$e` 也做。
+- **Rolling back the parser after injection and re-parsing**: rejected. Only the token position can be rolled back; declarations already in effect cannot be undone, and re-parsing would give redefinitions. The queuing scheme relies on the fact that "when a consteval block is evaluated, the parser happens to be stopped just after the block", so no rollback is needed.
+- **Compiling the whole translation unit in several passes**: rejected. Only text can be passed between passes, not reflection values; the first pass may itself fail to compile when the injected content is missing.
+- **Inserting the expansion result into the main token buffer**: rejected. The buffer is one contiguous array with many raw pointers into it (the lexer's current and saved positions, `cp_token_cache` in various places, local variables in parser stack frames), and insertion would invalidate them. Use separate buffers plus pushed lexers.
+- **The paper's whole macro design** (`__macro` declarations, typed parameters, macro templates, member macros with explicit object parameters, operator macros, query functions on expressions): not done. The user's reason: a macro should get exactly what the compiler sees in the source, that is, tokens.
+- **Raw token macros looked up by the type of the receiver** (member macros, ADL): rejected. Raw token macros are looked up only by name; to select by type, use `macro_expr`.
+- Schemes proposed in the 2026-11-30 discussion and then dropped; do not revive them without the user's consent:
+  - The compiler splitting the arguments at top-level commas into several `token_sequence`s, together with brace stripping, parameter packs, and "the last parameter takes the rest".
+  - Using `std::meta::token` parameters to denote parsed expressions.
+  - The receiver as the first parameter of a `static consteval` member macro of the class, looked up as "member, ordinary lookup, namespace of the type".
+  - `[[=callable_by(op)]]` plus association by namespace.
+  - Writing `t![0]` at the call site.
+  - `macro_expr`'s `impl` receiving several `std::meta::token` or `info` parameters by argument count.
+- **The `expr.!func(...)` prefix marker**: putting `!` before the member name was discussed; the benefit is that the macro name could be a qualified name or a template-id. Rejected: the paper writes calls with a receiver as `obj.name!(...)`, consistent with `name!(...)`, and the spelling at the call site follows the paper.
+- **Following EDG's interpolator spellings** (`\[...]`, `\[: :]`, `\{ }`, `\val( )`, `\str( )`): rejected. The interpolator of the target paper prevails: `\(e)` dispatched by type covers the respective uses of these spellings; the paper's equivalent spellings `${e}` / `$e` are also done.
 
-## 10. 协议
+## 10. License
 
-- `gcc/` 下的代码是 GPLv3-or-later，修改必须以同样的协议发布。
-- libstdc++ 和 libgcc 是 GPLv3 加 GCC Runtime Library Exception，`<meta>` 的修改沿用带例外的文件头。
-- 保留原有版权声明和 COPYING 文件，README 写明这是 GCC 的修改版。
-- 只发源码时，公开托管即满足义务。
-- 发布二进制时适用 GPLv3 第 6 条：在同一处提供构建该二进制所用确切版本的对应源码（打 tag），附 COPYING 和 COPYING.RUNTIME；若静态链接了 GMP、MPFR、MPC，其 LGPL 要求同时适用。
+- Code under `gcc/` is GPLv3-or-later, and modifications must be released under the same license.
+- libstdc++ and libgcc are GPLv3 plus the GCC Runtime Library Exception; modifications to `<meta>` keep the file header with the exception.
+- Keep the original copyright notices and COPYING files; the README states that this is a modified version of GCC.
+- When only source is released, public hosting satisfies the obligations.
+- When releasing binaries, section 6 of GPLv3 applies: provide, in the same place, the corresponding source of the exact version used to build the binary (tagged), with COPYING and COPYING.RUNTIME attached; if GMP, MPFR and MPC are statically linked, their LGPL requirements also apply.
 
-## 11. 待定
+## 11. Pending
 
-未定：
+Undecided:
 
-- 排队的注入何时生效。论文没有说。默认做法见第 3.1 节（发出调用的那次最外层常量求值结束后立即注入），待用 "barry prototypes" 核对。
-- 表达式宏的 `impl` 收到 token 而不是已解析的表达式，这是默认做法，待用户确认。
-- 表达式宏的运算符形式要做，已定；操作数的传法（`receiver` 为空，`args` 是各操作数的 token 以逗号连接）是默认，待用户确认。
-- `expr->name!(...)` 是否要让宏能区分 `.` 和 `->`。
-- 不带 `!` 的普通调用选中了带 `macro_expr` 注解的函数时怎样处理。定案里没有规定。
-- 第 3 节里其余标为"未说明"的默认做法，逐条用 "barry prototypes" 核对。
-- 是否现在就在 GitHub 上公开 fork `gcc-mirror/gcc`。
+- When queued injection takes effect. The paper does not say. The default is in section 3.1 (injected immediately after the outermost constant evaluation that issued the call ends), to be checked with "barry prototypes".
+- That the `impl` of expression macros receives tokens rather than parsed expressions is a default, awaiting the user's confirmation.
+- The operator form of expression macros is to be done, decided; the way operands are passed (`receiver` empty, `args` being the tokens of the operands joined by commas) is a default, awaiting the user's confirmation.
+- Whether `expr->name!(...)` should let macros distinguish `.` from `->`.
+- How to handle an ordinary call without `!` that selects a function with the `macro_expr` annotation. The settled design does not specify this.
+- The remaining defaults marked "Unspecified" in section 3, to be checked one by one with "barry prototypes".
+- Whether to publish a fork of `gcc-mirror/gcc` on GitHub now.
 
-已定：
+Decided:
 
-- `$e` / `${e}` 要做，放在 M2 的最后（用户 2026-11-30 决定）。
-- `class(metafn)`：`metafn` 收原型类的反射，返回 `token_sequence`，作为真正的 `Name` 的类体（用户 2026-11-30 定案，见第 3.4 节）。
-- 宏的设计：签名固定的原始 token 宏加 `macro_expr` 表达式宏，用户 2026-11-30 定案，见第 3.2 节。
-- 多参数切分：编译器不切分，括号里的全部 token 作为 `args` 传入，宏自己切，库提供 `split_commas`。
-- 表达式位置遇到试探性解析时的策略：用 M2/M3 侦察报告给出的做法，tentative firewall 加 `CPP_PREPARSED_EXPR`（第 8 节第 1 条）。
-- 3.3 的四个函数在论文里有没有对应物：已核对，P4380R1 没有取回函数体、默认实参或初始化器 token 的函数，四个函数保留为本项目扩展。
+- `$e` / `${e}` are to be done, placed at the end of M2 (decided by the user 2026-11-30).
+- `class(metafn)`: `metafn` receives the reflection of the prototype class and returns a `token_sequence`, used as the class body of the real `Name` (settled by the user 2026-11-30, see section 3.4).
+- Macro design: raw token macros with a fixed signature plus `macro_expr` expression macros, settled by the user 2026-11-30, see section 3.2.
+- Splitting of multiple arguments: the compiler does not split; all tokens in the brackets are passed as `args`, the macro splits itself, and the library provides `split_commas`.
+- Strategy when expression position meets tentative parsing: use the approach given by the M2/M3 reconnaissance report, a tentative firewall plus `CPP_PREPARSED_EXPR` (section 8, item 1).
+- Whether the four functions of 3.3 have counterparts in the paper: checked; P4380R1 has no functions to retrieve the tokens of function bodies, default arguments or initializers, and the four functions are kept as extensions of this project.
