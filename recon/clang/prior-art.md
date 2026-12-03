@@ -360,3 +360,17 @@ and the T7-REC ticket.
      parser code.
    - **Q3, D7 contact**: Revzin's and XRay3D's code is public and licensed for this. Should we tell the authors when we
      port from them?
+
+---
+
+## 6. What we took (attribution log)
+
+User's rule (2026-12-02): every file or function ported or adapted from someone else's code says so (repository,
+branch, commit, copied or adapted) and keeps the copyright and license notices; this table lists every such piece.
+The authors are not contacted. Rows are added when a series is merged.
+
+| Our file / function (branch, commit) | Taken from (repository, branch, commit, path:lines) | Copied or adapted | Notice kept |
+|---|---|---|---|
+| `clang/include/clang/AST/Reflection.h`, `clang/lib/AST/Reflection.cpp` (r/integration e5de695298c4) | bloomberg/clang-p2996 `p2996` 562409c7942, `clang/include/clang/AST/Reflection.h` (list of kinds) | adapted | Bloomberg credit in the header comment |
+| upstream PRs #232074, #242722 (r/integration b331afea12c9, 3dbed890f2d5, e4cd4666db3b) | llvm/llvm-project PRs | cherry-picked, authorship kept | LLVM |
+| `clang/lib/Headers/token_injection_native.h`, `.hpp`, `token_injection_wire.hpp` (token-injection 6a2e0daf75bb) | this project's GCC tree `contrib/token-injection/include` (our own code, re-licensed by the owner) | copied | LLVM header (owner's decision) |

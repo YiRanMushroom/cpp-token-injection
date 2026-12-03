@@ -395,7 +395,12 @@ All branches live in the one repository `/opt/clang-ti/llvm-project` (worktrees 
   `Ported from <repo>@<sha> (<path>:<lines>)` with `Co-authored-by:` the original author. Upstream PRs are real
   cherry-picks (`-x`, authorship kept). Revzin's work is ported at function level (parser side mostly unchanged,
   evaluator logic onto our R0 core); his macro model (`__macro` functions with typed parameters and overloading) is
-  not ours and is not ported.
+  not ours and is not ported. Every ported or adapted file or function says so in a comment (repository, branch,
+  commit, copied or adapted) and is listed in `prior-art.md` §6; the authors are not contacted (owner, 2026-12-02).
+- **Macro model** (owner, 2026-12-02; milestones-r1 续二十七): macro arguments are never evaluated before the macro
+  runs, the implementation receives their tokens; expression macros are declared `consteval name!(params) = impl;`,
+  the parameter list serves overload resolution only, a first parameter written with `this` makes a receiver macro,
+  and a reflection of the macro is a reflection of its implementation function.
 - **Header-wide edits** (`DiagnosticIDs.h`, `LangOptions.def`, `StmtNodes.td`, `DeclNodes.td`, `TokenKinds.def`,
   `Sema.h`, `ASTContext.h`, `APValue.h`) are batched into the first commit of the series that needs them, so that
   later commits rebuild little. T0 makes its node-kind additions in one commit.

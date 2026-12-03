@@ -1,6 +1,6 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:36.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:37.
 
 Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
 
@@ -236,6 +236,7 @@ Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
   - 2026-12-02 16:24 w2: claimed
   - 2026-12-02 16:47 w2: Decisions: header clang/Sema/TokenInjectionHandler.h (#208877 not in trunk): struct InjectionSite {Context, Frames{IsTemplateParams, Flags, Decls}, TemplateDepth, Loc; static capture(Scope*, DC*, depth, loc)} + sema::TokenInjectionHandler with the 4 virtuals of arch 5.1 (no upstream ParseAsExpression until the PR lands). Ownership deviates from #208877: TokenInjectionParser itself implements the handler and registers a non-owning pointer in SemaTokenInjection (set/get/requireTokenInjectionHandler; err_ti_no_parser) for its lifetime, so no Sema.h/Parser.cpp edit. Preprocessor::IsolatedTokenStreamRAII (Preprocessor.h + PPCaching.cpp): moves CachedTokens/CachedLexPos/BacktrackPositions/UnannotatedBacktrackTokens aside, exits caching mode, records lexer stack depth; dtor pops lexers to depth and restores (re-enters caching mode). Injected tokens + 2 eof sentinels; parser Tok restored directly (no outer-token copy after the sentinel). InjectedParseScope does the S2 3.1 list. Members: into the innermost class being parsed (late parts join its ParsingClass) or a class not being parsed (own top-level ParsingClass, late passes run before return); an outer class of the innermost one is refused (err_ti_inject_into_enclosing_class; FieldCollector tracks only the innermost). Namespace form: TU-level groups go to ASTConsumer::HandleTopLevelDecl; groups in a namespace reach the consumer only with the namespace (open: a namespace already handed over). Instantiation notes: PrintContextStack after each item that raised the error count. Test client: Sema-time builtins __builtin_ti_test_parse_{stmts,members,decls,expr}("...") lex the string literal in place (real source locations), capture the site from Sema CurScope; refused in templates.
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeclCXX.cpp:1162-1540 (DrainPendingTokenInjections, ProcessTokenInjections, ProcessDeferredInjectedDecls); XRay3D ParseInject.cpp:32-120, :266 (/opt/clang-ti/scratch/prior-art/xray3d). Scope re-rooting, TemplateParameterDepth reset, refusing while backtracking. Neither saves the Preprocessor caching state: our RAII stays. recon/clang/prior-art.md §4
+  - 2026-12-02 17:37 w2: Prior art read (Revzin ParseDeclCXX.cpp:1162-1540, XRay3D ParseInject.cpp): adopted FieldCollector Start/FinishClass for a class not being parsed, stray } diagnosed+consumed, stuck-item rule (no result AND same token; repeated sequences repeat locations). Neither saves PP caching state (XRay3D refuses while backtracking), so IsolatedTokenStreamRAII stays. For T3: Revzin defers the late-parsed parts of members injected into a class being instantiated until it is complete (DeferredInjectedClasses); our ParseInjectedMemberDeclarations parses them before returning, T3 must add that deferral. Namespace form hands only TU-level groups to the consumer (same as XRay3D). No code ported.
 
 #### INF-EFFECTS — TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins in both evaluators
 
@@ -696,6 +697,7 @@ c++26-milestone.md R0 acceptance
 - layer: T2
 - depends on: T1-INJECT
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (PARSER ONLY): ParseReflect.cpp:604-983 (ParseMacroInvocation, ParseDeclMacroInvocation, isStartOfStmtMacroInvocation, ParseStmtMacroInvocation, qualified calls, explicit template args), :1131-1243 raw argument capture, :1392 makeInvocationTerminator; not parenthesizeDoExpression. Revzin's Sema (__macro functions, typed params, overloading) is a different model: ours stays.
+  - 2026-12-02 17:37 coordinator: owner 2026-12-02: macro arguments never evaluated before the macro runs (tokens only); declaration form consteval name!(params) = impl; (params for overload resolution only; first param with this = receiver macro; reflection of the macro = reflection of impl). milestones-r1 续二十七
 
 #### T2-RECV — T2 receiver form expr.name!(...), -fmacro-lookup=
 
@@ -703,6 +705,7 @@ c++26-milestone.md R0 acceptance
 - layer: T2
 - depends on: T2-CALL
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (parsing parts): ParseReflect.cpp:654 ParseMemberMacroInvocation, 032eb7b0, bc3916d9. Our receiver semantics stay.
+  - 2026-12-02 17:37 coordinator: owner 2026-12-02: receiver macro = first parameter written with this in consteval name!(this T& self, ...) = impl; (续二十七)
 
 #### T2-OPER — T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
 
@@ -710,6 +713,7 @@ c++26-milestone.md R0 acceptance
 - layer: T2
 - depends on: T2-RECV
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (parsing parts): 032eb7b0 (member/operator macros), 1a9487ca (packs), :1466-1593 ParseExpressionMacroExpansion (speculative mode), mem-initializer macros :1594-1745.
+  - 2026-12-02 17:37 coordinator: owner 2026-12-02: no evaluated-once parameters (an && -like macro must be able to short-circuit); do not port Revzin typed __macro parameters
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -725,6 +729,7 @@ c++26-milestone.md R0 acceptance
 - depends on: T3-INST, T2-CALL
   - 2026-12-02 17:05 coordinator: status blocked: design pending: macro calls in templates under discussion on the GCC side (milestones-r1 续二十五: [:M:]!(...), expr.[:M:]!(...), P::m!(...), lookup of deferred regions, closing-bracket rule); do not start
   - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeferredMacroArguments ParseReflect.cpp:1244-1360 (design pending anyway).
+  - 2026-12-02 17:37 coordinator: still blocked: rules decided on the GCC side (续二十五, 续二十六) but the GCC notes are not passed on yet
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
