@@ -209,6 +209,13 @@ loc)`. **We take that class and ownership and add our virtuals**, so that both u
   Preprocessor RAII (Lex) sets the caching state aside for the duration of the nested parse and restores it after.
   This also fixes #208877's assertion with `IsReinject=false` in the same situation; propose it upstream as part of
   the shared core.
+- **As landed (R9, ti-t007):** the PR's own handler class is not added to `Sema.h`; its
+  `ParseAsExpression(StringRef, const StringMap<Token> &, SourceLocation)` is one more virtual of our
+  `sema::TokenInjectionHandler` (`TokenInjectionHandler.h`), implemented by `TokenInjectionParser` and run inside
+  `InjectedParseScope` with Sema's current context as the site. `Parser` installs the handler in **every language
+  mode**, because iterating `template for` is standard C++26; every token-injection hook call site therefore stays
+  gated by `getLangOpts().TokenInjection`. SemaExpand reaches it through `requireTokenInjectionHandler` (diagnoses a
+  missing parser).
 - Parser diagnostics inside injected tokens get the instantiation notes: after a nested parse that produced errors,
   the handler asks Sema to print its context stack (the Parser reports to the diagnostics engine directly, bypassing
   Sema's notes).
