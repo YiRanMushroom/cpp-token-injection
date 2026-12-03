@@ -294,6 +294,33 @@ The two mechanisms of 5.1a are adopted (roadmap step 0.1). Where they live:
   `-Wswitch`-checked.
 - **Macro call = splice into the token stream**: one helper on the preprocessor lexer stack, ticket INJ-SPLICE (w5),
   not part of `ParseInjected`.
+- **queue_injection and the drain (T1-INJECT, w3).** `<meta>` (`cxx/__meta/inject.h`) calls the op-coded builtin
+  `__builtin_ti_inject` (0 queue, 1 queue into a namespace or class, 2 `immediate_injection`). The effect is
+  journaled: `TokenInjectionSema::queueInjection` makes `EffectJournal` keep a `PendingInjection` (consteval block,
+  target or null, sequence, site = the call of the `<meta>` function), undone with the evaluation that queued it.
+  Only the evaluation of a consteval block may queue (note `'queue_injection' not evaluated from 'consteval'
+  block`). `ParseConstevalBlockDeclaration`, the one function every consteval-block site calls, ends with
+  `onAfterConstevalBlock`, which takes the block's queue (`takePendingInjections`) and parses each sequence
+  through `ParseInjected`:
+  - a namespace target: `DeclarationSeq` at that namespace; a class target: error until decorators (T4);
+  - no target: `InjectionContext::InPlace`, i.e. parsed where the parser is, in its live scope, `ClassStack` and
+    template depth, as if the tokens followed the block: `DeclarationSeq` at namespace scope (also in a linkage
+    specification), `MemberSpecification` (the `OpenClass` of the class being parsed; the access in effect at
+    the block, registered per member-declaration by `TokenInjectionParser::MemberAccessScope`, and an
+    access-specifier among the injected members stays in effect after them, as in GCC), `StatementSeq` at block
+    scope. Names declared by injected statements are visible after the block (GCC `inject-contexts.C`). The
+    statements are placed by `onStatementEnd` (called after `ParseStatementOrDeclarationAfterAttributes`): flat
+    after the block's `DeclStmt` in a compound statement (a block of their own would end their variables'
+    lifetimes), as one `CompoundStmt` when the block is a substatement.
+  - `immediate_injection` parses the same way during the evaluation (`TokenInjectionHandler::InjectAtConstevalBlock`),
+    not undone, a "sorry" during template instantiation (T3).
+- **Injection notes (T1-INJECT).** After every diagnostic whose location lies in injected tokens,
+  `DiagnosticsEngine::ProcessDiag` reports one `note_ti_expansion` per expansion level an injection made ("in token
+  sequence injected here", "in expansion of macro 'name'", ...), at the site of that level, innermost first. They
+  are diagnostics, so `-verify` sees them, and they follow the parser's diagnostics as well as Sema's (which is why
+  this replaces the `CodeSynthesisContext` plan of §7: parser diagnostics never pass `Sema::EmitDiagnostic`).
+  `DiagnosticRenderer` prints those levels with Clang's own "expanded from here" at the spelling, so the text output
+  still shows where in the token sequence the error is.
 
 ### 5.1b Splice representation (decision note for the user; full note: `splice-node-decision.md`)
 
@@ -426,6 +453,8 @@ From spike S6 (`spikes/s6-source-locations.md`; harness linked against trunk's `
   `expected-note {{... injected here}}`. So the injection context is *also* reported as real notes, through a new
   `CodeSynthesisContext` kind (`TokenInjection`) pushed while injected tokens are parsed and printed by
   `PrintContextStack` like template-instantiation notes; the renderer wording stays for the location chain (T1-INJECT).
+  *Superseded as built:* the notes come from `DiagnosticsEngine::ProcessDiag` and the renderer uses Clang's wording
+  (§5.1c, "Injection notes").
 - **Receiver chains** are the only pattern near the limit: a new nested entry per stage costs 3,276 B and 72 entries
   per 8-stage call (space exhausted at 653,063 calls, measured); reusing locations costs 112 B and 8 entries
   (1.9 × 10^7 calls). Reuse it is.
