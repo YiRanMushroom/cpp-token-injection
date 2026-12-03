@@ -158,3 +158,15 @@ for every client: a splice node *is* its semantic expression, plus spelling. Con
 8. **Order:** WRAP-1 header batch (StmtNodes.td rename, ExprCXX.h node fields, IgnoreExpr.h) together with R2B-HDR at
    one cycle start; then WRAP-1 Sema/evaluator/CodeGen, the stress option (WRAP-2, own cc1 flag in Options.td: same
    batch), the first count to the coordinator, and fixes (WRAP-3).
+
+## Stress counts (SPLICE-WRAP-3)
+
+| Round | Build measured | Stress-only failures (excluding AST dump/print tests) | Real mode |
+|---|---|---|---|
+| WRAP-2 first run | t014 farm | 242 | 0 regressions over 6405 tests |
+| start of WRAP-3 | t015 farm | 289 (same script) | — |
+| after round 2 | t016 + rounds 1–2 | 96 | 0 regressions over 6410 tests |
+
+Central change of round 2: `Expr::IgnoreImpCasts` / `IgnoreCasts` look through resolved splices (as `IgnoreImplicit` /
+`IgnoreParens` already did), an `IgnoreSplices()` helper in IgnoreExpr.h, about 15 direct sites. Found on the way:
+a real-mode crash (`++s.[:^^S::bf:]` on a bit-field in the bytecode compiler), fixed.
