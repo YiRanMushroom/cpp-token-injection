@@ -1,54 +1,85 @@
 # Clang port: status
 
-Last updated: 2026-12-03 midday (release train resumed; token-injection phase started).
+Last updated: 2026-12-03 afternoon (ti-t024 verified: splice stress-only at 0; token-injection phase under way).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
 `recon/clang/injection-roadmap.md`.
 
-## Current phase (2026-12-03 midday): stress remainder + injection step 0/1
+## Current phase (2026-12-03 afternoon): stress at 0; injection step 0/1
+
+**Latest verified tag: `ti-t024` = `d1cdd4256ef9`** (published, branch `token-injection` of the fork):
+build ok; targeted lit **329 pass, 0 fail**; Clang unit tests **27,470 pass, 0 fail**; metalib **25/25** +
+`generate_module` + `module_test`; **splice stress farm: stress-only 0** (was 81 at t023; 71 AST-dump-class tests
+excluded: ast-dump/print/list, `-dump-`, `-debug-only=SafeBuffers`), real-mode regressions 0 (49 real-mode
+failures, all failing on the verified build too: the known baseline).
 
 Release train resumed from `ti-t023`. User decisions: stress-only splice failures to 0 before injection work
-("我认为应该先修掉"), then the staffing change "我认为压力测试可以一个agent专门修，其他的可以去实现token
+("我认为应该先修掉") -- **done at ti-t024** -- then the staffing change "我认为压力测试可以一个agent专门修，其他的可以去实现token
 injection，依然按照昨天那种节奏，在一块工作然后一块编译测试": one worker owns all stress tickets and keeps the
 count at 0 as injection code lands, the others implement the roadmap; same cadence (parallel work, land
 together, one build and test per tag).
 
 Workers are assigned by code area so each worker's context stays homogeneous (user, 2026-12-03:
 "大概就是因为一个agent context最好都是相似的东西，这样成本比较低。不同的worker在不同地方工作"); follow-up
-tickets stay in their area.
+tickets stay in their area. Budget rule (user via main session): at 75% of the monthly usage limit everything
+stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
-| Worker | Area | Tickets now | Later in the area |
-|---|---|---|---|
-| w2 | splice stress / look-through; farm on every tag | STRESS-SCOPE, STRESS-ATTR-FN, STRESS-LOOKTHROUGH, STRESS-UNSAFE-BUFFER | keep stress-only at 0 |
-| w3 | nested parse of injected tokens: one `ParseInjected(Position, Tokens, InjectionContext)`; the 4 `InjectedParseScope` methods become wrappers first | INJ-PARSE | parse side of T1-INJECT |
-| w5 | macro-call token stream: splice of an expansion on the lexer stack, backtracking, receivers, deferral | SPIKE-A, SPIKE-B, SPIKE-D, then INJ-SPLICE | T2-CALL, T2-RECV, T2-OPER, T3-DEPMAC |
-| w4 | class Sema: `sema::OpenClass` (`spikes/class-openness.md` §4, approved) | OC-CORE, SPIKE-C, then OC-FREEZE, OC-OVERRIDE, OC-READTRACK | class parts of T4-ADD/T4-SELF, T4-HASH |
-| w1 | token values: T0/T1 nodes, builtins, `<meta>`; token sequences are implemented (T1-HDR/REPR/OPS/LIT done), acceptance by the ported GCC tokseq and token-reflections tests | T1-ACCEPT (closes T1-VALUES) | T7-REC, T6-SEQ |
+| Worker | Area | Done | Now | Later in the area |
+|---|---|---|---|---|
+| w2 | splice stress / look-through; farm on every tag | STRESS-SCOPE, STRESS-ATTR-FN, STRESS-THREAD-SAFETY (+ w3's STRESS-LOOKTHROUGH, w4's STRESS-UNSAFE-BUFFER) | idle between tags | keep stress-only at 0 |
+| w3 | nested parse of injected tokens | INJ-PARSE (one `ParseInjected`, 8 positions, `architecture.md` 5.1c) | stopped; T1-INJECT parse-side plan in `/opt/clang-ti/scratch/w3/HANDOVER-INJ-PARSE.md` | T1-INJECT parse side (after OC-CORE) |
+| w5 | macro-call token stream | SPIKE-A, SPIKE-B | SPIKE-D, then INJ-SPLICE (+ INJ-SPLICE-STRESS) | T2-CALL, T2-RECV, T2-OPER, T3-DEPMAC |
+| w4 | class Sema: `sema::OpenClass` | SPIKE-C, STRESS-UNSAFE-BUFFER, OC-CORE (verified, lands as a header batch right after ti-t025) | OC-FREEZE | OC-OVERRIDE, OC-READTRACK, class parts of T4-ADD/T4-SELF, T4-HASH |
+| w1 | token values | T1-ACCEPT, T1-NUMLIT, TST-TI-RUN, FIX-STATIC-OBJ-KIND | T1-DIGRAPH (header landed; behaviour next) | T7-REC, T6-SEQ |
+| w6 | C++26 reflection core (new, for the GCC 1bee0a5a67f follow-ups) | RG-TPO-MANGLE, RG-INFO-DEFAULT-INIT, FIX-CRASH-WHAT-THIS | RG-GCC-SYNC (GCC reflect run 421/669 at t024) | reflection follow-ups |
 
-Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV for SPIKE-B;
-T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
+for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
-Progress since `ti-t023`:
-- FIX-STATIC-OBJ-KIND (w1, landed 94a570ff4b2c): Clang already reflected template parameter objects
-  (`reflect_constant_string/array`, `define_static_*`, class-type template arguments, annotation values) as
-  objects: `is_object` true, `is_variable` false, no identifier, no parent, static storage duration,
-  `object_of`/`constant_of` give it back. Added an assertion in `ReflectionValue::makeDeclaration` (the only
-  constructor of declaration reflections) and `Reflection/define/static-object-kind.cpp`. The GCC fork fails at
-  least 8 of the checks; the GCC fix is in progress elsewhere, so no divergence row.
-- Stress (w2, part 1, not yet landed): the stress hook wraps only where a splice with the same meaning can be
-  written (C++; not the operand of `&` naming an overload set or an implicit member reference). Farm on
-  `ti-t023`: stress-only 81 → 42, real-mode regressions 0. STRESS-ATTR-FN follows GCC (a splice is rejected in
-  `cleanup`, accepted in `malloc`): one diagnostic at the attribute-argument path, header batch at the next cycle.
-- STRESS-UNSAFE-BUFFER (w4, verified, lands at the next wrap-up, 41b2b9a18730): `-Wunsafe-buffer-usage` gadgets
-  claim spliced uses (`getVarRef` looks through splices) and fix-its rewrite the use as written: the use tracker
-  records the outermost splice per `DeclRefExpr`, `.data()`/`[0]` go after `:]`, `&p[i]`/`++p`/`p += n` copy the
-  whole splice text (before, real splices got fix-its at the `[:` token). Unsafe-buffer cluster 16 → 1 (the one
-  left FileChecks AST node classes in a debug dump, so it is an AST-dump test). Also fixes an upstream off-by-one
-  in the `subspan(` fix-it for `p += n`.
-  **Decision (implementation, by soundness):** rewriting around a splice is sound (the operand is a constant
+### In ti-t024 (since ti-t023)
+- **Splice stress to 0.** Stress mode wraps only where a splice with the same meaning can be written (C++; not
+  an overload set or implicit member reference under `&`: a splice designates one entity). Real look-through gaps
+  fixed centrally (`IgnoreSplices`/visitors): bytecode direct-load fast path, classic union active-member change,
+  `-Wuninitialized` field visitor, `__unknown_anytype` rebuilders, `MayBeFunctionType`, ubsan null checks,
+  `-Wthread-safety` (5 sites), `-Wint-in-bool-context`, `-Wduplicate-enum`; tests fail on t023.
+- **Splice in an attribute argument that names a declaration** (`cleanup`, `diagnose_as_builtin`, `personality`)
+  is ill-formed, one diagnostic at the attribute-argument path (ClangAttrEmitter marks DeclArgument arguments);
+  `malloc`'s deallocator looks through splices, as GCC. Decision (w2): GCC has no `diagnose_as_builtin`/
+  `personality`; they get the `cleanup` rule because Attr.td declares their argument the same way.
+- **`-Wunsafe-buffer-usage` and splices** (STRESS-UNSAFE-BUFFER): gadgets claim spliced uses, fix-its rewrite the
+  use as written (outermost splice per use; `.data()`/`[0]` after `:]`; `&p[i]`/`++p`/`p += n` copy the whole
+  splice text). **Decision (by soundness):** rewriting around a splice is sound (the operand is a constant
   expression and still designates the variable after the type change), so fix-its are offered; the variable's
-  name is never substituted for a splice (it may be hidden at the use).
+  name is never substituted for a splice (it may be hidden at the use). Also an upstream off-by-one in the
+  `subspan(` fix-it for `p += n`.
+- **Template parameter objects are objects** (FIX-STATIC-OBJ-KIND): Clang already followed the standard
+  (`is_object`, not `is_variable`, no identifier, no parent, static storage); assertion in
+  `ReflectionValue::makeDeclaration` + test.
+- **ParseInjected step 1**: one entry point, the 4 `ParseInjected*` methods are wrappers.
+
+### On ti/main for ti-t025 (landed, not yet tagged)
+- INJ-PARSE step 2: positions FunctionBody, Initializer, MemInitializer, ExpressionList; one test builtin over all
+  8 positions; definitions reach CodeGen.
+- T1-ACCEPT + T1-NUMLIT (w1): 82 converted token-sequence tests enabled (74 pass, rest XFAIL with tickets),
+  token-reflections and modules tokseq tests enabled (XFAIL T7-REC etc.); `<meta>` gets `__report_tokens`,
+  `std::constexpr_error_str`; number tokens compare by type and value (target-aware) and print like GCC, except
+  three cases where GCC's form does not lex back (gcc-divergences rows). **Decision:** `display_string_of` of a
+  type keeps Clang's spelling (`long`, GCC `long int`): it is implementation-defined text, treated like diagnostic
+  wording; token sequences themselves must match (they do).
+- TST-TI-RUN: converted GCC run tests now compile, link against the fork's libstdc++ and run (feature
+  `cxx-stdlib-run`): enabled ones 1 pass, 12 XFAIL with tickets; all 226 forced on: 208 fail on unimplemented
+  features. T1-DIGRAPH header batch (Token flag `IsDigraph`).
+- RG-TPO-MANGLE (test only: Clang already mangled template parameter object reflections as `Dm ob`; GCC's
+  reference form misencodes `TA`, gcc-divergences row), RG-INFO-DEFAULT-INIT (info members of classes, `const info`
+  default-init, one rule in Sema and one trivial-default-construction place in the interpreter; fixes an upstream
+  `new int[n][2]()` overrun), FIX-CRASH-WHAT-THIS (`<print>` hello world crashed: `callWhat` passed the
+  most-derived object as `this` to an inherited `what()`; converted to the declaring base; no `what()` call when
+  no diagnostics are collected).
+
+### Procedure fix
+Unit tests per tag now build `ClangUnitTests` (all unit-test binaries), not only `AllClangUnitTests`: the first
+t024 unit run reported 2 false failures from a stale `SemaTests` binary (a new diagnostic shifts diagnostic IDs).
 
 ## Hand-over (2026-12-03 morning): stopping point before the token-injection discussion
 
@@ -270,7 +301,8 @@ edits land at the start of a cycle.
 | 2026-12-03 04:06 | ti-t020 | 3a1214a68b95 | 4: FIX-R13-ANNOT-IDENTITY (header batch), FIX-INFO-NEWINIT + splice fixes (header batch), FIX-T019-SPLICE-PACK + WRAP-3 round 4, FIX-CRASH-BC-CACHE-LATEST | build ok (721 s); lit: 323 pass, 1 fail | one test expectation (quotes) → fixed. Published |
 | 2026-12-03 04:11 | ti-t021 | 831e3acde5cf | 4: FIX-R13-STATIC-ARRAY-SPEC, FIX-SPLICE-BASE-TYPENAME-NNS, using-enum rejection, expectation fix | build ok; lit: **324 pass, 0 fail** | full check-clang vs base: 3 real regressions (OpenMP PCH assert, CUDA note) + unit-test build break → fixed in t022. Published |
 | 2026-12-03 04:43 | ti-t022 | 2d2876c53e35 | 1: FIX-FINAL-REGRESSIONS + FIX-UNITTEST-ASTIMPORTER | build ok; lit: **324 pass, 0 fail** | **final tag.** metalib 24/24 + module_test from unmodified sources. Full check-clang: 49 failures of 54,610, 48 shared with the base (base 69/54,256; 21 fixed), 1 unit test (TimeProfilerTest). Published |
-| 2026-12-03 05:01 | ti-t023 | ceda5d6f07c3 | 1: FIX-TIMEPROFILER-MCE (unit test expectation) | build ok; lit: **324 pass, 0 fail**; unit tests 27,470 pass, 0 fail | **final tag**, published |
+| 2026-12-03 05:01 | ti-t023 | ceda5d6f07c3 | 1: FIX-TIMEPROFILER-MCE (unit test expectation) | build ok; lit: **324 pass, 0 fail**; unit tests 27,470 pass, 0 fail | published |
+| 2026-12-03 09:58 | ti-t024 | d1cdd4256ef9 | 5: FIX-STATIC-OBJ-KIND, STRESS-LOOKTHROUGH, INJ-PARSE step 1, STRESS-UNSAFE-BUFFER, w2 stress series + attribute header batch | build ok; lit: **329 pass, 0 fail**; unit tests 27,470 pass, 0 fail; metalib 25/25; stress-only **0** | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
