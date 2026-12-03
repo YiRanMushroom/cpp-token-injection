@@ -587,3 +587,20 @@ call.
   - `grep -rhoE 'meta::[a-z_][a-z_0-9]*' support cppsyn metalib/src examples | sort | uniq -c`, plus file counts per
     name;
   - GCC tests: the same over `g++.dg/{token-injection,decorators,modules/token-*}`.
+
+---
+
+## Addendum (coordinator, end of phase 0)
+
+- **Tickets.** Every item above is a ticket in the tree (`recon/clang/tickets.md`, source of truth
+  `/opt/clang-ti/tickets/tree.json`): R0 and R1 were split by their workers (R0-CORE, R0-HELPERS; R1-CONTRACT,
+  R1-PARSE, R1-TEMPLARG, R1-SER, R1-TMPLKW); R10 is split into stages R10A–R10D following
+  `spikes/constexpr-exceptions.md`; R-DRIVER (forward `-freflection` from the driver) was added.
+- **Done** (merged into `r/integration`): R1-CONTRACT (with the cherry-picks of #232074 and #242722), R1-PARSE.
+  In progress: R0-CORE (with #237637), R1-TEMPLARG.
+- **R10 size**: the constexpr-exceptions spike estimates 8–12 agent-days for both evaluators (above the 5–8 used
+  here); stage A (throw + "uncaught exception" diagnostic) is the temporary convention; stage C adopts upstream's
+  ByteCode PR #189410.
+- **Evaluators**: trunk's bytecode interpreter accepts our `std::string`/`std::vector` generator code (clang-20's did
+  not) and needs about 0.41x the instructions of the classic evaluator per `println!`-style call
+  (`spikes/s4-evaluator-speed.md`, addendum). The "both evaluators, one core" rule of §5.2 stands.
