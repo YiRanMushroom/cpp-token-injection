@@ -583,6 +583,10 @@ definition-point rule (R2). T4-HASH still waits for GCC's content-hash specifica
 Alias reflections in mangled names (decided 2026-12-02): follow GCC, `ta _ <type>` as in our GCC fork, so object
 files link with GCC-compiled ones; trunk's `ta <type>` (the ABI proposal's current form) stays selectable behind a
 switch (`-freflection-alias-mangling=gcc|abi-proposal`, default `gcc`; ticket R-ALIASMANGLE).
+Alias template specializations write their template arguments (`ta [<prefix>] <source-name> <template-args> _
+<type>`, as GCC's grammar says). The GCC fork currently drops them, so `Ignored<int>` and `Ignored<float>` collide
+there; the fork gets fixed in `mangle.cc` (main session's decision, 2026-12-02). Plain aliases are byte-identical to
+GCC.
 
 Open:
 
