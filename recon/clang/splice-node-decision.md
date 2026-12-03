@@ -112,3 +112,49 @@ before coding):
 5. decltype of an unparenthesized object splice and the mangling of spliced callees come from the node. A bit already
    written may stay only as a fast query, never as the only record.
 Evaluator helpers (mandated-evaluation helper, uniform reflection-valued ConstantExpr) stay decided.
+
+## Refined design (w2, 2026-12-03)
+
+**Model: Clang's semantic-form discipline**, as in CXXRewrittenBinaryOperator (one semantic child; `children()` returns
+only that child; ExprCXX.h:311-366 **[V]**), not PseudoObjectExpr (several forms, every client must choose). The rule
+for every client: a splice node *is* its semantic expression, plus spelling. Concretely:
+
+1. **Nodes.** `CXXSpliceExpr` (`[: r :]`, `template [: r :]<args>`) and `CXXMemberSpliceExpr` (`obj.[: m :]`,
+   `p->[: m :]`, P3293 bases; the current `CXXDependentMemberSpliceExpr` renamed, StmtNodes.td, header batch). Each
+   holds the SpliceSpecifier (operand, `[:` `:]` locations, template arguments), the template-keyword location and
+   **the semantic expression** (null while dependent: the dependent form stays as today). Type, value kind, object kind
+   and dependence come from the semantic expression. `isSynthetic()` marks stress-mode wrappers (no SpliceSpecifier).
+2. **The operand is not a child.** `children()` = the semantic expression only (dependent: the operand, as today).
+   Generic child walkers (CFG, static analyzer, CodeGen, unexpanded-pack and side-effect queries, the R11
+   consteval-only walk) never see the `std::meta::info` operand, which was evaluated in a manifestly
+   constant-evaluated context. RecursiveASTVisitor traverses the operand explicitly (DEF_TRAVERSE_STMT), so tools and
+   matchers see it. TextNodeDumper/JSON show the operand and the designated entity.
+3. **Look-through in one place: IgnoreParensSingleStep strips splice nodes** (IgnoreExpr.h:157), and through it
+   IgnoreParens, IgnoreParenImpCasts, IgnoreParenCasts and IgnoreImplicit. About 1000 calls of these in Sema, CodeGen,
+   AST and Analysis then see through splices unchanged **[V count: 995]**. `isa<ParenExpr>` tests (decltype's
+   parenthesized rule, `&(C::m)`) are unaffected, since a splice is not a ParenExpr. `IgnoreUnlessSpelledInSource`
+   keeps the node. ExprClassification, `Expr::HasSideEffects`, `isConstantInitializer`, `skipRValueSubobjectAdjustments`
+   and the ICE checker delegate as for ParenExpr.
+4. **Evaluators and CodeGen: one forwarding visit each.** Bytecode `Compiler::VisitCXXSpliceExpr` and
+   `VisitCXXMemberSpliceExpr` delegate to the semantic expression. The classic ExprEvaluatorBase does the same (still
+   used by the ICE checks). CodeGen: EmitLValue, the scalar, complex and aggregate emitters, and ConstExprEmitter.
+   Nothing else in these layers learns about splices.
+5. **Semantics read from the node, not the semantic child:** decltype (unparenthesized splice: entity type; an object
+   splice gives T, fixing R2A-DECLTYPE), mangling (a spliced callee in a dependent call mangles as its unresolved name,
+   GCC `cl1gfp_E`; anything else mangles its semantic expression, which already matches GCC for `t + [:^^k:]`),
+   no ADL / no access check (decided when the node is built, as today), `-ast-print` prints `[: operand :]`.
+6. **TreeTransform:** a non-dependent node is rebuilt around the transformed semantic expression, keeping the
+   specifier, so a splice of a local variable in a function template still maps to the instantiated variable. A
+   value/object semantic child (ConstantExpr(OpaqueValueExpr)) is kept as is. This also fixes today's crash: a
+   non-dependent object splice in a template body loses its ConstantExpr in TransformConstantExpr and CodeGen
+   asserts (t011 **[V]**). A dependent node evaluates and builds the non-dependent node.
+7. **Stress mode `-fsplice-wrap-stress`** (hidden cc1): Sema wraps every DeclRefExpr, MemberExpr and
+   UnresolvedLookupExpr built from an id-expression or member access (ActOnIdExpression, ActOnMemberAccessExpr paths)
+   in a synthetic node. Synthetic wrappers are semantically identical to the bare expression (same lookup, ADL and
+   access), so any difference is a missed look-through. Runner: a private relink with the option on by default, and the
+   same lit directories (Sema, SemaCXX, CodeGenCXX, AST, Analysis) run against both farms. Report: tests whose
+   result differs, grouped by the site that fails to look through (from the first wrong diagnostic or IR line).
+   AST-dump tests are excluded.
+8. **Order:** WRAP-1 header batch (StmtNodes.td rename, ExprCXX.h node fields, IgnoreExpr.h) together with R2B-HDR at
+   one cycle start; then WRAP-1 Sema/evaluator/CodeGen, the stress option (WRAP-2, own cc1 flag in Options.td: same
+   batch), the first count to the coordinator, and fixes (WRAP-3).
