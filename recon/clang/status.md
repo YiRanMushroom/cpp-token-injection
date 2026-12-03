@@ -91,6 +91,7 @@ edits land at the start of a cycle.
 | 2026-12-02 21:44 | ti-t008 | 33e4f2c055c9 | 6: T1-HDR, G1+R-ALIASMANGLE+FIX-T007-DIAG, G2+R1-DTOR-OPERAND, T1-REPR+T1-OPS, G3 (+tablegen fix), FIX-T007-R9 | **build ok (1,332 s)**; lit: 208 pass, 9 fail | R9 and R12-ERR verified. 6 fails = one G2 dispatch bug (evaluateMetaPredicates reads Args[0] as info before checking the builtin ID) → FIX-T008-DISPATCH (w4); names.cpp note location → FIX-T008-NAMES, alias-template mangling check → FIX-T008-MANGLE (w3); effects-narrowing fix not yet landed (FIX-T007-NARROW). shapes.cpp ran twice (duplicate tag-tests line, removed). Snapshot = ti-t008 |
 | 2026-12-02 22:06 | ti-t009 | fc489b68a3f7 | 3: FIX-T008-NAMES/MANGLE+G6 header batch, G4, FIX-T008-DISPATCH+FIX-T007-NARROW+G5 part 1 (header batch) | **build ok (962 s)**; lit: 213 pass, 8 fail | 9 verified (G1, G2, G3, NARROW-EFFECTS, R-ALIASMANGLE, ...). REGRESSION in upstream new-delete.cpp / cxx2a-consteval.cpp from FIX-T007-NARROW → FIX-T009-CONSTEVAL (w4); names.cpp symbol_of range → FIX-T009-NAMES (w3); access.cpp test → FIX-T009-ACCESS (w2); types layout/queries → FIX-T009-TYPES (w4); token-builtins → FIX-T008-TOKENS (w1). Snapshot = ti-t009; published |
 | 2026-12-02 22:35 | ti-t010 | 559707861fd3 | 6: R8 header batch, G6+R5 header batch, FIX-T009-NAMES, FIX-T008-TOKENS+T1-LIT, FIX-T009-CONSTEVAL+R8+layout fix, FIX-T009-ACCESS+R2A part 1 (header batch) | **build ok (1,011 s)**; lit: 249 pass, 5 fail | upstream regression gone; 8 verified (T1-LIT, T1-OPS, G4, FIX-T009-*). Fails are first runs of new tests: params.cpp → FIX-T010-PARAMS (w4), splice-exprs.cpp + mangler -Wswitch → FIX-T010-SPLICE (w2), substitute/values.cpp (crash) → FIX-T010-SUBST (w3), queries.cpp (fix committed after the cut). Snapshot = ti-t010; **published** (token-injection = merge 1faca903bfdd) |
+| 2026-12-02 23:05 | ti-t011 | 78964f64f980 | 4: R7 (header batch, PR #166287), FIX-T009-TYPES+FIX-T010-PARAMS+G5-SUBST, FIX-T010-SPLICE+R2A part 2, R5 (header batch 2)+FIX-T010-SUBST | **build ok (1,178 s)**; lit: 258 pass, 4 fail | 9 verified (R2A, R2A-MANGLE, G5, G5-SUBST, G6, R8, FIX-T009-TYPES, FIX-T010-PARAMS/SPLICE). Fails are first runs: annotations.cpp → FIX-T011-R7 (w1); define-aggregate/define-static.cpp and values.cpp notes → FIX-T011-R5 (w3). Snapshot = ti-t011; **published** (token-injection = c045401e8dad) |
 
 ## Published repository (from 2026-12-02 22:30)
 
@@ -115,32 +116,29 @@ git -c safe.directory='*' -C //wsl.localhost/Ubuntu-24.04/opt/clang-ti/llvm-proj
 ```
 (The merge keeps the tag's tree, which includes TOKEN_INJECTION.md from bcaa0c33c21e on.)
 
-## C++26 reflection by paper (ti-t007, 2026-12-02 21:25)
+## C++26 reflection by paper (ti-t011, 2026-12-03)
 
-State: *not started* / *written* (committed, syntax-checked, not yet in a built tag) / *builds* (in a built tag) /
-*tests pass*. Numbers are lit tests of that paper run on the ti-t007 build (bytecode interpreter by default); "landed
-after t007" items go into ti-t008, building now.
+State: *not started* / *written* (landed, not yet in a built tag) / *builds* (in a built tag, some tests fail) /
+*tests pass*. Numbers are lit tests of that paper run on the ti-t011 build (bytecode interpreter by default).
+Scope (user): everything below must pass before the stop-and-discuss point, including P4101.
 
-| Paper | What | State | Tests at ti-t007 |
+| Paper | What | State | Tests at ti-t011 |
 |---|---|---|---|
-| P2996 core: `^^`, `std::meta::info`, mangling, PCH | R0, R1 (parse, template args, serialization, `template` keyword, RAV) | tests pass | 19/19 |
-| P2996 metafunctions: names (G1), predicates (G2), members/scopes/templates (G3) | G1, G2, G3 | written, landed after t007 (header batches + implementation; ~860 predicate asserts, names and members tests) | first run at t008 |
-| P2996 types/traits/layout (G5), substitute/extract/reflect_constant (G6), access contexts (G4) | G5 started (w4), G6 and G4 not started | not started / in progress | — |
-| P2996 splices `[: r :]` (expression, type, namespace, template) | R2A, R2B | not started | — |
-| P3293 splicing a base class subobject | part of R2A/R2B | not started | — |
+| P2996 core: `^^`, `std::meta::info`, mangling, PCH | R0, R1 | tests pass | 21/21 |
+| P2996 metafunctions: names, predicates, members, access, types/traits/layout, substitute/extract | G1–G6, G5-SUBST | builds; values.cpp notes (FIX-T011-R5) | 15/16 |
+| P2996 expression splices `[: r :]` | R2A (+ mangling of dependent splices as GCC) | tests pass; decltype gap + representation question open (splice-node-decision.md) | 4/4 |
+| P2996 type/namespace/template splices; P3293 base subobject splices | R2B | in progress (w2) | — |
 | P3289 consteval blocks | upstream trunk | tests pass | 5/5 |
-| P1306 expansion statements (`template for`) | destructuring/enumerating: upstream trunk; iterating: R9 (PR #208877 rebased) | builds; 2 fails fixed after the cut (FIX-T007-R9, in t008) | 11/13 |
-| P3560 error handling (`std::meta::exception`) + constexpr exceptions (bytecode) | R10A–R10D | tests pass | 3/3 |
-| P2758 compile-time diagnostics (`__builtin_constexpr_diag`, `constexpr_print_str` …) | R12, R12-ERR | builds; 1 note text fixed after the cut (in t008) | 1/2 |
-| P3394 annotations | R7 (rebase of #166287) | not started | — |
-| P3491 `define_static_string/array/object`, `reflect_constant_array/string` | R5 | not started | — |
-| P3096 function parameter reflection | R8 | not started | — |
-| P4101 consteval-only values | R11 | not started | — |
-| `<meta>` consolidation, fork's libc++ tests | R4 | not started | — |
+| P1306 expansion statements | upstream + R9 | tests pass | 13/13 |
+| P3560 error handling + constexpr exceptions | R10A–D | tests pass | 3/3 |
+| P2758 compile-time diagnostics | R12, R12-ERR | tests pass | 2/2 |
+| P3394 annotations | R7 (PR #166287), R7-BASE (landing) | builds; specialization count + extract (FIX-T011-R7) | 1/2 |
+| P3491 define_static_*, reflect_constant_array/string; define_aggregate | R5 | builds; first run (FIX-T011-R5) | 0/2 |
+| P3096 function parameter reflection | R8 | tests pass | 1/1 |
+| P4101 consteval-only values | R11 | not started (next for w3) | — |
+| `<meta>` consolidation and the fork's library tests | R4 | in progress (w1) | — |
+| GCC g++.dg/reflect out of tree (90% reference) | R-I1-GCC | in progress (w4) | — |
 | Modules/PCH sweep for reflection | R13 | not started | — |
-
-Alias-reflection mangling follows GCC (`ta _ <type>`) by default, `-freflection-alias-mangling=abi-proposal` for the
-trunk form (R-ALIASMANGLE, landed after t007).
 
 ## Measurements
 
