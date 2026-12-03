@@ -71,6 +71,18 @@ ninja -C build check-clang                                             # milesto
 # integration tree: /opt/clang-ti/wt-infra (branch token-injection checked out); tickets: /opt/clang-ti/tickets/tk
 ```
 
+## Release train (from 2026-12-02 evening)
+
+Trunk `ti/main` (token injection + reflection). Workers write on their own branches (source-only worktrees,
+`ti-check` for single files) and land one merge commit each per cycle (`ti-land`). Cycle: tag build finishes → "wrap
+up" → everyone lands → tag `ti-tNNN` → verifier (`/opt/clang-ti/wt-infra`, all cores) builds the tag and runs the
+targeted lit tests (`ti-verify`) → repeat. A compile failure on the trunk is its author's first job. Header-batch
+edits land at the start of a cycle.
+
+| Time | Tag | Commit | Lands since previous tag | Build (wall) / lit | Lit summary |
+|---|---|---|---|---|---|
+| 2026-12-02 19:00 | ti-t001 | b4738a367814 | first tag (merge of `token-injection` and `r/integration`) | running | |
+
 ## Measurements
 
 | What | Value | Conditions |
