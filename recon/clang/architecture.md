@@ -298,6 +298,11 @@ From spike S6 (`spikes/s6-source-locations.md`; harness linked against trunk's `
   field in `SrcMgr::ExpansionInfo` (it has padding room), switched on in
   `DiagnosticRenderer::emitSingleMacroExpansion` (and `Lexer::getImmediateMacroName*` return nothing for our kinds),
   and written in `SM_SLOC_EXPANSION_ENTRY` (ASTWriter/Reader) so PCH and modules keep it; `SLocEntry` stays 24 B.
+- **Notes visible to `-verify`** (finding while landing INF-LOC): notes produced by `DiagnosticRenderer` from the
+  expansion chain are text, not diagnostics, so `-verify` never sees them, while the converted GCC tests expect
+  `expected-note {{... injected here}}`. So the injection context is *also* reported as real notes, through a new
+  `CodeSynthesisContext` kind (`TokenInjection`) pushed while injected tokens are parsed and printed by
+  `PrintContextStack` like template-instantiation notes; the renderer wording stays for the location chain (T1-INJECT).
 - **Receiver chains** are the only pattern near the limit: a new nested entry per stage costs 3,276 B and 72 entries
   per 8-stage call (space exhausted at 653,063 calls, measured); reusing locations costs 112 B and 8 entries
   (1.9 × 10^7 calls). Reuse it is.
