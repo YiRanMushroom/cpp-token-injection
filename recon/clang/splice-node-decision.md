@@ -168,6 +168,13 @@ for every client: a splice node *is* its semantic expression, plus spelling. Con
 | after round 2 | t016 + rounds 1–2 | 96 | 0 regressions over 6410 tests |
 | after round 3 | t018 + rounds 1–3 | 83 | 0 regressions over 6410 tests |
 | after round 4 | t019 + rounds 1–4 | 81 | 0 regressions over 6410 tests |
+| STRESS-* (user: clear before injection) | **ti-t024** (verified) | **0** (AST-dump class: 71 tests, incl. `-debug-only=SafeBuffers`) | 0 regressions over 6435 tests |
+
+The last 81 went in one cycle (2026-12-03): the stress mode wraps only where a splice with the same meaning can be
+written (C++; not an overload set or implicit member reference under `&`), a splice in an attribute argument that
+names a declaration is ill-formed (as GCC's `cleanup`), and the remaining real look-through gaps were fixed at the
+shared helpers (bytecode direct loads, union active member, `-Wuninitialized`, `-Wthread-safety`, ubsan,
+`-Wunsafe-buffer-usage` fix-its). From now on w2 runs the farm on every verified tag.
 
 Central change of round 2: `Expr::IgnoreImpCasts` / `IgnoreCasts` look through resolved splices (as `IgnoreImplicit` /
 `IgnoreParens` already did), an `IgnoreSplices()` helper in IgnoreExpr.h, about 15 direct sites. Found on the way:
