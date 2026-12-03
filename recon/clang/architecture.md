@@ -228,6 +228,24 @@ loc)`. **We take that class and ownership and add our virtuals**, so that both u
   the handler asks Sema to print its context stack (the Parser reports to the diagnostics engine directly, bypassing
   Sema's notes).
 
+### 5.1a Toward one general mechanism (design for the stop-and-discuss point; full note: `injection-mechanism.md`)
+
+User direction (2026-12-02): parse injected tokens through one general mechanism instead of one hand-written case per
+parser site as in the GCC fork. Findings: the GCC fork mixes **two mechanisms**: (i) a nested parse of a complete
+unit in a given context, and (ii) splicing a macro expansion into the token stream. Counts (±2): 16 nested-parse
+runners, 9 macro-call recognition positions + 2 tentative-parse workarounds, operator macros in 5 grammar functions
+(+8 instantiation sites), 1 rest-of-block deferral site with 4 helper hooks, ~10 decorator hooks in the parser (+7
+elsewhere): 24 core grammar functions of `parser.cc` plus ~12 functions in 6 other files. Proposal: **one entry
+point `ParseInjected(Position, Tokens, InjectionContext)`** on top of `InjectedParseScope` for (i) — all 16 GCC
+runners map onto it — and **one splice helper** called from ~7 Clang positions for (ii), with Clang's preprocessor
+token stack replacing GCC's splice-jump tables; about 17 hook points in total. **Irreducible** (parsing is context
+dependent): receiver macros (need the receiver's type), operator macros (rejoin the precedence loop; 3 sites),
+deferred-region capture (block-loop hook, undo of a half-parsed statement, definition-point lookup R2 — the largest
+open cost), tentative-parse scans, decorators (events in a declaration's life, not grammar positions), `replace`
+(re-links redeclaration chains), and the timing of member-body parsing at class instantiation. The four existing
+`TokenInjectionHandler` methods become wrappers of `ParseInjected` only after the discussion and four short spikes;
+no landed code is rewritten now.
+
 ### 5.2 Names in tokens parsed at instantiation: design A
 
 The tokens are parsed as **non-dependent code in the instantiation's own Sema state** (GCC's "bind" scheme): the
