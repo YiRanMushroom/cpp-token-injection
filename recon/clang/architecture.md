@@ -227,20 +227,18 @@ Cost (S2, noisy): about 70–140 µs per small injection at instantiation; +36% 
 `std::meta::token_sequence` is a library class holding one `std::meta::info` whose reflection kind is
 `ReflectionKind::TokenSequence` (H1). The operand is a `const TokenSequence *`.
 
-`TokenSequence` (AST: `clang/AST/TokenSequence.h`) is **immutable and persistent** (a rope):
-- a *leaf* holds an array of `clang::Token` (24 bytes each, as the parser uses them);
-- a *concatenation* holds two children and the total length;
-- `ArrayRef<Token> TokenSequence::tokens() const` flattens on first use and caches the result in the node.
-
-So `ts += x` in a loop is O(1) per append and the memory used is linear in the number of tokens ever appended, not
-quadratic (plan P8's worry about `+=` loops). Identity: two sequences are equal when their flattened token lists are
-equal token by token (kind, spelling, annotation value, flags); `Profile` hashes the same. Equal sequences need not
-share a node.
+`TokenSequence` (AST: `clang/AST/TokenSequence.h`, merged as INF-SEQ) is **immutable** and uses an
+**append-in-place buffer with prefix views** (design adapted from Barry Revzin's implementation, `prior-art.md` §6):
+each sequence is one node viewing a prefix of a shared token buffer; `concat` appends in place when the left operand
+is the buffer's current end (amortized linear for `ts += x` loops) and copies otherwise; earlier sequences never
+change; `tokens()` is a contiguous `ArrayRef<Token>` in O(1). Prepending in a loop is quadratic (accepted). Identity:
+token-by-token equality (kind, spelling, annotation value, flags); `Profile` hashes the same. (The rope first planned
+here was replaced by this design before merging.)
 
 **Ownership.** Nodes are allocated in a `TokenSequenceContext` owned by the `ASTContext` (a bump allocator) and live
 until the end of the translation unit, like everything else in the AST. No reference counting, no copy into
 `APValue`: `APValue::ReflectionData` stays a plain `{kind, pointer}` pair (R1's contract) and the bytecode
-`interp::Reflect` likewise. Decision reasons: the persistent representation removes the quadratic growth that made
+`interp::Reflect` likewise. Decision reasons: the append-in-place representation removes the quadratic growth that made
 the plan propose an evaluation arena with promotion (P8), and it needs no hook in the evaluators' copy paths. If T1's
 memory measurement (the plan's S7, which needs T1) shows a problem, the fallback is an evaluation-local arena whose
 surviving sequences are promoted at the P4101 result walk (R11), which already visits every reflection in an escaping
@@ -496,7 +494,7 @@ a Linux host where it matters.
 | H7: a `LateTemplateParser`-style callback | upstream #208877's `sema::TokenInjectionHandler` with our extra virtuals, one parser RAII, a Preprocessor caching RAII | shared with upstream; S2 found the caching hazard |
 | P3: bind names *or* parse in the pattern context | design A only (bind, parse as non-dependent code); non-type parameters bound as expressions, never objects | design B crashes on lambdas; A needs no Sema switching (S2) |
 | §5.6: injected statements spliced into `TransformCompoundStmt` via a side table | a new `InjectedTokensStmt` node | side tables do not survive PCH, dumps, other transforms (S2) |
-| P8: evaluation arena + promotion, or ref-counted sequences | persistent rope in an `ASTContext`-owned `TokenSequenceContext`; arena only as fallback | O(1) append removes the quadratic growth without touching `APValue` (§6) |
+| P8: evaluation arena + promotion, or ref-counted sequences | append-in-place token buffer with prefix views, allocated in the `ASTContext`; arena only as fallback | amortized-linear `+=` without touching `APValue`; contiguous tokens (§6) |
 | H8/§5.8: deferred class completion through `RequireCompleteTypeImpl` (+ spike S3) | **dropped**: classes complete at `}`; edits by "who, when" | owner decisions 续十三, 续十八–续二十 (§8.1) |
 | §9.4: `-j16`, 4 link jobs, no debug info | greedy builds (`-j16` per worker tree with 4 workers), 8 link jobs (largest job 1.2 GB), `-gline-tables-only` in split DWARF, host compiler clang-20 + lld-20, `CLANG_ENABLE_CIR=OFF`, `libc` in the sparse set | measured; trunk needs both configuration changes |
 | §9.5: first build 20–30 min | 79 min at -j12 under load 35–45; CPU 6.9 h (≈18–20 min on a quiet 30-CPU machine); build dir 2.5 GB with test tools (plan: 5–6 GB) | measured (status.md) |
