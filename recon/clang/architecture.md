@@ -28,7 +28,13 @@ Base: upstream llvm-project `300a2bcecfda` (2026-12-02). Our branch: see §9.
 5. **Each T feature is separable**: its own source files, its own builtin `.td` section, its own lit directory, its
    own commit series, rebasable onto `t0/hooks` (plus the T features it is drawn above in §2).
 6. **No Objective-C.** Decorators are rejected in ObjC/ObjC++ modes (done: `-fdecorators` + ObjC is an error).
-7. **P4101 from the start** for consteval-only values (R11); T's APIs are all `consteval`, so T needs no special
+7. **Bytecode interpreter only** (owner, 2026-12-02): the fork's default constant evaluator is the bytecode
+   interpreter (`CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON`), for all constant evaluation. New work is implemented and
+   tested on it only; classic-evaluator code already merged stays but gets no new adapters; constexpr exceptions exist
+   only there (R10A adopts upstream #189410). The upstream clang tests that fail with the interpreter as default
+   (~35 reported upstream) are recorded once as a baseline at the next milestone; only those our code or `<meta>`
+   hits get fixed. Basis: `bytecode-maturity.md` (parity on every feature our code uses) and S4 (2.5x cheaper).
+8. **P4101 from the start** for consteval-only values (R11); T's APIs are all `consteval`, so T needs no special
    rule.
 
 ---
@@ -460,8 +466,7 @@ converted tests check them (they are our texts).
 | `clang/test/TokenInjection/<feature>/` | each T series' own tests |
 | `clang/test/Reflection/<area>/` | R items (both evaluators: two RUN lines each) |
 
-Every evaluator-dependent test runs both evaluators (`-fexperimental-new-constant-interpreter` as a second RUN line),
-following upstream's reflection tests.
+Evaluator-dependent tests run on the bytecode interpreter, named explicitly in their RUN line (principle 7).
 
 ## 11. Windows host
 

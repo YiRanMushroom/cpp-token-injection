@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 18:01.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 18:08.
 
-Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
+Tickets: blocked 2, claimed 5, done 19, dropped 2, open 69.
 
 ## Workers
 
@@ -11,7 +11,7 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
 | w1 | a2d99906805d6bf45 | `/opt/clang-ti/wt-w1` | INF-SEQ |
 | w2 | a743fd93319ca2829 | `/opt/clang-ti/wt-w2` | INF-PARSER |
 | w3 | a7f9de63e98a057e4 | `/opt/clang-ti/wt-w3` | R1-TEMPLARG |
-| w4 | a9121a00df647593a | `/opt/clang-ti/wt-w4` |  |
+| w4 | a56560f011afff261 | `/opt/clang-ti/wt-w4` | R0-HELPERS |
 | coordinator | main | `` |  |
 
 ## Tree
@@ -33,7 +33,7 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
   - INF-SKEL  [done @w2] T0 skeleton: SemaTokenInjection (SemaBase part, S.TokenInjection()), TokenInjectionParser (friend of Parser, no-op hook entry points), BuiltinsTokenInjection.td wired like BuiltinsMeta.td (language TOKEN_INJECTION_LANG), test-only builtins __builtin_ti_test_* behind -fti-test-hooks, CMake entries
   - INF-SEQ  [claimed @w1] TokenSequence value (AST): persistent rope of clang::Token, flatten-on-demand, Profile/isIdentical/print, TokenSequenceContext owned by ASTContext; unit tests
   - INF-PARSER  [claimed @w2] TokenInjectionHandler (H7): our virtuals on #208877-shaped sema::TokenInjectionHandler (statements, member decls, namespace decls, expression), shared InjectedParseScope RAII with the S2 save/restore list, Preprocessor caching RAII, instantiation notes after parser errors; test client via -fti-test-hooks
-  - INF-EFFECTS  [open] overlap TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins in both evaluators
+  - INF-EFFECTS  [open] overlap TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins on the bytecode interpreter (the default)
   - INF-LOC  [open] overlap Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
   - INF-MUT  [open] overlap CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
   - INF-INTEG  [open] READY Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
@@ -46,7 +46,7 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
   - NAT-LOAD  [open] overlap Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
   - NAT-REQ  [open] waits:NAT-LOAD 'module requires a native library': recorded in the module file / PCH (new record), loaded when a module is imported (search -fnative-macro-path= then the module file's directory), turns -fnative-call on, diagnostics 'module 'm' requires the native macro library ...' with searched dirs; requirement entered through the test client until require_native_library exists
   - NAT-SESSION  [open] waits:NAT-LOAD,INF-SEQ Native session (Sema): handle table (sequences, tokens, reflections as opaque handles), strings owned for the call, last_error, the tin_api instance with the token-level and building functions over TokenSequence; reflection functions return failure until R lands; text and structured signatures recognised
-  - NAT-CALL  [open] waits:NAT-SESSION,T1-VALUES,R1 std::meta::native_call(info fn, token_sequence) builtin (both interfaces), errors thrown as std::meta::exception (hard errors until R10c)
+  - NAT-CALL  [open] waits:NAT-SESSION,T1-VALUES,R1 std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
   - NAT-REFL  [open] waits:NAT-SESSION,G1,G3 Reflection functions of tin_api (identifier_of ... members_of, type_of, parent_of, dealias)
   - NAT-INVOKE  [open] waits:NAT-CALL,G6 invoke (by name), invoke_info (by reflection), std::meta::invoke<R>(fn, args...), tin_value kinds
   - NAT-WIRE  [open] waits:NAT-INVOKE,T4-DEC Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
@@ -62,9 +62,9 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
     - R1-SER  [open] overlap R1 serialization: APValue reflection of all kinds (PropertiesBase.td), CXXReflectExpr operands (ASTReader/WriterStmt), ASTImporter
     - R1-TMPLKW  [open] overlap ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
     - R1-RAV  [open] READY RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
-  - R0  [epic] R0 builtin infrastructure: dispatch in both evaluators, evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
+  - R0  [epic] R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
     - R0-CORE  [done @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
-    - R0-HELPERS  [open] waits:R1 R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
+    - R0-HELPERS  [claimed @w4] R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
   - R6  [open] READY R6 consteval blocks (rebase #188665)
   - R9  [open] waits:R6 R9 iterating expansion statements (rebase #208877)
   - R10A  [open] READY R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
@@ -86,7 +86,7 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
   - R12  [open] waits:R0 R12 __builtin_constexpr_diag (constexpr_print_str family)
   - R4  [open] waits:G1,G2,G3,G4,G5,G6,R5,R2B R4 <meta> consolidation and the fork's libc++ tests
   - R13  [open] waits:R4,R6,R7,R9,R11 R13 modules/PCH sweep for reflection
-  - R-I1  [open] waits:R13,R10D C++26 integration and acceptance (library tests, GCC reflect tests out of tree, both evaluators)
+  - R-I1  [open] waits:R13,R10D C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
   - R-DRIVER  [open] READY Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
   - T1-VALUES  [open] waits:INF-SEQ,INF-EFFECTS,R1,R0,T0-NODES T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
@@ -224,6 +224,7 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
   - 2026-12-02 16:09 w1: claimed
   - 2026-12-02 16:14 w1: w1: decision: no TokenSequenceContext member in ASTContext. Nodes and flat arrays are allocated with new (ASTContext) (its bump allocator): same lifetime and ownership as architecture 6.1 wants, but ASTContext.h stays untouched (no header-wide rebuild, no overlap with R1-CONTRACT). A context class can be added later if T1 needs interning or the S7 memory statistics. API: TokenSequence::createEmpty/create(Ctx, ArrayRef<Token>)/concat(Ctx, L, R) (O(1), returns an operand if the other is empty), size, tokens() (iterative flatten, cached; copies flat children), isFlat, isIdentical/Profile (kind + spelling, annotation value by pointer; locations and whitespace ignored as in GCC token_seqs_equal_p; digraphs equal their primary spelling since Token has no spelling without a SourceManager), print (GCC-style spaces: source LeadingSpace, plus where tokens would merge), static spelling(Token).
   - 2026-12-02 17:32 coordinator: DESIGN OPTION from brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): Reflection.cpp:76-118 AppendTokenSequenceData, Reflection.h:164-226 — append-in-place buffer with prefix views: amortized-linear +=, contiguous ArrayRef<Token> (no flatten), free copies. Owner of INF-SEQ decides rope vs buffer before review; record why.
+  - 2026-12-02 18:04 w1: w1: representation changed rope -> append-in-place buffer with prefix views (after the coordinator pointed to brevzin/llvm-project). Why: tokens() is contiguous and O(1) with no flatten cache (the parser enters tokens with EnterTokenStream, token iteration/indexing in metaprograms reads intermediate sequences, and the rope made each such read of a fresh sequence O(n), quadratic in read-while-building loops); += loops stay amortized linear; persistence kept (earlier views never change). Cost: prepending in a loop is quadratic (rope was linear) - accepted, append is the common pattern in metalib/cppsyn generators. Design adapted from brevzin (attribution comment in TokenSequence.cpp; per-buffer used/capacity record instead of his global DenseMap; one node per sequence so the reflection value stays one pointer). Commit 149989229439 on ti/inf-seq. Syntax-checked TokenSequence.cpp and TokenSequenceTest.cpp with the tree compile flags; unit test NOT yet run: the machine (load 110-150) builds clangAST at ~1 file/min after the PCH switch. Detached script /opt/clang-ti/scratch/w1/inf-seq-test.sh builds only the test object + needed libs, links a small gtest binary by hand (not all of AllClangUnitTests) and writes /opt/clang-ti/scratch/w1/inf-seq-test.result. Dominating step: clangAST rebuild without ccache hits (no other tree has no-PCH objects yet).
 
 #### INF-PARSER — TokenInjectionHandler (H7): our virtuals on #208877-shaped sema::TokenInjectionHandler (statements, member decls, namespace decls, expression), shared InjectedParseScope RAII with the S2 save/restore list, Preprocessor caching RAII, instantiation notes after parser errors; test client via -fti-test-hooks
 
@@ -238,14 +239,15 @@ Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeclCXX.cpp:1162-1540 (DrainPendingTokenInjections, ProcessTokenInjections, ProcessDeferredInjectedDecls); XRay3D ParseInject.cpp:32-120, :266 (/opt/clang-ti/scratch/prior-art/xray3d). Scope re-rooting, TemplateParameterDepth reset, refusing while backtracking. Neither saves the Preprocessor caching state: our RAII stays. recon/clang/prior-art.md §4
   - 2026-12-02 17:37 w2: Prior art read (Revzin ParseDeclCXX.cpp:1162-1540, XRay3D ParseInject.cpp): adopted FieldCollector Start/FinishClass for a class not being parsed, stray } diagnosed+consumed, stuck-item rule (no result AND same token; repeated sequences repeat locations). Neither saves PP caching state (XRay3D refuses while backtracking), so IsolatedTokenStreamRAII stays. For T3: Revzin defers the late-parsed parts of members injected into a class being instantiated until it is complete (DeferredInjectedClasses); our ParseInjectedMemberDeclarations parses them before returning, T3 must add that deferral. Namespace form hands only TU-level groups to the consumer (same as XRay3D). No code ported.
 
-#### INF-EFFECTS — TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins in both evaluators
+#### INF-EFFECTS — TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins on the bytecode interpreter (the default)
 
 - status: **open**
 - layer: T0
 - depends on: INF-SKEL, P0-EFF
 - files: `clang/include/clang/AST/SemaProxy.h`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/SemaProxy.h`, `clang/lib/Sema/SemaProxy.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/lib/AST/ExprConstant.cpp`, `clang/lib/AST/ByteCode/Interp*.cpp`, `clang/test/TokenInjection/infra/effects*`
-- done when: architecture.md §4; visible-immediately, rollback on failure (incl. SFINAE), no double application, nested invocations: lit tests in both evaluators; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
+- done when: architecture.md §4; visible-immediately, rollback on failure (incl. SFINAE), no double application, nested invocations: lit tests on the bytecode interpreter (the default); built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 15:36 coordinator: design: architecture.md 4.2 (journal, refusal criteria, commit at Sema call sites); start from spike/effects 3423b7166800+32002e6e5adb (class there is TokenInjectionActions, rename to TokenInjectionSema)
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### INF-LOC — Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
 
@@ -360,7 +362,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 - done when: test client calls a structured native function on a sequence lexed from a string and prints the result tokens; seq_size/seq_at/token_kind/token_spelling/seq_new/seq_append_text/seq_append_seq/last_error covered; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 17:32 coordinator: IDEAS brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ConstevalPlugin.cpp, CGConstevalPlugin.cpp (host-API version field, handle tables, 1431e359 'what crosses arrives intact or fails the call'). Our tin_api differs; read before starting.
 
-#### NAT-CALL — std::meta::native_call(info fn, token_sequence) builtin (both interfaces), errors thrown as std::meta::exception (hard errors until R10c)
+#### NAT-CALL — std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
 
 - status: **open**
 - layer: T5
@@ -462,10 +464,11 @@ c++26-milestone.md R1 acceptance
 - layer: R
 - depends on: R1-PARSE
 - files: `clang/lib/AST/ItaniumMangle.cpp`, `clang/lib/Sema/SemaTemplate.cpp`, `clang/lib/AST/StmtProfile.cpp`, `clang/test/CodeGenCXX/reflection-mangle-itanium.cpp`, `clang/test/Reflection/core/*`, `clang/lib/AST/APValue.cpp`
-- done when: distinct mangling per kind; template identity follows reflection equality; both evaluators
+- done when: distinct mangling per kind; template identity follows reflection equality; on the bytecode interpreter (the default)
   - 2026-12-02 15:18 w3: added
   - 2026-12-02 16:22 w3: claimed
   - 2026-12-02 16:26 w3: plan: mangling of every kind per the #208 grammar as GCC implements it (gs for ^^::, tt, de for dependent operands, da, pa 0-based index + encoding); trunk Null/Type/ta output kept unchanged (GCC now writes ta ... _ <type>; upstream owns that). StmtProfile: Template/Declaration/Parameter/Namespace through VisitTemplateName/VisitDecl (template template params by depth/index, no pointers in ODR hashes). APValue.cpp getLVForValue: reflections carry the linkage of the reflected entity (internal entity -> internal specialization); annotations internal (per-TU numbering).
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R1-SER — R1 serialization: APValue reflection of all kinds (PropertiesBase.td), CXXReflectExpr operands (ASTReader/WriterStmt), ASTImporter
 
@@ -476,6 +479,7 @@ c++26-milestone.md R1 acceptance
 - done when: PCH round trip of every kind as a template argument and in constexpr variables
   - 2026-12-02 15:18 w3: added
   - 2026-12-02 17:32 coordinator: prior-art: #236991 is not adopted, but keep its note on the deserialization bug (PropertiesBase reads the operand as QualType while Profile casts to TypeSourceInfo*).
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R1-TMPLKW — ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
 
@@ -483,8 +487,9 @@ c++26-milestone.md R1 acceptance
 - layer: R
 - depends on: R1-PARSE
 - files: `clang/lib/Parse/ParseReflect.cpp`, `clang/lib/Parse/ParseExprCXX.cpp`, `clang/lib/Sema/SemaReflect.cpp`, `clang/test/Reflection/core/*`
-- done when: ^^T::template Inner instantiates to the member template reflection in both evaluators
+- done when: ^^T::template Inner instantiates to the member template reflection on the bytecode interpreter (the default)
   - 2026-12-02 16:21 w3: added
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R1-RAV — RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
 
@@ -492,8 +497,9 @@ c++26-milestone.md R1 acceptance
 - layer: R
 - files: `clang/include/clang/AST/RecursiveASTVisitor.h`
   - 2026-12-02 17:32 coordinator: added
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
-### R0 — R0 builtin infrastructure: dispatch in both evaluators, evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
+### R0 — R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
 
 c++26-milestone.md R0 acceptance
 
@@ -510,12 +516,14 @@ c++26-milestone.md R0 acceptance
 
 #### R0-HELPERS — R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
 
-- status: **open**
+- status: **claimed**, owner w4, branch `r/r0-helpers`
 - depends on: R0-CORE, R1
 - files: `clang/lib/AST/Meta/MetaCommon.cpp`, `clang/lib/AST/Meta/MetaEval.h`, `clang/test/Reflection/builtins/*`
 - done when: helpers compile and are used by at least the is_type/test path; no group behaviour
   - 2026-12-02 15:20 w4: added
   - 2026-12-02 17:07 w4: Prep (w4): fork helpers 1011-1960 assume the pre-2025 type AST (ElaboratedType, which trunk no longer has; findTypeDecl/findTemplateOfType/desugarType must be rewritten against trunk TagType/TypedefType/TemplateSpecializationType with qualifier-on-type). Use ReflectionValue::getDecl()/makeDeclReflection (R1) instead of the fork makeReflection overloads. Skip: P3385 attribute helpers (toSyntacticForm, collectCxx11Attrs, has_attribute_namespace), entity proxies (MaybeUnproxy), EnumeratorSpec. Location finders (find*Loc) belong to G1. Put helpers in MetaCommon.cpp R0 section, declarations in MetaEval.h shared-helpers section; MetaContext replaces the fork EvalFn/DiagFn callbacks (fail() for diagnostics).
+  - 2026-12-02 18:03 w4: claimed (forced: coordinator assigned; R1-CONTRACT (the needed part of R1) is merged in r/integration)
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R6 — R6 consteval blocks (rebase #188665)
 
@@ -579,12 +587,14 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: R
 - depends on: R0, R1
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### G2 — G2 predicates
 
 - status: **open**
 - layer: R
 - depends on: R0, R1
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### G3 — G3 members, scopes, templates
 
@@ -592,30 +602,35 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R0, R1
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 43fcdbff, ab125a55, 3fd186d6, 96d0fc0d, a80384de (has_parent, member queries); clang-p2996 fixes #297 #305 #307 #324 #353.
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### G4 — G4 access contexts
 
 - status: **open**
 - layer: R
 - depends on: G2, G3
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### G5 — G5 types, traits, layout
 
 - status: **open**
 - layer: R
 - depends on: G6
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### G6 — G6 substitute, extract, reflect_constant
 
 - status: **open**
 - layer: R
 - depends on: R0, R1
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R5 — R5 define_aggregate, define_static_*, reflect_constant_array/string
 
 - status: **open**
 - layer: R
 - depends on: G6, R6
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R7 — R7 annotations (rebase #166287) + annotations_of(_with_type)
 
@@ -623,6 +638,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R1, G3, G6
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 954c3dae (annotations_of_with_type), on top of upstream #166287.
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R8 — R8 parameters (P3096)
 
@@ -630,6 +646,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: G3
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): parameter-query commits (see prior-art.md §4 G3/G5/R8 row).
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R11 — R11 P4101 consteval-only values
 
@@ -637,6 +654,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R1
   - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 25fef1b0 (consteval variable mark, escalation, odr-use, CodeGen of null info); map the p2996 type bit to our P4101 walk.
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R12 — R12 __builtin_constexpr_diag (constexpr_print_str family)
 
@@ -644,6 +662,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R0
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 386ef2ef + b451ec14 + f5231523 (__builtin_constexpr_diag, libc++ <debugging>, tests); add GCC kind|16 and data()/size() arguments. 0.5 -> 0.25 d
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### R4 — R4 <meta> consolidation and the fork's libc++ tests
 
@@ -657,7 +676,7 @@ c++26-milestone.md R0 acceptance
 - layer: R
 - depends on: R4, R6, R7, R9, R11
 
-#### R-I1 — C++26 integration and acceptance (library tests, GCC reflect tests out of tree, both evaluators)
+#### R-I1 — C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
 
 - status: **open**
 - layer: R
@@ -680,6 +699,7 @@ c++26-milestone.md R0 acceptance
 - layer: T1
 - depends on: INF-SEQ, INF-EFFECTS, R1, R0, T0-NODES
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ExprConstant.cpp:23727 StringizeTokenSequence (+4edc68f1), :23839 MakeIdentifierTokenSequence, :23874 MakeStringLiteralTokenSequence (+472b6179), :23951-24248 InterpolateValueTokens (+97abd427), MetaPunctuators.def, ExprConstantMeta.cpp:~4820-4865 tokenize, SemaReflect.cpp:1425-1530 ActOnTokenSequenceInterpolation, 373fe1ab (captures in interpolations at instantiation). Into Meta/MetaTokens.cpp on the R0 core; token creation via TokenInjectionSema. ~ -1 d
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### T1-INJECT — T1 queue_injection and the drain after consteval blocks (class, block, namespace scope; define_outside), immediate_injection, injection notes
 
@@ -687,12 +707,14 @@ c++26-milestone.md R0 acceptance
 - layer: T1
 - depends on: T1-VALUES, INF-PARSER, INF-LOC, R6
   - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): drain point ParseDeclCXX.cpp:1157; XRay3D namespace_inject. Our semantics unchanged (several declarations per sequence allowed).
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### T1-MODDECL — Reject module and import declarations in injected tokens (续八/续九)
 
 - status: **open**
 - layer: T1
 - depends on: T1-INJECT
+  - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
 
 #### T2-CALL — T2 raw-token macro calls name!(...): recognition at statement/declaration/member/expression starts, expansion as an annotation token (parse cache), tentative-parse rule
 
@@ -841,6 +863,7 @@ c++26-milestone.md R0 acceptance
 
 - status: **open**
 - depends on: INF-INTEG
+  - 2026-12-02 18:07 coordinator: record once the baseline of upstream clang tests failing with the bytecode interpreter as default (~35 expected); fix only those our code or libc++ <meta> hits
 
 #### TST-STAGE2 — Stage-2 clang built by our clang with all options; an external project
 
