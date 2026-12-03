@@ -96,17 +96,121 @@ Sema did not request as language-mandated: speculative evaluations for warnings,
 Decision: **H4 and H5 hang off `SemaProxy`**, not off `ASTContext` (plan H4/H5 said `ASTContext`). The proxy
 being null is exactly the "effects refused" mode.
 
-<!-- EFFECTS-SPIKE: journal vs sink verdict, S8 table, re-entrancy, exact interface -->
+Spike result (`spikes/effects-and-reevaluation.md`): every speculative evaluation observed (warnings, the
+re-run of a failed `static_assert` for its notes, potential-constant-expression checks) has no proxy; the 14
+Sema call sites that pass one are exactly the language-mandated evaluations (immediate invocations, integral and
+converted constant expressions incl. template arguments and `if constexpr`, constant initialization and
+destruction, constraints, `static_assert` messages).
 
-### 4.2 Effects and the journal
+### 4.2 Effects and the journal (spike verdict: journal, not sink)
 
-(to be completed from the effects spike)
+The plan's `EvalEffects` sink (apply on success, answer queries from "applied + pending") does not fit "changes are
+visible immediately": a member added by parsing tokens only exists once the parse has created its `Decl`, and later
+queries, lookups and layout need that real object. So:
+
+- **Effects are applied at once**, by Sema (and through §5 the Parser), when the builtin asks.
+- **Each is recorded in an undo log owned by the outermost language-mandated evaluation** (`EffectJournal`, Sema).
+  On success the frame commits; on failure it is undone in reverse order. A nested mandated evaluation (a re-entrant
+  parse that itself needs constant evaluation) gets a nested frame, merged into the parent on success, undone with
+  it otherwise.
+- **Effects are refused** (the builtin fails without a note, so a consteval function containing an effect is not
+  "never a constant expression") when: there is no `SemaProxy`; `checkingPotentialConstantExpression()`;
+  `checkingForUndefinedBehavior()`; inside a speculative sub-evaluation (`SpeculativeEvaluationDepth` classic,
+  `SpeculationDepth` ByteCode). `EM_IgnoreSideEffects` must **not** be used as the signal (the mandated
+  `static_assert` path runs in that mode).
+- **Re-evaluations with a proxy** (S8, identical in both evaluators): a failing constant initializer is evaluated
+  twice (both runs undone); non-dependent calls in templates run at the definition and again per instantiation;
+  default arguments run per call site; failed SFINAE substitutions are not cached and re-run per call. All are
+  harmless under the journal; a successful mandated evaluation is never repeated for the same occurrence.
+- **Commit decision at the Sema call sites**, not guessed in the AST entry points: Sema knows whether the
+  evaluation counts as a success (e.g. a constant initializer that is not a constant expression).
+- With today's "who, when" rule (§8.1) every undo is the reverse of an append to an entity that is still open
+  (member, base, annotation) or of an entity's removal of itself; no cache of a complete class is ever involved. What
+  stays delicate are the open class's side lists (`FieldCollector`, late-parse lists, the class `Scope`); the spike
+  found and fixed a `FieldCollector` leak that invalidated the class at `}`.
+
+Interface (names fixed here; the spike called the class `TokenInjectionActions`):
+- AST: `clang/AST/TokenInjectionSema.h`, abstract `class TokenInjectionSema` (effects, token creation and lexing
+  services for builtins), reached by **one new virtual** `SemaProxy::getTokenInjectionSema()` (null when token
+  injection is off or there is no Sema). R0's `MetaSema` sits next to it on the same proxy.
+- Sema: `sema::TokenInjectionEffects` implements it and owns the `EffectJournal`; frames are opened by the mandated
+  entry points.
+
+Risks: diagnostics emitted by an undone parse cannot be withdrawn (and are printed again when a failing evaluation is
+re-run); errors inside injected code are suppressed in SFINAE contexts like any other substitution failure; the
+"expression evaluates to" note of a failed `static_assert` is lost when the condition has an effect (its re-run has
+no proxy). The preprocessor must own a copy of tokens it is still lexing after the evaluation returned (relevant
+for §6.3: tokens entered for a nested parse come from the persistent `TokenSequence`, which outlives the parse).
 
 ---
 
-## 5. Sema→Parser: `ExternalTokenParser`
+## 5. Sema→Parser: `TokenInjectionHandler`
 
-<!-- S2: interface, binding of names at instantiation, state save/restore list, placeholder node -->
+From spike S2 (`spikes/s2-sema-parser-callback.md`): parsing saved tokens from Sema works at every point tried —
+end of TU, inside a function or class body, inside a template argument list, during a tentative parse, and from
+inside the constant evaluator through trunk's lazy instantiation (Parser → Sema → evaluator → instantiation →
+Parser).
+
+### 5.1 Interface (this replaces the plan's `ExternalTokenParser` name)
+
+Upstream PR #208877 (iterating expansion statements) introduces the same mechanism for its own use:
+`sema::TokenInjectionHandler`, an abstract class owned by Sema through a `unique_ptr`, implemented by a nested class
+of `Parser`, installed in `Parser::Parser` and reset in `~Parser`, with `ParseAsExpression(StringRef, replacements,
+loc)`. **We take that class and ownership and add our virtuals**, so that both users share one mechanism:
+
+| Method | Used by |
+|---|---|
+| `bool ParseInjectedStatements(const InjectionSite &, ArrayRef<Token>, SmallVectorImpl<Stmt *> &)` | injection at instantiation in function bodies (T3), rest-of-block deferral |
+| `bool ParseInjectedMemberDeclarations(CXXRecordDecl *, AccessSpecifier, const InjectionSite &, ArrayRef<Token>)` | `add_members`, class template instantiation, `replace` of a member (T1, T3, T4); also runs the late passes (bodies, NSDMIs, default arguments) |
+| `bool ParseInjectedNamespaceDeclarations(DeclContext *, const InjectionSite &, ArrayRef<Token>)` | `queue_injection(ns, …)`, `define_outside`, `replace` of a namespace-scope entity |
+| `ExprResult ParseInjectedExpression(const InjectionSite &, ArrayRef<Token>)` | dependent macro calls and receivers (T3) |
+
+- Library: the class in Sema (`clang/Sema/Sema.h` as in #208877, or `clang/Sema/TokenInjectionHandler.h` if the
+  PR has not landed when INF-PARSER is done); the implementation in Parse (`ParseTokenInjection.cpp`).
+- Without a parser (AST input, after `~Parser`), Sema diagnoses "cannot inject: no parser".
+- All methods share one parser RAII, `InjectedParseScope`, which saves and restores exactly the state listed in S2
+  §3.1 (`CurScope` set to the TU scope, `Tok` pushed behind an `eof` sentinel, paren/bracket/brace counts,
+  `AngleBrackets`, `TemplateIds`, the `ParsingClass` stack, tentatively declared identifiers, template parameter
+  depth, `GreaterThanIsOperator`, colon/message/offsetof flags, previous-token locations), rebuilds the Scope chain
+  from the `InjectionSite`, and enters the tokens with `EnterTokenStream(..., IsReinject=true)`.
+- **Preprocessor caching** (the main risk): when the nested parse starts while the preprocessor is caching or
+  backtracking (tentative parsing, template-id annotation), the entered tokens go into the token cache. A small
+  Preprocessor RAII (Lex) sets the caching state aside for the duration of the nested parse and restores it after.
+  This also fixes #208877's assertion with `IsReinject=false` in the same situation; propose it upstream as part of
+  the shared core.
+- Parser diagnostics inside injected tokens get the instantiation notes: after a nested parse that produced errors,
+  the handler asks Sema to print its context stack (the Parser reports to the diagnostics engine directly, bypassing
+  Sema's notes).
+
+### 5.2 Names in tokens parsed at instantiation: design A
+
+The tokens are parsed as **non-dependent code in the instantiation's own Sema state** (GCC's "bind" scheme): the
+instantiation has already set `CurContext`, function scope, `this`, the `LocalInstantiationScope` and the lambda
+scopes, so nothing in Sema is switched, captures from injected code inside lambdas work, and the tokens need no
+`typename`/`template`. Template parameter names are bound in the rebuilt Scope chain:
+- a type parameter: an implicit `TypedefDecl` to the argument;
+- a non-type parameter: a name-only binding whose use expands to `BuildExpressionFromNonTypeTemplateArgument`
+  (**never an object**: S2 found that a `constexpr` local makes `N` an lvalue and generated wrong code);
+- a template template parameter: an implicit alias resolving to the argument template;
+- packs: not bindable by name (as in GCC, KNOWN_ISSUES 111); open.
+
+Design B (parse in the pattern context, then substitute) crashed on lambdas (no `LambdaScopeInfo` for the pattern
+parse) and needs disambiguators; rejected.
+
+### 5.3 The placeholder node
+
+A new Stmt kind, **`InjectedTokensStmt`** (T0, in the one commit that adds T0's node kinds): it holds the consteval
+block (or macro call) whose evaluation at instantiation produces the tokens, the binding list (`NamedDecl *` + kind),
+the scope frames (template-parameter frames, break/continue/switch flags), the context and the location. Serialized
+with `AddToken` (as late-parsed templates are) and DeclIDs; dumped with its tokens; transformed by a hook in
+`TreeTransform::TransformCompoundStmt` that splices the parsed statements into the instantiated block. A member and
+a namespace form use the same node or a Decl twin. A PCH consumer instantiates with its own Parser and Preprocessor.
+
+Known limitation (S2): code injected into the body of a *generic lambda* at instantiation cannot add captures,
+because the closure type is complete before its call operator is instantiated. Proposed rule: diagnose it (question
+for the owner, §13).
+
+Cost (S2, noisy): about 70–140 µs per small injection at instantiation; +36% front-end time for a 156-token body.
 
 ---
 

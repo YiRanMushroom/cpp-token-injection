@@ -259,3 +259,29 @@ with each other and with clang-20 in the same run.
 | `real/` | bench workload 3c generated with `bench/gen.py` (calibration) |
 | `repro/vec.cpp`, `repro/dbl/` | minimal repros: bytecode rejections, double evaluation |
 | `results/` | `times-system.{csv,md}`, `icount-system.txt`, `icount-calibration-gccfork.txt`, `steps-clang20.txt`, `timetrace/`, uptime |
+
+## Addendum: trunk clang (300a2bcecfda), measured by the coordinator after the trunk build
+
+Development build (Release + assertions, shared libraries), so absolute numbers are inflated; instruction counts
+(cachegrind, load-independent), slope between N = 10 and N = 100 = per call:
+
+| | `std::string`/`vector` variant | fixed-array variant |
+|---|---:|---:|
+| trunk classic | 99.0 M instructions per call | 37.3 M |
+| trunk bytecode (`-fexperimental-new-constant-interpreter`) | **40.2 M** | 18.3 M |
+| bytecode / classic | **0.41x** | 0.49x |
+| (GCC fork release, §1 calibration) | 108 M | 22.9 M |
+
+- **Trunk's bytecode interpreter accepts the `std` variant** with libstdc++ (all three files: constexpr, consteval,
+  fixed). The clang-20 failures (placement new into `std::vector` storage, union member of short strings) are fixed
+  on trunk.
+- Steps for one call (minimum `-fconstexpr-steps`): classic 18,269 (`std`) / 4,518 (fixed); bytecode 2,682 / 1,370
+  (bytecode counts taken jumps, so the numbers are not comparable across evaluators).
+- So on trunk, for `println!`-style generator code, the bytecode interpreter is about 2.5x cheaper than the
+  classic evaluator even with assertions, and below the GCC fork's per-call cost.
+
+Consequence for D3: R0's design already writes each metafunction once in an evaluator-independent core with a thin
+adapter per evaluator, so "both" costs little more than one. The coordinator's recommendation becomes: keep both
+(upstream practice), test every builtin in both, and use the bytecode interpreter for the benchmarks and for our
+library's heavy generators; consider making `-fexperimental-new-constant-interpreter` the default under
+`-ftoken-injection` once T1's builtins pass in it (a user decision).
