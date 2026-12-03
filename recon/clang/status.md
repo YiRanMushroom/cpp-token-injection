@@ -1,9 +1,128 @@
 # Clang port: status
 
-Last updated: 2026-12-02 (phase 0 in progress).
+Last updated: 2026-12-03 morning (stopping point before the token-injection discussion; final tag ti-t022).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`.
+
+## Hand-over (2026-12-03 morning): stopping point before the token-injection discussion
+
+**Final tag: `ti-t022` = `2d2876c53e35`** (verified; published as branch `token-injection` of
+<https://github.com/YiRanMushroom/clang-token-injection>). Targeted lit: **324 pass, 0 fail**, 32 XFAIL (fork library tests, cause stated in each). Built with the
+bytecode constant interpreter as default (`CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON`), X86 only, assertions on.
+
+Work done overnight under the user's delegation (decisions recorded below and in `gcc-divergences.md`): every C++26
+reflection paper in scope was implemented or completed, the user's metalib builds and passes with this Clang, and the
+token-injection infrastructure that reflection needs (effects journal, nested evaluation, SemaProxy channel,
+consteval-only walk) is in place. Token injection itself (T1-INJECT onward: injection, macros, decorators) is parked
+for the discussion with the user.
+
+### What works: C++26 reflection by paper (targeted lit at ti-t022, all green)
+
+| Paper | State | Notes |
+|---|---|---|
+| P2996 core: `^^`, `std::meta::info`, mangling (GCC-compatible), PCH/modules | tests pass | R0, R1, R13 (values, annotation identity, specialization hash through modules) |
+| P2996 metafunctions: names, predicates, members, access, types/traits/layout, substitute/extract/reflect_constant | tests pass | G1–G6, G5-SUBST; one frame walk for `access_context::current()` and exceptions |
+| P2996 splices: expression, type, namespace, template, nested-name-specifier, dependent namespace alias | tests pass | R2A, R2B; transparent splice node (user decision) with central look-through and a stress mode |
+| P3293 base-class subobject splices | tests pass | R2B-BASE |
+| P3289 consteval blocks | tests pass | upstream |
+| P1306 expansion statements (incl. iterating, PR #208877) | tests pass | R9 + fixes |
+| P3560 error handling (`std::meta::exception`, from()/where()/what() as GCC) + constexpr exceptions (bytecode) | tests pass | R10A–D, R10C-LIBERR |
+| P2758 compile-time diagnostics (`__builtin_constexpr_diag`) | tests pass | R12, R12-ERR |
+| P3394 annotations (PR #166287), incl. base-specifier annotations | tests pass | R7, R7-BASE |
+| P3491 define_static_*, reflect_constant_array/string; define_aggregate; P3795 data_member_options::annotations | tests pass | R5 |
+| P3096 parameter reflection | tests pass | R8 |
+| P3795 current_function/current_class/current_namespace | tests pass | R-P3795-CURRENT |
+| P4101 consteval-only values (incl. CodeGen/debug info, immediate variables) | tests pass | R11 (walk reusable by token injection) |
+| `<meta>` consolidation, feature-test macros, fork's library tests | tests pass | R4: 51 library tests, 20 pass and 31 XFAIL with stated causes (fork deviates from draft/GCC, out of scope, or ticket) |
+
+### Acceptance
+
+- **metalib** (the user's library, `metalib/` + `support/tests`): from the unmodified sources, Debug `-g`, no extra flags,
+  with the GCC fork's libstdc++ 17 (metalib needs libstdc++ ≥ 15): **24/24 CTest, plus generate_module and module_test (generated modules) pass** (all 18 blockers found overnight are fixed); GCC fork reference 24/24.
+  support: runtime_test passes, native_lib builds with GCC's exports, amalgamation check passes; the rest needs token injection.
+  Notes for the user (metalib unchanged by us): the module build needs clang-scan-deps, which the snapshot lacks (w5's build-module.sh replaces it); `handle.hpp:24` assumes no clang has `std::meta::exception` (could use
+  `__cpp_constexpr_exceptions`, now defined); `src/lib/CMakeLists.txt` knows only clang-p2996's flags.
+- **Fork's library tests (R4):** 51 tests: 20 pass, 31 XFAIL, each naming its cause (deviation of the fork from draft/GCC, out of scope, or a ticket).
+- **GCC `g++.dg/reflect`, run out of tree** (harness `/opt/clang-ti/scratch/w4/gccreflect/`): **416/665 (62.6%) at ti-t020**
+  (t011: 39%; from t019 on each dg directive counts as one or more diagnostics, as DejaGnu does). Of the rest (t019 classification, `recon/clang/gcc-reflect-remaining.md`): 81 differ in wording only,
+  8 environment (contracts, #embed data, dg-output), 2 missing feature (CWG3130 anonymous types), 1 GCC divergence,
+  a handful of behaviour tickets.
+- **Full check-clang** on ti-t021 vs the upstream base 300a2bcecfda (same configuration): 54,610 tests: 49 failures. 48 of them fail at the base as well (base: 69 failures of 54,256, upstream's own failures with the bytecode default); **21 base failures now pass**; the one remaining difference is the unit test `TimeProfilerTest` (one fewer mandated-evaluation trace event after the immediate-context change; fix in progress, see below). No other regression outside files we changed on purpose; three regressions found by this run (OpenMP PCH assertion, a CUDA note, the ASTImporter unit test build) were fixed in t022.
+
+### Known gaps (open tickets, all with reproducers)
+
+- **FIX-P1306-DEP-PARAM**, **FIX-CRASH-EXPANSION-LAMBDA**: two crashes in expansion statements (a function parameter named in the body of an enumerating/destructuring expansion over a dependent initializer; `template for` over a static constexpr info array with `obj.[:field:]` inside a lambda in a function template). Reproducers in the tickets.
+- **FIX-ODR-DISCARDED-CAPTURE** (upstream, not reflection): `r;` / `(void)r;` of a constexpr local in a lambda without capture-default or a consteval block; design in the ticket (needs Sema.h).
+- **FIX-SPLICE-TMPLKW-PERMERROR**: GCC only warns (permerror) for a missing `template` before `[:r:]<…>`; differs only under `-fpermissive` / `-Wno-missing-template-keyword`.
+- **CWG3130-ANON-TYPE**: an anonymous union/struct type obtained through a splice may not be used to declare variables etc.; not diagnosed yet (proposed: one helper at the declaration/temporary/throw sites).
+- **FIX-IMM-NESTED-OUTERMOST**: GCC checks only the outermost immediate invocation (`int g = G().add(1).build();` accepted by GCC, rejected by Clang).
+- **FIX-BC-STMTEXPR-DTOR** (upstream bytecode): a statement expression ending in an expression does not run its variables' destructors (relevant to T2-STMTEXPR).
+- **R11-REST**: a proper `bit_cast` note for info landed; Revzin's consteval-variable tests (C++29 explicit consteval variables) not ported.
+- **R13** (umbrella): members_of visibility across modules unchecked; storing every value kind in AST files (see debts).
+- **SPLICE-WRAP-3** (umbrella, non-blocking): 81 stress-only failures, cluster table `recon/clang/splice-stress-remaining.md`.
+- **TimeProfilerTest** unit test: being settled at hand-over time (see final note).
+- Token-injection tickets (T1-INJECT … T4, NAT-*, T2-STMTEXPR, T4-HASH now unblocked) are parked for the discussion.
+
+### Structural debts (proper form written down)
+
+- **Splice wrapper tail:** the remaining stress-only failures are direct operand inspection (`dyn_cast<DeclRefExpr>` on a child without `Ignore*`); shared tools `IgnoreSplices()` / `IgnoreImpCasts` exist and the stress farm is the mechanical check (`/opt/clang-ti/scratch/w2/wrap3/farms.sh`). 33 C-only, 17 GNU attributes (GCC rejects too), 16 unsafe-buffer fix-its (need splice source ranges), 15 others.
+- **Stored values in AST files:** only int/float (upstream) plus consteval-only values (P4101 walk) are stored; storing every kind needs the bytecode interpreter's `registerRedecl` to initialize an earlier declaration from a non-scalar stored value.
+- **EVAL-HELPER part 2:** reflection results stored uniformly as `ConstantExpr` not done (the splice code builds them in one place).
+- **Token sequences are not consteval-only leaves yet:** the T layer adds them to `isConstevalOnlyLeaf` (the walk is the hook; architecture.md §4).
+- **Escalation of a synthesized constructor** through a member's immediate-constructor result is checked only at context pop (rare).
+- **Upstream bytecode:** statement-expression destructors (FIX-BC-STMTEXPR-DTOR).
+
+### Decisions made without the user (night of 2026-12-03, in the user's style)
+
+- Alias-template specialization mangling: write the template arguments (main session's decision; GCC fork to be fixed).
+- has_linkage(^^::) false and return_type_of keeps no alias: diverge from GCC (GCC inconsistent); gcc-divergences.md.
+- P3293 base splice on a derived class accepted (GCC crashes); gcc-divergences.md.
+- Base annotations in templates instantiated (GCC drops / crashes); annotation identity through a variable (GCC unequal); splice type in qualified declarator parameter accepted (GCC errors); gcc-divergences.md.
+- is_trivial_type / is_consteval_only_type not added (deprecated / out of scope; GCC lacks them).
+- has_consistent_identifier, has_ellipsis_parameter not added (not in the draft).
+- Constexpr step limit: with -freflection the default becomes 2^33 (GCC's -fconstexpr-ops-limit default); without -freflection unchanged.
+- Fork library tests: lines where clang-p2996 deviates from the draft and the GCC fork are XFAIL with the reason (GCC wins).
+- P4101: where GCC differs from the paper's examples (rejects Example 1, accepts Example 2), follow GCC.
+- DIAG-DOUBLE closed as not a bug (upstream reports both errors too).
+- current_function/current_class/current_namespace (P3795) are in scope: GCC implements them and is the reference.
+- ^^f / ^^g<1> naming a non-static member unqualified inside its class: accepted, as GCC does.
+- Constexpr step limit under -freflection: 2^32-1 (the 32-bit LangOption field cannot hold GCC's 2^33; widening not worth a header batch for a factor of 2).
+- Decisions relayed by the main session during the night (user's answers): splice representation = transparent wrapper node + stress option; NARROW-EFFECTS order not guaranteed; alias mangling follows GCC behind a switch; P4101 in scope; GCC is the behavioural reference; no hacks.
+- Every deliberate difference from GCC: `recon/clang/gcc-divergences.md` (13 rows).
+
+### How to resume
+
+- Trees: `/opt/clang-ti/llvm-project` (main checkout, tags), worker worktrees `/opt/clang-ti/wt-wN/llvm-project` (branch `wN`),
+  verifier `/opt/clang-ti/wt-infra` (build dir `build`), verified snapshot `/opt/clang-ti/verified` (bin + lib; `TAG` file),
+  upstream base build `/opt/clang-ti/build` (300a2bcecfda, bytecode default).
+- Tickets: `python3 /opt/clang-ti/tickets/tk.py list|show|claim|status|note|add`; mirror `recon/clang/tickets.md`.
+- Edit/check/land: in a worktree, `/opt/clang-ti/tools/ti-check <file.cpp>` (syntax against the verifier build),
+  `/opt/clang-ti/tools/ti-check-td <file.cpp>` (also regenerates .inc files for .td changes), commit, then
+  `/opt/clang-ti/tools/ti-land "<message>"` (one merge commit onto `ti/main`).
+- Tag and verify: `git tag ti-tNNN ti/main` in `/opt/clang-ti/llvm-project`, then `/opt/clang-ti/tools/ti-verify ti-tNNN`
+  (build + targeted lit; log `/opt/clang-ti/logs/verify-ti-tNNN.log`, line in `logs/tags.txt`), and only on `build=0`
+  `/opt/clang-ti/tools/ti-snapshot ti-tNNN`. Run long jobs held open by a background job (a detached `setsid … &` inside a
+  one-shot `wsl.exe` call dies with it).
+- Publish a verified tag: see "Published repository" below (merge onto `publish/token-injection`, push from Windows git).
+- metalib: `bash /opt/clang-ti/scratch/w5/run-metalib.sh TAG`. GCC reflect tests: `/opt/clang-ti/scratch/w4/gccreflect/README.md`.
+  Full check-clang vs base: `/opt/clang-ti/tools/basecheck.sh` (base) and the final block of the t021 driver script.
+- Measured: tag build 2.5–21 min depending on header changes (e.g. t016 147 s, t019 1,233 s); targeted lit ~30 s;
+  full check-clang 20–40 min under load; GCC reflect harness 3–8 min.
+
+### What comes next (for the discussion with the user)
+
+1. Token injection proper: T1-INJECT (queue_injection, drain after consteval blocks), T2 macros, T3 injection at
+   instantiation, T4 decorators. Design inputs: `injection-mechanism.md` (one general mechanism instead of per-site cases:
+   16 GCC runners → one `ParseInjected(Position, Tokens, Context)`; what stays context dependent), architecture.md §4–§8.
+2. Questions collected for the user: architecture.md §13 open items 4–7 (bytecode default under `-ftoken-injection`,
+   generic lambdas capturing in injected code, diagnostic layout of injected code, packs in injected tokens).
+3. T4-HASH: specification now in `recon/gcc-notes/added-member-hash.md` (unblocked, not started).
+4. The structural debts above, where a concrete user appears.
+
+---
+
+# History and reference (older sections)
 
 ## Trees (WSL, `/opt/clang-ti/`)
 
@@ -100,6 +219,9 @@ edits land at the start of a cycle.
 | 2026-12-03 02:22 | ti-t017 | 850518f7db83 | 5: FIX-REFLECT-UNQUAL-MEMBER+WRAP-3 round 1, std::meta::exception from()/where()+FIX-BC-DYNTYPE-UNRELATED+P3795 current_*, FIX-T016-MCE+FIX-CRASH-ANNOT-NONAME, FIX-CONSTEVAL-ONLY-DECLARATOR, FIX-T016-R11 | **build ok (274 s)**; lit: **311 pass, 0 fail** | first fully green tag; 13 tickets verified. metalib on t016: 24/24 from unmodified sources, no flags (module_test waits on R13 stored values). GCC reflect: 384/665 at t015. Full check-clang of the upstream base (bytecode default) running for the final comparison. Snapshot = ti-t017; **published** |
 | 2026-12-03 03:00 | ti-t018 | f1674f997839 | 3: FIX-META-EXC-WHAT (what() = GCC texts, one table), R10C-LIBERR (header batch: library errors through one builtin), R2B-NNS+R2B-TMPL (splice scope specifiers, template splices; header batch) | **build ok (864 s)**; lit: **314 pass, 0 fail** | second green tag. GCC reflect 391/665 at t017. Snapshot = ti-t018; **published** |
 | 2026-12-03 03:43 | ti-t019 | a69d3a724824 | 4: R2B-NSALIAS-DEP (header batch DeclCXX.h), R13 stored values + spec hash, 7 GCC-triage fixes (header batch), SPLICE-WRAP-3 rounds 2-3 + 3 splice fixes + anon-union rule (header batch) | **build ok (1,233 s)**; lit: 319 pass, 3 fail | REGRESSION: splices inside pack expansions report an unexpanded pack (splice-exprs.cpp, splice-types.cpp, struct-to-tuple) → FIX-T019-SPLICE-PACK (w2). Upstream base check-clang (bytecode default): 69 failures of 54,256 (baseline for the final comparison). Snapshot = ti-t019; **published** |
+| 2026-12-03 04:06 | ti-t020 | 3a1214a68b95 | 4: FIX-R13-ANNOT-IDENTITY (header batch), FIX-INFO-NEWINIT + splice fixes (header batch), FIX-T019-SPLICE-PACK + WRAP-3 round 4, FIX-CRASH-BC-CACHE-LATEST | build ok (721 s); lit: 323 pass, 1 fail | one test expectation (quotes) → fixed. Published |
+| 2026-12-03 04:11 | ti-t021 | 831e3acde5cf | 4: FIX-R13-STATIC-ARRAY-SPEC, FIX-SPLICE-BASE-TYPENAME-NNS, using-enum rejection, expectation fix | build ok; lit: **324 pass, 0 fail** | full check-clang vs base: 3 real regressions (OpenMP PCH assert, CUDA note) + unit-test build break → fixed in t022. Published |
+| 2026-12-03 04:43 | ti-t022 | 2d2876c53e35 | 1: FIX-FINAL-REGRESSIONS + FIX-UNITTEST-ASTIMPORTER | build ok; lit: **324 pass, 0 fail** | **final tag.** metalib 24/24 + module_test from unmodified sources. Full check-clang: 49 failures of 54,610, 48 shared with the base (base 69/54,256; 21 fixed), 1 unit test (TimeProfilerTest). Published |
 
 ## Published repository (from 2026-12-02 22:30)
 
