@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 afternoon (ti-t024 verified: splice stress-only at 0; token-injection phase under way).
+Last updated: 2026-12-03 ~11:20 (ti-t026 verified and published; all workers parked for the budget stop).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -39,8 +39,9 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 ### Parked state (2026-12-03 ~11:10, preparing for the budget stop)
 
-No worker is running. ti/main = `640a2c50c77a`. Tag `ti-t026` = `f3c2ef226a4d` (OC-CORE + unit-test fix) was
-started at 11:02; its result is recorded below when it finishes. `ti-t025` (376f8cc0f92e): build ok, targeted
+No worker is running. ti/main = `640a2c50c77a`. **Latest verified tag: `ti-t026` = `f3c2ef226a4d`** (OC-CORE +
+unit-test fix; published): build ok, targeted lit **384 pass, 0 fail**, unit tests **27,471 pass, 0 fail**,
+metalib **25/25** + `module_test`. On ti/main after it: T1-DIGRAPH (640a2c50c77a). `ti-t025` (376f8cc0f92e): build ok, targeted
 lit 382 pass / 0 fail, metalib 25/25, stress-only 0 (TokenInjection now in the farm: 113 pass, 46 XFAIL, 0 fail;
 190 decorator tests unsupported by design), but its unit-test build broke on `TokenSequenceTest.cpp` (fixed by
 FIX-UTEST-TOKSEQ, 718e51ec7e4d) — not published. GCC reflect run at t025: 421/669.
@@ -324,6 +325,8 @@ edits land at the start of a cycle.
 | 2026-12-03 04:43 | ti-t022 | 2d2876c53e35 | 1: FIX-FINAL-REGRESSIONS + FIX-UNITTEST-ASTIMPORTER | build ok; lit: **324 pass, 0 fail** | **final tag.** metalib 24/24 + module_test from unmodified sources. Full check-clang: 49 failures of 54,610, 48 shared with the base (base 69/54,256; 21 fixed), 1 unit test (TimeProfilerTest). Published |
 | 2026-12-03 05:01 | ti-t023 | ceda5d6f07c3 | 1: FIX-TIMEPROFILER-MCE (unit test expectation) | build ok; lit: **324 pass, 0 fail**; unit tests 27,470 pass, 0 fail | published |
 | 2026-12-03 09:58 | ti-t024 | d1cdd4256ef9 | 5: FIX-STATIC-OBJ-KIND, STRESS-LOOKTHROUGH, INJ-PARSE step 1, STRESS-UNSAFE-BUFFER, w2 stress series + attribute header batch | build ok; lit: **329 pass, 0 fail**; unit tests 27,470 pass, 0 fail; metalib 25/25; stress-only **0** | published |
+| 2026-12-03 10:39 | ti-t025 | 376f8cc0f92e | 5: INJ-PARSE step 2, T1-ACCEPT + T1-NUMLIT, TST-TI-RUN + Token.h header batch, RG-TPO-MANGLE, RG-INFO-DEFAULT-INIT + FIX-CRASH-WHAT-THIS | build ok; lit: **382 pass, 0 fail**; metalib 25/25; stress-only 0; unit-test build broke (TokenSequenceTest.cpp, fixed in t026) | not published |
+| 2026-12-03 11:08 | ti-t026 | f3c2ef226a4d | 2: FIX-UTEST-TOKSEQ, OC-CORE (header batch: Sema.h) | build ok; lit: **384 pass, 0 fail**; unit tests 27,471 pass, 0 fail; metalib 25/25 | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
