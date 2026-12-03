@@ -540,3 +540,14 @@ Claude 的实现决定：
 - 实例化时宏替换之后，结果像手写代码一样处理；名字查找与手写模板一致：非限定名字按模板定义处的可见性，ADL 在实例化处。
 - 其余细微差别（不查依赖基类、未写 typename/template 时的解析方式等）不专门模拟，不视为问题。
 - 取代"不依赖的宏在模板定义时就展开"的现状。
+
+## 续二十七：表达式宏的声明语法（2026-12-02，Claude 提案，用户同意）
+
+- 声明形式模仿调用：`consteval name!(参数表) = 实现函数;`，可带 template 头。例：
+  `consteval debug!(this const Ann& self) = debug_impl;`、`consteval assert_eq!(auto&& a, auto&& b) = assert_eq_impl;`
+- 第一个参数带 `this`（显式对象参数的写法）的是接收者宏，用 `obj.name!(...)` 调用；不带的用 `name!(a, b)` 调用。
+- 参数表只用于重载决议；实现函数拿到的仍是各实参的记号。不写返回类型。
+- 对宏取反射等于对其实现函数取反射（用户的设想；因此经反射传递后按原始记号宏调用，不再按参数类型选择）。
+- 取代 `[[=std::meta::macro_expr(^^impl)]]` 注解写法。原始记号宏不变，仍是形状为 (token_sequence, token_sequence) 的 consteval 函数。
+- 不用 `@`：声明开头的 `@name(...)` 已表示应用装饰器。
+- 实现安排：与续二十五、二十六同一个任务，在 own-decorator 合入主线后开工；旧注解写法在测试迁移完之前继续接受（Claude 的实现决定）。
