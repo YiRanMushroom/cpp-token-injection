@@ -260,7 +260,7 @@ Recommendation: keep replacement, add a "written as a splice" bit on DeclRefExpr
 batch + ~5 sites) for decltype and mangling; a sugar-only wrapper later if faithful printing/tooling is needed.
 Evaluator investment worth making now: one mandated-evaluation helper (8 ad-hoc sites today) and reflection-valued
 ConstantExpr as the uniform result form. Switching costs the same now or after R2B (R2B adds no new non-dependent
-expression-splice forms), so R2B continues. **Decided (user, 2026-12-03): the splice bit plus both evaluator helpers** (tickets SPLICE-BIT, EVAL-HELPER).
+expression-splice forms), so R2B continues. **Decided (user, 2026-12-03, revised): keep a transparent wrapper node for non-dependent splices, with central look-through and a stress option that finds missed sites mechanically; plus both evaluator helpers** (tickets SPLICE-WRAP-1..3, EVAL-HELPER).
 
 ### 5.2 Names in tokens parsed at instantiation: design A
 

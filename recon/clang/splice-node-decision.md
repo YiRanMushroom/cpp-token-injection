@@ -88,3 +88,27 @@ call sites, and reflection-valued ConstantExpr as the one uniform result form. A
 possible later (faithful `-ast-print`, source ranges, tooling). A from-scratch design would use a sugar node with a
 canonical-expression discipline (as Clang has for types: sugared vs canonical); Clang has no such discipline for
 expressions, which is why the bit is the cheaper and safer choice here.
+
+## Decision revised (user, 2026-12-03, replaces the bit decision above)
+
+Keep a wrapper node for non-dependent splices. The user's words (translated): "I think we should still go for the
+wrapping node, but can we think of a better way, because in GCC we had all kinds of problems where a missed case made
+behaviour differ; consider whether there is an improved method. I think keeping the node is valuable; one reason is
+that Clang has surrounding tools, and keeping enough information is worth it." Direction (to be refined by w2 here
+before coding):
+1. Transparent sugar node: CXXSpliceExpr kept for non-dependent splices (operand expression, source range, the
+   designated expression as its single semantic child; type, value kind, object kind, dependence copied from the
+   child), modelled on ParenExpr / SubstNonTypeTemplateParmExpr / ConstantExpr.
+2. Look-through in central places only: the Ignore*SingleStep helpers (IgnoreExpr.h, IgnoreParens,
+   IgnoreParenImpCasts, IgnoreImplicit; IgnoreUnlessSpelledInSource keeps it as spelled), skipRValueSubobjectAdjustments;
+   one forwarding Visit in the bytecode compiler, ExprConstant and each CodeGen emitter; constant-expression checks
+   treat it like ParenExpr.
+3. Missed sites found mechanically, not by review (the improvement over GCC): a hidden cc1 option
+   `-fsplice-wrap-stress` wraps every DeclRefExpr / MemberExpr / UnresolvedLookupExpr the parser builds in the same
+   node (flagged synthetic); run Sema, SemaCXX, CodeGenCXX, AST, Analysis with and without it; every non-dump
+   difference is a site that fails to look through; fix centrally where possible; keep the option and a script.
+   If the first run finds thousands, not dozens, come back with numbers.
+4. Tooling sees the node (RecursiveASTVisitor, ASTMatchers, dumpers, libclang); `-ast-print` prints `[: operand :]`.
+5. decltype of an unparenthesized object splice and the mangling of spliced callees come from the node. A bit already
+   written may stay only as a fast query, never as the only record.
+Evaluator helpers (mandated-evaluation helper, uniform reflection-valued ConstantExpr) stay decided.
