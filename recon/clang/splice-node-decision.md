@@ -166,6 +166,7 @@ for every client: a splice node *is* its semantic expression, plus spelling. Con
 | WRAP-2 first run | t014 farm | 242 | 0 regressions over 6405 tests |
 | start of WRAP-3 | t015 farm | 289 (same script) | — |
 | after round 2 | t016 + rounds 1–2 | 96 | 0 regressions over 6410 tests |
+| after round 3 | t018 + rounds 1–3 | 83 | 0 regressions over 6410 tests |
 
 Central change of round 2: `Expr::IgnoreImpCasts` / `IgnoreCasts` look through resolved splices (as `IgnoreImplicit` /
 `IgnoreParens` already did), an `IgnoreSplices()` helper in IgnoreExpr.h, about 15 direct sites. Found on the way:
