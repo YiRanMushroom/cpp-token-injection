@@ -543,50 +543,56 @@ best-known pitfall of Section~\ref{sec:splice} at its root: a block expression
 is one operand, however many statements it holds, so it cannot re-associate
 with its neighbours, and its helper variables cannot collide with the caller's.
 
-The second is redeclaration within a function body. Inside one function body
-(one flow of execution), a variable may be declared with the name of a
-variable that is already visible there: a function parameter, a name declared
-in the init-statement or condition of an \code{if}, \code{switch}, \code{for}
-or \code{while}, or a variable declared earlier in the same or an enclosing
-block. The new declaration hides the earlier one from its point of declaration
-to the end of its scope; uses before it, and lambdas that captured the earlier
-variable, keep referring to the earlier variable. Both variables live to the
-end of their own scopes and are destroyed in reverse order of construction, as
-any two variables of a block are. In the initializer of a hiding declaration,
-the name refers to the earlier variable if there is one, and only otherwise,
-as today, to the variable being declared:
+The second is an explicit redeclaration within a function body. Writing the
+reserved word \code{new} immediately before a declarator-id declares a new
+variable that hides any variable of the same name already visible in the
+function body: a function parameter, a name from the init-statement or
+condition of an \code{if}, \code{switch}, \code{for} or \code{while}, or a
+variable declared earlier in the same or an enclosing block. Without
+\code{new}, nothing changes: redeclaring a name in the same scope is still an
+error, and every existing program keeps its meaning.
 
 \begin{lstlisting}
-void g(std::string_view text) {
+void g(std::string_view text, int n) {
   auto v = parse(text);
-  auto v = validate(v);      // the argument is the first v
-  log!(v);                   // may declare its own helper `n` ...
-  log!(v);                   // ... twice in the same block
+  auto new v = validate(v);        // the argument is the first v
+  auto new n = n * 2;              // hides the parameter
+  auto [new a, b] = split(v);      // only a is marked
+  if (auto new v = refine(v)) { ... }
+  log!(v);                         // may declare `auto new tmp` ...
+  log!(v);                         // ... twice in the same block
 }
 \end{lstlisting}
 
-\noindent The rule is limited on purpose. It applies only to variables
-(structured bindings included) in the scopes of a function body: its
-parameters, its blocks, and the init-statements and conditions inside it. It
-does not apply to functions, types, namespace or class scope, or to a
-declaration that is not a variable. A jump that bypasses the hiding declaration
-follows the existing rules for bypassing a declaration with initialization.
-Redeclaring in the same scope makes ill-formed programs well-formed. The rule
-for the initializer changes the meaning of one kind of valid program: a
-declaration in an inner block that names itself in its initializer while an
-outer variable of the same name is visible (\code{int x = 1; \{ int x = x; \}}),
-which today reads the uninitialized inner variable and is almost always a bug.
-The one intended use of that form, a lambda that captures the variable it
-initializes, then refers to the outer variable and must be written as two
-statements. We are measuring how often the changed form occurs in existing code
-(Section~\ref{sec:status}). An implementation may warn when hand-written code
-(not an expansion) relies on hiding.
+\noindent \code{new} belongs to the declarator-id that follows it, as
+\code{*} and \code{\&} belong to one declarator: in \code{auto new a = f(a),
+b = g(b);} only \code{a} is marked, and in a structured binding each name is
+marked on its own, in the place a pack's \code{...} goes. It follows the
+pointer and reference operators (\code{int *new p = p + 1;}). The new variable
+hides the earlier one from its point of declaration to the end of its scope;
+uses before it, and lambdas that captured the earlier variable, keep referring
+to the earlier variable. Both variables live to the end of their own scopes and
+are destroyed in reverse order of construction. In the initializer of a marked
+declaration the name refers to the earlier variable; if there is none, it
+refers, as today, to the variable being declared. \code{new} where nothing is
+hidden is allowed and has no effect, so a macro can mark its helper variables
+without knowing what the caller declared. The marker applies only to variables
+(structured bindings included) in the scopes of a function body; on a function,
+a type, or at class or namespace scope it is an error. A jump that bypasses a
+marked declaration follows the existing rules for bypassing a declaration with
+initialization.
 
-Without the rule, a statement-level macro that declares helper variables
+\code{new} cannot be confused with a new-expression: a new-expression never
+follows a decl-specifier or a pointer operator in a declaration, and whether a
+statement is a declaration is already decided by whether its first name is a
+type. A declaration still needs its type: a statement beginning with \code{new}
+is a new-expression.
+
+Without the marker, a statement-level macro that declares helper variables
 cannot be expanded twice in one block unless it invents names that nobody else
-uses; with it, a block behaves as a sequence of nested scopes, and the most
-recent declaration of a name is the one that is found. Entity tokens are
-unaffected: a token bound to the earlier variable still designates it.
+uses; with it, the most recent marked declaration of a name is the one that is
+found. Entity tokens are unaffected: a token bound to the earlier variable
+still designates it.
 
 \subsection{Order of expansion}
 
@@ -1884,7 +1890,7 @@ Declaration cloning & \code{declaration\_of} & As specified, as far as we could 
 Constructor and destructor splices & Not addressed & \code{[:ctor:](...)}, \code{obj.[:dtor:]()} \\
 Work outside constant evaluation & Not addressed & \code{native\_call}, proposed as separate \\
 Block expressions & Not addressed & \code{(\{ ... \})} as a core expression (the GNU statement expression), proposed with the macros \\
-Redeclaration in a block & Not addressed & A variable may hide an earlier variable of the same compound statement \\
+Redeclaration in a function body & Not addressed & \code{auto new v = f(v);} hides an earlier variable explicitly \\
 \bottomrule
 \end{longtable}
 
