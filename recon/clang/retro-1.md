@@ -86,3 +86,18 @@ interpreter runs our code). The difficulty is concentrated and still ahead:
   milestone) is cheaper than late.
 - Context limits: three of four workers hit them after 3–4 tickets; each restart costs ~20 minutes of re-reading.
   Smaller tickets and good ticket notes keep this cheap; it is acceptable.
+
+## 6. Workflow change of the same evening (user's direction), as applied
+
+| User's point | Applied | How / deviation |
+|---|---|---|
+| 1. Write ahead, cheap check | as stated | `/opt/clang-ti/tools/ti-check <files>`: each file's exact compile command from the verifier build's `compile_commands.json`, pointed at the worker's source tree, `-fsyntax-only`, run directly and in parallel. Limit: generated headers come from the verifier build, so `.td` changes are invisible to it — they go into a header batch landed first (INF-HDRBATCH-n) |
+| 2. One shared tree | **changed to the fallback the user allowed** | one shared branch `ti/main` (token injection and reflection merged: `token-injection` + `r/integration`, conflicts resolved), but each worker keeps a *source-only* worktree and its own local branch, because four agents in one working directory would race on git's index. Landing is `/opt/clang-ti/tools/ti-land`: rebase onto `ti/main`, then a compare-and-swap of the branch ref (`git update-ref` with the old value), retried if someone landed in between. Per-worker build directories are retired. File ownership stays with `tk`. Layers stay separable by commit prefix and file, no longer by branch |
+| 3. Periodic wrap-up and tag | as stated | coordinator calls "wrap up", workers land, tag `ti-tNNN`; rhythm: whenever the verifier is free and something landed since the last tag |
+| 4. Background verification | as stated | one verifier tree (`/opt/clang-ti/wt-infra`, detached at the tag; bytecode interpreter default on, no PCH): `/opt/clang-ti/tools/ti-verify <tag>` builds with `-j30 -l 40` (workers no longer build, so the verifier has the machine) and runs the TokenInjection, Reflection and related lit tests. Unit tests (`AllClangUnitTests`, one big binary upstream) only at milestones |
+| 5. Going back | as stated | a failing tag becomes a ticket for the author; the fix lands on the tip |
+| 6. Broad suites at milestones | as stated | unchanged |
+
+First tag: **`ti-t001` = `b4738a367814`** (merge of `r/integration` into the shared branch: options, diagnostics, converted
+tests, native headers, dependency hook, DynamicLibrary flags, T0 skeleton, TokenSequence; R1 contract, `^^` on all
+operands, template-argument mangling, R0 builtin infrastructure). Its verification build is running.

@@ -1,15 +1,15 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 18:50.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 18:57.
 
-Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
+Tickets: blocked 2, claimed 7, done 21, dropped 2, open 71.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
 | w1 | ab7f66b557cb90bc1 | `/opt/clang-ti/wt-w1` | NAT-LOAD |
-| w2 | af40dee18d71399f4 | `/opt/clang-ti/wt-w2` | INF-PARSER |
+| w2 | af40dee18d71399f4 | `/opt/clang-ti/wt-w2` | INF-HDRBATCH-1 |
 | w3 | a7f9de63e98a057e4 | `/opt/clang-ti/wt-w3` | R1-SER |
 | w4 | a56560f011afff261 | `/opt/clang-ti/wt-w4` | R6 |
 | coordinator | main | `` |  |
@@ -33,7 +33,7 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
   - INF-SKEL  [done @w2] T0 skeleton: SemaTokenInjection (SemaBase part, S.TokenInjection()), TokenInjectionParser (friend of Parser, no-op hook entry points), BuiltinsTokenInjection.td wired like BuiltinsMeta.td (language TOKEN_INJECTION_LANG), test-only builtins __builtin_ti_test_* behind -fti-test-hooks, CMake entries
   - INF-SEQ  [done @w1] TokenSequence value (AST): persistent rope of clang::Token, flatten-on-demand, Profile/isIdentical/print, TokenSequenceContext owned by ASTContext; unit tests
   - INF-PARSER  [claimed @w2] TokenInjectionHandler (H7): our virtuals on #208877-shaped sema::TokenInjectionHandler (statements, member decls, namespace decls, expression), shared InjectedParseScope RAII with the S2 save/restore list, Preprocessor caching RAII, instantiation notes after parser errors; test client via -fti-test-hooks
-  - INF-EFFECTS  [open] overlap TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins on the bytecode interpreter (the default)
+  - INF-EFFECTS  [open] waits:INF-DIAGCKPT TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins on the bytecode interpreter (the default)
   - INF-LOC  [open] overlap Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
   - INF-MUT  [open] overlap CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
   - INF-INTEG  [open] READY Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
@@ -41,8 +41,9 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
   - INF-DEPHOOK  [done @w1] PPCallbacks hook for files a compilation depends on that are not source files (a native macro library, a file read by depend_on_file): PPCallbacks::ExternalFileDependency, handled by DependencyCollector (-M/-MD/-MMD, also clang-scan-deps make output)
   - INF-OPTS-FIX  [dropped] options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
   - INF-PCH  [open] READY Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
-  - INF-HDRBATCH-1  [open] overlap Header batch 1 (one series, merged first): reserved generic test builtins (__builtin_ti_test_generic0..7 taking/returning info, int, const char*, TokenSequence handles) and SemaProxy virtuals getTokenInjectionSema() and getConstevalBlock() (non-pure, null), so that later tickets need no clang-wide edits
+  - INF-HDRBATCH-1  [claimed @w2] Header batch 1 (one series, merged first): reserved generic test builtins (__builtin_ti_test_generic0..7 taking/returning info, int, const char*, TokenSequence handles) and SemaProxy virtuals getTokenInjectionSema() and getConstevalBlock() (non-pure, null), so that later tickets need no clang-wide edits
   - INF-UTEST  [open] READY Script: build and run a unit test of new pure code against a prebuilt tree (compile the test and the new .cpp with that tree flags, link against its libs, gtest), generalizing w1 INF-SEQ method
+  - INF-DIAGCKPT  [open] READY Diagnostics since a checkpoint: open a checkpoint, collect or withdraw the diagnostics emitted after it (undone parses in INF-EFFECTS journal frames, failed native calls whose error_at diagnostics become the failure message in NAT-DIAG)
 - NAT  [epic] Native interface (T5): native macro libraries, the C table, invoke, wire types
   - NAT-HDR  [done @w1] Native interface headers in the Clang tree: token_injection_native.h (C99, versioned append-only tin_api table, TIN_API_VERSION 3, TIN_VALUE_LIST), token_injection_native.hpp (C++17 layer), token_injection_wire.hpp; export macro for Windows DLLs (TIN_EXPORT); installed as resource headers
   - NAT-LOAD  [claimed @w1] Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
@@ -50,9 +51,9 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
   - NAT-SESSION  [open] waits:NAT-LOAD Native session (Sema): handle table (sequences, tokens, reflections as opaque handles), strings owned for the call, last_error, the tin_api instance with the token-level and building functions over TokenSequence; reflection functions return failure until R lands; text and structured signatures recognised
   - NAT-CALL  [open] waits:NAT-SESSION,T1-VALUES,R1 std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
   - NAT-REFL  [open] waits:NAT-SESSION,G1,G3 Reflection functions of tin_api (identifier_of ... members_of, type_of, parent_of, dealias)
-  - NAT-INVOKE  [open] waits:NAT-CALL,G6 invoke (by name), invoke_info (by reflection), std::meta::invoke<R>(fn, args...), tin_value kinds
+  - NAT-INVOKE  [open] waits:NAT-CALL,G6,G6-NESTED invoke (by name), invoke_info (by reflection), std::meta::invoke<R>(fn, args...), tin_value kinds
   - NAT-WIRE  [open] waits:NAT-INVOKE,T4-DEC Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
-  - NAT-DIAG  [open] waits:NAT-SESSION Diagnostics at a token from native code (error_at/warning_at/note_at), depend_on_file(path)
+  - NAT-DIAG  [open] waits:NAT-SESSION,INF-DIAGCKPT Diagnostics at a token from native code (error_at/warning_at/note_at), depend_on_file(path)
   - NAT-CMAKE  [open] waits:NAT-LOAD CMake support: target_native_macros (the example project is NAT-EXAMPLE)
   - NAT-EXAMPLE  [open] waits:NAT-CMAKE,NAT-CALL Example project for Clang (clang/utils/token-injection/example): text and structured native macros through std::meta::native_call, CTest
   - NAT-DLOPEN  [done @w1] LLVM Support: open flags for DynamicLibrary (Unix RTLD_NOW|RTLD_LOCAL, optional DEEPBIND; Windows LoadLibraryExW with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|DEFAULT_DIRS) so a broken macro library fails at load time and its symbols stay local
@@ -251,7 +252,7 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
 
 - status: **open**
 - layer: T0
-- depends on: INF-SKEL, P0-EFF
+- depends on: INF-SKEL, P0-EFF, INF-DIAGCKPT
 - files: `clang/include/clang/AST/SemaProxy.h`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/SemaProxy.h`, `clang/lib/Sema/SemaProxy.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/lib/AST/ExprConstant.cpp`, `clang/lib/AST/ByteCode/Interp*.cpp`, `clang/test/TokenInjection/infra/effects*`
 - done when: architecture.md §4; visible-immediately, rollback on failure (incl. SFINAE), no double application, nested invocations: lit tests on the bytecode interpreter (the default); built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 15:36 coordinator: design: architecture.md 4.2 (journal, refusal criteria, commit at Sema call sites); start from spike/effects 3423b7166800+32002e6e5adb (class there is TokenInjectionActions, rename to TokenInjectionSema)
@@ -326,11 +327,12 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
 
 #### INF-HDRBATCH-1 — Header batch 1 (one series, merged first): reserved generic test builtins (__builtin_ti_test_generic0..7 taking/returning info, int, const char*, TokenSequence handles) and SemaProxy virtuals getTokenInjectionSema() and getConstevalBlock() (non-pure, null), so that later tickets need no clang-wide edits
 
-- status: **open**
+- status: **claimed**, owner w2, branch `ti/main`
 - layer: T0
 - files: `clang/include/clang/AST/SemaProxy.h`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`
 - done when: merged into token-injection and r/integration-compatible; built once in the integration tree
   - 2026-12-02 18:50 coordinator: added
+  - 2026-12-02 18:56 w2: claimed (forced: w2 does it as one commit; overlaps are the batch purpose (SemaProxy.h, BuiltinsTokenInjection.td))
 
 #### INF-UTEST — Script: build and run a unit test of new pure code against a prebuilt tree (compile the test and the new .cpp with that tree flags, link against its libs, gtest), generalizing w1 INF-SEQ method
 
@@ -339,6 +341,14 @@ Tickets: blocked 2, claimed 6, done 21, dropped 2, open 71.
 - files: `clang/utils/token-injection/unittest-against.sh`
 - done when: script committed, used for one existing test
   - 2026-12-02 18:50 coordinator: added
+
+#### INF-DIAGCKPT — Diagnostics since a checkpoint: open a checkpoint, collect or withdraw the diagnostics emitted after it (undone parses in INF-EFFECTS journal frames, failed native calls whose error_at diagnostics become the failure message in NAT-DIAG)
+
+- status: **open**
+- depends on: INF-SKEL
+- files: `clang/include/clang/Sema/DiagnosticCheckpoint.h`, `clang/lib/Sema/DiagnosticCheckpoint.cpp`
+- done when: unit or lit test: diagnostics after a checkpoint can be held, released, or dropped; EffectJournal frame hook and NAT-DIAG use it
+  - 2026-12-02 18:51 w1: added
 
 ### NAT — Native interface (T5): native macro libraries, the C table, invoke, wire types
 
@@ -370,6 +380,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
   - 2026-12-02 18:15 w1: claimed (forced: DiagnosticTokenInjectionKinds.td shared with INF-PARSER by agreement with w2 (additive, separate sections; merge etiquette in NAT-LOAD notes))
   - 2026-12-02 18:21 w1: w1 (new run): decision: -fnative-macro-path= is stored in PreprocessorOptions::NativeMacroPaths (MarshallingInfoStringVector<PreprocessorOpts>), not LangOptions: LangOptions.h is included by ~all of clang and an edit there costs every tree a no-ccache full rebuild after merge; PreprocessorOptions.h is included by ~30 files and search paths are not language semantics. LangOptions.h stays untouched. Library names reject both / and \ on every host (GCC does too; a name means the same everywhere). Implication -fnative-macro-path => NativeCall only for C++ (the option has no ShouldParseIf, preprocessor marshalling).
   - 2026-12-02 18:50 coordinator: retro-1 (w1): no RTLD_DEEPBIND (breaks sanitizer builds): a library with its own C++ runtime may bind to the compiler libstdc++ symbols; document; revisit if it bites
+  - 2026-12-02 18:52 w1: w1: retro-1: NAT-LOAD carries the only clang-wide edit of the native area, so it also declares the NAT-SESSION test builtin __builtin_ti_test_native_call_seq (diagnosed as not implemented until NAT-SESSION). NAT-SESSION, NAT-REQ and NAT-DIAG then need no new builtin. The builtins are already in this series because the tree was rebuilding from scratch anyway (no-PCH switch). Full build restarted with -j16 -l 28.
 
 #### NAT-REQ — 'module requires a native library': recorded in the module file / PCH (new record), loaded when a module is imported (search -fnative-macro-path= then the module file's directory), turns -fnative-call on, diagnostics 'module 'm' requires the native macro library ...' with searched dirs; requirement entered through the test client until require_native_library exists
 
@@ -406,7 +417,8 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 
 - status: **open**
 - layer: T5
-- depends on: NAT-CALL, G6
+- depends on: NAT-CALL, G6, G6-NESTED
+  - 2026-12-02 18:51 w1: w1: invoke/invoke_info run an evaluation nested inside a running bytecode evaluation (the native call happens inside one). That is the same problem as G6 (w4): one design should serve both. Agree it with the G6 owner first.
 
 #### NAT-WIRE — Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
 
@@ -418,7 +430,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 
 - status: **open**
 - layer: T5
-- depends on: NAT-SESSION
+- depends on: NAT-SESSION, INF-DIAGCKPT
 - files: `clang/lib/Sema/SemaNativeMacro*.cpp`, `clang/test/TokenInjection/native/diag*`
 - done when: through the test client (no T1 needed: the argument is lexed from a string literal, so its tokens have locations): error_at/warning_at/note_at reported at the token (argument tokens where written, tokens made by seq_append_text at the call), the call failing after error_at, depend_on_file listed in -MD output; built with ninja clang (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 15:17 w1: w1: T1-VALUES dep removed: the test client of NAT-SESSION gives tokens with source locations, enough for error_at/warning_at/note_at and depend_on_file; std::meta::native_call is not needed
@@ -567,6 +579,7 @@ c++26-milestone.md R0 acceptance
 - done when: c++26-milestone.md R6 acceptance
   - 2026-12-02 18:29 w4: claimed
   - 2026-12-02 18:36 w4: r/r6 = r/integration a1b8100147c7 + cherry-pick -x of PR #188665 (387f3898f51b, 2da74db4a22a, author Sirraide) + 16de1263faed (EvalProxy for consteval blocks; SemaProxy::getConstevalBlock() hook for R5/G4). 21 conflicts, all trunk-drift: kept both sides; ConstevalBlock cases moved to ExprConstShared.h; err_return_block_has_expr 3-way select; docs .rst->.md. Building (full rebuild: DeclNodes.td/Sema.h/Expr.h). Not ported: libc++ p3289 test (needs define_aggregate/annotate).
+  - 2026-12-02 18:53 w4: Split: aba17e1537c6 = the AST/SemaProxy.h getConstevalBlock() virtual alone (for INF-HDRBATCH-1 to take unchanged); 3ecfd0c32b99 = EvalProxy for consteval blocks + tests. Build of r/r6 running (log /opt/clang-ti/scratch/w4/build8.log).
 
 #### R9 — R9 iterating expansion statements (rebase #208877)
 
@@ -742,6 +755,7 @@ c++26-milestone.md R0 acceptance
 - depends on: R0-CORE
 - done when: design note in architecture.md + prototype test
   - 2026-12-02 18:50 coordinator: added
+  - 2026-12-02 18:51 coordinator: shared design with NAT-INVOKE (evaluation nested inside a running bytecode evaluation, from native invoke) - w1/w4
 
 ### T — Token injection features (T1-T4, T6, T7) on T0 + R
 
