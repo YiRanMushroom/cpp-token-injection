@@ -87,6 +87,34 @@ edits land at the start of a cycle.
 | 2026-12-02 20:00 | ti-t004 | d32734be50e4 | 5: FIX-T002-SKEL+INF-LOC, R10C, INF-HDRBATCH-2+NAT-IMPORTFLAG, INF-LOC tests, INF-DIAGCKPT-HOOK | **build ok (1,024 s)**; lit: 169 pass, 10 fail | 6 fails already fixed after the cut (FIX-T003-*); new → FIX-T004-METAEXC (R10C, w3), FIX-T004-EFFDIAG and FIX-T004-LOC (w2). Snapshot /opt/clang-ti/verified = ti-t004 |
 | 2026-12-02 20:18 | ti-t005 | 030dc057d909 | 5: G6-NESTED+FIX-T003-NODES, FIX-T003-DRV+R10D+R1-RAV+R12-HDR, G6-NESTED-FRAME, FIX-T003-EFF/PARSER+INF-MUT 1/2, NAT-DIAG+NAT-CMAKE | **build FAILED** after 143 s | DiagnosticIDs.cpp static_assert: the AST diagnostic component outgrew DIAG_SIZE_AST (R10A + R12-HDR added AST diagnostics) → FIX-T005-DIAGSIZE (w3, first priority). Lesson: the snapshot step must run only after a successful build (fixed in the command) |
 | 2026-12-02 20:39 | ti-t006 | 8f6511e1e0f5 | 5: FIX-CONCEPT-DIAG-EFF+R-PROXY-AUDIT, FIX-T004-EFFDIAG/LOC+INF-MUT 2/2, FIX-T005-DIAGSIZE+FIX-T004-METAEXC+R10D follow-up+R12, R1-PARSE-AMP | **build ok (886 s)**; lit: 187 pass, 3 fail | 29 tickets verified → done (INF-PARSER, INF-EFFECTS, INF-LOC, INF-MUT, T0-NODES, NAT-LOAD/SESSION/DIAG/CMAKE, R6, R10C, R10D, R12, ...). Fails → FIX-T006-AMP (w1), FIX-T006-RAV (w3, test expectation), FIX-T006-NESTED (w4). Snapshot /opt/clang-ti/verified = ti-t006 (taken only after build=0) |
+| 2026-12-02 21:09 | ti-t007 | d29ba7ee2258 | 5: R12-ERR+G1 header batch+FIX-T006-RAV, NARROW-EFFECTS+FIX-T006-NESTED, FIX-T006-AMP, INF-PARSER-SFINAE+INF-EFFECTS-UNDO2+R9 (header batch: near-full rebuild) | **build ok (1,500 s)**; lit: 196 pass, 4 fail | 10 tickets verified → done (R1-RAV, R1-PARSE-AMP, G6-NESTED(-FRAME), INF-PARSER-SFINAE, INF-EFFECTS-UNDO2, FIX-T006-*, T1-HDR). Fails → FIX-T007-R9 (w2: iterating.cpp, cxx2c-expansion-stmts.cpp), FIX-T007-DIAG (w3: one note text), FIX-T007-NARROW (w4). Snapshot = ti-t007 |
+
+## C++26 reflection by paper (ti-t007, 2026-12-02 21:25)
+
+State: *not started* / *written* (committed, syntax-checked, not yet in a built tag) / *builds* (in a built tag) /
+*tests pass*. Numbers are lit tests of that paper run on the ti-t007 build (bytecode interpreter by default); "landed
+after t007" items go into ti-t008, building now.
+
+| Paper | What | State | Tests at ti-t007 |
+|---|---|---|---|
+| P2996 core: `^^`, `std::meta::info`, mangling, PCH | R0, R1 (parse, template args, serialization, `template` keyword, RAV) | tests pass | 19/19 |
+| P2996 metafunctions: names (G1), predicates (G2), members/scopes/templates (G3) | G1, G2, G3 | written, landed after t007 (header batches + implementation; ~860 predicate asserts, names and members tests) | first run at t008 |
+| P2996 types/traits/layout (G5), substitute/extract/reflect_constant (G6), access contexts (G4) | G5 started (w4), G6 and G4 not started | not started / in progress | — |
+| P2996 splices `[: r :]` (expression, type, namespace, template) | R2A, R2B | not started | — |
+| P3293 splicing a base class subobject | part of R2A/R2B | not started | — |
+| P3289 consteval blocks | upstream trunk | tests pass | 5/5 |
+| P1306 expansion statements (`template for`) | destructuring/enumerating: upstream trunk; iterating: R9 (PR #208877 rebased) | builds; 2 fails fixed after the cut (FIX-T007-R9, in t008) | 11/13 |
+| P3560 error handling (`std::meta::exception`) + constexpr exceptions (bytecode) | R10A–R10D | tests pass | 3/3 |
+| P2758 compile-time diagnostics (`__builtin_constexpr_diag`, `constexpr_print_str` …) | R12, R12-ERR | builds; 1 note text fixed after the cut (in t008) | 1/2 |
+| P3394 annotations | R7 (rebase of #166287) | not started | — |
+| P3491 `define_static_string/array/object`, `reflect_constant_array/string` | R5 | not started | — |
+| P3096 function parameter reflection | R8 | not started | — |
+| P4101 consteval-only values | R11 | not started | — |
+| `<meta>` consolidation, fork's libc++ tests | R4 | not started | — |
+| Modules/PCH sweep for reflection | R13 | not started | — |
+
+Alias-reflection mangling follows GCC (`ta _ <type>`) by default, `-freflection-alias-mangling=abi-proposal` for the
+trunk form (R-ALIASMANGLE, landed after t007).
 
 ## Measurements
 

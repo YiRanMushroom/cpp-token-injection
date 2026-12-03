@@ -1,17 +1,17 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 20:40.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 21:22.
 
-Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
+Tickets: blocked 1, claimed 2, done 72, dropped 2, open 50, review 12.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
-| w1 | adfaa493857a8f523 | `/opt/clang-ti/wt-w1` | T1-REPR |
-| w2 | ae85916e87f5f7285 | `/opt/clang-ti/wt-w2` | R9 |
-| w3 | acd865e7870de2d7c | `/opt/clang-ti/wt-w3` | FIX-T006-RAV |
-| w4 | a5e400a874bde80ed | `/opt/clang-ti/wt-w4` | G2 |
+| w1 | a34da3e02a6d718c4 | `/opt/clang-ti/wt-w1` | T1-OPS |
+| w2 | a8abb5421e0e56318 | `/opt/clang-ti/wt-w2` | FIX-T007-R9 |
+| w3 | aceb5c1ef1056f270 | `/opt/clang-ti/wt-w3` | FIX-T007-DIAG |
+| w4 | ac908e9b2ca871fb5 | `/opt/clang-ti/wt-w4` | FIX-T007-NARROW |
 | coordinator | main | `` |  |
 
 ## Tree
@@ -45,16 +45,16 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
   - INF-UTEST  [done @w1] Script: build and run a unit test of new pure code against a prebuilt tree (compile the test and the new .cpp with that tree flags, link against its libs, gtest), generalizing w1 INF-SEQ method
   - INF-DIAGCKPT  [done @w1] Diagnostics since a checkpoint: open a checkpoint, collect or withdraw the diagnostics emitted after it (undone parses in INF-EFFECTS journal frames, failed native calls whose error_at diagnostics become the failure message in NAT-DIAG)
     - INF-DIAGCKPT-HOOK  [done] EffectJournal frames hold their diagnostics: Frame = {entries; std::optional<DiagnosticCheckpoint> CP}, opened in openFrame; closeFrame(commit): release, entries to parent; closeFrame(undo): undo entries in reverse, then drop if S.isSFINAEContext() else release; make an empty checkpoint cheap (frame per mandated evaluation: Buffer inline, no allocation)
-  - INF-EFFECTS-UNDO2  [review @w2] Journal undo gaps: unlink friend declarations; do not late-parse bodies of undone member functions (they are parsed at class end as invalid non-members); wire INF-DIAGCKPT into journal frames
+  - INF-EFFECTS-UNDO2  [done @w2] Journal undo gaps: unlink friend declarations; do not late-parse bodies of undone member functions (they are parsed at class end as invalid non-members); wire INF-DIAGCKPT into journal frames
   - INF-HDRBATCH-2  [done @w1] Header batch 2: NativeCall becomes settable by a module import (LangOptions.def: NotCompatible -> Benign or a separate Sema flag), from NAT-IMPORTFLAG; plus any other clang-wide edit queued for this wave
-  - INF-PARSER-SFINAE  [review @w2] Injected-token parse in a SFINAE context: Sema errors are swallowed by the SFINAE trap, so TokenInjectionHandler sees no new error and reports success (e.g. ADD(C, "int u = undeclared_name;") inside a requires-expression); decide: treat a SFINAE trap hit during the parse as failure
+  - INF-PARSER-SFINAE  [done @w2] Injected-token parse in a SFINAE context: Sema errors are swallowed by the SFINAE trap, so TokenInjectionHandler sees no new error and reports success (e.g. ADD(C, "int u = undeclared_name;") inside a requires-expression); decide: treat a SFINAE trap hit during the parse as failure
 - NAT  [epic] Native interface (T5): native macro libraries, the C table, invoke, wire types
   - NAT-HDR  [done @w1] Native interface headers in the Clang tree: token_injection_native.h (C99, versioned append-only tin_api table, TIN_API_VERSION 3, TIN_VALUE_LIST), token_injection_native.hpp (C++17 layer), token_injection_wire.hpp; export macro for Windows DLLs (TIN_EXPORT); installed as resource headers
   - NAT-LOAD  [done @w1] Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
   - NAT-REQ  [done @w1] 'module requires a native library': recorded in the module file / PCH (new record), loaded when a module is imported (search -fnative-macro-path= then the module file's directory), turns -fnative-call on, diagnostics 'module 'm' requires the native macro library ...' with searched dirs; requirement entered through the test client until require_native_library exists
   - NAT-SESSION  [done @w1] Native session (Sema): handle table (sequences, tokens, reflections as opaque handles), strings owned for the call, last_error, the tin_api instance with the token-level and building functions over TokenSequence; reflection functions return failure until R lands; text and structured signatures recognised
-  - NAT-CALL  [open] waits:T1-VALUES,R1 std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
-  - NAT-REFL  [open] waits:G1,G3 Reflection functions of tin_api (identifier_of ... members_of, type_of, parent_of, dealias)
+  - NAT-CALL  [open] waits:T1-VALUES std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
+  - NAT-REFL  [open] READY Reflection functions of tin_api (identifier_of ... members_of, type_of, parent_of, dealias)
   - NAT-INVOKE  [open] waits:NAT-CALL,G6 invoke (by name), invoke_info (by reflection), std::meta::invoke<R>(fn, args...), tin_value kinds
   - NAT-WIRE  [open] waits:NAT-INVOKE,T4-DEC Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
   - NAT-DIAG  [done @w1] Diagnostics at a token from native code (error_at/warning_at/note_at), depend_on_file(path)
@@ -69,49 +69,53 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
     - R1-TEMPLARG  [done @w3] R1 info as template argument for all kinds + Itanium mangling of all kinds (itanium-cxx-abi#208 grammar)
     - R1-SER  [done @w3] R1 serialization: APValue reflection of all kinds (PropertiesBase.td), CXXReflectExpr operands (ASTReader/WriterStmt), ASTImporter
     - R1-TMPLKW  [done] ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
-    - R1-RAV  [review @w3] RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
-    - R1-PARSE-AMP  [review @w1] ^^operand followed by && is rejected (unknown or unimplemented reflectable entity): constexpr bool b = ^^v == ^^v && true; (|| works); the operand seems taken as a type-id with an rvalue-reference declarator
+    - R1-RAV  [done @w3] RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
+    - R1-PARSE-AMP  [done @w1] ^^operand followed by && is rejected (unknown or unimplemented reflectable entity): constexpr bool b = ^^v == ^^v && true; (|| works); the operand seems taken as a type-id with an rvalue-reference declarator
   - R0  [epic] R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
     - R0-CORE  [done @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
     - R0-HELPERS  [done @w4] R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
   - R6  [done @w4] R6 consteval blocks (rebase #188665)
-  - R9  [claimed @w2] R9 iterating expansion statements (rebase #208877)
+  - R9  [review @w2] R9 iterating expansion statements (rebase #208877)
   - R10A  [done @w3] R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
   - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
   - R10C  [done @w3] R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
   - R10D  [done @w3] R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
-  - R2A  [open] waits:R1 R2a splice core and expression splices
+  - R2A  [open] READY R2a splice core and expression splices
   - R2B  [open] waits:R2A R2b type, namespace, template and scope splices
-  - G1  [claimed @w3] G1 names and source locations
-  - G2  [claimed @w4] G2 predicates
-  - G3  [open] waits:R1 G3 members, scopes, templates
-  - G4  [open] waits:G2,G3 G4 access contexts
+  - G1  [review @w3] G1 names and source locations
+  - G2  [review @w4] G2 predicates
+  - G3  [review @w2] G3 members, scopes, templates
+  - G4  [open] READY G4 access contexts
   - G5  [open] waits:G6 G5 types, traits, layout
-  - G6  [open] waits:R1 G6 substitute, extract, reflect_constant
+  - G6  [open] READY G6 substitute, extract, reflect_constant
   - R5  [open] waits:G6 R5 define_aggregate, define_static_*, reflect_constant_array/string
-  - R7  [open] waits:R1,G3,G6 R7 annotations (rebase #166287) + annotations_of(_with_type)
-  - R8  [open] waits:G3 R8 parameters (P3096)
-  - R11  [open] waits:R1 R11 P4101 consteval-only values
+  - R7  [open] waits:G6 R7 annotations (rebase #166287) + annotations_of(_with_type)
+  - R8  [open] READY R8 parameters (P3096)
+  - R11  [open] READY R11 P4101 consteval-only values
   - R12  [done @w3] R12 __builtin_constexpr_diag (constexpr_print_str family)
     - R12-HDR  [done @w3] R12 header batch: __builtin_constexpr_diag in Builtins.td, -Wconstexpr-messages, constexpr message diagnostics (AST, Sema)
-    - R12-ERR  [claimed @w3] R12: constexpr-erroneous evaluations (port brevzin b451ec14 Sema parts): a kind-2 __builtin_constexpr_diag ends the evaluation with note_constexpr_erroneous; callers requiring a constant expression (var init, ICE, converted constant, immediate invocation, atomic constraint) treat it as already diagnosed; port Revzin SemaCXX/constexpr-diag.cpp whole
-  - R4  [open] waits:G1,G2,G3,G4,G5,G6,R5,R2B R4 <meta> consolidation and the fork's libc++ tests
-  - R13  [open] waits:R4,R7,R9,R11 R13 modules/PCH sweep for reflection
+    - R12-ERR  [review @w3] R12: constexpr-erroneous evaluations (port brevzin b451ec14 Sema parts): a kind-2 __builtin_constexpr_diag ends the evaluation with note_constexpr_erroneous; callers requiring a constant expression (var init, ICE, converted constant, immediate invocation, atomic constraint) treat it as already diagnosed; port Revzin SemaCXX/constexpr-diag.cpp whole
+  - R4  [open] waits:G4,G5,G6,R5,R2B R4 <meta> consolidation and the fork's libc++ tests
+  - R13  [open] waits:R4,R7,R11 R13 modules/PCH sweep for reflection
   - R-I1  [open] waits:R13 C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
   - R-DRIVER  [done @w3] Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
   - R-PROXY-AUDIT  [done @w4] Audit every mandated constant-evaluation site for a SemaProxy (the upstream consteval-block PR evaluated without one; fixed in R6)
     - FIX-CONCEPT-DIAG-EFF  [done @w4] Diagnosing an unsatisfied constraint whose operand needs an effect asserts (APValue::getInt in diagnoseWellFormedUnsatisfiedConstraintExpr): the diagnostic re-evaluation has no SemaProxy, the effect is refused, the evaluation fails, its result is used anyway
     - NARROW-EFFECTS  [review @w4] Narrowing check of a list-initialization rejects a consteval call that requests an effect: it runs before the immediate invocation is evaluated (and replaced by a ConstantExpr) and evaluates the call itself without a SemaProxy, so the effect is refused and the call counts as non-constant (schar{addX<A>()} in a static_assert: non-constant-expression cannot be narrowed). Plain consteval calls are fine.
-  - G6-NESTED  [review @w4] Design: evaluate an expression from inside a running bytecode evaluation (MetaContext::evaluate(Expr)): needed by expression template arguments, invoke/invoke_info, reflect_invoke-like features
-  - G6-NESTED-FRAME  [review @w4] Journal frame for nested evaluations started from a builtin: TokenInjectionSema::openNestedFrame()/closeNestedFrame(Depth, Commit) passing through to the EffectJournal (frames opened and closed within the builtin call)
-  - FIX-T006-AMP  [open] READY Reflection/core/parse-operand-ampamp.cpp fails at ti-t006 (R1-PARSE-AMP)
-  - FIX-T006-RAV  [claimed @w3] Reflection/core/reflect-self-reference.cpp fails at ti-t006 (R1-RAV)
+  - G6-NESTED  [done @w4] Design: evaluate an expression from inside a running bytecode evaluation (MetaContext::evaluate(Expr)): needed by expression template arguments, invoke/invoke_info, reflect_invoke-like features
+  - G6-NESTED-FRAME  [done @w4] Journal frame for nested evaluations started from a builtin: TokenInjectionSema::openNestedFrame()/closeNestedFrame(Depth, Commit) passing through to the EffectJournal (frames opened and closed within the builtin call)
+  - FIX-T006-AMP  [done @w1] Reflection/core/parse-operand-ampamp.cpp fails at ti-t006 (R1-PARSE-AMP)
+  - FIX-T006-RAV  [done @w3] Reflection/core/reflect-self-reference.cpp fails at ti-t006 (R1-RAV)
+  - R-ALIASMANGLE  [review @w3] Itanium mangling of alias reflections: follow GCC (ta _ <type>, link-compatible with our GCC fork) by default; trunk's ta <type> (ABI proposal form) behind -freflection-alias-mangling=gcc|abi-proposal; CodeGenCXX/reflection-mangle-itanium.cpp both forms
+  - R1-DTOR-OPERAND  [review @w4] ^^A::~A (reflection of a destructor by name) is parsed as taking the address of a destructor (error: taking the address of a destructor); GCC accepts it. Found by G2 test is-final.cpp (adapted from clang-p2996 is-final.cpp), lines left out with FIXME
+  - FIX-T007-R9  [review @w2] R9 at ti-t007: Reflection/expansion/iterating.cpp (line 102 initializer of 'x' is unknown) and SemaCXX/cxx2c-expansion-stmts.cpp (expansion statement size is not a constant expression; old-interp RUN line)
+  - FIX-T007-DIAG  [review @w3] SemaCXX/constexpr-diag.cpp line 125: note is 'constraints not satisfied [with N = 0]' instead of 'failed template argument deduction' (R12-ERR)
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
-  - T1-VALUES  [open] waits:R1 T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
-    - T1-HDR  [review @w1] T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
-    - T1-REPR  [claimed @w1] T1 token representation: H1 hooks (equality/profile/print of TokenSequence reflections in Reflection.cpp, ItaniumMangle error), token classification (token_kind, operator/punctuator tables ported from Revzin MetaPunctuators.def), value tokens (annot_primary_expr + ConstantExpr) and entity tokens, stringize (port Revzin StringizeTokenSequence)
-    - T1-OPS  [open] waits:T1-REPR T1 token builtins: META_GROUP(TokenInjection), Meta/MetaTokens.cpp (seq ops 0-12, queries, text), SemaMetaTokens.cpp checks, TokenInjectionSema services (identifier/literal tokens, lexString without preprocessing), <meta> __meta/tokens.h (token_sequence, token, token_kind, punctuator, id, str_lit, tokenize, display_string_of, list_builder, __interp dispatch)
-    - T1-LIT  [open] waits:T1-OPS T1 ^^{ } literals: parse hook in ParseReflect.cpp, ParseTokenSequence.cpp (brace balance, nested literals, \(e) $name ${e} \^(e) levels, \tokens( \id( \$, packs with ; sep), Sema lowering to std::meta::__tokens_literal(__builtin_ti_token_seq(0, raw, __interp(e)...)), raw CXXTokenSequenceExpr (type info, no children) in the bytecode Compiler
+  - T1-VALUES  [open] READY T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
+    - T1-HDR  [done @w1] T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
+    - T1-REPR  [review @w1] T1 token representation: H1 hooks (equality/profile/print of TokenSequence reflections in Reflection.cpp, ItaniumMangle error), token classification (token_kind, operator/punctuator tables ported from Revzin MetaPunctuators.def), value tokens (annot_primary_expr + ConstantExpr) and entity tokens, stringize (port Revzin StringizeTokenSequence)
+    - T1-OPS  [review @w1] T1 token builtins: META_GROUP(TokenInjection), Meta/MetaTokens.cpp (seq ops 0-12, queries, text), SemaMetaTokens.cpp checks, TokenInjectionSema services (identifier/literal tokens, lexString without preprocessing), <meta> __meta/tokens.h (token_sequence, token, token_kind, punctuator, id, str_lit, tokenize, display_string_of, list_builder, __interp dispatch)
+    - T1-LIT  [open] READY T1 ^^{ } literals: parse hook in ParseReflect.cpp, ParseTokenSequence.cpp (brace balance, nested literals, \(e) $name ${e} \^(e) levels, \tokens( \id( \$, packs with ; sep), Sema lowering to std::meta::__tokens_literal(__builtin_ti_token_seq(0, raw, __interp(e)...)), raw CXXTokenSequenceExpr (type info, no children) in the bytecode Compiler
   - T1-INJECT  [open] waits:T1-VALUES T1 queue_injection and the drain after consteval blocks (class, block, namespace scope; define_outside), immediate_injection, injection notes
   - T1-MODDECL  [open] waits:T1-INJECT Reject module and import declarations in injected tokens (续八/续九)
   - T2-CALL  [open] waits:T1-INJECT T2 raw-token macro calls name!(...): recognition at statement/declaration/member/expression starts, expansion as an annotation token (parse cache), tentative-parse rule
@@ -123,7 +127,7 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
   - T4-ADD  [open] waits:T4-DEC,R7 T4 class-level additive work: add_members, add_base (INF-MUT), annotate, work queue (on_class_completing, on_derived), on_finalize (non-layout additions after completion)
   - T4-SELF  [open] waits:T4-DEC T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
   - T4-REPLACE  [open] waits:T4-SELF T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
-  - T4-QUERY  [open] waits:R1 T4 queries has_definition (all entity kinds), is_inline (续十四)
+  - T4-QUERY  [open] READY T4 queries has_definition (all entity kinds), is_inline (续十四)
   - T4-SPEC  [open] waits:T4-DEC,T3-INST T4 per-specialization decorators (MarkFunctionReferenced / class instantiation)
   - T4-RUNTIME  [open] waits:T4-DEC T4 at_runtime
   - T4-DUMP  [open] waits:T1-INJECT Expansion log / final class definition / compile-time printing of token sequences (续十)
@@ -133,7 +137,8 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
   - T7-X5  [open] waits:R2A X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] waits:T1-VALUES,R2B M10 declaration cloning
   - T4-HASH  [blocked] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
-  - FIX-T006-NESTED  [open] READY TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
+  - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
+  - FIX-T007-NARROW  [claimed @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] waits:T1-INJECT Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] waits:T4-DEC Enable converted gcc/decorators tests
@@ -425,16 +430,16 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
 
 #### INF-EFFECTS-UNDO2 — Journal undo gaps: unlink friend declarations; do not late-parse bodies of undone member functions (they are parsed at class end as invalid non-members); wire INF-DIAGCKPT into journal frames
 
-- status: **review**, owner w2, branch `w2`
+- status: **done**, owner w2, branch `w2`
 - layer: T0
 - depends on: INF-EFFECTS, INF-DIAGCKPT
 - files: `clang/include/clang/Sema/SemaTokenInjection.h`, `clang/lib/Sema/SemaClassMutation.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/test/TokenInjection/infra/effects-undo.cpp`
-  - 2026-12-02 19:24 coordinator: added
-  - 2026-12-02 19:38 coordinator: coordinator: the EffectJournal hook for INF-DIAGCKPT is part of this ticket (w2 owns the journal); API and suggested hook in INF-DIAGCKPT notes (w1)
-  - 2026-12-02 19:38 coordinator: the DIAGCKPT wiring moved to INF-DIAGCKPT-HOOK; this ticket keeps friends + undone member bodies
-  - 2026-12-02 20:26 w2: claimed
   - 2026-12-02 20:30 w2: committed 22a0eab32da2 on w2 (not landed; on top of INF-PARSER-SFINAE 60f5973b5199, which the U4 case needs): undone members marked removed (late-parsed parts skipped via INF-MUT isRemovedMember), FriendDecl chain rebuilt by recomputeDefinitionData + bits restored from snapshot, befriended function removed from namespace lookup (previous decl put back; redecl chain not unlinked: known limit), class invalid flag + access restored, UnusedPrivateFields. Test infra/effects-undo.cpp: pre-fix with verified (t004) fails exactly on the intended lines (incl. redefinition of the re-added friend). ti-check ok (Effects, ParseCXXInlineMethods, SemaTokenInjection; SemaClassMutation by hand).
   - 2026-12-02 20:32 w2: status review: committed, syntax-checked, landing at next wrap-up (22a0eab32da2 on w2)
+  - 2026-12-02 20:40 w2: before-baseline with verified ti-t006: effects-undo.cpp fails exactly on the targeted lines (undone body/default arg parsed, friend redefinition+lookup, access, U4 sizeof), same as t004; lands at next wrap-up
+  - 2026-12-02 20:44 w2: landed in d29ba7ee2258 (ti/main), syntax-checked; not yet verified
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### INF-HDRBATCH-2 — Header batch 2: NativeCall becomes settable by a module import (LangOptions.def: NotCompatible -> Benign or a separate Sema flag), from NAT-IMPORTFLAG; plus any other clang-wide edit queued for this wave
 
@@ -451,13 +456,15 @@ Tickets: blocked 1, claimed 7, done 62, dropped 2, open 54, review 8.
 
 #### INF-PARSER-SFINAE — Injected-token parse in a SFINAE context: Sema errors are swallowed by the SFINAE trap, so TokenInjectionHandler sees no new error and reports success (e.g. ADD(C, "int u = undeclared_name;") inside a requires-expression); decide: treat a SFINAE trap hit during the parse as failure
 
-- status: **review**, owner w2, branch `w2`
+- status: **done**, owner w2, branch `w2`
 - files: `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/test/TokenInjection/infra/parser-sfinae.cpp`
 - done when: lit test: semantic error in injected tokens inside a requires-expression makes it false, nothing added
-  - 2026-12-02 19:53 w2: added
-  - 2026-12-02 20:17 w2: claimed
   - 2026-12-02 20:25 w2: committed 60f5973b5199 on w2 (not landed): InjectedParseScope installs its own Sema::SFINAETrap in a SFINAE context (shares outer DeductionInfo), succeeded() also checks it, error propagated to outer trap. Bug confirmed with verified clang (t004): members next to an invalid one stayed committed in requires/deduction (D2 sizeof 4). Test infra/parser-sfinae.cpp (pre-fix: exactly the 2 sizeof asserts fail). ti-check ok. Found: undo does not restore RD->isInvalidDecl() (a field of incomplete type invalidates the class at creation) -> doing it in INF-EFFECTS-UNDO2.
   - 2026-12-02 20:32 w2: status review: committed, syntax-checked, landing at next wrap-up (60f5973b5199 on w2)
+  - 2026-12-02 20:40 w2: before-baseline with verified ti-t006: parser-sfinae.cpp fails exactly the 2 sizeof asserts (lines 34, 47), as intended; lands at next wrap-up
+  - 2026-12-02 20:44 w2: landed in d29ba7ee2258 (ti/main), syntax-checked; not yet verified
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 ### NAT — Native interface (T5): native macro libraries, the C table, invoke, wire types
 
@@ -688,22 +695,26 @@ c++26-milestone.md R1 acceptance
 
 #### R1-RAV — RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
 
-- status: **review**, owner w3, branch `w3`
+- status: **done**, owner w3, branch `w3`
 - layer: R
 - files: `clang/include/clang/AST/RecursiveASTVisitor.h`, `clang/test/Reflection/core/reflect-self-reference.cpp`
   - 2026-12-02 17:32 coordinator: added
   - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
   - 2026-12-02 19:55 w3: claimed
   - 2026-12-02 20:07 w3: status review: landed 5143294f92ac (26a4691): template names traversed, decls never (our trunk never traversed decls); fixes {^^TT...} assertion reproduced on t003; ti-check of ParentMapContext/SemaTemplateVariadic/DynamicRAV ok; test Reflection/core/reflect-self-reference.cpp at t005
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### R1-PARSE-AMP — ^^operand followed by && is rejected (unknown or unimplemented reflectable entity): constexpr bool b = ^^v == ^^v && true; (|| works); the operand seems taken as a type-id with an rvalue-reference declarator
 
-- status: **review**, owner w1, branch `w1`
+- status: **done**, owner w1, branch `w1`
 - files: `clang/lib/Parse/ParseReflect.cpp`, `clang/test/Reflection/core/parse-operand-ampamp.cpp`
 - done when: the example parses; test in Reflection/core
   - 2026-12-02 20:00 w3: added
   - 2026-12-02 20:21 w1: claimed
   - 2026-12-02 20:23 w1: status review: landed on ti/main (8f6511e1e0f5), commit fac1c4125b31; ti-check ParseReflect.cpp ok; test Reflection/core/parse-operand-ampamp.cpp not yet run (needs next tag)
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 ### R0 — R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
 
@@ -748,11 +759,12 @@ c++26-milestone.md R0 acceptance
 
 #### R9 — R9 iterating expansion statements (rebase #208877)
 
-- status: **claimed**, owner w2, branch `w2`
+- status: **review**, owner w2, branch `w2`
 - layer: R
 - depends on: R6
 - files: `clang/lib/Sema/SemaExpand.cpp`, `clang/lib/Parse/ParseStmt.cpp`, `clang/test/Reflection/expansion/*`, `clang/include/clang/Basic/TokenKinds.def`, `clang/include/clang/Basic/DiagnosticSemaKinds.td`, `clang/include/clang/Lex/Lexer.h`, `clang/include/clang/Lex/Preprocessor.h`, `clang/include/clang/Lex/PreprocessorLexer.h`, `clang/include/clang/Sema/Sema.h`, `clang/lib/Lex/Lexer.cpp`, `clang/lib/Lex/Pragma.cpp`, `clang/lib/Lex/Preprocessor.cpp`, `clang/lib/Parse/ParseExpr.cpp`, `clang/lib/Parse/Parser.cpp`, `clang/lib/Sema/SemaStmt.cpp`, `clang/lib/Sema/TreeTransform.h`, `clang/include/clang/Sema/TokenInjectionHandler.h`, `clang/include/clang/Parse/TokenInjectionParser.h`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/test/AST/ast-*expansion-stmt*.cpp`, `clang/test/CodeGenCXX/cxx2c-iterating-expansion-stmt.cpp`, `clang/test/SemaCXX/cxx2c-expansion-stmt*.cpp`, `clang/docs/ReleaseNotes.md`, `clang/www/cxx_status.html`
   - 2026-12-02 20:37 w2: claimed
+  - 2026-12-02 20:44 w2: status review: landed in d29ba7ee2258: 093f7cf1bbda (PR #208877 verbatim parts, author Sirraide: Lex CreateScratchLexer/LexTokensInString, annot_value_decl/annot_expansion_stmt_declare_begin_end/annot_expr, BuildCXXForRangeBeginEndVars AccessibleViaNameLookup, TreeTransform) + 8f5b86459717 (adapted: ParseAsExpression in our sema::TokenInjectionHandler, implemented in TokenInjectionParser via InjectedParseScope; Parser creates TokenInjectionParser in every mode, hooks stay gated by LangOpts; SemaExpand via requireTokenInjectionHandler; PR tests + new Reflection/expansion/iterating.cpp). Header batch: TokenKinds.def, Lexer.h, Preprocessor.h, PreprocessorLexer.h, Sema.h, DiagnosticSemaKinds.td (diag removed). ti-check ok (Lexer, Pragma, Preprocessor, ParseExpr, ParseStmt, SemaStmt, SemaTemplateInstantiate, SemaExpand, Parser, ParseTokenInjection, SemaTokenInjectionHandler/Effects). iterating.cpp checked with the GCC oracle (OK). Not run: any lit (needs t007). Targeted tests: Reflection/expansion/iterating.cpp, SemaCXX/cxx2c-expansion-stmts.cpp, SemaCXX/cxx2c-expansion-stmt-caret.cpp, AST/ast-dump-expansion-stmt.cpp, AST/ast-print-expansion-stmts.cpp, CodeGenCXX/cxx2c-iterating-expansion-stmt.cpp, TokenInjection/infra/parser-*.cpp (handler change).
 
 #### R10A — R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
 
@@ -814,29 +826,38 @@ c++26-milestone.md R0 acceptance
 
 #### G1 — G1 names and source locations
 
-- status: **claimed**, owner w3, branch `w3`
+- status: **review**, owner w3, branch `w3`
 - layer: R
 - depends on: R0, R1
 - files: `clang/include/clang/Basic/BuiltinsMetaNames.td`, `clang/lib/AST/Meta/MetaNames.cpp`, `clang/lib/Sema/SemaMetaNames.cpp`, `clang/lib/Headers/cxx/__meta/names.h`, `clang/test/Reflection/names/*`
   - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
   - 2026-12-02 20:34 w3: claimed (forced: R1 children in review, verified at t006)
+  - 2026-12-02 20:58 w3: header batch da575a543539 landed (4ae819ceba48). Core 9ddc09632160 on w3: all 7 builtins + symbol_of in <meta>; display_string_of native (Revzin 59a728cc) instead of fork library printer; source_location_of via nested SourceLocExpr eval, null ptr when no location. ti-check-td ok (MetaNames.cpp, SemaMetaNames.cpp); names.h syntax-checked with stub builtins. Test Reflection/names/names.cpp not run yet (needs t007). Not ported: fork libc++ names.pass.cpp / source-location.pass.cpp (need full libc++ <meta>).
+  - 2026-12-02 21:11 w3: status review: landed db9052edf49c (9ddc09632160), syntax-checked; names.cpp runs at t008
 
 #### G2 — G2 predicates
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **review**, owner w4, branch `w4`
 - layer: R
 - depends on: R0, R1
+- files: `clang/include/clang/Basic/BuiltinsMetaPredicates.td`, `clang/lib/AST/Meta/MetaPredicates.cpp`, `clang/lib/Sema/SemaMetaPredicates.cpp`, `clang/lib/Headers/cxx/__meta/predicates.h`, `clang/test/Reflection/predicates/*`
   - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
   - 2026-12-02 20:37 w4: claimed (forced: R1 children in review, verified at t006)
+  - 2026-12-02 21:00 w4: committed on w4: e1a5b0485925 (HEADER BATCH: BuiltinsMetaPredicates.td, 65 builtins; land at the start of a cycle) + 2277938f0960 (core, Sema ensureInstantiationOfExceptionSpec, <meta> wrappers, tests). ti-check-td: MetaPredicates.cpp, SemaMetaPredicates.cpp, MetaDispatch.cpp ok. Tests clang/test/Reflection/predicates/*.cpp (5 files, ~860 static_asserts) all pass with the GCC fork (except 2 deliberate: ^^:: has no linkage) and parse with the t006 clang against a stub <meta>; not run with our clang (needs a build). Scope: is_complete_type/is_enumerable_type/is_structural_type left to G5, access predicates to G4, parameter predicates to R8, is_annotation to R7, has_parent to G3, has_identifier to G1. has_template_arguments done here (G3 can reuse). Not landed: waiting for wrap-up.
+  - 2026-12-02 21:11 w4: status review: landed on ti/main 23eae6d6aa74 (commits e1a5b0485925..557e594cd641), syntax-checked; not yet verified
 
 #### G3 — G3 members, scopes, templates
 
-- status: **open**
+- status: **review**, owner w2, branch `w2`
 - layer: R
 - depends on: R0, R1
-  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 43fcdbff, ab125a55, 3fd186d6, 96d0fc0d, a80384de (has_parent, member queries); clang-p2996 fixes #297 #305 #307 #324 #353.
+- files: `clang/include/clang/Basic/BuiltinsMetaMembers.td`, `clang/lib/AST/Meta/MetaMembers.cpp`, `clang/lib/Sema/SemaMetaMembers.cpp`, `clang/lib/Headers/cxx/__meta/members.h`, `clang/lib/Headers/cxx/__meta/access.h`, `clang/lib/AST/Meta/MetaEval.h`, `clang/lib/AST/Meta/MetaAccess.cpp`, `clang/lib/AST/ByteCode/InterpBuiltinMeta.cpp`, `clang/test/Reflection/members/*`
   - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
   - 2026-12-02 18:50 coordinator: retro-1 (w4): follow the standard where the fork disagrees (template_arguments_of yields values/objects for non-type arguments); members_of needs a DeclContext chain for out-of-line members that trunk lacks
+  - 2026-12-02 20:46 w2: claimed (forced: R1 children verified/in review at t006/t007)
+  - 2026-12-02 21:09 w2: design (coordinator recorded in c++26-milestone 5.2): vector<info> queries via native gather __builtin_meta_members_gather(dst,cap,r,query,scope,designating) (Revzin ab125a55), count call + write call; new MetaContext::writeElement (bytecode adapter only, InterpBuiltinMeta.cpp next to readElement; told w4). Access: filtered only when scope != null through G3->G4 hook meta::isAccessibleIn (stub in MetaAccess.cpp fails not-implemented); access_context shell in __meta/access.h (scope, designating_class, unprivileged, unchecked) for G4 to complete (current, via). dealias implemented here (types and namespace aliases): G5 need not redo it. Decisions: unnamed bit-fields not in nonstatic_data_members_of/subobjects_of (standard; fork lists them); implicit deduction guides not members; template_of/template_arguments_of require has_template_arguments. Known gap: members first declared outside their scope lexically (fork DeclContext chain) not visited.
+  - 2026-12-02 21:09 w2: commits 1a3777086317 (header batch .td, land at cycle start) 8e94862697db cf4126d1182e on w2; ti-check-td MetaMembers/SemaMetaMembers/MetaAccess/MetaDispatch/InterpBuiltinMeta/MetaTest ok; tests members/queries.cpp, meta-header.cpp not run yet (need a tag build with the .td)
+  - 2026-12-02 21:22 w2: status review: landed e1e0282bf896 + dd6964754a19 (dup has_template_arguments removed; G2 owns it); ti-check-td ok; tests Reflection/members/{queries,meta-header}.cpp first run in t008. Not done (later tickets/R4): fork libc++ tests (members-and-subobjects, related-reflections, anon-union, members-of-lazily-ill-formed-bodies, namespace-reflection-equality-reopened, template-arguments) need a libc++ build; libstdc++ smoke after t008; GCC reflect/members_of* conversion (I1).
 
 #### G4 — G4 access contexts
 
@@ -916,13 +937,14 @@ c++26-milestone.md R0 acceptance
 
 #### R12-ERR — R12: constexpr-erroneous evaluations (port brevzin b451ec14 Sema parts): a kind-2 __builtin_constexpr_diag ends the evaluation with note_constexpr_erroneous; callers requiring a constant expression (var init, ICE, converted constant, immediate invocation, atomic constraint) treat it as already diagnosed; port Revzin SemaCXX/constexpr-diag.cpp whole
 
-- status: **claimed**, owner w3, branch `w3`
+- status: **review**, owner w3, branch `w3`
 - depends on: R12
 - files: `clang/lib/Sema/SemaDecl.cpp`, `clang/lib/Sema/SemaExpr.cpp`, `clang/lib/Sema/SemaOverload.cpp`, `clang/lib/Sema/SemaConcept.cpp`, `clang/include/clang/Sema/ConstexprErroneous.h`, `clang/test/SemaCXX/constexpr-diag.cpp`, `clang/test/Reflection/constexpr-diag.cpp`
 - done when: Revzin constexpr-diag.cpp passes on the bytecode interpreter
   - 2026-12-02 20:10 w3: added
   - 2026-12-02 20:27 w3: claimed (forced: SemaOverload.cpp: only a 4-line hunk in EvaluateConvertedConstantExpression + one include; w4 (NARROW-EFFECTS, narrowing code) informed)
   - 2026-12-02 20:33 w3: e26c6d1e01b9 on w3 (one commit): isConstexprErroneous in new header clang/Sema/ConstexprErroneous.h (not Expr.h, to avoid a clang-wide rebuild); 5 callers per b451ec14; ti-check ok on SemaDecl/Expr/Overload/Concept; tests SemaCXX/constexpr-diag.cpp (Revzin whole, 3-arg line adapted) + Reflection/constexpr-diag.cpp (FIXME dropped, consteval_error_str via immediate invocation) not yet run (no verified clang has R12). Lands at next wrap up.
+  - 2026-12-02 20:41 w3: status review: landed 4ae819ceba48 (e26c6d1e01b9), syntax-checked; not yet verified. Risk: rq case in SemaCXX/constexpr-diag.cpp expects note failed template argument deduction (Revzin); our SemaConcept caches EvaluateSlow (PMCache), the note may differ
 
 #### R4 — R4 <meta> consolidation and the fork's libc++ tests
 
@@ -985,65 +1007,105 @@ c++26-milestone.md R0 acceptance
 - status: **review**, owner w4, branch `w4`
 - files: `clang/include/clang/Sema/Overload.h`, `clang/lib/Sema/SemaOverload.cpp`, `clang/lib/Sema/SemaInit.cpp`, `clang/test/TokenInjection/infra/effects-narrowing.cpp`, `clang/lib/Sema/SemaExpr.cpp`
 - done when: effects-narrowing.cpp: effect applied once, no narrowing error when the value fits, the narrowing error with the value when it does not
-  - 2026-12-02 20:20 w4: w4: found with the ti-t004 clang (R-PROXY-AUDIT). Draft test (already fixed for the expected outcome) /opt/clang-ti/scratch/w4/effects-narrowing.cpp: today lines 21, 28, 29, 38 give 'non-constant-expression cannot be narrowed'; sizeof(A)==sizeof(int) holds, so the effect itself is applied once by the later immediate-invocation evaluation and only the narrowing check is wrong. Cause: DiagnoseNarrowingInInitList / StandardConversionSequence::getNarrowingKind (SemaOverload.cpp:447-630) runs during initialization, before HandleImmediateInvocations replaces the call with a ConstantExpr holding its value, and evaluates the call itself with ASTContext only (no SemaProxy). Implementation options: (A) when the converted initializer is a pending immediate invocation, evaluate that invocation at once (the EvaluateAndDiagnoseImmediateInvocation path, with its EvalProxy) and store the value, so the narrowing check and the later handling read it; (B) pass a SemaProxy into getNarrowingKind, not committed (effects undone), and let the immediate invocation apply them for real (an effect applied twice and undone once; test counters see 2). A is the cleaner one (exactly once). Overload.h change if B.
-  - 2026-12-02 20:21 coordinator: coordinator: option A approved (evaluate the pending immediate invocation once, store its value); the coordinator reasoning that the narrowing check only re-reads a ConstantExpr was wrong for Clang (narrowing runs before HandleImmediateInvocations)
   - 2026-12-02 20:22 w4: claimed
   - 2026-12-02 20:35 w4: w4 (fresh run): f02046d9c100 on branch w4 (on ti/main b3272ed): SemaInit.cpp (evaluateNarrowingOperandWithEffects, called only when TokenInjection is on and the plain check says NK_Variable_Narrowing) + SemaExpr.cpp ComplexRemove hunk (agreed with w3, file listed on R12-ERR) + test infra/effects-narrowing.cpp. Design: (1) pending immediate invocations of the operand that are candidates of the current eval context: evaluated at once with a committed EvalProxy, value stored in the ConstantExpr (option A); RemoveNestedImmediateInvocation keeps a nested CE that already has a value (the old code unwrapped it, so the outer evaluation repeated it: id(schar{bump(4)}) counted 3 on the ti-t004 clang). (2) static_assert, consteval bodies and blocks, constexpr var init have no pending CE: the operand is evaluated with an EvalProxy, not committed (effects undone, diagnostics withdrawn under a TentativeAnalysisScope), and the value goes to the check through a temporary ConstantExpr; the enclosing evaluation applies the effects once, in order; a short-circuited operand applies none. Committing there would apply consteval-body effects at definition time. Known ordering consequence of A: an early-evaluated invocation runs before sibling invocations of the same full expression that come earlier in the source. ti-check SemaInit.cpp, SemaExpr.cpp ok; the test fails as expected on the verified clang (ti-t004). NOT LANDED: ti-land refused by my permission check; waiting on the coordinator.
   - 2026-12-02 20:36 w4: status review: f02046d9c100 on branch w4: committed, syntax-checked, land refused by permission check, waiting for the user
   - 2026-12-02 20:36 w4: status review: committed f02046d9c100, syntax-checked, land waiting for the user
+  - 2026-12-02 20:43 w4: status review: landed in ti/main 8412a55291c1 (user allowed), syntax-checked, not yet verified; evaluation-order question still open with the user
+  - 2026-12-02 20:48 ?: coordinator: owner decision 2026-12-02: effect order inside one expression is not guaranteed (narrowing check may evaluate early); code that needs an order uses a consteval block. By design, no redesign; documented in architecture.md 4.2. Ticket closes as done once ti-t007 verifies effects-narrowing.cpp.
 
 #### G6-NESTED — Design: evaluate an expression from inside a running bytecode evaluation (MetaContext::evaluate(Expr)): needed by expression template arguments, invoke/invoke_info, reflect_invoke-like features
 
-- status: **review**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - layer: R
 - depends on: R0-CORE
 - files: `clang/lib/AST/ByteCode/InterpBuiltinMeta.cpp`, `clang/lib/AST/ByteCode/InterpBuiltinMeta.h`, `clang/lib/AST/ByteCode/InterpBuiltin.cpp`, `clang/lib/Sema/SemaTokenInjection.cpp`, `clang/lib/Sema/TokenInjectionNodeTest.cpp`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/test/TokenInjection/infra/nested-eval.cpp`, `clang/lib/AST/Meta/MetaEval.h`, `clang/lib/AST/Meta/MetaDispatch.cpp`, `clang/lib/AST/Meta/MetaCommon.cpp`
 - done when: design note in architecture.md + prototype test
-  - 2026-12-02 19:37 w4: claimed
-  - 2026-12-02 19:42 w4: DESIGN (w4). Problem: a metafunction or a native callback that runs inside a bytecode evaluation needs the value of another expression: expression template arguments kept as written (reflectTemplateArgument, now classic-only), invoke/invoke_info from native code (NAT-INVOKE: the native call happens inside the native-call builtin), reflect_invoke-like builtins.
-(1) A nested evaluation is a SEPARATE constant evaluation of a standalone expression (its own InterpState) on the same interp::Context (shared InterpStack/FrameAllocator/Program; upstream already supports this: Context::evaluate's Recursing path). It is NOT a call inside the running InterpState. Reason: every user evaluates something that is a constant expression on its own (a template argument; a call whose arguments are constant-expression values), so no access to outer frames or heap is needed, and no re-entry of Interpret() from inside a builtin with values that would have to be materialized in the outer heap.
-(2) Boundary: only APValues that are permitted results of a constant expression cross, in both directions. Pointers or references to objects of the enclosing evaluation (locals, temporaries, heap) are rejected at the boundary; the builder checks the arguments, and the nested evaluation's own final-result check covers the result.
-(3) Interface: MetaContext gets virtual bool evaluateNested(const Expr *E, ConstantExprKind Kind, APValue &Result). Base = today's classic EvaluateAsConstantExpr code, moved (merged behaviour, no new classic work). BytecodeMetaContext overrides it with interp::evaluateNested(InterpState &Parent, E, Kind, Result) (InterpBuiltinMeta.cpp). The native session (NAT-INVOKE) keeps the InterpState of the native-call builtin for the duration of the call, so the C callback reaches interp::evaluateNested.
-(4) interp::evaluateNested rules. (a) It fails without a note while the parent checks a potential constant expression (the value is unknowable). (b) The nested state gets the parent's SemaProxy only if the parent may have effects (proxy present, not speculating, not checking UB); otherwise null, so effects and Sema services are refused inside. (c) Settings: ConstantExpression mode, InConstantContext, kind = Kind. (d) It runs inside an EvalIDScope. FINDING: Context::evaluate does ++EvalID and never restores it, while the parent's later allocations use Ctx.getEvalID() (operator new, InterpBuiltin.cpp:1731; AllocException) and the checks compare against the parent's S.EvalID (SaveException asserts it, Interp.cpp:2235; static-temporary reads, Interp.cpp:245). Without the scope, a throw or new in the parent after a nested evaluation breaks. (e) Diagnostics: the nested EvalStatus.Diag is the parent's note list, so the nested failure notes (with their own call stack) become the parent's notes, and the caller fails without adding its own (first failure wins). (f) Limits: nesting depth capped (prototype: 32, note_constexpr_depth_exceeded). The full form makes nested evaluations count toward the parent's call depth and spend the parent's remaining steps; that needs two InterpState accessors (StepsLeft, base depth), done with NAT-INVOKE.
-(5) Effects: a nested evaluation is a nested EffectJournal frame, committed into the parent's frame on success and undone on failure (a native library may handle an invoke failure and continue). This needs AST virtuals TokenInjectionSema::openNestedFrame()/closeNestedFrame(unsigned, bool), implemented by EffectJournal::openFrame/closeFrame (w2, INF-EFFECTS). It is a sub-ticket; the prototype has no frame.
-(6) Exceptions: one escaping the nested evaluation makes it fail (a template argument is then not constant). invoke from native code reports it to the native caller as an error (std::meta::exception: its what(); else 'exception of type T'), and a C ABI cannot carry it further. Rethrowing in the parent (in-language reflect_invoke) means converting the thrown object to an APValue and re-allocating it there (AllocException+SaveException); that is R10's, when needed. So the full result is three-way: value | exception(type, APValue) | failure.
-(7) Building the expression for invoke: a MetaSema service buildInvocation(callee reflection, template args, (type, APValue) args, loc). Each argument is ConstantExpr::Create(OpaqueValueExpr, value), then ordinary overload resolution and conversions under a SFINAE trap, which turns errors into a failure note; evaluated with evaluateNested(Normal). Still to check: the bytecode Compiler emits ConstantExpr values of class and array type. Built nodes stay in the ASTContext; caching by (callee, argument types) can come later.
-(8) Classic evaluator: no new support (user rule); invoke fails there with 'unsupported by evaluator'.
-PROTOTYPE: __builtin_ti_test_generic1(^^v) evaluates the initializer of the constexpr variable v as a nested evaluation (interp::evaluateNested). Test TokenInjection/infra/nested-eval.cpp: the call is inside a consteval function with heap allocations before and after the nested evaluation; failure notes come from inside; depth cap. reflectTemplateArgument switches to evaluateNested once R10C (w3, owns MetaEval.h) has landed: sub-ticket G6-NESTED-TA.
   - 2026-12-02 19:54 w4: committed on branch w4, NOT landed yet (waits for the next wrap-up): 6ced35dd7b80 [Reflection] MetaContext/interp::evaluateNested, and reflectTemplateArgument uses it in bytecode; a551f3d88952 [TokenInjection] test hook __builtin_ti_test_generic1 and test TokenInjection/infra/nested-eval.cpp. ti-check-td ok (InterpBuiltinMeta, InterpBuiltin, MetaDispatch, MetaCommon, MetaTest, ExprConstant, SemaTokenInjection, TokenInjectionNodeTest). Open: journal frame (G6-NESTED-FRAME); step budget and base depth accessors plus buildInvocation (with NAT-INVOKE); three-way result for exceptions (R10/reflect_invoke).
   - 2026-12-02 19:55 coordinator: committed on branch w4 (6ced35dd7b80, a551f3d88952), NOT landed: w4 ti-land was refused by its permission check mid-cycle; coordinator does not land on its behalf; next w4 lands at the wrap-up call
   - 2026-12-02 19:59 w4: status review: landed in de2e72f0328b (Land w4) as 9074a2da210b [Reflection] evaluateNested + ac86bb55707b [TokenInjection] test hook. Rebased onto ti/main: INF-LOC (w2) had taken __builtin_ti_test_generic1, the rebase produced a duplicate case label; the G6-NESTED hook is now __builtin_ti_test_generic2 (.td comment, InterpBuiltin case, SemaTokenInjection case, test). ti-check-td ok (InterpBuiltinMeta, InterpBuiltin, SemaTokenInjection, TokenInjectionNodeTest, SemaTokenInjectionTest, MetaDispatch, MetaCommon, all MetaEval.h includers, ExprConstant). Not yet verified: nested-eval.cpp runs first in ti-t004.
   - 2026-12-02 19:59 coordinator: status review: landed de2e72f0328b by the new w4 at wrap-up (permission check allowed it); hook now __builtin_ti_test_generic2; first run in ti-t005 (landed after the t004 cut)
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### G6-NESTED-FRAME — Journal frame for nested evaluations started from a builtin: TokenInjectionSema::openNestedFrame()/closeNestedFrame(Depth, Commit) passing through to the EffectJournal (frames opened and closed within the builtin call)
 
-- status: **review**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - layer: T0
 - depends on: INF-DIAGCKPT-HOOK
 - files: `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/EffectJournal.h`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/lib/AST/ByteCode/InterpBuiltinMeta.cpp`, `clang/lib/Sema/TokenInjectionNodeTest.cpp`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/test/TokenInjection/infra/nested-eval.cpp`
-  - 2026-12-02 19:44 coordinator: added
   - 2026-12-02 20:07 w4: w4: written on coordinator assignment (tk claim refused: dep INF-DIAGCKPT-HOOK is review, though landed). Committed e9dce9d7dca0 on w4, lands at the next wrap-up. TokenInjectionSema::openNestedFrame()/closeNestedFrame(Depth, Commit), pure virtuals; EffectJournal overrides them inline -> openFrame/closeFrame (SemaTokenInjectionEffects.cpp untouched; w2 agreed). interp::evaluateNested opens the frame when SP->getTokenInjectionSema() is non-null (the parent may have effects) and closes it with Commit=Ok. Test hook generic2 extended: ^^f of a function without parameters evaluates a built call f(); an optional 2nd arg is a fallback returned on failure, with the nested notes truncated (models native invoke handling a failure). nested-eval.cpp: fallback case (effect undone while the parent succeeds), commit case, commit-then-parent-fails case. ti-check-td ok: InterpBuiltinMeta, TokenInjectionNodeTest, SemaTokenInjectionEffects, SemaProxy, InterpBuiltin, SemaTokenInjection. Not run: the test (needs a tag containing G6-NESTED).
   - 2026-12-02 20:07 w4: w4: landed in 19245bcc943b (e9dce9d7dca0); syntax-checked, not yet verified (ti-t005)
   - 2026-12-02 20:08 w4: claimed (forced: already landed 19245bcc943b; BuiltinsTokenInjection.td comment-only overlap with INF-MUT)
   - 2026-12-02 20:08 coordinator: status review: landed 19245bcc943b (e9dce9d7dca0); first run in t005
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### FIX-T006-AMP — Reflection/core/parse-operand-ampamp.cpp fails at ti-t006 (R1-PARSE-AMP)
 
-- status: **open**
+- status: **done**, owner w1, branch `w1`
 - layer: R
 - done when: test passes
-  - 2026-12-02 20:39 coordinator: added
   - 2026-12-02 20:39 ?: ti-t006 failure; details in /opt/clang-ti/logs/verify-ti-t006.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t006)
+  - 2026-12-02 20:41 w1: claimed
+  - 2026-12-02 20:41 w1: fixed in 9fcebf5ff136 on w1: the test passes with /opt/clang-ti/verified/bin/clang (ti-t006); lands at the next wrap-up
+  - 2026-12-02 20:43 w1: status review: landed on ti/main 85e74c1250db; passes with verified ti-t006
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### FIX-T006-RAV — Reflection/core/reflect-self-reference.cpp fails at ti-t006 (R1-RAV)
 
-- status: **claimed**, owner w3, branch `w3`
+- status: **done**, owner w3, branch `w3`
 - layer: R
 - done when: test passes
-  - 2026-12-02 20:39 coordinator: added
   - 2026-12-02 20:39 ?: ti-t006 failure; details in /opt/clang-ti/logs/verify-ti-t006.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t006)
   - 2026-12-02 20:40 w3: claimed (forced: t006 fix, before G1)
   - 2026-12-02 20:40 w3: fixed on w3 (b7121b1c3ab1): expected text now quotes the pack; passes with verified t006 clang; lands at next wrap up
+  - 2026-12-02 20:41 w3: status review: landed 4ae819ceba48 (b7121b1c3ab1); passes with verified t006 clang
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
+
+#### R-ALIASMANGLE — Itanium mangling of alias reflections: follow GCC (ta _ <type>, link-compatible with our GCC fork) by default; trunk's ta <type> (ABI proposal form) behind -freflection-alias-mangling=gcc|abi-proposal; CodeGenCXX/reflection-mangle-itanium.cpp both forms
+
+- status: **review**, owner w3, branch `w3`
+- layer: R
+- files: `clang/include/clang/Basic/LangOptions.def`, `clang/include/clang/Basic/LangOptions.h`, `clang/include/clang/Options/Options.td`, `clang/lib/Driver/ToolChains/Clang.cpp`, `clang/lib/AST/ItaniumMangle.cpp`, `clang/test/CodeGenCXX/reflection-mangle-itanium.cpp`, `clang/test/Driver/reflection-alias-mangling.cpp`
+- done when: both forms tested; default gcc
+  - 2026-12-02 20:48 coordinator: added
+  - 2026-12-02 20:48 ?: owner decision 2026-12-02 (relayed): follow GCC behind a switch so the ABI proposal's form can be selected later. Option is a .td change: header batch at a cycle start.
+  - 2026-12-02 20:59 w3: claimed (forced: G1 done, awaiting wrap-up)
+  - 2026-12-02 21:11 w3: status review: landed db9052edf49c: header batch df03bb8e9395 + mangler/driver/tests 539c27c93680, syntax-checked; CodeGen expectations: non-template aliases from the GCC oracle, alias template specializations derived (GCC form + template args, GCC drops them = collisions)
+
+#### R1-DTOR-OPERAND — ^^A::~A (reflection of a destructor by name) is parsed as taking the address of a destructor (error: taking the address of a destructor); GCC accepts it. Found by G2 test is-final.cpp (adapted from clang-p2996 is-final.cpp), lines left out with FIXME
+
+- status: **review**, owner w4, branch `w4`
+- files: `clang/lib/Parse/ParseReflect.cpp`, `clang/lib/Sema/SemaReflect.cpp`, `clang/lib/AST/ItaniumMangle.cpp`, `clang/test/CodeGenCXX/reflection-mangle-itanium.cpp`
+- done when: is-final.cpp FIXME lines restored and pass
+  - 2026-12-02 20:58 w4: added
+  - 2026-12-02 21:01 w4: claimed
+  - 2026-12-02 21:09 w4: committed on w4: 89dc2bc60d76 (SemaReflect: accept ^^C::~C; is-final.cpp lines restored; destructor cases in predicates.cpp) + 557e594cd641 (ItaniumMangle: reflected ctor/dtor mangled C4/D4 as the GCC fork does; nested structor names ignored the GlobalDecl variant, so the reflection mangling sets Structor/StructorType; test line in reflection-mangle-itanium.cpp). ti-check SemaReflect.cpp, ItaniumMangle.cpp ok; tests agree with the GCC fork (symbol _Z7reflectITnDaLDmfnN5Kinds1N1CD4EvEEvv checked with GCC); not run with our clang. Lands with G2 at the next wrap-up.
+  - 2026-12-02 21:11 w4: status review: landed on ti/main 23eae6d6aa74 (commits e1a5b0485925..557e594cd641), syntax-checked; not yet verified
+
+#### FIX-T007-R9 — R9 at ti-t007: Reflection/expansion/iterating.cpp (line 102 initializer of 'x' is unknown) and SemaCXX/cxx2c-expansion-stmts.cpp (expansion statement size is not a constant expression; old-interp RUN line)
+
+- status: **review**, owner w2, branch `w2`
+- layer: R
+- files: `clang/lib/AST/ComputeDependence.cpp`, `clang/test/SemaCXX/cxx2c-expansion-stmts.cpp`
+- done when: both tests pass
+  - 2026-12-02 21:10 coordinator: added
+  - 2026-12-02 21:10 ?: ti-t007 failure; details in /opt/clang-ti/logs/verify-ti-t007.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t007)
+  - 2026-12-02 21:15 w2: claimed
+  - 2026-12-02 21:21 w2: status review: landed (see ti/main); (a) ComputeDependence.cpp: expansion var without init in CXXExpansionStmtDecl is value-dependent; (b) RUN line 1 pinned -fno-experimental-new-constant-interpreter (bytecode default); iterating.cpp both RUN lines + cxx2c-expansion-stmts both lines pass with verified t007 + private libclangAST relink
+
+#### FIX-T007-DIAG — SemaCXX/constexpr-diag.cpp line 125: note is 'constraints not satisfied [with N = 0]' instead of 'failed template argument deduction' (R12-ERR)
+
+- status: **review**, owner w3, branch `w3`
+- layer: R
+- done when: test passes
+  - 2026-12-02 21:10 coordinator: added
+  - 2026-12-02 21:10 ?: ti-t007 failure; details in /opt/clang-ti/logs/verify-ti-t007.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t007)
+  - 2026-12-02 21:11 w3: claimed (forced: t007 fix)
+  - 2026-12-02 21:11 w3: status review: landed db9052edf49c (0f3edf9b77c4); SemaCXX + Reflection constexpr-diag pass with verified t007 clang
 
 ### T — Token injection features (T1-T4, T6, T7) on T0 + R
 
@@ -1055,32 +1117,41 @@ PROTOTYPE: __builtin_ti_test_generic1(^^v) evaluates the initializer of the cons
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ExprConstant.cpp:23727 StringizeTokenSequence (+4edc68f1), :23839 MakeIdentifierTokenSequence, :23874 MakeStringLiteralTokenSequence (+472b6179), :23951-24248 InterpolateValueTokens (+97abd427), MetaPunctuators.def, ExprConstantMeta.cpp:~4820-4865 tokenize, SemaReflect.cpp:1425-1530 ActOnTokenSequenceInterpolation, 373fe1ab (captures in interpolations at instantiation). Into Meta/MetaTokens.cpp on the R0 core; token creation via TokenInjectionSema. ~ -1 d
   - 2026-12-02 18:07 coordinator: user 2026-12-02: bytecode interpreter is the default for all constant evaluation; implement and test on it only; no new classic-evaluator adapters (merged ones stay)
   - 2026-12-02 20:38 w1: w1 design (implementation detail): as in the GCC fork, ^^{ ... } lowers to std::meta::__tokens_literal(__builtin_ti_token_seq(0, RAW, std::meta::__interp(e1), ...)); RAW is a CXXTokenSequenceExpr of type std::meta::info with no children whose slot tokens are filled by op 0 (so the T0 assertion slots==interpolations is relaxed for zero children). No new opcode, no node layout change; bytecode Compiler::VisitCXXTokenSequenceExpr pushes the raw reflection. token_sequence/token are <meta> classes around one info (a token = a 1-token sequence), built with a tag constructor. Builtins: three op-coded ones (BuiltinsTokenInjection.td documents the op numbers). Value tokens: annot_primary_expr + ConstantExpr; strings become string-literal tokens; entity tokens: an annotation holding the reflection (until R2A defines splice tokens). Children: T1-HDR (landed), T1-REPR, T1-OPS, T1-LIT.
+  - 2026-12-02 20:47 w1: w1 hand-over: design notes + condensed spec of the GCC tests in /opt/clang-ti/scratch/w1/t1-values-notes.md (read before T1-OPS/T1-LIT). T1-REPR is committed on branch w1 (2d12394f9ad2) in /opt/clang-ti/wt-w1/llvm-project but NOT landed: land it at the next wrap-up.
 
 #### T1-HDR — T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
 
-- status: **review**, owner w1, branch `w1`
+- status: **done**, owner w1, branch `w1`
 - files: `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/include/clang/Basic/DiagnosticTokenInjectionKinds.td`
 - done when: lands right after a tag; the next tag builds
   - 2026-12-02 20:37 w1: added
   - 2026-12-02 20:37 w1: claimed
   - 2026-12-02 20:38 w1: status review: landed on ti/main 327b725cd72e (commit dcdea39f554f) right after ti-t006; both .td files run through clang-tblgen (diag defs, builtins) cleanly; the builtins are invalid in constant evaluation until T1-OPS
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
 
 #### T1-REPR — T1 token representation: H1 hooks (equality/profile/print of TokenSequence reflections in Reflection.cpp, ItaniumMangle error), token classification (token_kind, operator/punctuator tables ported from Revzin MetaPunctuators.def), value tokens (annot_primary_expr + ConstantExpr) and entity tokens, stringize (port Revzin StringizeTokenSequence)
 
-- status: **claimed**, owner w1, branch `w1`
+- status: **review**, owner w1, branch `w1`
 - depends on: T1-HDR
-- files: `clang/lib/AST/Reflection.cpp`, `clang/include/clang/AST/TokenSequence.h`, `clang/lib/AST/TokenSequence.cpp`, `clang/lib/AST/ItaniumMangle.cpp`
+- files: `clang/lib/AST/Reflection.cpp`, `clang/include/clang/AST/TokenSequence.h`, `clang/lib/AST/TokenSequence.cpp`, `clang/lib/AST/ItaniumMangle.cpp`, `clang/unittests/AST/TokenSequenceTest.cpp`
 - done when: TokenSequenceTest unit tests extended; ti-check
   - 2026-12-02 20:37 w1: added
   - 2026-12-02 20:38 w1: claimed
+  - 2026-12-02 20:46 w1: committed 2d12394f9ad2 on w1 (not landed; next wrap-up): ti-check TokenSequence.cpp, Reflection.cpp, ItaniumMangle.cpp, unittests/AST/TokenSequenceTest.cpp ok; unit tests not run (no build). Stringize not ported from Revzin: our print() already covers display_string_of. Digraph equality gap noted in the commit.
+  - 2026-12-02 20:47 w1: w1 ends its run: commit 2d12394f9ad2 sits on local branch w1 (wt-w1), to be landed by the next w1 at the next wrap-up; then status review.
+  - 2026-12-02 20:48 w1: status review: commit 2d12394f9ad2 on w1, syntax-checked (ti-check TokenSequence.cpp, Reflection.cpp, ItaniumMangle.cpp, TokenSequenceTest.cpp); not landed yet: lands at the next wrap-up; unit tests not run
+  - 2026-12-02 21:12 w1: landed in 7083a8f9a56a (Land w1)
 
 #### T1-OPS — T1 token builtins: META_GROUP(TokenInjection), Meta/MetaTokens.cpp (seq ops 0-12, queries, text), SemaMetaTokens.cpp checks, TokenInjectionSema services (identifier/literal tokens, lexString without preprocessing), <meta> __meta/tokens.h (token_sequence, token, token_kind, punctuator, id, str_lit, tokenize, display_string_of, list_builder, __interp dispatch)
 
-- status: **open**
+- status: **review**, owner w1, branch `w1`
 - depends on: T1-HDR, T1-REPR
-- files: `clang/include/clang/AST/MetaGroups.def`, `clang/lib/AST/Meta/MetaDispatch.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/lib/AST/CMakeLists.txt`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/Sema/CMakeLists.txt`, `clang/lib/Sema/SemaTokenInjection.cpp`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/lib/Headers/cxx/__meta/tokens.h`, `clang/lib/Headers/cxx/meta`, `clang/lib/Headers/CMakeLists.txt`
+- files: `clang/include/clang/AST/MetaGroups.def`, `clang/lib/AST/Meta/MetaDispatch.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/lib/AST/CMakeLists.txt`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/Sema/CMakeLists.txt`, `clang/lib/Sema/SemaTokenInjection.cpp`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/lib/Headers/cxx/__meta/tokens.h`, `clang/lib/Headers/cxx/meta`, `clang/lib/Headers/CMakeLists.txt`, `clang/lib/Headers/cxx/module.modulemap`
 - done when: token builtins evaluate on the bytecode interpreter; tests in TokenInjection/values
   - 2026-12-02 20:37 w1: added
+  - 2026-12-02 20:48 w1: claimed
+  - 2026-12-02 21:12 w1: status review: landed in 7083a8f9a56a (commit 466afe34c6f4); syntax-checked (ti-check MetaDispatch, SemaTokenInjection, SemaMetaCommon; MetaTokens.cpp and SemaMetaTokens.cpp with neighbour flags); tokens.h parsed with verified ti-t007 clang (libstdc++, no library, with/without -fcxx-exceptions). Tests values/token-builtins*.cpp not run (no build). Needs w3 G1 names.h (operators) landed in the same cycle. Decisions: no TokenInjectionSema service (id/tokenize done in AST via IdentifierTable and the raw Lexer); builtin errors are notes (failHard), library preconditions throw; value tokens only for arithmetic/enum types; ambiguous info conversion gives cannot-become-a-token, not the ambiguity error; str_lit always ordinary; token_sequence::begin constexpr (libstdc++ __begin).
 
 #### T1-LIT — T1 ^^{ } literals: parse hook in ParseReflect.cpp, ParseTokenSequence.cpp (brace balance, nested literals, \(e) $name ${e} \^(e) levels, \tokens( \id( \$, packs with ; sep), Sema lowering to std::meta::__tokens_literal(__builtin_ti_token_seq(0, raw, __interp(e)...)), raw CXXTokenSequenceExpr (type info, no children) in the bytecode Compiler
 
@@ -1241,11 +1312,27 @@ PROTOTYPE: __builtin_ti_test_generic1(^^v) evaluates the initializer of the cons
 
 #### FIX-T006-NESTED — TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
 
-- status: **open**
+- status: **done**, owner w4, branch `w4`
 - layer: T0
+- files: `clang/lib/AST/ByteCode/InterpBuiltinMeta.cpp`, `clang/test/TokenInjection/infra/nested-eval.cpp`
 - done when: test passes
   - 2026-12-02 20:39 coordinator: added
   - 2026-12-02 20:39 ?: ti-t006 failure; details in /opt/clang-ti/logs/verify-ti-t006.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t006)
+  - 2026-12-02 20:40 w4: claimed
+  - 2026-12-02 20:43 w4: status review: 83f0144dcb16, landed in ti/main 8412a55291c1, syntax-checked, not yet verified. Cause: interp::evaluateNested copied HasUndefinedBehavior of a FAILED nested evaluation (null deref, overflow) into the parent; VerifyIntegerConstantExpression (static_assert) then rejected the parent without a note even when the caller handled the failure (fallback). Fix: copy only on success. Test: two more static_asserts (null deref, overflow fallback).
+  - 2026-12-02 21:10 ?: status done
+  - 2026-12-02 21:10 ?: verified at ti-t007
+
+#### FIX-T007-NARROW — infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
+
+- status: **claimed**, owner w4, branch `w4`
+- layer: T0
+- files: `clang/lib/Sema/SemaExpr.cpp`, `clang/test/TokenInjection/infra/effects-narrowing.cpp`
+- done when: test passes
+  - 2026-12-02 21:10 coordinator: added
+  - 2026-12-02 21:10 ?: ti-t007 failure; details in /opt/clang-ti/logs/verify-ti-t007.log; reproduce with /opt/clang-ti/verified/bin/clang (= ti-t007)
+  - 2026-12-02 21:11 w4: claimed
+  - 2026-12-02 21:17 w4: cause: code, not the test. TreeTransform::TransformImplicitCastExpr skips the ConstantExpr below an implicit cast (getSubExprAsWritten skips full-expressions), so RemoveNestedImmediateInvocation unwrapped the inner bump(3) (already evaluated by the narrowing check) without marking it; the outer id() ran it again. Same double evaluation without narrowing: idl(bump(4) + 1L) applied effects twice. Design (architecture 4.2) leaves order open but promises once + value kept, so line 61 is right. Fix 81d3c4d7bc7a on w4: ComplexRemove::TransformImplicitCastExpr. ti-check ok; upstream consteval tests (cxx2a-consteval*, cxx2b-consteval-propagate, consteval-cleanup, consteval-operators, CodeGenCXX/cxx2a-consteval) pass on ti-t007 and are now in tag-tests.txt to catch diagnostic changes; not run with the fix (no build). Lands at next wrap-up.
 
 ### TST — Tests and validation
 
