@@ -543,7 +543,27 @@ value with every failure classified (missing feature / different valid diagnosti
 staged, classic evaluator first, bytecode support follows upstream (adopt PR #189410, no parallel implementation).
 Also decided: added members carry a content hash in their Itanium symbol names, computed exactly as GCC does
 (milestones-r1 续二十三; ticket T4-HASH, waiting for GCC's specification and test vectors); macro calls inside
-templates are under discussion (续二十五), so T3-DEPMAC is on hold.
+templates were under discussion (续二十五), so T3-DEPMAC was on hold — now unblocked, see below.
+
+Macro calls in templates (decided; specification `recon/gcc-notes/macros-in-templates-round3.md`, from GCC's
+IMPLEMENTATION_NOTES "Macros in templates (round 3)", mainline 809db572727; implemented in Clang by T3-DEPMAC from
+the specification and the test list only, no GCC code): (R1) every `!` expansion in a template waits for
+instantiation, dependent or not; in a block of a templated function it opens a deferred region (its block-level
+statement up to the `}` of the innermost block), elsewhere an expression call waits as one expression;
+declaration-producing macros at class or namespace scope expand where written. (R2) Unqualified and
+namespace-qualified names in a region are looked up as of the point where the region starts, ADL at instantiation.
+(R3) Macro arguments are never evaluated before the macro runs. (R4) Call forms `[: M :]!(...)`, `expr.[: M :]!(...)`,
+`expr->[: M :]!(...)` (a balanced splice immediately followed by `!` and `(`, `[` or `{`) and `C::m!(...)` (friend
+macros of `C`, waiting while `C` is dependent). (R5) Expanding macros inside a bracketed scope must not move its
+closing bracket (ill-formed, no diagnostic required; a single expansion need not be balanced). (R6) Declaration
+`template-head(opt) friend(opt) consteval name!(params) = impl;`, `this` on the first parameter makes a receiver
+macro, `^^name` reflects `impl`. Known gap carried over: in an importer, a region from a module is parsed without the
+definition-point limit.
+
+Also decided (milestones-r1 续二十九–续三十二): decorators run in the order written; explicit specializations are
+independent entities (no hooks of the primary run on them); partial specializations of decorated templates are an
+error for now; a class template specialization can be `replace`d at instantiation, its tokens looked up by the same
+definition-point rule (R2). T4-HASH still waits for GCC's content-hash specification.
 
 Open:
 
