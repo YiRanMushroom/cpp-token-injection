@@ -14,15 +14,19 @@ injection，依然按照昨天那种节奏，在一块工作然后一块编译�
 count at 0 as injection code lands, the others implement the roadmap; same cadence (parallel work, land
 together, one build and test per tag).
 
-| Worker | Work | Tickets |
-|---|---|---|
-| w2 | all splice stress tickets; farm on every tag | STRESS-SCOPE, STRESS-ATTR-FN, STRESS-LOOKTHROUGH, STRESS-UNSAFE-BUFFER |
-| w3 | step 0.1: one `ParseInjected(Position, Tokens, InjectionContext)` entry point; the 4 `InjectedParseScope` methods become wrappers first | INJ-PARSE |
-| w4 | step 0.2: `sema::OpenClass` (`spikes/class-openness.md` §4, approved) | OC-CORE, then OC-FREEZE, OC-OVERRIDE, OC-READTRACK |
-| w5 | step 0.3: spikes (a) backtracking, (c) late parts at instantiation / `LateTemplateParser`, (b) statement receiver expanding to a declaration, (d) undoing a half-parsed statement | SPIKE-A, SPIKE-C, SPIKE-B, SPIKE-D |
-| w1 | step 1: token sequences are implemented (T1-HDR/REPR/OPS/LIT done); acceptance by the ported GCC tokseq and token-reflections tests | T1-ACCEPT (closes T1-VALUES) |
+Workers are assigned by code area so each worker's context stays homogeneous (user, 2026-12-03:
+"大概就是因为一个agent context最好都是相似的东西，这样成本比较低。不同的worker在不同地方工作"); follow-up
+tickets stay in their area.
 
-Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A; T2-RECV for SPIKE-B;
+| Worker | Area | Tickets now | Later in the area |
+|---|---|---|---|
+| w2 | splice stress / look-through; farm on every tag | STRESS-SCOPE, STRESS-ATTR-FN, STRESS-LOOKTHROUGH, STRESS-UNSAFE-BUFFER | keep stress-only at 0 |
+| w3 | nested parse of injected tokens: one `ParseInjected(Position, Tokens, InjectionContext)`; the 4 `InjectedParseScope` methods become wrappers first | INJ-PARSE | parse side of T1-INJECT |
+| w5 | macro-call token stream: splice of an expansion on the lexer stack, backtracking, receivers, deferral | SPIKE-A, SPIKE-B, SPIKE-D, then INJ-SPLICE | T2-CALL, T2-RECV, T2-OPER, T3-DEPMAC |
+| w4 | class Sema: `sema::OpenClass` (`spikes/class-openness.md` §4, approved) | OC-CORE, SPIKE-C, then OC-FREEZE, OC-OVERRIDE, OC-READTRACK | class parts of T4-ADD/T4-SELF, T4-HASH |
+| w1 | token values: T0/T1 nodes, builtins, `<meta>`; token sequences are implemented (T1-HDR/REPR/OPS/LIT done), acceptance by the ported GCC tokseq and token-reflections tests | T1-ACCEPT (closes T1-VALUES) | T7-REC, T6-SEQ |
+
+Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV for SPIKE-B;
 T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 Progress since `ti-t023`:
@@ -36,6 +40,15 @@ Progress since `ti-t023`:
   written (C++; not the operand of `&` naming an overload set or an implicit member reference). Farm on
   `ti-t023`: stress-only 81 → 42, real-mode regressions 0. STRESS-ATTR-FN follows GCC (a splice is rejected in
   `cleanup`, accepted in `malloc`): one diagnostic at the attribute-argument path, header batch at the next cycle.
+- STRESS-UNSAFE-BUFFER (w4, verified, lands at the next wrap-up, 41b2b9a18730): `-Wunsafe-buffer-usage` gadgets
+  claim spliced uses (`getVarRef` looks through splices) and fix-its rewrite the use as written: the use tracker
+  records the outermost splice per `DeclRefExpr`, `.data()`/`[0]` go after `:]`, `&p[i]`/`++p`/`p += n` copy the
+  whole splice text (before, real splices got fix-its at the `[:` token). Unsafe-buffer cluster 16 → 1 (the one
+  left FileChecks AST node classes in a debug dump, so it is an AST-dump test). Also fixes an upstream off-by-one
+  in the `subspan(` fix-it for `p += n`.
+  **Decision (implementation, by soundness):** rewriting around a splice is sound (the operand is a constant
+  expression and still designates the variable after the type change), so fix-its are offered; the variable's
+  name is never substituted for a splice (it may be hidden at the use).
 
 ## Hand-over (2026-12-03 morning): stopping point before the token-injection discussion
 

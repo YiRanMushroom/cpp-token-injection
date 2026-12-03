@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 09:26.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 09:27.
 
-Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
+Tickets: claimed 6, done 195, dropped 5, open 58, review 2.
 
 ## Workers
 
@@ -50,17 +50,18 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
   - INF-HDRBATCH-2  [done @w1] Header batch 2: NativeCall becomes settable by a module import (LangOptions.def: NotCompatible -> Benign or a separate Sema flag), from NAT-IMPORTFLAG; plus any other clang-wide edit queued for this wave
   - INF-PARSER-SFINAE  [done @w2] Injected-token parse in a SFINAE context: Sema errors are swallowed by the SFINAE trap, so TokenInjectionHandler sees no new error and reports success (e.g. ADD(C, "int u = undeclared_name;") inside a requires-expression); decide: treat a SFINAE trap hit during the parse as failure
   - INJ0  [epic] Step 0 of the injection phase (recon/clang/injection-roadmap.md): parse entry point, open classes, spikes
-    - INJ-PARSE  [open] READY One entry point ParseInjected(Position, Tokens, InjectionContext) for nested parses of injected tokens (injection-mechanism.md, adopted); positions Statement, MemberDeclaration, NamespaceDeclaration, Expression + FunctionBody, Initializer, MemInitializer, ExpressionList; the 4 existing InjectedParseScope methods become wrappers, behaviour unchanged; one splice helper on the preprocessor lexer stack for macro calls; Point stays out until T3; record in architecture.md section 5
+    - INJ-PARSE  [open] READY One entry point ParseInjected(Position, Tokens, InjectionContext) for nested parses of injected tokens (injection-mechanism.md, adopted); positions Statement, MemberDeclaration, NamespaceDeclaration, Expression + FunctionBody, Initializer, MemInitializer, ExpressionList; the 4 existing InjectedParseScope methods become wrappers, behaviour unchanged; Point stays out until T3; record in architecture.md section 5 (area: nested parse, w3)
     - OPEN-CLASS  [epic] Open classes: OpenClass design of recon/clang/spikes/class-openness.md section 4 (approved by the user 2026-12-03)
-      - OC-CORE  [open] READY sema::OpenClass: one object per class being defined (parsed or instantiated), six Sema entry points (add members, add base, remove member, swap cached member tokens, reset specialization for replace, add to a complete class with all post-completion guards), field list for ActOnFields, late parts parsed after completion; fixes the two instantiation bugs of the study
+      - OC-CORE  [claimed @w4] sema::OpenClass: one object per class being defined (parsed or instantiated), six Sema entry points (add members, add base, remove member, swap cached member tokens, reset specialization for replace, add to a complete class with all post-completion guards), field list for ActOnFields, late parts parsed after completion; fixes the two instantiation bugs of the study
       - OC-FREEZE  [open] waits:OC-CORE Freeze assertion on class-property bits after completion (always on in assertion builds); codegen-relevant properties (isCLike etc.) keep their value from completion
       - OC-READTRACK  [open] waits:OC-CORE Read-tracking mode: internal cc1 flag recording reads of class properties while the class is open; run in the farm like the splice stress mode
       - OC-OVERRIDE  [open] waits:OC-CORE override/final checks of open classes move to completion (override before add_base accepted, as GCC)
     - SPIKES-INJ  [epic] Step 0 spikes (about a day each), results in recon/clang/spikes/
-      - SPIKE-A  [open] READY Spike (a): annotation-token splice under backtracking (TentativeParsing, RevertingTentativeParsingAction) and template-id annotation
+      - SPIKE-A  [claimed @w5] Spike (a): annotation-token splice under backtracking (TentativeParsing, RevertingTentativeParsingAction) and template-id annotation
       - SPIKE-B  [open] READY Spike (b): statement-position receiver whose expansion is a declaration
       - SPIKE-C  [open] READY Spike (c): late parts of members injected into a class template instantiation; does the LateTemplateParser path (-fdelayed-template-parsing) serve parser re-entry at instantiation
       - SPIKE-D  [open] READY Spike (d): undoing a half-parsed statement and dropping its diagnostics (rest-of-block deferral)
+    - INJ-SPLICE  [open] waits:SPIKE-A One helper that splices a macro expansion into the token stream on the preprocessor lexer stack (injection-mechanism.md mechanism 2; no splice-jump tables); placement and backtracking behaviour from SPIKE-A (area: macro-call token stream, w5)
 - NAT  [epic] Native interface (T5): native macro libraries, the C table, invoke, wire types
   - NAT-HDR  [done @w1] Native interface headers in the Clang tree: token_injection_native.h (C99, versioned append-only tin_api table, TIN_API_VERSION 3, TIN_VALUE_LIST), token_injection_native.hpp (C++17 layer), token_injection_wire.hpp; export macro for Windows DLLs (TIN_EXPORT); installed as resource headers
   - NAT-LOAD  [done @w1] Native library loader: -fnative-macro-path=<dir> (repeatable, implies -fnative-call), name mapping per host (lib<name>.so / lib<name>.dylib / <name>.dll) via llvm::sys, llvm::sys::DynamicLibrary (never closed), load once per compilation, symbol lookup in command-line order (plain name for extern "C", mangled otherwise), diagnostics (not found + searched dirs, load error, missing symbol), loaded file added to dependency output (-MD); test client -fti-test-hooks
@@ -235,7 +236,7 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
   - STRESS-SCOPE  [claimed @w2] Splice stress mode wraps only where a splice can be written: C++ with -freflection (not C/ObjC-only paths) and not where a real splice is ill-formed; removes the 33 C-only stress failures without Sema exceptions
   - STRESS-ATTR-FN  [claimed @w2] GNU attribute arguments naming a function (cleanup, malloc(deallocator), diagnose_as_builtin, ...): reject a splice there as GCC does (check the GCC fork), one diagnostic at the attribute-argument path; stress mode does not wrap where a real splice is ill-formed (17 stress failures)
   - STRESS-LOOKTHROUGH  [claimed @w3] Real look-through gaps from the stress run: template instantiation of implicit member references (5), bytecode Compiler direct dyn_casts (5), single warnings (7): fix via IgnoreSplices / Ignore* family, centrally
-  - STRESS-UNSAFE-BUFFER  [claimed @w4] -Wunsafe-buffer-usage fix-its for spliced uses (16 stress failures): splice source ranges so gadgets and fix-its handle spliced uses; if a fix-it cannot rewrite a splice soundly, the gadget claims the use and emits no fix-it (decide by soundness, record the decision)
+  - STRESS-UNSAFE-BUFFER  [review @w4] -Wunsafe-buffer-usage fix-its for spliced uses (16 stress failures): splice source ranges so gadgets and fix-its handle spliced uses; if a fix-it cannot rewrite a splice soundly, the gadget claims the use and emits no fix-it (decide by soundness, record the decision)
   - FIX-STATIC-OBJ-KIND  [review @w1] reflect_constant_string / reflect_constant_array (and define_static_string / define_static_array) yield a template parameter object: is_object true, is_variable false (standard; GCC being fixed to match); add a test
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
   - T1-VALUES  [open] READY T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
@@ -246,7 +247,7 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
     - T1-ACCEPT  [claimed @w1] Acceptance of token sequences: GCC tokseq and token-reflections tests ported (dg2lit) and enabled; the same source prints the same tokens on both compilers (oracle diff); gaps become tickets
   - T1-INJECT  [open] waits:T1-VALUES,INJ-PARSE,OC-CORE T1 queue_injection and the drain after consteval blocks (class, block, namespace scope; define_outside), immediate_injection, injection notes
   - T1-MODDECL  [open] waits:T1-INJECT Reject module and import declarations in injected tokens (续八/续九)
-  - T2-CALL  [open] waits:T1-INJECT,SPIKE-A T2 raw-token macro calls name!(...): recognition at statement/declaration/member/expression starts, expansion as an annotation token (parse cache), tentative-parse rule
+  - T2-CALL  [open] waits:T1-INJECT,SPIKE-A,INJ-SPLICE T2 raw-token macro calls name!(...): recognition at statement/declaration/member/expression starts, expansion as an annotation token (parse cache), tentative-parse rule
   - T2-RECV  [open] waits:T2-CALL,SPIKE-B T2 receiver form expr.name!(...), -fmacro-lookup=
   - T2-OPER  [open] waits:T2-RECV T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
   - T3-INST  [open] waits:T1-INJECT,SPIKE-C T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
@@ -601,7 +602,7 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
 
 ### INJ0 — Step 0 of the injection phase (recon/clang/injection-roadmap.md): parse entry point, open classes, spikes
 
-#### INJ-PARSE — One entry point ParseInjected(Position, Tokens, InjectionContext) for nested parses of injected tokens (injection-mechanism.md, adopted); positions Statement, MemberDeclaration, NamespaceDeclaration, Expression + FunctionBody, Initializer, MemInitializer, ExpressionList; the 4 existing InjectedParseScope methods become wrappers, behaviour unchanged; one splice helper on the preprocessor lexer stack for macro calls; Point stays out until T3; record in architecture.md section 5
+#### INJ-PARSE — One entry point ParseInjected(Position, Tokens, InjectionContext) for nested parses of injected tokens (injection-mechanism.md, adopted); positions Statement, MemberDeclaration, NamespaceDeclaration, Expression + FunctionBody, Initializer, MemInitializer, ExpressionList; the 4 existing InjectedParseScope methods become wrappers, behaviour unchanged; Point stays out until T3; record in architecture.md section 5 (area: nested parse, w3)
 
 - status: **open**
 - layer: T0
@@ -613,10 +614,11 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
 
 #### OC-CORE — sema::OpenClass: one object per class being defined (parsed or instantiated), six Sema entry points (add members, add base, remove member, swap cached member tokens, reset specialization for replace, add to a complete class with all post-completion guards), field list for ActOnFields, late parts parsed after completion; fixes the two instantiation bugs of the study
 
-- status: **open**
+- status: **claimed**, owner w4, branch `w4`
 - layer: T0
 - done when: existing injection/mutation tests unchanged; tests for each entry point incl. instantiated classes and the two bugs
   - 2026-12-03 09:25 coordinator: added
+  - 2026-12-03 09:26 w4: claimed
 
 #### OC-FREEZE — Freeze assertion on class-property bits after completion (always on in assertion builds); codegen-relevant properties (isCLike etc.) keep their value from completion
 
@@ -643,8 +645,9 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
 
 #### SPIKE-A — Spike (a): annotation-token splice under backtracking (TentativeParsing, RevertingTentativeParsingAction) and template-id annotation
 
-- status: **open**
+- status: **claimed**, owner w5, branch `w5`
   - 2026-12-03 09:25 coordinator: added
+  - 2026-12-03 09:26 w5: claimed
 
 #### SPIKE-B — Spike (b): statement-position receiver whose expansion is a declaration
 
@@ -655,11 +658,19 @@ Tickets: claimed 5, done 195, dropped 5, open 59, review 1.
 
 - status: **open**
   - 2026-12-03 09:25 coordinator: added
+  - 2026-12-03 09:27 ?: coordinator: area rule (user 2026-12-03: workers by code area): spike (c) belongs to the class/OpenClass area (w4), done alongside OC-CORE
 
 #### SPIKE-D — Spike (d): undoing a half-parsed statement and dropping its diagnostics (rest-of-block deferral)
 
 - status: **open**
   - 2026-12-03 09:25 coordinator: added
+
+#### INJ-SPLICE — One helper that splices a macro expansion into the token stream on the preprocessor lexer stack (injection-mechanism.md mechanism 2; no splice-jump tables); placement and backtracking behaviour from SPIKE-A (area: macro-call token stream, w5)
+
+- status: **open**
+- layer: T0
+- depends on: SPIKE-A
+  - 2026-12-03 09:27 coordinator: added
 
 ### NAT — Native interface (T5): native macro libraries, the C table, invoke, wire types
 
@@ -2644,7 +2655,7 @@ c++26-milestone.md R0 acceptance
 
 #### STRESS-UNSAFE-BUFFER — -Wunsafe-buffer-usage fix-its for spliced uses (16 stress failures): splice source ranges so gadgets and fix-its handle spliced uses; if a fix-it cannot rewrite a splice soundly, the gadget claims the use and emits no fix-it (decide by soundness, record the decision)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **review**, owner w4, branch `w4`
 - layer: R
 - files: `clang/lib/Analysis/UnsafeBufferUsage.cpp`, `clang/test/Reflection/splices/splice-unsafe-buffer-fixits.cpp`
 - done when: cluster gone; decision recorded
@@ -2652,6 +2663,7 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 09:01 ?: user decision 2026-12-03 ("我认为应该先修掉"): clear the splice stress-only failures before any token-injection work; target stress-only 0 with 0 real-mode regressions on the farm (w2 wrap3/farms.sh, 6410 tests)
   - 2026-12-03 09:05 w4: claimed
   - 2026-12-03 09:22 w4: w4: commit on branch w4 (UnsafeBufferUsage.cpp + Reflection/splices/splice-unsafe-buffer-fixits.cpp). Decision: rewriting around a splice is sound -> fix-its rewrite the whole [: r :] (DeclUseTracker records outermost splice per DRE; getFixits gets the tracker); ++/+= copy the splice text, never the name (may be hidden). debug-unclaimed test = AST-structure trace (prints CXXSpliceExpr ancestor), classify as dump. Upstream fix on the way: subspan closing paren after the offset last token.
+  - 2026-12-03 09:26 w4: status review: commit 41b2b9a18730 on w4 (not landed); farm on t023: real 0 regressions, stress-only 81->66, cluster 16->1 (debug-unclaimed = SafeBuffers AST trace dump, propose exclusion). Handed to w2: scratch/w4/HANDOVER-UNSAFE-BUFFER.md
 
 #### FIX-STATIC-OBJ-KIND — reflect_constant_string / reflect_constant_array (and define_static_string / define_static_array) yield a template parameter object: is_object true, is_variable false (standard; GCC being fixed to match); add a test
 
@@ -2754,7 +2766,7 @@ c++26-milestone.md R0 acceptance
 
 - status: **open**
 - layer: T2
-- depends on: T1-INJECT, SPIKE-A
+- depends on: T1-INJECT, SPIKE-A, INJ-SPLICE
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (PARSER ONLY): ParseReflect.cpp:604-983 (ParseMacroInvocation, ParseDeclMacroInvocation, isStartOfStmtMacroInvocation, ParseStmtMacroInvocation, qualified calls, explicit template args), :1131-1243 raw argument capture, :1392 makeInvocationTerminator; not parenthesizeDoExpression. Revzin's Sema (__macro functions, typed params, overloading) is a different model: ours stays.
   - 2026-12-02 17:37 coordinator: owner 2026-12-02: macro arguments never evaluated before the macro runs (tokens only); declaration form consteval name!(params) = impl; (params for overload resolution only; first param with this = receiver macro; reflection of the macro = reflection of impl). milestones-r1 续二十七
   - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
