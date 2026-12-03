@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:06.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:33.
 
-Tickets: blocked 2, claimed 5, done 17, open 71.
+Tickets: blocked 2, claimed 5, done 18, open 72.
 
 ## Workers
 
@@ -25,7 +25,7 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
   - P0-MUT  [done @spike-mut] Spike: recomputeDefinitionData() for add_base / self-removal, test patch built and run
   - P0-S4T  [done @coordinator] Spike S4 on trunk clang (both evaluators)
   - P0-ARCH  [done @coordinator] recon/clang/architecture.md (incl. 2026-12-02 decisions 续十二-续二十, Windows host)
-  - PRIOR-ART  [open] READY Prior-art survey: upstream PRs/RFCs per R/G item and per T0 interface; Clang forks with token injection (clang-p2996 branches and forks, lock3/Sutton metaprogramming, others); license, what works, what to port -> recon/clang/prior-art.md
+  - PRIOR-ART  [done] Prior-art survey: upstream PRs/RFCs per R/G item and per T0 interface; Clang forks with token injection (clang-p2996 branches and forks, lock3/Sutton metaprogramming, others); license, what works, what to port -> recon/clang/prior-art.md
 - INF  [epic] Infrastructure: T0 hook layer, tooling, tests
   - INF-OPTS  [done @coordinator] Options, diagnostic component, test directory (ti/t0-base)
   - INF-DG2LIT  [done @coordinator] dg2lit.py and the 466 converted GCC tests (ti/tests-gcc)
@@ -61,6 +61,7 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
     - R1-TEMPLARG  [claimed @w3] R1 info as template argument for all kinds + Itanium mangling of all kinds (itanium-cxx-abi#208 grammar)
     - R1-SER  [open] overlap R1 serialization: APValue reflection of all kinds (PropertiesBase.td), CXXReflectExpr operands (ASTReader/WriterStmt), ASTImporter
     - R1-TMPLKW  [open] overlap ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
+    - R1-RAV  [open] READY RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
   - R0  [epic] R0 builtin infrastructure: dispatch in both evaluators, evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
     - R0-CORE  [claimed @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
     - R0-HELPERS  [open] waits:R0-CORE,R1 R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
@@ -115,6 +116,7 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
   - TST-ENABLE-DEC  [open] waits:T4-DEC Enable converted gcc/decorators tests
   - TST-MILESTONE  [open] waits:INF-INTEG Milestone runs: check-clang (flags off: zero diff), libc++ with -freflection, converted tests; failures become tickets
   - TST-STAGE2  [open] waits:R-I1,T4-ADD Stage-2 clang built by our clang with all options; an external project
+  - TOOL-PRINT  [open] waits:T1-VALUES,T2-CALL Tooling hardening for ^^, splices, ^^{ }, name!(...), decorators: AST printing/dumping, ASTImporter, matchers, libclang, clang-format, clangd (sources: Revzin 2b577e74 3ae1eaa2 47332dcb c12d2dd2; spwn02 cxx29-epic-close; XRay3D 62add60fc2a)
 - WIN  [epic] Windows host (later; design now)
   - WIN-DESIGN  [done @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
   - WIN-BUILD  [open] READY Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
@@ -173,10 +175,11 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
 
 #### PRIOR-ART — Prior-art survey: upstream PRs/RFCs per R/G item and per T0 interface; Clang forks with token injection (clang-p2996 branches and forks, lock3/Sutton metaprogramming, others); license, what works, what to port -> recon/clang/prior-art.md
 
-- status: **open**
+- status: **done**
 - layer: docs
 - done when: recon/clang/prior-art.md; affected tickets updated
   - 2026-12-02 17:05 coordinator: added
+  - 2026-12-02 17:32 coordinator: status done: recon/clang/prior-art.md; port notes applied to tickets
 
 ### INF — Infrastructure: T0 hook layer, tooling, tests
 
@@ -220,17 +223,19 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
 - done when: architecture.md §6; unit tests for append O(1), flatten, equality, printing pass (ninja ASTTests or AllClangUnitTests)
   - 2026-12-02 16:09 w1: claimed
   - 2026-12-02 16:14 w1: w1: decision: no TokenSequenceContext member in ASTContext. Nodes and flat arrays are allocated with new (ASTContext) (its bump allocator): same lifetime and ownership as architecture 6.1 wants, but ASTContext.h stays untouched (no header-wide rebuild, no overlap with R1-CONTRACT). A context class can be added later if T1 needs interning or the S7 memory statistics. API: TokenSequence::createEmpty/create(Ctx, ArrayRef<Token>)/concat(Ctx, L, R) (O(1), returns an operand if the other is empty), size, tokens() (iterative flatten, cached; copies flat children), isFlat, isIdentical/Profile (kind + spelling, annotation value by pointer; locations and whitespace ignored as in GCC token_seqs_equal_p; digraphs equal their primary spelling since Token has no spelling without a SourceManager), print (GCC-style spaces: source LeadingSpace, plus where tokens would merge), static spelling(Token).
+  - 2026-12-02 17:32 coordinator: DESIGN OPTION from brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): Reflection.cpp:76-118 AppendTokenSequenceData, Reflection.h:164-226 — append-in-place buffer with prefix views: amortized-linear +=, contiguous ArrayRef<Token> (no flatten), free copies. Owner of INF-SEQ decides rope vs buffer before review; record why.
 
 #### INF-PARSER — TokenInjectionHandler (H7): our virtuals on #208877-shaped sema::TokenInjectionHandler (statements, member decls, namespace decls, expression), shared InjectedParseScope RAII with the S2 save/restore list, Preprocessor caching RAII, instantiation notes after parser errors; test client via -fti-test-hooks
 
 - status: **claimed**, owner w2, branch `ti/inf-parser`
 - layer: T0
 - depends on: INF-SKEL, P0-S2
-- files: `clang/include/clang/Sema/ExternalTokenParser.h`, `clang/lib/Parse/ParseTokenInjection*.cpp`, `clang/include/clang/Parse/TokenInjectionParser.h`, `clang/test/TokenInjection/infra/parser*`, `clang/include/clang/Sema/TokenInjectionHandler.h`, `clang/include/clang/Lex/Preprocessor.h`, `clang/lib/Lex/PPCaching.cpp`, `clang/include/clang/Sema/SemaTokenInjection.h`, `clang/lib/Sema/SemaTokenInjection*.cpp`, `clang/lib/Sema/CMakeLists.txt`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/include/clang/Basic/DiagnosticTokenInjectionKinds.td`
+- files: `clang/include/clang/Sema/ExternalTokenParser.h`, `clang/lib/Parse/ParseTokenInjection*.cpp`, `clang/include/clang/Parse/TokenInjectionParser.h`, `clang/test/TokenInjection/infra/parser*`, `clang/include/clang/Sema/TokenInjectionHandler.h`, `clang/include/clang/Lex/Preprocessor.h`, `clang/lib/Lex/PPCaching.cpp`, `clang/include/clang/Sema/SemaTokenInjection.h`, `clang/lib/Sema/SemaTokenInjection*.cpp`, `clang/lib/Sema/CMakeLists.txt`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/include/clang/Basic/DiagnosticTokenInjectionKinds.td`, `clang/include/clang/Sema/Sema.h`
 - done when: architecture.md §5; the S2 cases (a)-(l) that do not need instantiation-time injection pass as lit tests through the test client; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 15:36 coordinator: design: architecture.md 5; start from spike/s2 (9c8251e..016e782): reuse TISpikeParseAsStatements save/restore, A binding; add the Preprocessor caching RAII
   - 2026-12-02 16:24 w2: claimed
   - 2026-12-02 16:47 w2: Decisions: header clang/Sema/TokenInjectionHandler.h (#208877 not in trunk): struct InjectionSite {Context, Frames{IsTemplateParams, Flags, Decls}, TemplateDepth, Loc; static capture(Scope*, DC*, depth, loc)} + sema::TokenInjectionHandler with the 4 virtuals of arch 5.1 (no upstream ParseAsExpression until the PR lands). Ownership deviates from #208877: TokenInjectionParser itself implements the handler and registers a non-owning pointer in SemaTokenInjection (set/get/requireTokenInjectionHandler; err_ti_no_parser) for its lifetime, so no Sema.h/Parser.cpp edit. Preprocessor::IsolatedTokenStreamRAII (Preprocessor.h + PPCaching.cpp): moves CachedTokens/CachedLexPos/BacktrackPositions/UnannotatedBacktrackTokens aside, exits caching mode, records lexer stack depth; dtor pops lexers to depth and restores (re-enters caching mode). Injected tokens + 2 eof sentinels; parser Tok restored directly (no outer-token copy after the sentinel). InjectedParseScope does the S2 3.1 list. Members: into the innermost class being parsed (late parts join its ParsingClass) or a class not being parsed (own top-level ParsingClass, late passes run before return); an outer class of the innermost one is refused (err_ti_inject_into_enclosing_class; FieldCollector tracks only the innermost). Namespace form: TU-level groups go to ASTConsumer::HandleTopLevelDecl; groups in a namespace reach the consumer only with the namespace (open: a namespace already handed over). Instantiation notes: PrintContextStack after each item that raised the error count. Test client: Sema-time builtins __builtin_ti_test_parse_{stmts,members,decls,expr}("...") lex the string literal in place (real source locations), capture the site from Sema CurScope; refused in templates.
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeclCXX.cpp:1162-1540 (DrainPendingTokenInjections, ProcessTokenInjections, ProcessDeferredInjectedDecls); XRay3D ParseInject.cpp:32-120, :266 (/opt/clang-ti/scratch/prior-art/xray3d). Scope re-rooting, TemplateParameterDepth reset, refusing while backtracking. Neither saves the Preprocessor caching state: our RAII stays. recon/clang/prior-art.md §4
 
 #### INF-EFFECTS — TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins in both evaluators
 
@@ -249,6 +254,7 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
 - files: `clang/include/clang/Basic/SourceManager.h`, `clang/lib/Basic/SourceManager.cpp`, `clang/lib/Frontend/DiagnosticRenderer.cpp`, `clang/include/clang/Frontend/DiagnosticRenderer.h`, `clang/lib/Serialization/ASTWriter.cpp`, `clang/lib/Serialization/ASTReader.cpp`, `clang/include/clang/Lex/Preprocessor.h`, `clang/lib/Lex/PPTokenInjection*.cpp`, `clang/test/TokenInjection/infra/loc*`
 - done when: architecture.md §7; notes 'in expansion of macro', 'in token sequence injected here' via test client; PCH round trip keeps the kind; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
   - 2026-12-02 17:06 coordinator: S6 final: kind byte + createExpansionLoc param (SourceManager.h/.cpp), DiagnosticRenderer::emitSingleMacroExpansion, Lexer::getImmediateMacroName* empty for our kinds, SM_SLOC_EXPANSION_ENTRY field; reuse locations of re-injected unchanged tokens; batched scratch; guard at 1.5 GB (warn once, stop creating entries)
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseReflect.cpp:1403-1462 relocateExpansionTokens (one expansion per spelling buffer). Add our kind byte; split per run; batch synthesized tokens (Revzin: one per token). prior-art.md §4
 
 #### INF-MUT — CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
 
@@ -275,6 +281,7 @@ Tickets: blocked 2, claimed 5, done 17, open 71.
 - files: `clang/include/clang/Basic/StmtNodes.td`, `clang/include/clang/AST/StmtTokenInjection.h`, `clang/lib/AST/StmtTokenInjection.cpp`, `clang/include/clang/AST/RecursiveASTVisitor.h`, `clang/lib/Sema/TreeTransform.h`, `clang/lib/AST/StmtPrinter.cpp`, `clang/lib/AST/TextNodeDumper.cpp`, `clang/lib/AST/StmtProfile.cpp`, `clang/lib/Serialization/ASTReaderStmt.cpp`, `clang/lib/Serialization/ASTWriterStmt.cpp`, `clang/include/clang/Serialization/ASTBitCodes.h`
 - done when: nodes exist, dump and PCH round trip of an empty node; check that nothing else needs a case (-Wswitch clean)
   - 2026-12-02 15:26 coordinator: added
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): CXXTokenSequenceExpr (ExprCXX.h:5714-), ExprCXX.cpp part, StmtPrinter/StmtProfile cases, ASTWriterStmt.cpp:511, ASTReaderStmt.cpp:531. Drop p2996-only fields; InjectedTokensStmt stays ours.
 
 #### INF-DEPHOOK — PPCallbacks hook for files a compilation depends on that are not source files (a native macro library, a file read by depend_on_file): PPCallbacks::ExternalFileDependency, handled by DependencyCollector (-M/-MD/-MMD, also clang-scan-deps make output)
 
@@ -349,6 +356,7 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 - depends on: NAT-HDR, NAT-LOAD, INF-SEQ
 - files: `clang/lib/Sema/SemaNativeMacro*.cpp`, `clang/include/clang/Sema/SemaNativeMacro.h`, `clang/test/TokenInjection/native/session*`
 - done when: test client calls a structured native function on a sequence lexed from a string and prints the result tokens; seq_size/seq_at/token_kind/token_spelling/seq_new/seq_append_text/seq_append_seq/last_error covered; built with `ninja clang` (+ FileCheck not count split-file), the listed lit tests pass with llvm-lit
+  - 2026-12-02 17:32 coordinator: IDEAS brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ConstevalPlugin.cpp, CGConstevalPlugin.cpp (host-API version field, handle tables, 1431e359 'what crosses arrives intact or fails the call'). Our tin_api differs; read before starting.
 
 #### NAT-CALL — std::meta::native_call(info fn, token_sequence) builtin (both interfaces), errors thrown as std::meta::exception (hard errors until R10c)
 
@@ -465,6 +473,7 @@ c++26-milestone.md R1 acceptance
 - files: `clang/include/clang/AST/PropertiesBase.td`, `clang/lib/Serialization/ASTReaderStmt.cpp`, `clang/lib/Serialization/ASTWriterStmt.cpp`, `clang/lib/AST/ASTImporter.cpp`, `clang/test/PCH/reflection.cpp`, `clang/test/PCH/reflection_include.h`, `clang/test/Reflection/core/*`
 - done when: PCH round trip of every kind as a template argument and in constexpr variables
   - 2026-12-02 15:18 w3: added
+  - 2026-12-02 17:32 coordinator: prior-art: #236991 is not adopted, but keep its note on the deserialization bug (PropertiesBase reads the operand as QualType while Profile casts to TypeSourceInfo*).
 
 #### R1-TMPLKW — ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
 
@@ -474,6 +483,13 @@ c++26-milestone.md R1 acceptance
 - files: `clang/lib/Parse/ParseReflect.cpp`, `clang/lib/Parse/ParseExprCXX.cpp`, `clang/lib/Sema/SemaReflect.cpp`, `clang/test/Reflection/core/*`
 - done when: ^^T::template Inner instantiates to the member template reflection in both evaluators
   - 2026-12-02 16:21 w3: added
+
+#### R1-RAV — RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
+
+- status: **open**
+- layer: R
+- files: `clang/include/clang/AST/RecursiveASTVisitor.h`
+  - 2026-12-02 17:32 coordinator: added
 
 ### R0 — R0 builtin infrastructure: dispatch in both evaluators, evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
 
@@ -495,6 +511,7 @@ c++26-milestone.md R0 acceptance
 - files: `clang/lib/AST/Meta/MetaCommon.cpp`, `clang/lib/AST/Meta/MetaEval.h`, `clang/test/Reflection/builtins/*`
 - done when: helpers compile and are used by at least the is_type/test path; no group behaviour
   - 2026-12-02 15:20 w4: added
+  - 2026-12-02 17:07 w4: Prep (w4): fork helpers 1011-1960 assume the pre-2025 type AST (ElaboratedType, which trunk no longer has; findTypeDecl/findTemplateOfType/desugarType must be rewritten against trunk TagType/TypedefType/TemplateSpecializationType with qualifier-on-type). Use ReflectionValue::getDecl()/makeDeclReflection (R1) instead of the fork makeReflection overloads. Skip: P3385 attribute helpers (toSyntacticForm, collectCxx11Attrs, has_attribute_namespace), entity proxies (MaybeUnproxy), EnumeratorSpec. Location finders (find*Loc) belong to G1. Put helpers in MetaCommon.cpp R0 section, declarations in MetaEval.h shared-helpers section; MetaContext replaces the fork EvalFn/DiagFn callbacks (fail() for diagnostics).
 
 #### R6 — R6 consteval blocks (rebase #188665)
 
@@ -532,6 +549,7 @@ c++26-milestone.md R0 acceptance
 - depends on: R10A
 - files: `clang/lib/AST/ByteCode/*`, `clang/test/AST/ByteCode/constexpr-exceptions*`
   - 2026-12-02 17:05 coordinator: user 2026-12-02: bytecode exception support follows upstream: adopt open PR #189410 when it helps; no parallel implementation
+  - 2026-12-02 17:32 coordinator: prior-art: adopt upstream #189410 together with its prerequisites #246812 and #247165.
 
 #### R10D — R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
 
@@ -568,6 +586,7 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: R
 - depends on: R0, R1
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 43fcdbff, ab125a55, 3fd186d6, 96d0fc0d, a80384de (has_parent, member queries); clang-p2996 fixes #297 #305 #307 #324 #353.
 
 #### G4 — G4 access contexts
 
@@ -598,24 +617,28 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: R
 - depends on: R1, G3, G6
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 954c3dae (annotations_of_with_type), on top of upstream #166287.
 
 #### R8 — R8 parameters (P3096)
 
 - status: **open**
 - layer: R
 - depends on: G3
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): parameter-query commits (see prior-art.md §4 G3/G5/R8 row).
 
 #### R11 — R11 P4101 consteval-only values
 
 - status: **open**
 - layer: R
 - depends on: R1
+  - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 25fef1b0 (consteval variable mark, escalation, odr-use, CodeGen of null info); map the p2996 type bit to our P4101 walk.
 
 #### R12 — R12 __builtin_constexpr_diag (constexpr_print_str family)
 
 - status: **open**
 - layer: R
 - depends on: R0
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 386ef2ef + b451ec14 + f5231523 (__builtin_constexpr_diag, libc++ <debugging>, tests); add GCC kind|16 and data()/size() arguments. 0.5 -> 0.25 d
 
 #### R4 — R4 <meta> consolidation and the fork's libc++ tests
 
@@ -651,12 +674,14 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: T1
 - depends on: INF-SEQ, INF-EFFECTS, R1, R0, T0-NODES
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ExprConstant.cpp:23727 StringizeTokenSequence (+4edc68f1), :23839 MakeIdentifierTokenSequence, :23874 MakeStringLiteralTokenSequence (+472b6179), :23951-24248 InterpolateValueTokens (+97abd427), MetaPunctuators.def, ExprConstantMeta.cpp:~4820-4865 tokenize, SemaReflect.cpp:1425-1530 ActOnTokenSequenceInterpolation, 373fe1ab (captures in interpolations at instantiation). Into Meta/MetaTokens.cpp on the R0 core; token creation via TokenInjectionSema. ~ -1 d
 
 #### T1-INJECT — T1 queue_injection and the drain after consteval blocks (class, block, namespace scope; define_outside), immediate_injection, injection notes
 
 - status: **open**
 - layer: T1
 - depends on: T1-VALUES, INF-PARSER, INF-LOC, R6
+  - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): drain point ParseDeclCXX.cpp:1157; XRay3D namespace_inject. Our semantics unchanged (several declarations per sequence allowed).
 
 #### T1-MODDECL — Reject module and import declarations in injected tokens (续八/续九)
 
@@ -669,24 +694,28 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: T2
 - depends on: T1-INJECT
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (PARSER ONLY): ParseReflect.cpp:604-983 (ParseMacroInvocation, ParseDeclMacroInvocation, isStartOfStmtMacroInvocation, ParseStmtMacroInvocation, qualified calls, explicit template args), :1131-1243 raw argument capture, :1392 makeInvocationTerminator; not parenthesizeDoExpression. Revzin's Sema (__macro functions, typed params, overloading) is a different model: ours stays.
 
 #### T2-RECV — T2 receiver form expr.name!(...), -fmacro-lookup=
 
 - status: **open**
 - layer: T2
 - depends on: T2-CALL
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (parsing parts): ParseReflect.cpp:654 ParseMemberMacroInvocation, 032eb7b0, bc3916d9. Our receiver semantics stay.
 
 #### T2-OPER — T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
 
 - status: **open**
 - layer: T2
 - depends on: T2-RECV
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by) (parsing parts): 032eb7b0 (member/operator macros), 1a9487ca (packs), :1466-1593 ParseExpressionMacroExpansion (speculative mode), mem-initializer macros :1594-1745.
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
 - status: **open**
 - layer: T3
 - depends on: T1-INJECT, T0-NODES
+  - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): SemaTemplateInstantiate.cpp:4121-4133, d371d652 (pending injections as dependent bases so this->name works), b8d1153a, 96c8e07c (depth-0 space), b3c4b8a7. Same idea as our design A.
 
 #### T3-DEPMAC — T3 dependent macro calls and rest-of-block deferral
 
@@ -694,6 +723,7 @@ c++26-milestone.md R0 acceptance
 - layer: T3
 - depends on: T3-INST, T2-CALL
   - 2026-12-02 17:05 coordinator: status blocked: design pending: macro calls in templates under discussion on the GCC side (milestones-r1 续二十五: [:M:]!(...), expr.[:M:]!(...), P::m!(...), lookup of deferred regions, closing-bracket rule); do not start
+  - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeferredMacroArguments ParseReflect.cpp:1244-1360 (design pending anyway).
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -706,6 +736,7 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: T4
 - depends on: T4-DEC, INF-MUT, R7
+  - 2026-12-02 17:32 coordinator: IDEAS brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): cd3837f1 (inject_members callback), e5f7e74d, a80384de.
 
 #### T4-SELF — T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
 
@@ -742,12 +773,14 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: T4
 - depends on: T1-INJECT
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 256273a7, Sema::DumpTokenExpansion (-fdump-macro-expansions); wording to our spec.
 
 #### T6-SEQ — T6 token sequences and injected-token annotation tokens in PCH/modules
 
 - status: **open**
 - layer: T6
 - depends on: T1-VALUES, R13
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 69f5c3f5 (token sequences and macros in PCH); our annotation kinds and DeclIDs.
 
 #### T6-DEC — T6 decorators, hooks and mutated classes across modules
 
@@ -772,6 +805,7 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - layer: T7
 - depends on: T1-VALUES, R2B
+  - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): declaration_of commits, resolveCloneSource.
 
 #### T4-HASH — Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
 
@@ -803,6 +837,13 @@ c++26-milestone.md R0 acceptance
 
 - status: **open**
 - depends on: R-I1, T4-ADD
+
+#### TOOL-PRINT — Tooling hardening for ^^, splices, ^^{ }, name!(...), decorators: AST printing/dumping, ASTImporter, matchers, libclang, clang-format, clangd (sources: Revzin 2b577e74 3ae1eaa2 47332dcb c12d2dd2; spwn02 cxx29-epic-close; XRay3D 62add60fc2a)
+
+- status: **open**
+- layer: tooling
+- depends on: T1-VALUES, T2-CALL
+  - 2026-12-02 17:32 coordinator: added
 
 ### WIN — Windows host (later; design now)
 

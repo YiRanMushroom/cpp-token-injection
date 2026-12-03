@@ -389,6 +389,13 @@ All branches live in the one repository `/opt/clang-ti/llvm-project` (worktrees 
 
 - **One concern per commit**, message prefix `[TokenInjection]` (T) or `[Reflection]` (R), stating the fork files a
   ported piece comes from (plan §1.3).
+- **Provenance** (`prior-art.md`): code ported from Barry Revzin's P4380 implementation
+  (`brevzin/llvm-project`, branch `compiler-explorer/barry`, Apache-2.0 WITH LLVM-exception) keeps "Copyright 2026
+  Jump Trading LLC" on the files it lands in; from clang-p2996, the Bloomberg notice; the commit message says
+  `Ported from <repo>@<sha> (<path>:<lines>)` with `Co-authored-by:` the original author. Upstream PRs are real
+  cherry-picks (`-x`, authorship kept). Revzin's work is ported at function level (parser side mostly unchanged,
+  evaluator logic onto our R0 core); his macro model (`__macro` functions with typed parameters and overloading) is
+  not ours and is not ported.
 - **Header-wide edits** (`DiagnosticIDs.h`, `LangOptions.def`, `StmtNodes.td`, `DeclNodes.td`, `TokenKinds.def`,
   `Sema.h`, `ASTContext.h`, `APValue.h`) are batched into the first commit of the series that needs them, so that
   later commits rebuild little. T0 makes its node-kind additions in one commit.
