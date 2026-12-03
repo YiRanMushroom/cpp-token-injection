@@ -1,17 +1,17 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 03:01.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 03:44.
 
-Tickets: claimed 12, done 161, dropped 5, open 64.
+Tickets: claimed 9, done 176, dropped 5, open 55.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
 | w1 | a3571b933e81a5d0a | `/opt/clang-ti/wt-w1` |  |
-| w2 | a24febff36a6a1a20 | `/opt/clang-ti/wt-w2` | SPLICE-WRAP-3 |
-| w3 | a1b429c190f583ffd | `/opt/clang-ti/wt-w3` | R2B-NSALIAS-DEP |
-| w4 | a194af6a0c0e3c8e6 | `/opt/clang-ti/wt-w4` | FIX-META-EXTRACT-STRUCTURAL |
+| w2 | a24febff36a6a1a20 | `/opt/clang-ti/wt-w2` |  |
+| w3 | a1b429c190f583ffd | `/opt/clang-ti/wt-w3` | FIX-SPLICE-DEP-USING-BLOCK |
+| w4 | a194af6a0c0e3c8e6 | `/opt/clang-ti/wt-w4` | FIX-CRASH-BC-CACHE-LATEST |
 | coordinator | main | `` |  |
 | w5 | aa520dd2dbfd10c11 | `` | R-I1-METALIB |
 
@@ -73,14 +73,14 @@ Tickets: claimed 12, done 161, dropped 5, open 64.
     - R1-RAV  [done @w3] RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
     - R1-PARSE-AMP  [done @w1] ^^operand followed by && is rejected (unknown or unimplemented reflectable entity): constexpr bool b = ^^v == ^^v && true; (|| works); the operand seems taken as a type-id with an rvalue-reference declarator
     - FIX-INFO-DEFINIT  [done @w4] Default-initialization of std::meta::info: zero-initialize to the null reflection ([dcl.init.general]); const info may be default-initialized. constexpr info x; fails today (71 GCC reflect tests use it)
-    - FIX-INFO-NEWINIT  [open] READY new info / new info[n] zero-initialize to the null reflection; TreeTransform TransformInitializer rebuilds ImplicitValueInitExpr of a templated new-expression as an empty ParenListExpr and BuildCXXNew asserts (header TreeTransform.h: header batch)
+    - FIX-INFO-NEWINIT  [claimed @w3] new info / new info[n] zero-initialize to the null reflection; TreeTransform TransformInitializer rebuilds ImplicitValueInitExpr of a templated new-expression as an empty ParenListExpr and BuildCXXNew asserts (header TreeTransform.h: header batch)
   - R0  [epic] R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
     - R0-CORE  [done @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
     - R0-HELPERS  [done @w4] R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
   - R6  [done @w4] R6 consteval blocks (rebase #188665)
   - R9  [done @w2] R9 iterating expansion statements (rebase #208877)
     - FIX-R4-EXPANSION-ESCALATE  [done @w1] consteval call in the expansion-initializer of template for escalates the enclosing function to immediate (should be manifestly constant-evaluated: no escalation)
-    - FIX-P1306-DEP-PARAM  [open] READY crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
+    - FIX-P1306-DEP-PARAM  [open] overlap crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
     - FIX-R9-EXPANSION-SCOPE  [done @w1] template for inside a function template: a local declared in the expansion body and used in a nested block, or declared in a nested if, crashes instantiation: Assertion isa<LabelDecl>(D) declaration not instantiated in this scope (repro /opt/clang-ti/scratch/w5/repro/x9.cpp: template<class E> constexpr int f(E v) { template for (constexpr int e : {1, 2}) { if (v == e) { constexpr int n = e; return n; } } return 0; } static_assert(f(2) == 2);  also x6.cpp, x10.cpp); metalib enumerator_test.cpp:17-21 (same shape, class-typed loop variable) gives UNREACHABLE Unknown context type SemaTemplateInstantiateDecl.cpp:1907 under SubstDecl <- VisitCXXExpansionStmtDecl. GCC fork accepts all
   - R10A  [done @w3] R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
   - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
@@ -88,14 +88,14 @@ Tickets: claimed 12, done 161, dropped 5, open 64.
   - R10D  [done @w3] R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
   - R2A  [done @w2] R2a splice core and expression splices
     - R2A-MANGLE  [done @w2] Itanium mangling of dependent splices (CXXSpliceExpr, CXXDependentMemberSpliceExpr) in signatures; today the mangleExpression switch has no case and emits nothing
-    - R2A-DECLTYPE  [open] overlap decltype of an unparenthesized splice of an object (reflect_object) must be the object type T, not T&; non-dependent splices are replaced by a ConstantExpr lvalue, so decltype needs a marker
+    - R2A-DECLTYPE  [open] READY decltype of an unparenthesized splice of an object (reflect_object) must be the object type T, not T&; non-dependent splices are replaced by a ConstantExpr lvalue, so decltype needs a marker
   - R2B  [open] READY R2b type, namespace, template and scope splices
     - R2B-HDR  [done @w2] R2B header batch: ReflectionSpliceType (TypeNodes.td, TypeProperties.td, TypeBitCodes.def, TypeBase.h, TypeLoc.h, ASTContext.h), RecursiveASTVisitor.h, Parser.h, Sema.h (namespace alias / using-directive overloads taking a NamespaceBaseDecl), SemaReflection.h, DiagnosticSemaKinds.td; AST/serialization plumbing of the new type node
     - R2B-TYPE  [done @w2] R2B type splices: typename [:r:], [:r:] in type-only contexts (implicit typename), typename [:r:]<args> (class/alias template specialization, CTAD placeholder without args), dependent ReflectionSpliceType uniqued by operand, TreeTransform, Itanium mangling DS <expr> [args] E as GCC; unparenthesized splice as a template argument diagnosed as GCC
     - R2B-NNS  [done @w3] R2B scope and namespace splices: [:r:]:: and template [:r:]<args>:: in nested-name-specifiers (non-dependent: Namespace/Type NNS; dependent: Type NNS over the dependent ReflectionSpliceType, resolved in TreeTransform), namespace alias = [:r:], using namespace [:r:] (dependent: error as GCC); remove err_splice_scope_unsupported
     - R2B-TMPL  [done @w3] R2B template splices: template [:r:]<args> at statement start, splice as template template argument
     - R2B-BASE  [done @w2] R2B P3293 base class subobject splices obj.[:base:] (derived-to-base conversion through the designated base-specifier, dependent via CXXDependentMemberSpliceExpr)
-    - R2B-NSALIAS-DEP  [claimed @w3] R2B follow-up: dependent namespace alias 'namespace A = [:R:];' in a template (GCC accepts; needs a dependent alias target)
+    - R2B-NSALIAS-DEP  [done @w3] R2B follow-up: dependent namespace alias 'namespace A = [:R:];' in a template (GCC accepts; needs a dependent alias target)
   - G1  [done @w3] G1 names and source locations
   - G2  [done @w4] G2 predicates
   - G3  [done @w2] G3 members, scopes, templates
@@ -132,10 +132,10 @@ Tickets: claimed 12, done 161, dropped 5, open 64.
   - R13  [open] waits:R11 R13 modules/PCH sweep for reflection
     - FIX-R-PCM-FREFLECTION  [done @w1] Compiling a module BMI (.pcm) to an object with -std=c++26 -freflection fails: option -freflection is only supported when compiling in C++26 mode (CompilerInvocation.cpp:613 tests LangOpts.CPlusPlus26 before the language comes from the AST file). Proper form: validate -freflection against the language of the input (skip for AST/precompiled inputs, or check the loaded module LangOpts), the same for the other C++26-only flags (-ftoken-injection family). Repro /opt/clang-ti/scratch/w5/repro/pcm1.sh. Blocks metalib module_test (generated interfaces built as metalib::module)
     - FIX-R13-CG-CONSTEVAL-ONLY  [done @w3] CodeGen of a module interface with consteval-only variables crashes: (a) export constexpr auto r = ^^int; in a module interface, clang -std=c++26 -freflection -c m.cppm (one step too): Assertion consteval-only value reached CodeGen (CGExprConstant.cpp:2787) - module-purview variables are emitted eagerly; (b) a function with a local constexpr auto r = ^^int; compiled from the .pcm (clang -c m.pcm): segfault in VarDecl::mightBeUsableInConstantExpressions from EmitAutoVarInit (one step works). Repros /opt/clang-ti/scratch/w1/pcmcg/m.cppm, m4.cppm. Likely blocks metalib module_test (generated interfaces built as BMIs, then -c)
-    - FIX-R13-STORED-VALUES  [open] overlap A constexpr variable read from an AST file is re-evaluated by the bytecode interpreter (Compiler::visitDeclRef -> EvaluateAsInitializer without SemaProxy) because ASTRecordWriter::AddVarDeclInit stores evaluated values only for int/float: other values (pointers, classes, reflections) are recomputed in the importer (string literals from distinct evaluations compare equal, reflection queries run at another program point, consteval calls with effects run again). Was masked for consteval-call initializers by the ConstantExpr of the immediate invocation, which FIX-IMM-MCE-CONTEXT removes (constexpr initializers are an immediate function context): Modules/string-literal-uniqueness.cpp fails with the bytecode interpreter (also fails on t014 with constexpr instead of consteval hello). Fix written on branch w1-r13-wip (writer stores values of every kind except token sequences; Compiler::visitVarDecl uses storedValueFromASTFile; registerRedecl self-contained scalars only). Un-XFAIL Modules/string-literal-uniqueness.cpp when done
+    - FIX-R13-STORED-VALUES  [done] A constexpr variable read from an AST file is re-evaluated by the bytecode interpreter (Compiler::visitDeclRef -> EvaluateAsInitializer without SemaProxy) because ASTRecordWriter::AddVarDeclInit stores evaluated values only for int/float: other values (pointers, classes, reflections) are recomputed in the importer (string literals from distinct evaluations compare equal, reflection queries run at another program point, consteval calls with effects run again). Was masked for consteval-call initializers by the ConstantExpr of the immediate invocation, which FIX-IMM-MCE-CONTEXT removes (constexpr initializers are an immediate function context): Modules/string-literal-uniqueness.cpp fails with the bytecode interpreter (also fails on t014 with constexpr instead of consteval hello). Fix written on branch w1-r13-wip (writer stores values of every kind except token sequences; Compiler::visitVarDecl uses storedValueFromASTFile; registerRedecl self-contained scalars only). Un-XFAIL Modules/string-literal-uniqueness.cpp when done
     - FIX-R13-ANNOT-IDENTITY  [open] overlap An annotation reflection stored in a constexpr variable loses its identity through a PCH/module: constexpr info a0 = annotations_of(^^S)[0]; a0 == annotations_of(^^S)[0] is false in the importer (the Attr property type writes the attribute inline, so the reader gets a new Attr). Proper form (HEADER BATCH Reflection.h + PropertiesBase.td, land right after a tag): make the Annotation operand a uniqued node like ReflectedBaseSpecifier holding (owner, ordinal among the owner own annotations), owner = Decl or (class, base index); castAsAnnotation computes the Attr; serialize owner + ordinal. Also needs the CXX26AnnotationAttr value serialization from w1-r13-wip (Attr.td: value as the argument ConstantExpr). Probes /opt/clang-ti/scratch/w1/r13/annot.*, dbg2.cpp; WIP test on w1-r13-wip clang/test/Reflection/modules/annotations.cpp
-    - FIX-R13-INFO-VAR-IMPORT  [open] overlap Modules: an inline constexpr std::meta::info variable from a header in the global module fragment, initialized by a consteval call (members_of), is not a constant expression in an importer (initializer of registry is not a constant expression); the same variable initialized with a plain ^^ works. Likely the evaluated value of the consteval-initialized (immediate) variable is not serialized or not used on import. GCC fork accepts. Repro /opt/clang-ti/scratch/w5/repro/mod2/run.sh. Last blocker of metalib module_test (reflect.hpp:409 builtin_auto_ability_registry used by metalib::reflect<R>)
-    - FIX-R13-SPEC-HASH  [open] READY Specialization of a template for a reflection argument is not found through a module (template <> constexpr int tag<^^N::fn> = 2; importer sees the primary): TemplateArgumentHasher::AddStructuralValue profiles a Reflection APValue by pointer, so the lazy-specialization hash differs between writer and reader. Hash only the reflection kind (as LValue/MemberPointer are skipped).
+    - FIX-R13-INFO-VAR-IMPORT  [open] READY Modules: an inline constexpr std::meta::info variable from a header in the global module fragment, initialized by a consteval call (members_of), is not a constant expression in an importer (initializer of registry is not a constant expression); the same variable initialized with a plain ^^ works. Likely the evaluated value of the consteval-initialized (immediate) variable is not serialized or not used on import. GCC fork accepts. Repro /opt/clang-ti/scratch/w5/repro/mod2/run.sh. Last blocker of metalib module_test (reflect.hpp:409 builtin_auto_ability_registry used by metalib::reflect<R>)
+    - FIX-R13-SPEC-HASH  [done] Specialization of a template for a reflection argument is not found through a module (template <> constexpr int tag<^^N::fn> = 2; importer sees the primary): TemplateArgumentHasher::AddStructuralValue profiles a Reflection APValue by pointer, so the lazy-specialization hash differs between writer and reader. Hash only the reflection kind (as LValue/MemberPointer are skipped).
   - R-I1  [open] waits:R13 C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
   - R-DRIVER  [done @w3] Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
   - R-PROXY-AUDIT  [done @w4] Audit every mandated constant-evaluation site for a SemaProxy (the upstream consteval-block PR evaluated without one; fixed in R6)
@@ -162,29 +162,31 @@ Tickets: claimed 12, done 161, dropped 5, open 64.
   - R-I1-GCC  [claimed @w4] Run GCC g++.dg/reflect tests out of tree (user decision: never in tree; 90% pass as reference) against /opt/clang-ti/verified with the bytecode interpreter; harness in /opt/clang-ti/scratch (dg-error/dg-warning mapping via the INF-DG2LIT converter, output not committed to llvm-project); classify every failure: missing feature (ticket), different valid diagnostic, bug (FIX ticket); report pass rate per subdirectory, rerunnable per tag
     - FIX-GCC-CRASH  [epic] Compiler crashes found by R-I1-GCC (ti-t011): one child per root cause, reproducers in /opt/clang-ti/scratch/w4/crash/rep-*.cpp
       - FIX-CRASH-ANNOT-NONAME  [done @w1] CRASH (owner w1, R7): diagnostic naming the attribute of an annotation [[=x]] dereferences a null IdentifierInfo (FormatASTNodeDiagnosticArgument): void f(){ [[=1]]; } and struct I : [[=1]] F {}; (GCC annotations1, annotations3, source_location_of1). Fix centrally: annotations need a printable attribute name in every diagnostic, not per-diagnostic guards
-      - FIX-CRASH-SPLICE-ANON-MEMBER  [open] overlap CRASH (owner w2, splices): &[:^^what:] of a member of a local anonymous union: cast<RecordDecl>(DeclContext) in Sema::CheckAddressOfOperand (SemaExpr.cpp:15692). void f(){ union { int what; }; (void)&[:^^what:]; } GCC: error not a direct member of a named class (anon1)
+      - FIX-CRASH-SPLICE-ANON-MEMBER  [done] CRASH (owner w2, splices): &[:^^what:] of a member of a local anonymous union: cast<RecordDecl>(DeclContext) in Sema::CheckAddressOfOperand (SemaExpr.cpp:15692). void f(){ union { int what; }; (void)&[:^^what:]; } GCC: error not a direct member of a named class (anon1)
       - FIX-CRASH-BITCAST-INFO  [done @w3] CRASH (owner w3, R11/P4101): __builtin_bit_cast to/from std::meta::info or a class containing one: UNREACHABLE Unhandled bitcast type (ByteCode/InterpBuiltinBitCast.cpp:406). constexpr auto x = __builtin_bit_cast(unsigned long, ^^int); GCC: not a constant expression because its type is std::meta::info (bit_cast2)
       - FIX-CRASH-CG-INFO  [done] CRASH (owner w3, R11-REST): CodeGen emits a constant containing std::meta::info: UNREACHABLE std::meta::info is consteval-only type (CGExprConstant.cpp:2779) for a namespace-scope constexpr struct with an info member odr-used at run time (GCC serialize1, value7; link tests)
       - FIX-CRASH-SB-INFO  [done @w4] CRASH (w4, consteval): constexpr structured binding of a class with an info member in a function body: assertion MaybeODRUseExprs.empty() in ActOnFinishFunctionBody. struct B { decltype(^^int) x; }; void foo(){ constexpr B b{^^int}; constexpr auto [bx] = b; } (GCC crash16)
       - FIX-CRASH-DEP-TSPEC  [done @w4] CRASH (w4, templates/G5): ^^visit<0> of a member function template specialization inside a class template, instantiated: assertion Template argument kind mismatch in TransformTemplateTypeParmType. template<class F> struct S { template<int I> static constexpr int visit(F&&){return 42;} static constexpr decltype(^^int) r = ^^visit<0>; }; constexpr auto x = S<int>::r; (GCC dep13)
-      - FIX-CRASH-EXPANSION-LAMBDA  [open] READY CRASH (owner w2, R9): template for over a static constexpr info array with obj.[:field:] in a function template: assertion declaration not instantiated in this scope (findInstantiationOf) via TransformCXXExpansionSelectExpr -> TransformLambdaExpr (GCC expansion-stmt3)
-      - FIX-CRASH-BC-CACHE-LATEST  [open] READY CRASH (upstream bytecode interpreter, not reflection): iterating std::views::cache_latest in a consteval function: assertion !hasPointer(P) in interp::Block::addPointer (Init<Ptr>). Repro /opt/clang-ti/scratch/w4/crash/ra2.cpp with GCC-fork libstdc++ (no meta). Check upstream trunk first; fix or report as upstream (GCC range_args)
+      - FIX-CRASH-EXPANSION-LAMBDA  [open] overlap CRASH (owner w2, R9): template for over a static constexpr info array with obj.[:field:] in a function template: assertion declaration not instantiated in this scope (findInstantiationOf) via TransformCXXExpansionSelectExpr -> TransformLambdaExpr (GCC expansion-stmt3)
+      - FIX-CRASH-BC-CACHE-LATEST  [claimed @w4] CRASH (upstream bytecode interpreter, not reflection): iterating std::views::cache_latest in a consteval function: assertion !hasPointer(P) in interp::Block::addPointer (Init<Ptr>). Repro /opt/clang-ti/scratch/w4/crash/ra2.cpp with GCC-fork libstdc++ (no meta). Check upstream trunk first; fix or report as upstream (GCC range_args)
       - FIX-REFLECT-DEP-NONSTATIC  [done @w2] ^^mem<1> of a non-static member template inside a class template: after FIX-CRASH-DEP-TSPEC the operand stays dependent, but TreeTransformCXXReflectExpr (DependentExpr) transforms the ULE as an ordinary expression, giving an implicit member access: call to non-static member function without an object argument. Transform it as an address-of operand (TransformUnresolvedLookupExpr(ULE, IsAddressOfOperand=true)), as for DependentScopeDeclRefExpr. GCC accepts.
       - FIX-REFLECT-UNQUAL-MEMBER  [done] ^^f / ^^g<1> naming a non-static member function by an unqualified name inside its class: we diagnose err_reflect_unqualified_member_function (SemaReflect.cpp diagnoseIllFormedAddressOfFunction, reading [expr.reflect] as &id-expression); GCC accepts (struct A { void f(); static constexpr auto r = ^^f; }; also in class templates). Decide: match GCC (drop the check) or keep
-      - FIX-CRASH-SPLICE-TYPE-CLEANUPS  [open] READY CRASH (owner w2, R2B-TYPE): typename [: X{} :] j in a function body, operand with a temporary and a consteval conversion: assertion 'Unaccounted cleanups in function' (ActOnFinishFunctionBody); the type-splice operand is not finished as a full-expression (cleanups leak into the enclosing function). GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-init1-cleanup.cpp. GCC init1
-    - FIX-R1-BLOCK-EXTERN  [claimed @w4] ^^ of a block-scope extern declaration (variable or function, incl. a redeclaration with other default arguments) is accepted; GCC: error 'cannot take the reflection of a block-scope extern' ([expr.reflect]). Repro /opt/clang-ti/scratch/w4/triage/rep/r1-extern.cpp. GCC pr123612, error13 (owner w4, R1 operand check)
-    - FIX-R1-USING-DECL  [claimed @w4] ^^ and using-declarations as GCC: (a) a name found through a using-enum-declaration (^^S::R with struct S { using enum Color; }) is rejected, GCC accepts; (b) ^^NS::tfn / template [:^^NS::tfn:]<4> of a function template found through a using-declaration is accepted, GCC rejects. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-using-enum.cpp, /opt/clang-ti/scratch/w4/triage/rep/r1-using-tmpl.cpp. GCC expr7, error6 (owner w4)
-    - FIX-R1-PACK-FOLD  [claimed @w4] ^^xs of a function parameter pack inside a fold expression ((^^xs, ...)) does not count as an unexpanded pack: 'pack expansion does not contain any unexpanded parameter packs'; GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-pack.cpp. GCC expr17 (owner w4)
-    - FIX-R11-CWG3153  [open] READY CWG3153: a default member initializer with a consteval-only value used by a non-consteval constructor (here defaulted out of line, M::M() = default;) is accepted; GCC: error consteval-only value outside an immediate function context (in M::M()). Repro /opt/clang-ti/scratch/w4/triage/rep/r11-cwg3153.cpp. GCC cwg3153-2 (owner w4, R11)
-    - FIX-META-TYPEOF-DEDUCE  [claimed @w4] type_of(^^ST<int>::g) for a member function of a class template specialization with a deduced return type (auto g() { return T{}; }) throws 'cannot query the type of a function'; GCC instantiates the definition to deduce the return type (as for a call). Repro /opt/clang-ti/scratch/w4/triage/rep/meta-typeof.cpp. GCC type_of3 (owner w4)
-    - FIX-META-EXTRACT-STRUCTURAL  [claimed @w4] extract<T>(r) with a non-structural class T (private member) is accepted; GCC: error 'T must be a cv-unqualified structural type that is not a reference type'. Repro /opt/clang-ti/scratch/w4/triage/rep/meta-extract.cpp. GCC crash24 line 23 (owner w4, G6)
-    - FIX-P3795-REQUIRES-SCOPE  [claimed @w4] access_context::current().scope() in the trailing requires-clause of a member function of a class template is not the class (TCls<R>); GCC: the class. GCC p2996-18 line 46 (TCls<0>{}.fn(): constraints not satisfied). Repro /opt/clang-ti/scratch/w4/triage/rep/p3795-requires.cpp (owner w4)
+      - FIX-CRASH-SPLICE-TYPE-CLEANUPS  [done @w2] CRASH (owner w2, R2B-TYPE): typename [: X{} :] j in a function body, operand with a temporary and a consteval conversion: assertion 'Unaccounted cleanups in function' (ActOnFinishFunctionBody); the type-splice operand is not finished as a full-expression (cleanups leak into the enclosing function). GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-init1-cleanup.cpp. GCC init1
+    - FIX-R1-BLOCK-EXTERN  [done @w4] ^^ of a block-scope extern declaration (variable or function, incl. a redeclaration with other default arguments) is accepted; GCC: error 'cannot take the reflection of a block-scope extern' ([expr.reflect]). Repro /opt/clang-ti/scratch/w4/triage/rep/r1-extern.cpp. GCC pr123612, error13 (owner w4, R1 operand check)
+    - FIX-R1-USING-DECL  [done @w4] ^^ and using-declarations as GCC: (a) a name found through a using-enum-declaration (^^S::R with struct S { using enum Color; }) is rejected, GCC accepts; (b) ^^NS::tfn / template [:^^NS::tfn:]<4> of a function template found through a using-declaration is accepted, GCC rejects. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-using-enum.cpp, /opt/clang-ti/scratch/w4/triage/rep/r1-using-tmpl.cpp. GCC expr7, error6 (owner w4)
+    - FIX-R1-PACK-FOLD  [done @w4] ^^xs of a function parameter pack inside a fold expression ((^^xs, ...)) does not count as an unexpanded pack: 'pack expansion does not contain any unexpanded parameter packs'; GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-pack.cpp. GCC expr17 (owner w4)
+    - FIX-R11-CWG3153  [done @w4] CWG3153: a default member initializer with a consteval-only value used by a non-consteval constructor (here defaulted out of line, M::M() = default;) is accepted; GCC: error consteval-only value outside an immediate function context (in M::M()). Repro /opt/clang-ti/scratch/w4/triage/rep/r11-cwg3153.cpp. GCC cwg3153-2 (owner w4, R11)
+    - FIX-META-TYPEOF-DEDUCE  [done @w4] type_of(^^ST<int>::g) for a member function of a class template specialization with a deduced return type (auto g() { return T{}; }) throws 'cannot query the type of a function'; GCC instantiates the definition to deduce the return type (as for a call). Repro /opt/clang-ti/scratch/w4/triage/rep/meta-typeof.cpp. GCC type_of3 (owner w4)
+    - FIX-META-EXTRACT-STRUCTURAL  [done @w4] extract<T>(r) with a non-structural class T (private member) is accepted; GCC: error 'T must be a cv-unqualified structural type that is not a reference type'. Repro /opt/clang-ti/scratch/w4/triage/rep/meta-extract.cpp. GCC crash24 line 23 (owner w4, G6)
+    - FIX-P3795-REQUIRES-SCOPE  [done @w4] access_context::current().scope() in the trailing requires-clause of a member function of a class template is not the class (TCls<R>); GCC: the class. GCC p2996-18 line 46 (TCls<0>{}.fn(): constraints not satisfied). Repro /opt/clang-ti/scratch/w4/triage/rep/p3795-requires.cpp (owner w4)
     - FIX-ODR-DISCARDED-CAPTURE  [open] READY Upstream (not reflection): naming a constexpr local as a discarded-value expression (r; or (void)r;) in a lambda without capture-default or in a consteval block is treated as an odr-use and rejected (cannot be implicitly captured / cannot capture variable in consteval block); [basic.def.odr]/5 (CWG712): not an odr-use; GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/cb.cpp. GCC expr10 (owner w4 if time; else free)
-    - FIX-SPLICE-ANON-NS-MEMBER  [open] READY [:^^m:] of a member of a namespace-scope static anonymous union is accepted as an expression; GCC: error 'cannot implicitly reference a class member <unnamed union>::m through a splice' (block scope is already rejected, with other wording). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-anon-ns.cpp. GCC anon2 lines 6, 11 (owner w2, R2A)
-    - FIX-SPLICE-BASE-TYPENAME  [open] READY Base-specifier 'typename [:r:]' (also 'public typename [:r:]') is rejected ('typename' is redundant; base classes are implicitly types); GCC accepts (splice-type-specifier); GCC rejects only 'typename [:r:]::A' (pr122634-2: keyword typename not allowed). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-base-splice.cpp. GCC pr122634-1 (with R2B-NNS for [:^^N:]::B bases) (owner w2)
-    - FIX-SPLICE-USING-ENUM  [open] READY using enum [:^^Enum:]; (class and class template) is rejected ('using enum requires an enum or typedef name'); GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-using-enum.cpp. GCC type5 (owner w2, R2B-TYPE)
+    - FIX-SPLICE-ANON-NS-MEMBER  [done @w2] [:^^m:] of a member of a namespace-scope static anonymous union is accepted as an expression; GCC: error 'cannot implicitly reference a class member <unnamed union>::m through a splice' (block scope is already rejected, with other wording). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-anon-ns.cpp. GCC anon2 lines 6, 11 (owner w2, R2A)
+    - FIX-SPLICE-BASE-TYPENAME  [done @w2] Base-specifier 'typename [:r:]' (also 'public typename [:r:]') is rejected ('typename' is redundant; base classes are implicitly types); GCC accepts (splice-type-specifier); GCC rejects only 'typename [:r:]::A' (pr122634-2: keyword typename not allowed). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-base-splice.cpp. GCC pr122634-1 (with R2B-NNS for [:^^N:]::B bases) (owner w2)
+    - FIX-SPLICE-USING-ENUM  [done @w2] using enum [:^^Enum:]; (class and class template) is rejected ('using enum requires an enum or typedef name'); GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-using-enum.cpp. GCC type5 (owner w2, R2B-TYPE)
     - FIX-SPLICE-TMPLKW-PERMERROR  [open] READY Splice of a template followed by < without 'template' (s.[:^^S::tfn:](42), [:r:]<int>): GCC makes it a permerror in -Wmissing-template-keyword (error by default, warning with -fpermissive, silent with -Wno-missing-template-keyword); ours is a hard error not controlled by the flag. Default behaviour already matches. Needs a .td change (header batch). GCC diag1a, diag1b (owner w3, low priority)
     - CWG3130-ANON-TYPE  [open] READY Missing feature CWG3130: an anonymous union/struct type obtained through a splice (typename [: parent_of(^^A::a) :]) may not be used to declare a variable, member, parameter, temporary, array element, base, or as a throw/typeid operand; GCC diagnoses each use ('declaration of variable b with anonymous union type U'), Clang accepts all. Shape: one helper checkAnonymousClassTypeUse(QualType, UseKind, Loc) called from the declaration/temporary/throw sites. GCC anon6, anon7 (owner: free; types)
+    - FIX-SPLICE-TMPL-NNS-DECL  [claimed @w3] Splice-scope-specifier with template arguments at declaration start: (a) 'template [:^^TCls:]<3>::type v4 = 4;' at namespace scope is parsed as an explicit instantiation and rejected; GCC accepts (P2996 example); (b) '[:^^TCls:]<3>::type v6 = 6;' (no template) is accepted; GCC: error missing 'template' in a scope splice with template arguments. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-tmpl-nns.cpp. GCC p2996-11, p2996-3 (owner w3, R2B-NNS follow-up)
+    - FIX-SPLICE-DEP-USING-BLOCK  [claimed @w3] Block-scope using-declaration through a dependent namespace splice: 'using typename [:ns:]::S;' is rejected (using declaration cannot refer to class member) and 'using [:ns:]::S;' resolving to a type at instantiation is rejected (dependent using declaration resolved to type without typename); GCC accepts both for ns = ^^N. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-dep-using.cpp. GCC ns11, ns12 (owner w3, R2B-NNS follow-up)
   - DIAG-DOUBLE  [dropped @w3] A failed immediate invocation in a constexpr initializer is reported twice in ti/main ("call to consteval function ... is not a constant expression" AND "must be initialized by a constant expression", each with all notes); upstream reports one. Find the change (bisect the land merges with the verified clang + upstream behaviour at 300a2bcecfda; suspects: R12-ERR ConstexprErroneous, NARROW-EFFECTS/FIX-T009-CONSTEVAL, effects commit in HandleImmediateInvocations) and restore upstream behaviour; then remove the doubled expectations from tests (token-builtins-errors, substitute, values, ...)
   - FIX-T011-R5  [done @w3] R5/G6 at ti-t011: define-aggregate.cpp line 97 no member identifier_of in std::meta (include/header order in <meta> or the test); define-static.cpp line 21 -Wstring-plus-int warning in the test; substitute/values.cpp line 100 expected 'in call to' notes not seen (crash is fixed)
   - FIX-T011-R7  [done @w1] Reflection/annotations/annotations.cpp at ti-t011: line 113 count(^^TS<int>) == 2 (annotation counted twice on a class template specialization), line 114 extract<unsigned long>(annotation) 'provided value cannot be represented by a reflection' (substitute.h:35)
@@ -212,6 +214,7 @@ Tickets: claimed 12, done 161, dropped 5, open 64.
   - FIX-T016-R11  [done @w3] ti-t016: Reflection/consteval-only/values.cpp line 39 (d3 not diagnosed as initialized with a consteval-only value, likely MCE interplay) and Reflection/core/constexpr-steps.cpp (limited-error/notes seen but not expected on RUN line 5)
   - FIX-META-EXC-WHAT  [done] std::meta::exception::what() of metafunction errors = GCC fork texts through one table (meta::getMetaExceptionText) keyed by metafunction/diag/arg
   - R10C-LIBERR  [done @w4] Library-side errors of <meta> (symbol_of, token functions, current_function/current_class) through one builtin __builtin_meta_library_error (HEADER BATCH: BuiltinsMetaDiag.td, DiagnosticMetaKinds.td): thrown/reported by throwMetaFailure like builtin errors, so from()/where() come from the shared frame walk and what() from the same table
+  - FIX-T019-SPLICE-PACK  [open] READY REGRESSION at ti-t019 (passed at t018): splice of a pack expansion: expression contains unexpanded parameter pack Rs in Reflection/splices/splice-exprs.cpp:315, splice-types.cpp:172 (base specifiers [:Rs:]...), library/p2996-ex-struct-to-tuple.cpp. Suspects: w2 SPLICE-WRAP-3 rounds 2-3 (a69d3a724824) or w3 R2B-NSALIAS-DEP (825c765996aa)
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
   - T1-VALUES  [open] waits:R1 T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
     - T1-HDR  [done @w1] T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
@@ -840,10 +843,12 @@ c++26-milestone.md R1 acceptance
 
 #### FIX-INFO-NEWINIT — new info / new info[n] zero-initialize to the null reflection; TreeTransform TransformInitializer rebuilds ImplicitValueInitExpr of a templated new-expression as an empty ParenListExpr and BuildCXXNew asserts (header TreeTransform.h: header batch)
 
-- status: **open**
+- status: **claimed**, owner w3, branch `w3`
 - files: `clang/lib/Sema/SemaInit.cpp`, `clang/lib/Sema/TreeTransform.h`, `clang/test/Reflection/core/default-init.cpp`
 - done when: new info and new info[3] (also in a template) yield null reflections; test in Reflection/core/default-init.cpp
   - 2026-12-02 23:21 w4: added
+  - 2026-12-03 03:41 w3: claimed (forced: same files as my landed R2B series; disjoint regions from w1 (agreed))
+  - 2026-12-03 03:41 w3: GCC check: GCC rejects reading new info / new info[n] (uninitialized), and also local info l; (default-init) - GCC does not implement [dcl.init.general] default-init of std::meta::info = zero-init for automatic/dynamic objects (only static via zero-init). We follow the wording (default-init.cpp already did for variables): new info is zero-initialized too. Divergence row. Fix: SemaInit drops the EK_New exclusion; TreeTransformCXXNewExpr re-default-initializes a new-expression without written initializer (instead of turning the implicit ImplicitValueInitExpr into ()), same result as before for class types (ExprEmpty path).
 
 ### R0 — R0 builtin infrastructure: dispatch on the bytecode interpreter (the default), evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
 
@@ -1084,12 +1089,15 @@ c++26-milestone.md R0 acceptance
 
 #### R2B-NSALIAS-DEP — R2B follow-up: dependent namespace alias 'namespace A = [:R:];' in a template (GCC accepts; needs a dependent alias target)
 
-- status: **claimed**, owner w3, branch `w3`
+- status: **done**, owner w3, branch `w3`
 - depends on: R2B-NNS
 - files: `clang/include/clang/AST/DeclCXX.h`, `clang/lib/AST/DeclCXX.cpp`, `clang/lib/AST/Decl.cpp`, `clang/include/clang/Sema/Sema.h`, `clang/lib/Sema/SemaDeclCXX.cpp`, `clang/lib/Sema/SemaCXXScopeSpec.cpp`, `clang/lib/Sema/SemaTemplateInstantiateDecl.cpp`, `clang/lib/Serialization/ASTReaderDecl.cpp`, `clang/lib/Serialization/ASTWriterDecl.cpp`, `clang/lib/AST/ASTImporter.cpp`, `clang/lib/Parse/ParseDeclCXX.cpp`, `clang/lib/Sema/SemaSplice.cpp`, `clang/test/Reflection/splices/*`
 - done when: fork splice-namespaces.cpp XPlusY passes
   - 2026-12-02 22:54 w2: added
   - 2026-12-03 02:47 w3: claimed
+  - 2026-12-03 03:16 w3: status review: landed 825c765996aa (header batch DeclCXX.h + Sema.h): NamespaceAliasDecl::CreateDependent/isDependentAlias/getDependentTarget; uses A::x -> dependent splice NNS at the alias name (SemaCXXScopeSpec hook); B = A dependent; using namespace A error; TemplateDeclInstantiator builds the alias; ^^A transformed to the instantiated alias; DeclPrinter prints [: R :]; serialized; ASTImporter unsupported. Test splice-namespace-alias-dependent.cpp. Private relink t018 0 regressions.
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### G1 — G1 names and source locations
 
@@ -1527,19 +1535,23 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-R13-STORED-VALUES — A constexpr variable read from an AST file is re-evaluated by the bytecode interpreter (Compiler::visitDeclRef -> EvaluateAsInitializer without SemaProxy) because ASTRecordWriter::AddVarDeclInit stores evaluated values only for int/float: other values (pointers, classes, reflections) are recomputed in the importer (string literals from distinct evaluations compare equal, reflection queries run at another program point, consteval calls with effects run again). Was masked for consteval-call initializers by the ConstantExpr of the immediate invocation, which FIX-IMM-MCE-CONTEXT removes (constexpr initializers are an immediate function context): Modules/string-literal-uniqueness.cpp fails with the bytecode interpreter (also fails on t014 with constexpr instead of consteval hello). Fix written on branch w1-r13-wip (writer stores values of every kind except token sequences; Compiler::visitVarDecl uses storedValueFromASTFile; registerRedecl self-contained scalars only). Un-XFAIL Modules/string-literal-uniqueness.cpp when done
 
-- status: **open**
+- status: **done**
 - files: `clang/lib/Serialization/ASTWriter.cpp`, `clang/lib/AST/ByteCode/Compiler.cpp`, `clang/test/Modules/string-literal-uniqueness.cpp`, `clang/test/Reflection/modules/values.cpp`
 - done when: string-literal-uniqueness.cpp passes without XFAIL; r13 PCH/module value tests
   - 2026-12-03 01:34 w1: added
   - 2026-12-03 01:38 w1: w1 working on it (claim refused: overlaps SPLICE-WRAP-1 on Compiler.cpp, w2 informed, disjoint hunks; and my own FIX-IMM-MCE-CONTEXT). Hunks from w1-r13-wip applied; waits for t015 to relink
   - 2026-12-03 02:49 w1: Design (w1): writer stores int/float + values with a reflection constituent (no token sequence, no expression-identity lvalues); bytecode visitVarDecl takes the stored value for the initializing decl from an AST file; registerRedecl int/float/reflection. STRUCTURAL DEBT: storing every kind needs registerRedecl to initialize an earlier declaration global from a non-scalar stored value without recursive deserialization (AST/ByteCode/module-redecl1.cpp breaks otherwise). Verifies FIX-R13-INFO-VAR-IMPORT (w5 mod2).
+  - 2026-12-03 03:06 w1: status review: landed 5323163ecdc1; relinked t018
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-R13-ANNOT-IDENTITY — An annotation reflection stored in a constexpr variable loses its identity through a PCH/module: constexpr info a0 = annotations_of(^^S)[0]; a0 == annotations_of(^^S)[0] is false in the importer (the Attr property type writes the attribute inline, so the reader gets a new Attr). Proper form (HEADER BATCH Reflection.h + PropertiesBase.td, land right after a tag): make the Annotation operand a uniqued node like ReflectedBaseSpecifier holding (owner, ordinal among the owner own annotations), owner = Decl or (class, base index); castAsAnnotation computes the Attr; serialize owner + ordinal. Also needs the CXX26AnnotationAttr value serialization from w1-r13-wip (Attr.td: value as the argument ConstantExpr). Probes /opt/clang-ti/scratch/w1/r13/annot.*, dbg2.cpp; WIP test on w1-r13-wip clang/test/Reflection/modules/annotations.cpp
 
 - status: **open**
-- files: `clang/include/clang/AST/Reflection.h`, `clang/include/clang/AST/PropertiesBase.td`, `clang/include/clang/Basic/Attr.td`
+- files: `clang/include/clang/AST/Reflection.h`, `clang/include/clang/AST/PropertiesBase.td`, `clang/include/clang/Basic/Attr.td`, `clang/include/clang/AST/ASTContext.h`, `clang/lib/AST/ASTImporter.cpp`, `clang/lib/AST/AttrImpl.cpp`, `clang/lib/AST/Meta/MetaAnnotations.cpp`, `clang/lib/AST/Reflection.cpp`, `clang/lib/Sema/SemaDeclAttr.cpp`, `clang/lib/Sema/SemaMetaDefine.cpp`, `clang/test/Reflection/modules/annotations.cpp`
 - done when: WIP annotations.cpp passes through PCH and module
   - 2026-12-03 01:39 w1: added
+  - 2026-12-03 03:35 w1: committed 565f6565bcf1 on w1 (HEADER BATCH), ti-check with regenerated Attr/AbstractBasic .inc over 47 reflection TUs ok; lands right after t019
 
 #### FIX-R13-INFO-VAR-IMPORT — Modules: an inline constexpr std::meta::info variable from a header in the global module fragment, initialized by a consteval call (members_of), is not a constant expression in an importer (initializer of registry is not a constant expression); the same variable initialized with a plain ^^ works. Likely the evaluated value of the consteval-initialized (immediate) variable is not serialized or not used on import. GCC fork accepts. Repro /opt/clang-ti/scratch/w5/repro/mod2/run.sh. Last blocker of metalib module_test (reflect.hpp:409 builtin_auto_ability_registry used by metalib::reflect<R>)
 
@@ -1547,14 +1559,18 @@ c++26-milestone.md R0 acceptance
 - files: `clang/lib/Serialization/ASTWriterDecl.cpp`, `clang/lib/Serialization/ASTReaderDecl.cpp`
 - done when: mod2/run.sh prints PASS; metalib module_test builds
   - 2026-12-03 01:55 w5: added
+  - 2026-12-03 03:06 w1: w1: fixed by FIX-R13-STORED-VALUES (landed 5323163ecdc1); mod2/run.sh PASS with relink on t018
 
 #### FIX-R13-SPEC-HASH — Specialization of a template for a reflection argument is not found through a module (template <> constexpr int tag<^^N::fn> = 2; importer sees the primary): TemplateArgumentHasher::AddStructuralValue profiles a Reflection APValue by pointer, so the lazy-specialization hash differs between writer and reader. Hash only the reflection kind (as LValue/MemberPointer are skipped).
 
-- status: **open**
+- status: **done**
 - files: `clang/lib/Serialization/TemplateArgumentHasher.cpp`
 - done when: Reflection/modules/values.cpp module RUN passes
   - 2026-12-03 02:06 w1: added
   - 2026-12-03 02:49 w1: w1: fix written (hash reflection kind only); lands with FIX-R13-STORED-VALUES
+  - 2026-12-03 03:06 w1: status review: landed 5323163ecdc1
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### R-I1 — C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
 
@@ -1864,10 +1880,13 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-CRASH-SPLICE-ANON-MEMBER — CRASH (owner w2, splices): &[:^^what:] of a member of a local anonymous union: cast<RecordDecl>(DeclContext) in Sema::CheckAddressOfOperand (SemaExpr.cpp:15692). void f(){ union { int what; }; (void)&[:^^what:]; } GCC: error not a direct member of a named class (anon1)
 
-- status: **open**
+- status: **done**
 - files: `clang/lib/Sema/SemaExpr.cpp`
 - done when: rep-anon-splice.cpp diagnoses as GCC; GCC anon1 passes
   - 2026-12-02 23:35 w4: added
+  - 2026-12-03 03:21 w2: status review: landed a69d3a724824 (w2 stack), syntax-checked; relink on t018 for all but the anon pair (new diagnostic); not yet verified
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-CRASH-BITCAST-INFO — CRASH (owner w3, R11/P4101): __builtin_bit_cast to/from std::meta::info or a class containing one: UNREACHABLE Unhandled bitcast type (ByteCode/InterpBuiltinBitCast.cpp:406). constexpr auto x = __builtin_bit_cast(unsigned long, ^^int); GCC: not a constant expression because its type is std::meta::info (bit_cast2)
 
@@ -1925,11 +1944,12 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-CRASH-BC-CACHE-LATEST — CRASH (upstream bytecode interpreter, not reflection): iterating std::views::cache_latest in a consteval function: assertion !hasPointer(P) in interp::Block::addPointer (Init<Ptr>). Repro /opt/clang-ti/scratch/w4/crash/ra2.cpp with GCC-fork libstdc++ (no meta). Check upstream trunk first; fix or report as upstream (GCC range_args)
 
-- status: **open**
-- files: `clang/lib/AST/ByteCode/Pointer.cpp`
+- status: **claimed**, owner w4, branch `w4`
+- files: `clang/lib/AST/ByteCode/Pointer.cpp`, `clang/lib/AST/ByteCode/Interp.h`, `clang/test/AST/ByteCode/reinit-pointer.cpp`
 - done when: ra2.cpp compiles; GCC range_args gets past line 50
   - 2026-12-02 23:35 w4: added
   - 2026-12-03 02:47 w4: 2026-12-03 w4: still crashes at ti-t017 (GCC range_args)
+  - 2026-12-03 03:42 w4: claimed
 
 #### FIX-REFLECT-DEP-NONSTATIC — ^^mem<1> of a non-static member template inside a class template: after FIX-CRASH-DEP-TSPEC the operand stays dependent, but TreeTransformCXXReflectExpr (DependentExpr) transforms the ULE as an ordinary expression, giving an implicit member access: call to non-static member function without an object argument. Transform it as an address-of operand (TransformUnresolvedLookupExpr(ULE, IsAddressOfOperand=true)), as for DependentScopeDeclRefExpr. GCC accepts.
 
@@ -1956,90 +1976,131 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-CRASH-SPLICE-TYPE-CLEANUPS — CRASH (owner w2, R2B-TYPE): typename [: X{} :] j in a function body, operand with a temporary and a consteval conversion: assertion 'Unaccounted cleanups in function' (ActOnFinishFunctionBody); the type-splice operand is not finished as a full-expression (cleanups leak into the enclosing function). GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-init1-cleanup.cpp. GCC init1
 
-- status: **open**
+- status: **done**, owner w2, branch `w2`
 - done when: w2-init1-cleanup.cpp compiles; GCC init1 passes
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:21 w2: claimed
+  - 2026-12-03 03:21 w2: status review: landed a69d3a724824 (w2 stack), syntax-checked; relink on t018 for all but the anon pair (new diagnostic); not yet verified
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-R1-BLOCK-EXTERN — ^^ of a block-scope extern declaration (variable or function, incl. a redeclaration with other default arguments) is accepted; GCC: error 'cannot take the reflection of a block-scope extern' ([expr.reflect]). Repro /opt/clang-ti/scratch/w4/triage/rep/r1-extern.cpp. GCC pr123612, error13 (owner w4, R1 operand check)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - files: `clang/lib/Sema/SemaReflect.cpp`, `clang/include/clang/Basic/DiagnosticSemaKinds.td`
 - done when: r1-extern.cpp rejected; GCC pr123612 and error13 pass
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 02:48 w4: claimed
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-R1-USING-DECL — ^^ and using-declarations as GCC: (a) a name found through a using-enum-declaration (^^S::R with struct S { using enum Color; }) is rejected, GCC accepts; (b) ^^NS::tfn / template [:^^NS::tfn:]<4> of a function template found through a using-declaration is accepted, GCC rejects. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-using-enum.cpp, /opt/clang-ti/scratch/w4/triage/rep/r1-using-tmpl.cpp. GCC expr7, error6 (owner w4)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - files: `clang/lib/Sema/SemaReflect.cpp`
 - done when: both repros match GCC; GCC expr7 passes, error6 differs in wording only
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 02:49 w4: forced claim: overlap is my own FIX-R1-BLOCK-EXTERN (same series)
   - 2026-12-03 02:49 w4: claimed (forced: own-series)
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-R1-PACK-FOLD — ^^xs of a function parameter pack inside a fold expression ((^^xs, ...)) does not count as an unexpanded pack: 'pack expansion does not contain any unexpanded parameter packs'; GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/r1-pack.cpp. GCC expr17 (owner w4)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - files: `clang/lib/Sema/SemaReflect.cpp`
 - done when: r1-pack.cpp accepted; GCC expr17 passes
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 02:49 w4: forced claim: overlap is my own FIX-R1-BLOCK-EXTERN (same series)
   - 2026-12-03 02:49 w4: claimed (forced: own-series)
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-R11-CWG3153 — CWG3153: a default member initializer with a consteval-only value used by a non-consteval constructor (here defaulted out of line, M::M() = default;) is accepted; GCC: error consteval-only value outside an immediate function context (in M::M()). Repro /opt/clang-ti/scratch/w4/triage/rep/r11-cwg3153.cpp. GCC cwg3153-2 (owner w4, R11)
 
-- status: **open**
+- status: **done**, owner w4, branch `w4`
+- files: `clang/lib/AST/Decl.cpp`
 - done when: r11-cwg3153.cpp rejected; GCC cwg3153-2 passes
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:02 w4: claimed
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-META-TYPEOF-DEDUCE — type_of(^^ST<int>::g) for a member function of a class template specialization with a deduced return type (auto g() { return T{}; }) throws 'cannot query the type of a function'; GCC instantiates the definition to deduce the return type (as for a call). Repro /opt/clang-ti/scratch/w4/triage/rep/meta-typeof.cpp. GCC type_of3 (owner w4)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - files: `clang/include/clang/AST/MetaSema.h`, `clang/lib/Sema/SemaMetaImpl.h`, `clang/lib/Sema/SemaMetaPredicates.cpp`, `clang/lib/AST/Meta/MetaEval.h`, `clang/lib/AST/Meta/MetaCommon.cpp`, `clang/lib/AST/Meta/MetaMembers.cpp`, `clang/lib/AST/Meta/MetaParams.cpp`
 - done when: meta-typeof.cpp accepted; GCC type_of3 passes
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 02:58 w4: claimed (forced: own-series-and-R5-MetaEval.h-one-declaration)
   - 2026-12-03 02:58 w4: MetaEval.h is also listed by R5 (w3, inactive on it): one declaration changed (declarationHasType takes MetaContext&); w3 informed
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-META-EXTRACT-STRUCTURAL — extract<T>(r) with a non-structural class T (private member) is accepted; GCC: error 'T must be a cv-unqualified structural type that is not a reference type'. Repro /opt/clang-ti/scratch/w4/triage/rep/meta-extract.cpp. GCC crash24 line 23 (owner w4, G6)
 
-- status: **claimed**, owner w4, branch `w4`
-- files: `clang/lib/AST/Meta/MetaSubstitute.cpp`
+- status: **done**, owner w4, branch `w4`
+- files: `clang/lib/AST/Meta/MetaSubstitute.cpp`, `clang/test/Reflection/substitute/values.cpp`
 - done when: meta-extract.cpp rejected; crash24 differs in wording only
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 03:00 w4: claimed (forced: own-series-R5-MetaSubstitute-inactive)
+  - 2026-12-03 03:18 w4: Reflection/substitute/values.cpp (also listed by R5/w3, inactive) line 57: extract<const int*>(reflect_object(arr)) now points into the reflect_constant_array object, as GCC (checked with the fork)
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-P3795-REQUIRES-SCOPE — access_context::current().scope() in the trailing requires-clause of a member function of a class template is not the class (TCls<R>); GCC: the class. GCC p2996-18 line 46 (TCls<0>{}.fn(): constraints not satisfied). Repro /opt/clang-ti/scratch/w4/triage/rep/p3795-requires.cpp (owner w4)
 
-- status: **claimed**, owner w4, branch `w4`
+- status: **done**, owner w4, branch `w4`
 - files: `clang/lib/AST/ByteCode/MetaAccess.cpp`, `clang/lib/Sema/SemaMetaCommon.cpp`
 - done when: p3795-requires.cpp accepted; GCC p2996-18 passes
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 02:55 w4: claimed (forced: own-series)
+  - 2026-12-03 03:24 w4: status review: landed in 98974ad29212 (commits 943f42d58bda..b8f33fa798b9); private relink on t018: repro matches GCC, 1250 lit files 0 regressions; tests in clang/test/Reflection (core/reflect-operands-gcc.cpp needs the regenerated .td)
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-ODR-DISCARDED-CAPTURE — Upstream (not reflection): naming a constexpr local as a discarded-value expression (r; or (void)r;) in a lambda without capture-default or in a consteval block is treated as an odr-use and rejected (cannot be implicitly captured / cannot capture variable in consteval block); [basic.def.odr]/5 (CWG712): not an odr-use; GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/cb.cpp. GCC expr10 (owner w4 if time; else free)
 
 - status: **open**
 - done when: cb.cpp accepted; GCC expr10 passes
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:26 w4: w4 design (not started; needs Sema.h = header batch): SemaExpr.cpp rebuildPotentialResultsAsNonOdrUsed already has a NOUR_Discarded case but nothing calls it. Wire it in Sema::IgnoredValueConversions (SemaExprCXX.cpp) on the C++11 path where no lvalue-to-rvalue conversion is applied (E is a glvalue, !isReadIfDiscardedInCPlusPlus11) through a new Sema member CheckDiscardedValueOperand (twin of CheckLValueToRValueConversionOperand). That removes the potential results from MaybeODRUseExprs/LSI, so no capture. Constant variables only (others are odr-used immediately in DoMarkVarDeclReferenced), which covers GCC expr10. Upstream bug, also plain lambdas ([]{ r; } with constexpr r).
 
 #### FIX-SPLICE-ANON-NS-MEMBER — [:^^m:] of a member of a namespace-scope static anonymous union is accepted as an expression; GCC: error 'cannot implicitly reference a class member <unnamed union>::m through a splice' (block scope is already rejected, with other wording). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-anon-ns.cpp. GCC anon2 lines 6, 11 (owner w2, R2A)
 
-- status: **open**
+- status: **done**, owner w2, branch `w2`
 - done when: w2-anon-ns.cpp rejected; anon2 differs in wording only
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:21 w2: claimed
+  - 2026-12-03 03:21 w2: status review: landed a69d3a724824 (w2 stack), syntax-checked; relink on t018 for all but the anon pair (new diagnostic); not yet verified
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-SPLICE-BASE-TYPENAME — Base-specifier 'typename [:r:]' (also 'public typename [:r:]') is rejected ('typename' is redundant; base classes are implicitly types); GCC accepts (splice-type-specifier); GCC rejects only 'typename [:r:]::A' (pr122634-2: keyword typename not allowed). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-base-splice.cpp. GCC pr122634-1 (with R2B-NNS for [:^^N:]::B bases) (owner w2)
 
-- status: **open**
+- status: **done**, owner w2, branch `w2`
 - done when: w2-base-splice.cpp accepted; pr122634-1 passes after R2B-NNS
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:21 w2: claimed
+  - 2026-12-03 03:21 w2: status review: landed a69d3a724824 (w2 stack), syntax-checked; relink on t018 for all but the anon pair (new diagnostic); not yet verified
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-SPLICE-USING-ENUM — using enum [:^^Enum:]; (class and class template) is rejected ('using enum requires an enum or typedef name'); GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-using-enum.cpp. GCC type5 (owner w2, R2B-TYPE)
 
-- status: **open**
+- status: **done**, owner w2, branch `w2`
 - done when: w2-using-enum.cpp accepted; GCC type5 passes
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 03:21 w2: claimed
+  - 2026-12-03 03:21 w2: status review: landed a69d3a724824 (w2 stack), syntax-checked; relink on t018 for all but the anon pair (new diagnostic); not yet verified
+  - 2026-12-03 03:44 ?: status done
+  - 2026-12-03 03:44 ?: verified at ti-t019
 
 #### FIX-SPLICE-TMPLKW-PERMERROR — Splice of a template followed by < without 'template' (s.[:^^S::tfn:](42), [:r:]<int>): GCC makes it a permerror in -Wmissing-template-keyword (error by default, warning with -fpermissive, silent with -Wno-missing-template-keyword); ours is a hard error not controlled by the flag. Default behaviour already matches. Needs a .td change (header batch). GCC diag1a, diag1b (owner w3, low priority)
 
@@ -2052,6 +2113,20 @@ c++26-milestone.md R0 acceptance
 - status: **open**
 - done when: GCC anon6/anon7 differ in wording only
   - 2026-12-03 02:47 w4: added
+
+#### FIX-SPLICE-TMPL-NNS-DECL — Splice-scope-specifier with template arguments at declaration start: (a) 'template [:^^TCls:]<3>::type v4 = 4;' at namespace scope is parsed as an explicit instantiation and rejected; GCC accepts (P2996 example); (b) '[:^^TCls:]<3>::type v6 = 6;' (no template) is accepted; GCC: error missing 'template' in a scope splice with template arguments. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-tmpl-nns.cpp. GCC p2996-11, p2996-3 (owner w3, R2B-NNS follow-up)
+
+- status: **claimed**, owner w3, branch `w3`
+- done when: w3-tmpl-nns.cpp matches GCC
+  - 2026-12-03 03:25 w4: added
+  - 2026-12-03 03:41 w3: claimed (forced: same files as my landed R2B series; disjoint regions from w1 (agreed))
+
+#### FIX-SPLICE-DEP-USING-BLOCK — Block-scope using-declaration through a dependent namespace splice: 'using typename [:ns:]::S;' is rejected (using declaration cannot refer to class member) and 'using [:ns:]::S;' resolving to a type at instantiation is rejected (dependent using declaration resolved to type without typename); GCC accepts both for ns = ^^N. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-dep-using.cpp. GCC ns11, ns12 (owner w3, R2B-NNS follow-up)
+
+- status: **claimed**, owner w3, branch `w3`
+- done when: w3-dep-using.cpp accepted; ns11/ns12 differ in wording only
+  - 2026-12-03 03:25 w4: added
+  - 2026-12-03 03:41 w3: claimed (forced: same files as my landed R2B series; disjoint regions from w1 (agreed))
 
 #### DIAG-DOUBLE — A failed immediate invocation in a constexpr initializer is reported twice in ti/main ("call to consteval function ... is not a constant expression" AND "must be initialized by a constant expression", each with all notes); upstream reports one. Find the change (bisect the land merges with the verified clang + upstream behaviour at 300a2bcecfda; suspects: R12-ERR ConstexprErroneous, NARROW-EFFECTS/FIX-T009-CONSTEVAL, effects commit in HandleImmediateInvocations) and restore upstream behaviour; then remove the doubled expectations from tests (token-builtins-errors, substitute, values, ...)
 
@@ -2147,6 +2222,7 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 01:43 w2: guidance + stress count in /opt/clang-ti/scratch/w2/HANDOVER-WRAP.md
   - 2026-12-03 02:11 w2: claimed
   - 2026-12-03 02:11 w2: w2: round 1 landed 8a9e5f9b34a8 (deduction, NTTP checks, odr-use). Round 2 in progress: Expr::IgnoreImpCasts/IgnoreCasts look through splices; IgnoreSplices() helper in IgnoreExpr.h; getPrimaryDecl, self-assign, unused-but-set, free, nonnull compare, self-init idiom, thread safety, CFG temporaries, ubsan EmitCheckedLValue, bytecode getBitWidth (crash), stress hook after checkPotentialAngleBracket
+  - 2026-12-03 03:21 w2: w2: rounds 2-3 landed a69d3a724824; stress-only 289 -> 96 (r2) -> 83 (r3, t018); real mode 0 regressions
 
 #### R-I1-METALIB — Acceptance (most important): the user metalib (project repo metalib/, 24 tests, compile-time mode on std::meta, non-token-injection parts) builds and passes with our clang (/opt/clang-ti/verified) + our <meta> + system libstdc++; plus support/tests that need no token injection. Any missing feature -> ticket + tell coordinator at once (main session must know)
 
@@ -2348,6 +2424,13 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 02:28 w4: status review: landed 6b991b3e616e (HEADER BATCH); ti-check-td ok; verified on t017 with a stand-in builtin (scratch-only); real builtin first at the tag
   - 2026-12-03 03:01 ?: status done
   - 2026-12-03 03:01 ?: verified at ti-t018
+
+#### FIX-T019-SPLICE-PACK — REGRESSION at ti-t019 (passed at t018): splice of a pack expansion: expression contains unexpanded parameter pack Rs in Reflection/splices/splice-exprs.cpp:315, splice-types.cpp:172 (base specifiers [:Rs:]...), library/p2996-ex-struct-to-tuple.cpp. Suspects: w2 SPLICE-WRAP-3 rounds 2-3 (a69d3a724824) or w3 R2B-NSALIAS-DEP (825c765996aa)
+
+- status: **open**
+- layer: R
+- done when: three tests pass
+  - 2026-12-03 03:43 coordinator: added
 
 ### T — Token injection features (T1-T4, T6, T7) on T0 + R
 
