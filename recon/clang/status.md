@@ -81,7 +81,8 @@ edits land at the start of a cycle.
 
 | Time | Tag | Commit | Lands since previous tag | Build (wall) / lit | Lit summary |
 |---|---|---|---|---|---|
-| 2026-12-02 19:00 | ti-t001 | b4738a367814 | first tag (merge of `token-injection` and `r/integration`) | running | |
+| 2026-12-02 19:00 | ti-t001 | b4738a367814 | first tag (merge of `token-injection` and `r/integration`) | superseded: build stopped at 2031/3056 (load limit stalled it behind the GCC test suites) | — |
+| 2026-12-02 19:12 | ti-t002 | e2b025d0a805 | 7: NAT-LOAD, R0-HELPERS, INF-HDRBATCH-1, R1-SER, R1-TMPLKW, NAT-SESSION, R6 | running (no load limit for the verifier) | |
 
 ## Measurements
 
