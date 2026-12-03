@@ -510,3 +510,16 @@ Claude 的实现决定：
 - 虚函数、特殊成员函数、非静态数据成员、基类仍是类定义的一部分，各翻译单元必须一致。
 - 仍然是 ODR 违规且不要求诊断的：记号相同但其中的名字指向不同实体（与手写 inline 实体相同）；仅声明的添加函数在不同翻译单元有不同的类外定义；把带哈希的嵌套类型用作另一个类的数据成员而两边内容不同（哈希不穿透到包含它的类）。
 - 实现在前端（名字重整），用 GCC 现有的 ABI tag 机制。
+
+## 续二十四：模块反射与 add_module_export（2026-12-02，用户设计，细节经讨论确定）
+
+- `std::meta::reflect_module!(a.b:part)`：宏形式，模块名直接写不加引号；得到该模块的反射。前提是当前翻译单元已经 import 该模块（或它就是当前模块）。
+- `std::meta::current_module()`：当前模块的反射；非模块翻译单元返回空反射（Claude 的建议，用户未反对）。
+- `is_module_interface_unit()`、`is_module_implementation_unit()`（以及 `is_module_partition_unit()`）：关于当前翻译单元的无参查询。
+- `std::meta::add_module_export(what, ns = {})`：不指定导出到哪个模块，总是当前模块；当前不是模块接口单元或该实体不能导出时 throw。
+  - 本模块的实体（模块链接）：标记为导出；ns 必须省略或等于其所在命名空间。
+  - 全局模块或其他模块的实体：等同于在 ns（省略则为实体原命名空间）里 `export using`。
+  - 命名空间别名不能用 using 声明，特别处理为 `export namespace A = B;`；命名空间本身为 `export namespace N {}`。
+  - 模块的反射：等同于 `export import m;`；ns 必须省略、为空反射或全局命名空间，否则 throw。
+- 属于"只增不改"的操作，任何地方可调用（装饰器里对自身调用即 `@export_entity` 的效果）。
+- 偏离标准：export 不在首次声明上、export import 不在其他声明之前，作为扩展写明。
