@@ -263,16 +263,35 @@ The two mechanisms of 5.1a are adopted (roadmap step 0.1). Where they live:
   `InjectionSite` (context, frames, template depth, location) and adds `Owner` (the class / namespace / later the
   function, variable or constructor the tokens belong to) and `Access`; the other fields of 5.1a (`LateParts`,
   `SemaState`, `Replaces`, `Notes`) are added by the features that need them, `Point` not before T3.
-  `InjectedResult` carries the per-position output (statements, expression). The four `ParseInjected*` methods of
-  5.1 are non-virtual one-line wrappers in the handler base (`SemaTokenInjectionHandler.cpp`), so callers are
-  unchanged.
+  `InjectedResult` carries the per-position output (statements, expression, expression list). Of the four
+  `ParseInjected*` methods of 5.1 only `ParseInjectedMemberDeclarations` remains, a non-virtual wrapper for its one
+  caller (the `add_member` test effect, `SemaTokenInjectionEffects.cpp`); everything else calls `ParseInjected`.
 - `TokenInjectionParser::ParseInjected` (`ParseTokenInjection.cpp`) opens the one `InjectedParseScope` and
   switches on the position to a per-position function (prologue: evaluation context, `ContextRAII`, parsing-class
   state, site scopes; epilogue: late passes, consumer). The item loop with the stray-`}` and stuck-item rules is
-  shared (`InjectedParseScope::parseItems`). Positions now: `StatementSeq`, `MemberSpecification`,
-  `DeclarationSeq`, `Expression`; next: `FunctionBody`, `Initializer`, `MemInitializer`, `ExpressionList`
-  (with test builtins); `TypeId`, `TemplateArgumentList` only when a feature asks. A new position is one enum
-  value, one case and one per-position function.
+  shared (`InjectedParseScope::parseItems`), and so is the end of a one-unit position (`finishUnit`: tokens
+  after the unit are an error, Sema's notes after errors). Whether what a position adds to its owner reaches the
+  ASTConsumer with the top-level declaration being parsed or is handed over at once is one function,
+  `reachesConsumerWithEnclosing(Pos, Owner)` (the consumer walks a namespace's declarations, not a class's member
+  functions). Positions (step 2, w3):
+
+  | Position | Tokens | Owner | Sema state | Result |
+  |---|---|---|---|---|
+  | `StatementSeq` | statement-seq | – | caller's (a function) | `Stmts` |
+  | `MemberSpecification` | member-specification | class | `ContextRAII` class; late parts join the class being parsed or are parsed at once | added members |
+  | `DeclarationSeq` | declaration-seq | namespace / TU | `ContextRAII` namespace | added declarations, to the consumer |
+  | `Expression` | expression | – | caller's | `Expr` |
+  | `FunctionBody` | ctor-initializer_opt compound-statement, or function-try-block (GCC's `set_body` grammar) | a declared, undefined function (not a template pattern yet) | its own: `ContextRAII` lexical parent, `ActOnStartOfFunctionDef` … `ActOnFinishFunctionBody` (as `ParseLexedMethodDef` / `ParseLateTemplatedFuncDef`) | the function is defined, to the consumer |
+  | `Initializer` | `= initializer-clause`, `( expression-list )`, braced-init-list; none = default-init (GCC's `cp_parser_initializer`) | a non-local variable without initializer (fields/NSDMI: when `set_initializer` asks) | `ContextRAII` the variable's context, `ActOnCXXEnterDeclInitializer`; `AddInitializerToDecl` (as `InstantiateVariableInitializer`) | the variable is initialized, to the consumer |
+  | `MemInitializer` | `( expression-list_opt )` or braced-init-list (GCC's `cp_parse_base_initializer`) | – (site: a constructor) | caller's | `Expr` = ParenListExpr / InitListExpr; the caller builds the mem-initializer (`BuildBaseInitializer` / `BuildMemberInitializer`) |
+  | `ExpressionList` | initializer-clauses, possibly none | – | caller's | `Exprs` |
+
+  All positions are driven by one test builtin, `__builtin_ti_test_generic4(position, target, "tokens")` (one
+  switch over `InjectedPosition` in `SemaTokenInjectionTest.cpp`; the older `parse_*` builtins map onto it), tests
+  `clang/test/TokenInjection/infra/parser-positions*.cpp` (incl. CodeGen of the definitions). `TypeId`,
+  `TemplateArgumentList` only when a feature asks. A new position is one enum value, one case in `ParseInjected`,
+  one per-position function, one case in `reachesConsumerWithEnclosing` and one in the test builtin, each switch
+  `-Wswitch`-checked.
 - **Macro call = splice into the token stream**: one helper on the preprocessor lexer stack, ticket INJ-SPLICE (w5),
   not part of `ParseInjected`.
 
