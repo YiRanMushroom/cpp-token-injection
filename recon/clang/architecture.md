@@ -67,7 +67,7 @@ in a T0 header; the core-file side is a one-line guarded call (`if (getLangOpts(
 | # | Entry point | Library: declared in | Called from (core files) | Implemented by |
 |---|---|---|---|---|
 | H1 | `ReflectionKind::TokenSequence`: an extension kind in R1's `ReflectionValue` whose operand is a `const TokenSequence *` (§6). R1 reserves the kind; `profile`, `equals`, `print` dispatch to `TokenSequence::Profile/isIdentical/print` | AST: `Reflection.h` (R1), `TokenSequence.h` (T0) | `APValue.cpp`, `ByteCode/Reflect.h`, `ItaniumMangle.cpp` (error: a token sequence cannot be a template argument of a mangled entity) | T1 |
-| H2 | **Builtins**: `BuiltinsTokenInjection.td` (language `TOKEN_INJECTION_LANG`), registered as one more *group* in R0's evaluator-independent metafunction dispatch (`meta::evaluate`), with entry `meta::evaluateTokenInjection(ID, MetaContext&, ArrayRef<MetaArg>, APValue&)`. One implementation for both evaluators | Basic, AST: `Meta/MetaTokens.cpp` | R0's two adapters (no T edit of `ExprConstant.cpp` / `InterpBuiltin.cpp`) | T1–T5, T7 |
+| H2 | **Builtins** (R0-CORE as merged: groups are listed in `clang/AST/MetaGroups.def`; T0 adds `META_GROUP(TokenInjection)`; entries `evaluateMeta<Group>(ID, MetaContext &, ArrayRef<MetaArg>, APValue &, bool &Handled)` and `checkMeta<Group>Call(Sema &, ID, CallExpr *, bool &Handled)`; both hooks test `meta::isMetaBuiltin`, which T0 extends to the token-injection language bit): `BuiltinsTokenInjection.td` (language `TOKEN_INJECTION_LANG`), registered as one more *group* in R0's evaluator-independent metafunction dispatch (`meta::evaluate`), with entry `meta::evaluateTokenInjection(ID, MetaContext&, ArrayRef<MetaArg>, APValue&)`. One implementation for both evaluators | Basic, AST: `Meta/MetaTokens.cpp` | R0's two adapters (no T edit of `ExprConstant.cpp` / `InterpBuiltin.cpp`) | T1–T5, T7 |
 | H3 | Reflection ↔ entity helpers (`ReflectionValue::getDecl()`, `makeDeclReflection`, …) | AST: `Reflection.h` (R1) | — | R1 |
 | H4 | **Evaluator→Sema services and effects**: `TokenInjectionSema`, an abstract class reached from the evaluation's `SemaProxy` (`SemaProxy::getTokenInjectionSema()`, returning null when there is no Sema or token injection is off). Effects go through it and are journalled per outermost evaluation (§4) | AST: `TokenInjectionSema.h`; Sema: `SemaTokenInjection.cpp` | `SemaProxy.h` (+1 virtual), `sema::EvalProxy` | T1, T4, T5, T7 |
 | H5 | Sema services for metafunctions in general (lookup, substitute, access, `RequireCompleteType`, diagnostics at a location): R0's `MetaSema` on `SemaProxy`. T uses it as R does | AST: `MetaSema.h` (R0) | — | R0 |
@@ -131,7 +131,7 @@ queries, lookups and layout need that real object. So:
 
 Interface (names fixed here; the spike called the class `TokenInjectionActions`):
 - AST: `clang/AST/TokenInjectionSema.h`, abstract `class TokenInjectionSema` (effects, token creation and lexing
-  services for builtins), reached by **one new virtual** `SemaProxy::getTokenInjectionSema()` (null when token
+  services for builtins), reached by **one new virtual** `SemaProxy::getTokenInjectionSema()` (non-pure, returning null by default, like R0's `SemaProxy::getMetaSema()`) (null when token
   injection is off or there is no Sema). R0's `MetaSema` sits next to it on the same proxy.
 - Sema: `sema::TokenInjectionEffects` implements it and owns the `EffectJournal`; frames are opened by the mandated
   entry points.

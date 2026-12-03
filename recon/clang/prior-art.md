@@ -374,3 +374,8 @@ The authors are not contacted. Rows are added when a series is merged.
 | `clang/include/clang/AST/Reflection.h`, `clang/lib/AST/Reflection.cpp` (r/integration e5de695298c4) | bloomberg/clang-p2996 `p2996` 562409c7942, `clang/include/clang/AST/Reflection.h` (list of kinds) | adapted | Bloomberg credit in the header comment |
 | upstream PRs #232074, #242722 (r/integration b331afea12c9, 3dbed890f2d5, e4cd4666db3b) | llvm/llvm-project PRs | cherry-picked, authorship kept | LLVM |
 | `clang/lib/Headers/token_injection_native.h`, `.hpp`, `token_injection_wire.hpp` (token-injection 6a2e0daf75bb) | this project's GCC tree `contrib/token-injection/include` (our own code, re-licensed by the owner) | copied | LLVM header (owner's decision) |
+| `clang/include/clang/Basic/DiagnosticMetaKinds.td` (r/integration via r/r0 72eefa7b3ae7) | bloomberg/clang-p2996 `p2996` 562409c7942, `clang/include/clang/Basic/DiagnosticMetafnKinds.td` | copied (C++26 subset) | Bloomberg copyright |
+| `clang/include/clang/AST/MetaSema.h` (same) | same, `clang/include/clang/AST/MetaActions.h` | adapted (renamed; minus reflect_invoke/define_enum; plus traits, transforms, lookup, completion, diagnoseAt) | Bloomberg copyright |
+| `clang/lib/Sema/SemaMetaImpl.h`, `SemaMetaCommon.cpp` `currentAccessScope` (same) | same, `clang/lib/Sema/SemaReflect.cpp` `MetaActionsImpl` (class shape, `CurrentCtx`) | adapted | Bloomberg copyright |
+| `clang/test/Reflection/builtins/shapes.cpp` (one case) (same) | same, `clang/test/Reflection/metafunction.cpp` | adapted | comment |
+| driver/header search of `clang/lib/Headers/cxx` (same) | llvm/llvm-project PR #237637 (changkhothuychung) | cherry-picked (squashed, author kept) | LLVM |
