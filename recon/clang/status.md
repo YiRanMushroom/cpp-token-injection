@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 ~13:10 (resumed; ti-t027 and ti-t028 verified and published).
+Last updated: 2026-12-03 ~14:30 (ti-t029 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -36,6 +36,37 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t029 (2026-12-03 14:15): injection works end to end
+
+**Latest verified tag: `ti-t029` = `3efda10f7532`** (published): build ok, lit 417 pass / 0 fail, unit tests 27,471 / 0,
+metalib 25/25. First tag in which the four series were tested together (each worker had verified only its own
+series against t028).
+- INJ-SPLICE (w5, header batch Preprocessor.h/Parser.h): `Preprocessor::SpliceTokens` + one helper
+  `trySpliceMacroCall` at 7 grammar positions; backtracking keeps splices; `-fti-splice-stress` (identity splices of
+  identifiers and multi-token runs). Flags off: 0 diffs over 3,716 files; stress (env stand-in): 0 diffs.
+- T1-INJECT (w3): `queue_injection` (journaled `PendingInjection`), drain after every consteval block at namespace,
+  class (OpenClass, access in effect) and block scope (statements placed flat after the block), `immediate_injection`,
+  injection notes as real diagnostics from `DiagnosticsEngine::ProcessDiag`; GCC texts for a complete class and a
+  stray `}` in injected tokens (rest of the tokens skipped, as GCC). architecture.md §5.1c.
+- T7-REC (w1): one token buffer filled by the preprocessor watcher + parser hook for late-parsed parts;
+  splice of a function body/class definition rejected; token-reflection queries and `<meta>`
+  `__meta/token-reflections.h`; 24 GCC token-reflection tests pass, 2 XFAIL (T4-QUERY, integration-injection).
+- OC-READTRACK header batch (w4): the 64 definition-data getters of `CXXRecordDecl` read through generated
+  accessors with one `TrackReads` bit; `-ftoken-injection-verify-open-reads` (test-only).
+- After the tag, on ti/main for t030: OC-READTRACK behaviour (2efd84a05cfd): reads of an open class whose answer
+  changes before completion are errors; flags-on farm over 4,818 RUN lines: 0 reports (the 2,121 of the first run were
+  a lookup ordering fix, one prefix reader, and mutators reading their own class). New ticket OC-READTRACK-BASES
+  (bases/conversions/friends are not tracked).
+- Decision (coordinator, user's style): a worker without header changes whose branch merges cleanly lands right after
+  the series it depends on, without its own relink against the old tag, when that relink cannot be valid (new
+  header layout); the tag build is the integrated check and the worker owns any failure in the next cycle.
+- Tool gap: ti-check-td does not regenerate `DiagnosticStableIDs.inc` (false fail on DiagnosticIDs.cpp).
+- Pending gcc-divergences row (w1): display string of a function template's body shows only the template name;
+  GCC shows the full template declaration.
+- t030 cycle: w3 T1-INJECT test commit, crash in `case \(1):` inside an injected function, then T1-ENTITY; w5
+  T2-CALL; w4 FIX-ODR-DISCARDED-CAPTURE (blocks inject-exit-literal-testing); w2 farm at t029 incl. the real
+  `-fti-splice-stress` leg (INJ-SPLICE-STRESS) and the open-read leg.
 
 ### Resumed (2026-12-03 afternoon, user: "继续来写这个"; budget: STOP at 85% of the weekly limit)
 
@@ -350,6 +381,7 @@ edits land at the start of a cycle.
 | 2026-12-03 11:08 | ti-t026 | f3c2ef226a4d | 2: FIX-UTEST-TOKSEQ, OC-CORE (header batch: Sema.h) | build ok; lit: **384 pass, 0 fail**; unit tests 27,471 pass, 0 fail; metalib 25/25 | published |
 | 2026-12-03 12:09 | ti-t027 | a01e885944d0 | 2: T1-DIGRAPH, T1-INJECT header batch | build ok; lit 386 pass, 0 fail; unit 27,471 / 0; metalib 25/25; stress-only 0 | published |
 | 2026-12-03 12:45 | ti-t028 | 5d7f26ff2f8a | 3: OC-FREEZE, T1-HASH + T7-REC header batch, OC-OVERRIDE | build ok; lit 390 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
+| 2026-12-03 13:49 | ti-t029 | 3efda10f7532 | 4: INJ-SPLICE, T1-INJECT, T7-REC, OC-READTRACK header batch | build ok; lit 417 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
