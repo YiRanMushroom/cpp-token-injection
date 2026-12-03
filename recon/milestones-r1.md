@@ -563,3 +563,4 @@ Claude 的实现决定：
 - 一个声明上有多个装饰器时，写在前面的先运行（`@a @b @c D`：a、b、c 的顺序），不是离声明最近的先运行。
 - 因此 replace 的模型按字面成立：`@a @b @c D` 中 b 返回 replace(D') 时，a 已运行（它排入的钩子转给 D'），c 在 D' 上运行。
 - 用户确认：annotate 不受"只有自身装饰器"限制是有意的；同一结果里 replace 不能与 add_members、discard、第二个 replace 组合（保持报错）。
+用户决定（同日，对续二十八的补充）：Clang 移植全部走字节码解释器，原型阶段不再顾及经典求值器。字节码解释器在我们的分支里设为默认，新工作只在它上面实现和测试。依据是 recon/clang/bytecode-maturity.md 的调查结果。
