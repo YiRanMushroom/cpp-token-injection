@@ -254,6 +254,28 @@ open cost), tentative-parse scans, decorators (events in a declaration's life, n
 `TokenInjectionHandler` methods become wrappers of `ParseInjected` only after the discussion and four short spikes;
 no landed code is rewritten now.
 
+### 5.1c The split as built (INJ-PARSE, w3, 2026-12-03)
+
+The two mechanisms of 5.1a are adopted (roadmap step 0.1). Where they live:
+- **Nested parse = `ParseInjected`.** `sema::TokenInjectionHandler` (`clang/Sema/TokenInjectionHandler.h`) has one
+  pure virtual for it, `bool ParseInjected(InjectedPosition, ArrayRef<Token>, const InjectionContext &,
+  InjectedResult &)`, plus `ParseAsExpression` (#208877 signature, unchanged). `InjectionContext` derives from
+  `InjectionSite` (context, frames, template depth, location) and adds `Owner` (the class / namespace / later the
+  function, variable or constructor the tokens belong to) and `Access`; the other fields of 5.1a (`LateParts`,
+  `SemaState`, `Replaces`, `Notes`) are added by the features that need them, `Point` not before T3.
+  `InjectedResult` carries the per-position output (statements, expression). The four `ParseInjected*` methods of
+  5.1 are non-virtual one-line wrappers in the handler base (`SemaTokenInjectionHandler.cpp`), so callers are
+  unchanged.
+- `TokenInjectionParser::ParseInjected` (`ParseTokenInjection.cpp`) opens the one `InjectedParseScope` and
+  switches on the position to a per-position function (prologue: evaluation context, `ContextRAII`, parsing-class
+  state, site scopes; epilogue: late passes, consumer). The item loop with the stray-`}` and stuck-item rules is
+  shared (`InjectedParseScope::parseItems`). Positions now: `StatementSeq`, `MemberSpecification`,
+  `DeclarationSeq`, `Expression`; next: `FunctionBody`, `Initializer`, `MemInitializer`, `ExpressionList`
+  (with test builtins); `TypeId`, `TemplateArgumentList` only when a feature asks. A new position is one enum
+  value, one case and one per-position function.
+- **Macro call = splice into the token stream**: one helper on the preprocessor lexer stack, ticket INJ-SPLICE (w5),
+  not part of `ParseInjected`.
+
 ### 5.1b Splice representation (decision note for the user; full note: `splice-node-decision.md`)
 
 R2A replaces a non-dependent `[: r :]` at parse time by the expression it designates (DeclRefExpr, ULE without ADL,
