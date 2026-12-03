@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 ~14:30 (ti-t029 verified and published).
+Last updated: 2026-12-03 ~15:35 (ti-t031 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -36,6 +36,36 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t030 / ti-t031 (2026-12-03 15:02 / 15:22): macro calls
+
+**Latest verified tag: `ti-t031` = `41e903a820b9`** (published): build ok, lit 479 pass / 0 fail, unit tests
+27,471 / 0, metalib 25/25. Stress farm at t029 (6,798 tests, 8 dirs incl. TokenInjection): stress-only 0, real-mode
+regressions 0, `-fti-splice-stress` leg 0 diffs (INJ-SPLICE-STRESS done), open-read leg 0 reports.
+- ti-t030 (`6d3d6754ae7c`): build, unit, metalib ok, lit 1 fail: an XPASS (`tokenize-no-preprocess.cpp`, XFAIL
+  only for T2-CALL). Not published; ti-t031 = t030 + removal of that XFAIL.
+- T2-CALL (w5, header batch .td/SemaTokenInjection.h/TokenInjectionParser.h): `name!(...)`, `[...]`, `{...}`,
+  `::m!`, `ns::m!` evaluated at the 7 splice sites and spliced like a C macro in every position (the 2026-12-02
+  decision; `id!(1 + 2) * 3` is 7, as GCC); "! matches macros only" lookup, consteval callee, the `;` rule, error
+  placeholder, depth limit 256. 22 converted GCC macro tests enabled. Interim: calls inside templates expand at
+  definition time until T3-DEPMAC (XFAIL test `macros/call-template.cpp`). Sub-tickets T2-BRACKETLESS,
+  T2-FRIENDMAC, T2-SPLICEMAC, T2-TMPLNAME.
+- T1-INJECT tests (w3): 59 converted injection tests enabled (13 adapted); value tokens get a fresh expression per
+  use (fixes `case \(1):`); `=` member initializers no longer stop at value tokens.
+- FIX-ODR-DISCARDED-CAPTURE (w4): a constant named as a discarded-value expression is not an odr-use
+  ([basic.def.odr]/5), as GCC; one upstream expectation changed (`basic.def.odr/p2.cpp`, under its own FIXME).
+- FIX-INTERP-ODR-CAPTURE (w4): `\(e)` of a constant is not an odr-use (all interpolation kinds except `\id`;
+  GCC handles only a plain variable). Template case: FIX-INTERP-ODR-TEMPLATE (approved design: an internal
+  parameter attribute on the `__interp*` parameters, honoured in `GatherArgumentsForCall`; Attr.td header batch).
+- OC-READTRACK behaviour (w4) in t030.
+- Procedure fixes: the tag script snapshotted t030 although lit failed; it now snapshots only when build and lit
+  pass. The worker roster (`ti-who`) was stale after fresh worker runs (one message reached a stopped run); the
+  roster is now updated at each spawn. Relink rules added to the worker preface: recompile every includer of a
+  layout-changing header; a new .td diagnostic shifts IDs (rebuild every user of that component's diagnostics);
+  relink only against verified.
+- t031 cycle: w3 T1-ENTITY (3 commits ready, rebase + recheck), then T1-MODDECL; w4 FIX-INTERP-ODR-TEMPLATE
+  (header batch); w5 T2-CALL leftovers (macro-invoke-brackets, tentative-parse shielding), then T2-RECV; w2 farm
+  at t031.
 
 ### ti-t029 (2026-12-03 14:15): injection works end to end
 
@@ -382,6 +412,8 @@ edits land at the start of a cycle.
 | 2026-12-03 12:09 | ti-t027 | a01e885944d0 | 2: T1-DIGRAPH, T1-INJECT header batch | build ok; lit 386 pass, 0 fail; unit 27,471 / 0; metalib 25/25; stress-only 0 | published |
 | 2026-12-03 12:45 | ti-t028 | 5d7f26ff2f8a | 3: OC-FREEZE, T1-HASH + T7-REC header batch, OC-OVERRIDE | build ok; lit 390 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 | 2026-12-03 13:49 | ti-t029 | 3efda10f7532 | 4: INJ-SPLICE, T1-INJECT, T7-REC, OC-READTRACK header batch | build ok; lit 417 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
+| 2026-12-03 15:02 | ti-t030 | 6d3d6754ae7c | 4: OC-READTRACK behaviour, FIX-ODR-DISCARDED-CAPTURE + FIX-INTERP-ODR-CAPTURE, T1-INJECT tests, T2-CALL | build ok; lit 478 pass, 1 XPASS; unit 27,471 / 0; metalib 25/25 | not published |
+| 2026-12-03 15:22 | ti-t031 | 41e903a820b9 | XFAIL removed (tokenize-no-preprocess) | build ok; lit 479 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
