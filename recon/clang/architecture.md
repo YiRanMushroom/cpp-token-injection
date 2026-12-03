@@ -158,6 +158,14 @@ needs an order uses a consteval block (one statement per effect). By design; no 
 
 ---
 
+**Consteval-only constituents (R11, P4101; the hook the token-injection layer reuses):**
+`clang::visitConstevalOnlyConstituents(Ctx, Value, Type, Visitor)` (`clang/AST/ConstevalOnly.h`) visits every
+consteval-only constituent of an APValue with its kind and subobject path; `isImmediateVariable` /
+`isImmediateObject` answer from the same walk (cached in EvaluatedStmt). CodeGen and debug info ask only these
+(immediate variables are never emitted; consteval-only template-argument values are dropped from debug info).
+Token sequences escaping an evaluation: a token sequence is a non-null reflection of kind TokenSequence, so the T
+layer filters the same walk on `getReflection().getKind() == ReflectionKind::TokenSequence`; no separate hook.
+
 ### 4.3 Nested evaluations (G6-NESTED, design by w4)
 
 A metafunction or native callback that needs the value of another expression (expression template arguments kept as
