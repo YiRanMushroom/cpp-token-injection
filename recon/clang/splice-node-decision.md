@@ -77,3 +77,14 @@ before the evaluators and CodeGen. That is the ~25-site cost above, unchanged by
 **Switching now vs after R2B: the same cost.** R2B adds no new non-dependent expression-splice forms. Types use
 sugar anyway; NNS and namespaces resolve to existing forms; base and member splices are MemberExpr/casts in
 clang-p2996 too. So R2B is not blocked by this decision. Only R2A-DECLTYPE should wait for the marker choice.
+
+## Decision (user, 2026-12-03)
+
+Accepted: keep replacement of non-dependent splices and add a "written as a splice" bit on DeclRefExpr,
+UnresolvedLookupExpr and ConstantExpr (serialized; kept by TreeTransform). Uses: decltype of an unparenthesized
+splice (R2A-DECLTYPE), mangling of a spliced callee in a dependent signature (match GCC: `cl1gfp_E`), and access-check
+suppression where the splice rules need it. Done now as well: one mandated-evaluation helper replacing the 8 ad-hoc
+call sites, and reflection-valued ConstantExpr as the one uniform result form. A display-only sugar wrapper stays
+possible later (faithful `-ast-print`, source ranges, tooling). A from-scratch design would use a sugar node with a
+canonical-expression discipline (as Clang has for types: sugared vs canonical); Clang has no such discipline for
+expressions, which is why the bit is the cheaper and safer choice here.
