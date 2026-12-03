@@ -148,6 +148,14 @@ re-run); errors inside injected code are suppressed in SFINAE contexts like any 
 no proxy). The preprocessor must own a copy of tokens it is still lexing after the evaluation returned (relevant
 for §6.3: tokens entered for a nested parse come from the persistent `TokenSequence`, which outlives the parse).
 
+**Order of effects inside one expression (owner decision 2026-12-02, NARROW-EFFECTS):** the order in which the
+effects of several consteval calls inside one full expression are applied is **not guaranteed**. In particular the
+narrowing check of a list-initialization evaluates a pending immediate invocation in its operand early (once, effects
+committed, value kept), so in `f(a(), schar{ g() })` the effects of `g()` can come before those of `a()`. In a
+`static_assert`, a consteval body or block, or a `constexpr` variable initializer, the operand is only evaluated for
+the check (effects undone, diagnostics withdrawn) and the enclosing evaluation applies the effects once. Code that
+needs an order uses a consteval block (one statement per effect). By design; no redesign.
+
 ---
 
 ### 4.3 Nested evaluations (G6-NESTED, design by w4)
@@ -571,6 +579,10 @@ Also decided (milestones-r1 续二十九–续三十二): decorators run in the 
 independent entities (no hooks of the primary run on them); partial specializations of decorated templates are an
 error for now; a class template specialization can be `replace`d at instantiation, its tokens looked up by the same
 definition-point rule (R2). T4-HASH still waits for GCC's content-hash specification.
+
+Alias reflections in mangled names (decided 2026-12-02): follow GCC, `ta _ <type>` as in our GCC fork, so object
+files link with GCC-compiled ones; trunk's `ta <type>` (the ABI proposal's current form) stays selectable behind a
+switch (`-freflection-alias-mangling=gcc|abi-proposal`, default `gcc`; ticket R-ALIASMANGLE).
 
 Open:
 
