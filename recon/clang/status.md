@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 ~11:20 (ti-t026 verified and published; all workers parked for the budget stop).
+Last updated: 2026-12-03 ~13:10 (resumed; ti-t027 and ti-t028 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -36,6 +36,27 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### Resumed (2026-12-03 afternoon, user: "继续来写这个"; budget: STOP at 85% of the weekly limit)
+
+**Latest verified tag: `ti-t028` = `5d7f26ff2f8a`** (published): lit 390 pass / 0 fail, unit tests 27,471 / 0,
+metalib 25/25. Stress farm at t027 (6,789 tests incl. TokenInjection with the GCC toolchain): stress-only 0,
+real-mode regressions 0.
+- ti-t027 (a01e885944d0): T1-DIGRAPH (`<:` != `[` in token sequences, GCC's token spacing + a re-lex guard; 3
+  gcc-divergences rows), T1-INJECT header batch (`__builtin_ti_inject(op, ...)`, 4 diagnostics).
+- ti-t028: OC-FREEZE (definition data of open classes frozen at completion; a block literal in an NSDMI no longer
+  clears HasOnlyCMembers — upstream write was wrong; an explicit specialization after instantiation is a new
+  definition), OC-OVERRIDE (override/final of an open class checked at completion; override before add_base
+  accepted, as GCC), T1-HASH (stray `#` `##` `%:` `%:%:` `@` etc. in `^^{ }` and `tokenize()` are errors, as GCC),
+  T7-REC header batch (`Preprocessor::addTokenWatcher`; ReflectionKind FunctionBody/ClassDefinition, mangled
+  fb/cd as GCC; token-reflection builtins).
+- FIX-TI-FLAG-CRASHES dropped: the 9 crashes/timeouts under a uniform `-ftoken-injection` command reproduce on the
+  upstream base; rule: flags-on stress runs diff against the same command on upstream-base.
+- In flight: w3 T1-INJECT (6 commits: queue_injection + namespace/class/block drains, immediate_injection,
+  injection notes as real notes from the expansion chain — design agreed), then T1-ENTITY (new: entity tokens
+  parse as the entity, ~15 GCC tests); w5 INJ-SPLICE (header batch Preprocessor.h/Parser.h, lands first in the
+  t029 cycle; flags-off 0 diffs over 3,714 files, stress 0 diffs), then T2-CALL; w1 T7-REC behaviour; w4
+  OC-READTRACK (DeclCXX.h read hook, header batch).
 
 ### Parked state (2026-12-03 ~11:10, preparing for the budget stop)
 
@@ -327,6 +348,8 @@ edits land at the start of a cycle.
 | 2026-12-03 09:58 | ti-t024 | d1cdd4256ef9 | 5: FIX-STATIC-OBJ-KIND, STRESS-LOOKTHROUGH, INJ-PARSE step 1, STRESS-UNSAFE-BUFFER, w2 stress series + attribute header batch | build ok; lit: **329 pass, 0 fail**; unit tests 27,470 pass, 0 fail; metalib 25/25; stress-only **0** | published |
 | 2026-12-03 10:39 | ti-t025 | 376f8cc0f92e | 5: INJ-PARSE step 2, T1-ACCEPT + T1-NUMLIT, TST-TI-RUN + Token.h header batch, RG-TPO-MANGLE, RG-INFO-DEFAULT-INIT + FIX-CRASH-WHAT-THIS | build ok; lit: **382 pass, 0 fail**; metalib 25/25; stress-only 0; unit-test build broke (TokenSequenceTest.cpp, fixed in t026) | not published |
 | 2026-12-03 11:08 | ti-t026 | f3c2ef226a4d | 2: FIX-UTEST-TOKSEQ, OC-CORE (header batch: Sema.h) | build ok; lit: **384 pass, 0 fail**; unit tests 27,471 pass, 0 fail; metalib 25/25 | published |
+| 2026-12-03 12:09 | ti-t027 | a01e885944d0 | 2: T1-DIGRAPH, T1-INJECT header batch | build ok; lit 386 pass, 0 fail; unit 27,471 / 0; metalib 25/25; stress-only 0 | published |
+| 2026-12-03 12:45 | ti-t028 | 5d7f26ff2f8a | 3: OC-FREEZE, T1-HASH + T7-REC header batch, OC-OVERRIDE | build ok; lit 390 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
