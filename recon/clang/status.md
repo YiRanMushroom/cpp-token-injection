@@ -64,10 +64,11 @@ benchmarks, examples, docs, zstd, libxml2, bindings off.
 # WSL
 cd /opt/clang-ti
 tools/configure-dev.sh /opt/clang-ti/llvm-project /opt/clang-ti/build    # once per build dir
-CCACHE_DIR=/opt/clang-ti/ccache ninja -C build -j12 clang                # compiler
-CCACHE_DIR=/opt/clang-ti/ccache ninja -C build -j12 clang-test-depends   # tools needed by lit
-build/bin/llvm-lit -sv llvm-project/clang/test/TokenInjection            # our tests
-CCACHE_DIR=/opt/clang-ti/ccache ninja -C build -j12 check-clang          # milestones only
+ninja -C build -j16 clang FileCheck not count split-file llvm-config   # compiler + lit tools
+build/bin/llvm-lit -sv llvm-project/clang/test/TokenInjection          # our tests
+ninja -C build check-clang                                             # milestones only
+# the compiler launcher /opt/clang-ti/tools/ccache-launch sets CCACHE_DIR and keeps PCHs out of ccache
+# integration tree: /opt/clang-ti/wt-infra (branch token-injection checked out); tickets: /opt/clang-ti/tickets/tk
 ```
 
 ## Measurements
@@ -80,12 +81,29 @@ CCACHE_DIR=/opt/clang-ti/ccache ninja -C build -j12 check-clang          # miles
 | largest job RSS | 1.2 GB | |
 | build dir after `clang` | 1.9 GB | shared libs, split DWARF line tables |
 | ccache after cold build | 0.6 GB | |
-| incremental (Sema .cpp, Parse .cpp, Sema.h), link, check-clang, targeted lit | not yet measured | rerun after the restart |
+| `clang-test-depends` (test tools + unit tests) | 941 s wall after the restart (638/1027 done before), CPU 4,740 s | load 55–70 |
+| libc++/libc++abi/libunwind (`runtimes`) | 505 s wall | load 60–85; needs `ld.lld` on PATH (`/usr/local/bin/ld.lld` → lld-20) |
+| build dir with test tools | **2.5 GB**; a worker tree = 2.4 GB checkout + 1.9–2.5 GB build ≈ 5 GB | |
+| one Sema `.cpp` changed (`SemaExprCXX.cpp`) | **37.7 s** (25 steps: compile + relinks) | load 46→35; a real token change (a comment or `touch` gives ccache hits) |
+| one Parse `.cpp` changed (`ParseDecl.cpp`) | **18.6 s** | load 34→28 |
+| a small Sema `.cpp` (`SemaHLSL.cpp`) | 11.3 s | load 26→22 |
+| `Sema.h` changed | **295 s** (151 steps) | load 21→43 |
+| our diagnostic `.td` changed | 131 steps (only users of the component) | |
+| link | `libclangSema.so` 0.1 s; `bin/clang` 1.3–2.9 s | shared libraries, lld |
+| `TokenInjection` lit dir (469 tests, 466 unsupported) | 1.8 s | |
+| `check-clang` (baseline, upstream-base) | **1,624 s** wall; 54,256 tests: 46,419 passed, 7,799 unsupported, 22 expectedly failed, 16 skipped, **0 failed** | load 80–130 |
 
 ## Done / verified / open / next
 
-- Done: trees and configuration; cold build; spikes S3, S4 (system compilers), constexpr exceptions, C++26 milestone
-  breakdown, dg2lit; T0 base commits (options, diagnostics, test dir); ticket tree; 4 workers started.
-- Being verified: build of `ti/tests-gcc` + `clang/test/TokenInjection` lit run (resumed after the restart).
-- Open: spikes S2, effects, S6, class mutation (finishing); S4 on trunk; incremental and check-clang measurements.
-- Next: merge reviewed tickets; milestone test runs in the background.
+- Done: trees and configuration; cold build and measurements above; spikes S2, effects/S8, S3 + class mutation, S4
+  (system compilers and trunk), constexpr exceptions; C++26 milestone breakdown; dg2lit (466 tests); ticket tree and
+  4 workers.
+- Merged into `token-injection`: INF-OPTS (+ quoting fix), INF-DG2LIT, NAT-HDR, INF-DEPHOOK, NAT-DLOPEN, INF-SKEL.
+  Merged into `r/integration`: R1-CONTRACT, R1-PARSE. Verified: options tests 3/3, native header tests 3/3; the
+  integration build after INF-SKEL is running.
+- In progress (workers): INF-SEQ (w1), INF-PARSER (w2), R1-TEMPLARG (w3), R0-CORE (w4, verifying).
+- Open: S6 write-up; `check-clang` timing; merging `r/integration` into `token-injection` (at the next milestone or
+  when T1 needs R).
+- Build hazards fixed: ccache served precompiled headers across worktrees (a PCH embeds absolute paths):
+  `tools/ccache-launch` keeps PCH compiles out of ccache, and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` (configure-dev.sh;
+  each tree switches once) lets every object hit across trees.

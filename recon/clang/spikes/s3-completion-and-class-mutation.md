@@ -33,7 +33,12 @@ Facts checked in source are marked **[V]**, estimates **[U]**. `file:line` is at
   - overriders computed again after `add_base`.
 - Nothing is lazily cached while a class is open, provided implicit special members are never declared before completion. That is already true for a class being defined, and must be enforced for pending classes.
 - The actual invalidation list is short: `FieldCollector`, `UnusedPrivateFields`, the late-parse lists, the class `Scope`/`IdResolver`, `VisibleConversions`, the ODR hash and `FieldDecl::CachedFieldIndex`.
-- **The patch is written:** `/opt/clang-ti/scratch/class-mutation/class-mutation.diff`. It has 19 files, 516 added lines and 1 removed, including 3 lit files with 22 test cases. `git apply --check` passes on trunk `300a2bcecfda`. It has not been built.
+- **The patch is built and tested** on branch `spike/class-mutation` (worktree `/opt/clang-ti/wt-mut/llvm-project`, final commit `8134ee660a7e` on trunk `300a2bcecfda`):
+  - 4 lit files, 34 cases, all pass;
+  - with the recompute switched off, 15 assertions fail; with the overrider step switched off, 5 fail;
+  - no regressions in SemaCXX, CXX/class, CXX/special and SemaTemplate (1,932 tests). Details in §7.0.
+
+> **Update (2026-12-02, owner decisions on the GCC side):** deferred class completion is dropped. Classes complete at `}`. `remove` applies only to the entity itself, by its own decorator, during its own declaration. Class-level work is additive (`add_members`, `add_base`, `annotate`). §1–§5 stay as an audit note. §8 says which parts of the design and the patch survive.
 
 ## 1. Semantics to reproduce (from the GCC `lazy-complete` branch)
 
@@ -416,7 +421,7 @@ Why a pragma:
 - It is the least invasive driver: it needs no keyword or builtin, it is accepted inside a member specification exactly like `#pragma clang __debug dump` (`ParseDeclCXX.cpp:3497`), and it touches no reflection code.
 - The pragma acts on the class being defined. It cannot test the pending state; that needs the deferred-completion branch.
 
-**Test cases (22):**
+**Test cases (22 as first written; 34 in the final commit, which adds `debug-class-mutation-order.cpp`; see §7.0):**
 
 `debug-class-mutation-remove.cpp`:
 1. Remove the only virtual function → not polymorphic, aggregate, trivially copyable, standard layout, `sizeof == sizeof(int)`.
@@ -452,23 +457,56 @@ The real `remove` / `add_base` (T4, beyond the spike): recompute 75 (done) + mem
 
 ## 7. What to test once a build tree exists
 
-### 7.0 State (2026-12-02, interrupted by a WSL restart)
+### 7.0 Measured results (2026-12-02)
 
-Done:
-- Worktree `/opt/clang-ti/wt-mut/llvm-project`, branch `spike/class-mutation`, based on `upstream-base` = `300a2bcecfda`.
-- Commits:
-  - `a97731c8e3be`: the patch as written in §6.4.
-  - `5d1b2a28fcfd`: a fix so that anonymous-union members (implicit `IndirectFieldDecl`s) reach the "cannot remove" diagnostic instead of "no member named"; and a new test, `clang/test/SemaCXX/debug-class-mutation-order.cpp`.
-- The new test has 12 cases: 5 on standard-layout order (an added base with fields after an own field; first member of an empty base's type, with a base-clause control; two bases with fields; fields only in the added base; removal of the field that broke standard layout) and 7 on overriders after `add_base` (one member overriding two added bases, no duplicate for a base-clause override, a different signature does not override, a pure virtual implemented by an earlier member and its negative, a destructor becoming virtual, overriding a `final` function diagnosed).
-- Configured: `/opt/clang-ti/tools/configure-dev.sh /opt/clang-ti/wt-mut/llvm-project /opt/clang-ti/wt-mut/build` succeeded (log `/opt/clang-ti/logs/wt-mut-configure.log`).
+**Tree.** Worktree `/opt/clang-ti/wt-mut/llvm-project`, branch `spike/class-mutation`, based on `upstream-base` = `300a2bcecfda`. Build dir `/opt/clang-ti/wt-mut/build`, configured with `configure-dev.sh` (Release + assertions, shared libraries).
 
-Not done yet:
-- **Nothing has been built or run.** The build was waiting for the main cold build (`build-clang-cold.log` had no `exit` line yet) when the WSL restart was announced.
+**Commits:**
 
-Still to run after the restart:
-1. Check `uptime`, then build: `ninja -C /opt/clang-ti/wt-mut/build -j16 clang FileCheck not count`.
-2. Run the tests: `/opt/clang-ti/wt-mut/build/bin/llvm-lit -sv /opt/clang-ti/wt-mut/llvm-project/clang/test/SemaCXX/debug-class-mutation-*.cpp`.
-3. Fix failures, then record the measured results and the final commit hash here.
+| hash | content |
+|---|---|
+| `a97731c8e3be` | the patch of §6.4, unchanged |
+| `5d1b2a28fcfd` | fix: anonymous-union members (implicit `IndirectFieldDecl`s) now reach the "cannot remove" diagnostic instead of "no member named"; new test `debug-class-mutation-order.cpp` |
+| **`8134ee660a7e`** (final) | tests only: the virtual functions called in constant expressions are now `constexpr` |
+
+**Build.**
+- `ninja -j16 clang FileCheck not count`: exit 0, **no compile errors on the first build**. The patch compiled exactly as written (`build.log`).
+- Wall time 4,703 s, mostly ccache hits, with four other `-j16` builds on the machine (load 70–90).
+- `llvm-config` and `split-file` were also needed for lit.
+- No ccache/PCH cross-worktree symptoms appeared (no "modified since the precompiled header was built" in the log), so the `ccache-launch` reconfigure was not needed.
+
+**The spike's tests:** `llvm-lit -sv clang/test/SemaCXX/debug-class-mutation-*.cpp` → **4/4 files pass, 34 cases**:
+
+| file | cases |
+|---|---:|
+| remove | 8 |
+| add-base | 7 |
+| errors | 7 |
+| order | 12 |
+
+- `debug-class-mutation-order.cpp` is the test the coordinator asked for:
+  - 5 cases on standard-layout order: a base with fields added after an own field; a first member of an empty base's type, with a base-clause control; two bases with fields; fields only in the added base; removing the field that broke standard layout.
+  - 7 cases on overriders after `add_base`: one member overriding two added bases; no duplicate when a base-clause override exists; a different signature does not override; a pure virtual implemented by an earlier member, and the abstract negative; a destructor becoming virtual; overriding a `final` function diagnosed.
+- First run: 2 files failed, both because of a **test bug**: the virtual functions were not `constexpr`. The notes ("declared here") already showed that dispatch reached the derived override (`A1::v`, `O1::v`, `O2::v`) and, for `O3`, the base function.
+
+**Negative control.** Temporary, uncommitted environment switches, reverted and rebuilt afterwards:
+- **`S3_SKIP_RECOMPUTE`**: `recomputeDefinitionData` returns at once. 15 static assertions fail:
+  - order: S1, S2, S5;
+  - add-base: A2 (standard layout);
+  - remove:
+    - R1: polymorphic, aggregate, trivially copyable, standard layout, and `sizeof` (still 16: the vptr survives);
+    - R2: trivially copyable, trivially destructible, aggregate;
+    - R6: abstract;
+    - R8: standard layout, aggregate.
+- **`S3_SKIP_OVERRIDES`**: no `AddOverriddenMethods` after `add_base`. 5 fail: add-base A1 dispatch; order O1 and O2 dispatch, O4 abstract, O6 virtual destructor. (The `final` diagnostic of O7 also disappears.)
+- **Cases that pass without the recompute**, so they don't discriminate:
+  - R3 (`sizeof` after field removal): the `FieldCollector` removal alone is enough, because layout uses the fields given to `ActOnFields`.
+  - R5 (union): the implicit copy constructor is declared eagerly at completion, and its `isTrivial()` resets the triviality bit in `addedEligibleSpecialMemberFunction`.
+  - add-base 3–6 and order S3/S4: `setBases` accumulates those flags correctly; only order-dependent facts need the replay.
+
+**Regression check:** `llvm-lit -j16 clang/test/SemaCXX clang/test/CXX/class clang/test/CXX/special clang/test/SemaTemplate` → 1,932 tests: **1,916 passed, 3 expectedly failed, 13 unsupported, 0 failures**, in 58 s (`lit-regress.log`).
+
+**Not run:** CodeGen tests (vtable and vbase layout for R1/A1/A4), the MS triple, `-Wunused-private-field`. Logs are in `/opt/clang-ti/scratch/class-mutation/`.
 
 1. Apply the patch: `git apply -p1 /opt/clang-ti/scratch/class-mutation/class-mutation.diff`.
 2. Build `clang` (`-j12`), run `llvm-lit clang/test/SemaCXX/debug-class-mutation-*.cpp`. Expected first-build issues: none known. API spellings were checked against trunk headers: `getQualifier().getAsType()`, `ASTUnresolvedSet::clear`, `LazyOffsetPtr::operator=(T*)`, `FriendDecl` friendship of `CXXRecordDecl`.
@@ -491,5 +529,41 @@ Still to run after the restart:
   - Recommendation: do **not** complete for `members_of`/`bases_of` (otherwise a namespace-scope consteval block cannot inspect then edit). Do complete for `size_of`/`is_complete_type`/layout queries.
   - ADL completes in both compilers; keep it.
 - **Q2.** Bodies parsed at (B) see post-completion additions made between (A) and a queued (B). Accept this as "bodies see the final class"? It matches GCC's spirit.
+
+## 8. After the narrowing of 2026-12-02: what survives
+
+The new rules:
+- classes complete at `}`;
+- `remove` only on the entity itself, by its own decorator, during its own declaration;
+- class-level work is additive: `add_members`, `add_base`, `annotate`.
+
+**Deferred completion (§1–§5): dropped. The audit is kept as a note.**
+- The routing analysis (§2) and the counts (§3) remain valid if the idea comes back.
+- One small upstreamable fix stands on its own: gate the `isCompleteType` call on `noinline` function parameters (`SemaDecl.cpp:11282`) with `LangOpts.HLSL`.
+- Design (iii) is now the design: post-completion additions with the allowed kinds and diagnostics (§5.3 #15), about 150 lines **[U]**.
+- Gone with it:
+  - the pending bit, hook sites 1–14, the parser deferral and the (A)/(B) split;
+  - the `Type.cpp:2703` concern, which arises only for pending classes;
+  - Q1 and Q2.
+
+**The class-mutation patch: what survives.**
+
+| part of the patch | status | why |
+|---|---|---|
+| `CXXRecordDecl::recomputeDefinitionData()` | **kept, unchanged** | needed by `add_base` (standard-layout order, measured: S1/S2/A2 fail without it) and by removing a member declaration from the class being defined (R1/R2/R6/R8 fail without it) |
+| `FieldDecl::resetCachedFieldIndex`, `CXXFieldCollector::Remove` | **kept** | a decorator removing its own data member runs while the class is being defined, before `ActOnFields` |
+| member removal (`Scope`/`IdResolver`, `removeDecl`, `UnusedPrivateFields`, `RemovedMembers`) | **kept, narrowed** | the victim is always the decl the decorator is attached to, which has just been added. Lookup by name, the constructor/destructor name forms and the "no member named" diagnostic exist only for the pragma |
+| parser late-parse skips (`ParseLexedMethodDef`, `ParseLexedMethodDeclaration`, `ParseLexedMemberInitializer`) | **kept** | an in-class member function's body, default arguments and NSDMI are cached before its decorator runs, so they must be skipped when it removes itself |
+| `add_base`: re-attach all bases + `AddOverriddenMethods` with the dedupe in `SemaDecl.cpp` | **kept** | overriders after `add_base` (measured: A1/O1/O2/O4/O6 fail without it) |
+| anonymous-member and using-declaration rejection | **kept** | a decorator cannot be attached to those per the GCC rules anyway (multi-declarator and anonymous members are errors) |
+| `#pragma clang __debug class_remove/class_add_base`, the annotation token, the parser handler | **test-only, keep for now** | drive the mechanism until the decorator path (T4) exists; they are also an easy regression harness. Replace with tests in `@d` form once decorators work |
+| removing members from a pending or complete class, `CanDeclareSpecialMemberFunction` for pending | **not needed** | — |
+
+**Still needed for the narrowed `remove` (real T4 version):**
+- `RemovedAttr` plus `DiagnoseUseOfDecl`, for references formed before the member's own decorator ran. This is rare: the decorator runs right after the declarator, so only the member's own initializer or default arguments could refer to it, and those are skipped.
+- Purging `DelayedOverridingExceptionSpecChecks` and the like for the removed method.
+- Moving `override`/`final` checks to completion, so that an `add_base` performed by a class decorator can be used by members written with `override`.
+
+Estimated size of the narrowed T4 class-mutation part: about **220 lines** besides the recompute (75) **[U]**.
 
 No `.agent-toolkit` note was written: the rules forbid creating files in dot-directories, and the coordinator commits.

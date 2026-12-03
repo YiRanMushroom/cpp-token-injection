@@ -1,6 +1,6 @@
 # Clang port: architecture of the infrastructure
 
-Status: design for phase 1, written at the end of phase 0 (2026-12-02). It refines `recon/clang-port-plan.md` §4–§5
+Status: design for phase 1, written at the end of phase 0 (2026-12-02); updated with all phase-0 spikes and the owner's decisions 续十二–续二十. It refines `recon/clang-port-plan.md` §4–§5
 with the results of the phase-0 spikes (`recon/clang/spikes/`). Where the spikes contradict the plan, this document
 wins; §11 lists those changes. Names in `code` are the names to implement; "library" means the Clang library the
 code lives in (Basic, Lex, Parse, Sema, AST, Serialization, Frontend, Driver).
@@ -23,7 +23,7 @@ Base: upstream llvm-project `300a2bcecfda` (2026-12-02). Our branch: see §9.
    mutates declarations itself. It asks Sema through the evaluation's `SemaProxy`; Sema applies the effect at once
    (the owner's rule "changes are visible immediately") and journals it, so that a failed or abandoned evaluation
    can be undone (§4).
-4. **The parser is reached from Sema only through one interface,** `ExternalTokenParser` (§5): Sema asks for saved
+4. **The parser is reached from Sema only through one interface,** `sema::TokenInjectionHandler` (§5): Sema asks for saved
    tokens to be parsed in a given context; the parser saves and restores its own state.
 5. **Each T feature is separable**: its own source files, its own builtin `.td` section, its own lit directory, its
    own commit series, rebasable onto `t0/hooks` (plus the T features it is drawn above in §2).
@@ -51,7 +51,7 @@ Base: upstream llvm-project `300a2bcecfda` (2026-12-02). Our branch: see §9.
 | Layer | Lex | Parse | Sema | AST | Serialization | Frontend/Driver |
 |---|---|---|---|---|---|---|
 | R | `[:` `:]` tokens | `ParseReflect.cpp`, `ParseSplice.cpp` | `SemaReflection` (a `SemaBase` part), `SemaMeta<Group>.cpp` | `Reflection.h/.cpp` (`ReflectionValue`), `Meta/` evaluator-independent metafunction core, `ByteCode/InterpBuiltinMeta.cpp` | records for new nodes | `-freflection` (trunk) |
-| T0 | `@` as `tok::at` under `-fdecorators` (not ObjC); injection expansion registry (§7) | `TokenInjectionParser` (hook entry points, friend of `Parser`), `ExternalTokenParser` implementation | `SemaTokenInjection` (a `SemaBase` part), `TokenInjectionSema` (the evaluator-facing service on `SemaProxy`), effect journal, class lifecycle hooks | `ReflectionKind::TokenSequence`, `TokenSequence` value, builtin group `TokenInjection` in R0's dispatch | one extension record kind for token sequences, token serialization of annotation tokens | options and macros (done), diagnostic component (done) |
+| T0 | `@` as `tok::at` under `-fdecorators` (not ObjC); injection expansion registry (§7) | `TokenInjectionParser` (hook entry points, friend of `Parser`), the `TokenInjectionHandler` implementation | `SemaTokenInjection` (a `SemaBase` part), `TokenInjectionSema` (the evaluator-facing service on `SemaProxy`), effect journal, class lifecycle hooks | `ReflectionKind::TokenSequence`, `TokenSequence` value, builtin group `TokenInjection` in R0's dispatch | one extension record kind for token sequences, token serialization of annotation tokens | options and macros (done), diagnostic component (done) |
 | T1–T7 | — | `ParseTokenSequence.cpp`, `ParseInjection.cpp`, `ParseMacroCall.cpp`, `ParseDecorator.cpp` | `SemaInjection.cpp`, `SemaMacro.cpp`, `SemaInjectTemplate.cpp`, `SemaDecorator.cpp`, `SemaOpenEntity.cpp`, `SemaTokenReflection.cpp`, `SemaNativeMacro.cpp` | `Meta/MetaTokens*.cpp` (builtins, both evaluators via the R0 adapters) | `ASTTokenInjection.cpp` | — |
 
 Dependencies between T features (unchanged from the plan): T1 on T0; T2 on T1; T3 on T1 (T2 for dependent macro
@@ -72,7 +72,7 @@ in a T0 header; the core-file side is a one-line guarded call (`if (getLangOpts(
 | H4 | **Evaluator→Sema services and effects**: `TokenInjectionSema`, an abstract class reached from the evaluation's `SemaProxy` (`SemaProxy::getTokenInjectionSema()`, returning null when there is no Sema or token injection is off). Effects go through it and are journalled per outermost evaluation (§4) | AST: `TokenInjectionSema.h`; Sema: `SemaTokenInjection.cpp` | `SemaProxy.h` (+1 virtual), `sema::EvalProxy` | T1, T4, T5, T7 |
 | H5 | Sema services for metafunctions in general (lookup, substitute, access, `RequireCompleteType`, diagnostics at a location): R0's `MetaSema` on `SemaProxy`. T uses it as R does | AST: `MetaSema.h` (R0) | — | R0 |
 | H6 | **Parser hooks**: statement start, declaration start, member-declaration start, primary expression (identifier followed by `!`), postfix suffix (`.`/`->` followed by name `!`), after a consteval block, class member-specification end (before `ActOnFinishCXXMemberSpecification`), function definition before the body, init-declarator before the initializer, decorator `@` before a declaration, `}` of a deferrable class (§8.3). Each calls `TokenInjectionParser::onX(...)` | Parse: `clang/Parse/TokenInjectionParser.h` (friend class of `Parser`) | `ParseStmt.cpp`, `ParseDecl.cpp`, `ParseDeclCXX.cpp`, `ParseExpr.cpp`, `Parser.cpp`, `ParseTentative.cpp` (rule for `name !`) | T1, T2, T4 |
-| H7 | **Sema→Parser**: `ExternalTokenParser` (§5) | Sema: `clang/Sema/ExternalTokenParser.h`; Parse: implemented by `TokenInjectionParser` | `Parser::Parser` / `~Parser` register and unregister it with `Sema::setExternalTokenParser` | T1, T3, T4 |
+| H7 | **Sema→Parser**: `sema::TokenInjectionHandler` (the class of upstream PR #208877 plus our virtuals, §5) | Sema: declared in `Sema.h` (or `clang/Sema/TokenInjectionHandler.h`); Parse: implemented by a nested class of `Parser` | `Parser::Parser` installs it, `~Parser` resets it | T1, T3, T4 |
 | H8 | **Class lifecycle**: at `}` before completion (class decorators' effects, work queue `on_class_completing`/`on_derived`, self-removal/replacement), after completion (`on_finalize`, non-layout additions), class template instantiation before `ActOnFinishCXXNonNestedClass` | Sema: `SemaOpenEntity.h` | `ParseDeclCXX.cpp` (via H6), `SemaTemplateInstantiate.cpp`, `SemaDeclCXX.cpp` | T4 |
 | H9 | **Use hooks**: `Sema::MarkFunctionReferenced`, `MarkVariableReferenced` (per-specialization decorators), `DiagnoseUseOfDecl` (removed declarations) | Sema | `SemaExpr.cpp` | T4 |
 | H10 | **Serialization**: an extension record for `ReflectionKind::TokenSequence` values in `ASTRecordWriter::AddAPValue` / reader; `AddToken`/`ReadToken` cases for the annotation tokens injected tokens carry; one per-decl extension state record (decorator bookkeeping) | Serialization: `ASTTokenInjection.cpp` | `ASTWriter.cpp`, `ASTReader.cpp` | T6 |
@@ -267,7 +267,31 @@ service of `TokenInjectionSema` (H4): `createIdentifierToken`, `createLiteralTok
 
 ## 7. Source locations of injected tokens
 
-<!-- S6 -->
+From spike S6 (`spikes/s6-source-locations.md`; harness linked against trunk's `libclangBasic`):
+
+- **Offset space is consumed per spelled character, not per entry**: an expansion entry costs its length + 1, so a
+  100-token literal spanning 356 characters costs 357 B per injection whether it gets 1, 5 or 20 entries (measured).
+  Budget: about 2^31 B per TU, so **~6 × 10^6 injections of a 100-token sequence**; our benchmarks use 10^3–10^4
+  macro calls per TU. Real macros behave the same (10^5 expansions of a 97-token macro used 20–35 MB, about 1% of
+  the space).
+- **Entries cost memory and lookup time**: 24 B per `SLocEntry` plus 4 B in the offset table; per-token entries
+  (100 per injection) took 7.5 µs per injection against 0.4 µs for one entry, and `getFileID` /
+  `getPresumedLoc` slow down as the entry table grows (0.2 → 2.6 µs and 0.8 → 6 µs from 10^4 to 2 × 10^7 entries).
+- **Scheme** (T0 ticket INF-LOC):
+  - one expansion entry per *run* of tokens that are consecutive in their spelling (a literal without
+    interpolations is one run; each interpolation splits it), never one per token;
+  - tokens re-injected unchanged from an earlier expansion keep their expansion locations (nested expansions)
+    instead of getting new entries — this keeps receiver chains (which re-expand the receiver at every stage) from
+    multiplying entries;
+  - synthesized tokens (`id`, `tokenize`, string conversions) are spelled into the preprocessor's scratch buffer in
+    batches, one expansion entry per batch;
+  - the expansion start of an injection points at the injection site (macro name, consteval block, `@decorator`).
+- **Wording**: Clang prints "expanded from macro '<token at the expansion start>'" (or "expanded from here" for
+  scratch spellings), from the outermost site inward — the reverse of GCC's layout. Our kinds ("in expansion of
+  macro 'name'", "in token sequence injected here", "in code queued by at_runtime here") come from a small *kind*
+  field in `SrcMgr::ExpansionInfo` (it has padding room), switched on in
+  `DiagnosticRenderer::emitSingleMacroExpansion`, and written in `SM_SLOC_EXPANSION_ENTRY` (ASTWriter/Reader) so
+  PCH and modules keep it.
 
 ---
 
@@ -325,11 +349,11 @@ and diagnoses a violation.
 |---|---|---|
 | `is_open(r)` | `bool isOpen(const Decl *)` | "would a change be accepted now" (续十, 续十二): a class being defined; a member function declared in a class being defined; a function before its body; a variable before its initializer. A namespace-scope function that is only declared is not open |
 | `has_definition(r)`, `is_inline(r)` | queries | `getDefinition()` per kind; `isInlined()`/`isInline()` |
-| `add_members` / injection into a class | `addMembers(CXXRecordDecl *, const TokenSequence *, SourceLocation)` | `ExternalTokenParser::parseMemberDeclarations` in the class's scope (§5) |
-| `define_outside` / namespace injection | `addNamespaceMembers(DeclContext *, ...)` | `ExternalTokenParser::parseNamespaceDeclarations`; scopes rebuilt one per enclosing namespace |
+| `add_members` / injection into a class | `addMembers(CXXRecordDecl *, const TokenSequence *, SourceLocation)` | `TokenInjectionHandler::ParseInjectedMemberDeclarations` in the class's scope (§5) |
+| `define_outside` / namespace injection | `addNamespaceMembers(DeclContext *, ...)` | `TokenInjectionHandler::ParseInjectedNamespaceDeclarations`; scopes rebuilt one per enclosing namespace |
 | `add_base(r, spec)` | `addBase(CXXRecordDecl *, ...)` | `setBases` again, then `recomputeDefinitionData()` (S3: `IsStandardLayout` depends on member order, so an incremental update is wrong once fields exist), overriders recomputed |
 | `remove(self)` | `removeSelf(Decl *)` | a member: `DeclContext::removeDecl`, class `Scope`/`IdResolver`, late-parse lists, `FieldCollector`, `UnusedPrivateFields`, then `recomputeDefinitionData()`; a class removing itself at `}`: drop the definition and its pending member bodies |
-| `replace(tokens)` | `replaceSelf(Decl *, const TokenSequence *)` | remove self, parse the tokens at the declaration's place (`ExternalTokenParser`), move the remaining decorators and queued hooks to the new entity of the same name |
+| `replace(tokens)` | `replaceSelf(Decl *, const TokenSequence *)` | remove self, parse the tokens at the declaration's place (`TokenInjectionHandler`), move the remaining decorators and queued hooks to the new entity of the same name |
 | `set_body`, `set_initializer` | `setBody(FunctionDecl *, ...)`, `setInitializer(ValueDecl *, ...)` | swap the cached tokens (`LexedMethod::Toks`, `LateParsedMemberInitializer`, default-argument tokens) or the tokens before `ParseInitializer`/the function body |
 | `annotate` | `annotate(Decl *, APValue)` | `CXX26AnnotationAttr` (R7); identity is the `Attr *` |
 | work queue: `on_class_completing`, `on_derived`, `on_definition`, `on_finalize` | `queueClassWork`, run at the class's `}` (before `ActOnFinishCXXMemberSpecification`) or after completion (`on_finalize`) | per-`CXXRecordDecl` Sema data |
@@ -414,7 +438,7 @@ converted tests check them (they are our texts).
 | Directory | What |
 |---|---|
 | `clang/test/TokenInjection/options/` | options, implications, macros, driver forwarding (done) |
-| `clang/test/TokenInjection/infra/` | T0: `ExternalTokenParser`, effects and journal, via test-only hooks (`-fti-test-hooks`) |
+| `clang/test/TokenInjection/infra/` | T0: `TokenInjectionHandler`, effects and journal, via test-only hooks (`-fti-test-hooks`) |
 | `clang/test/TokenInjection/gcc/{token-injection,decorators,modules}/` | the 466 tests converted by `dg2lit.py` (91.8% fully automatic); unsupported until features exist, then enabled per subdirectory with XFAILs |
 | `clang/test/TokenInjection/<feature>/` | each T series' own tests |
 | `clang/test/Reflection/<area>/` | R items (both evaluators: two RUN lines each) |
@@ -442,4 +466,33 @@ a Linux host where it matters.
 
 ## 12. Changes to the plan
 
+| Plan (v3) | Now | Why |
+|---|---|---|
+| H4/H5 hang off a pointer in `ASTContext` | they hang off trunk's per-evaluation `SemaProxy` (#205557): `SemaProxy::getTokenInjectionSema()` next to R0's `MetaSema` | trunk already has the channel; speculative evaluations have no proxy, which is exactly the "effects refused" mode (§4.1) |
+| P6: `EvalEffects` sink applied on success, queries answer "applied + pending" | effects applied at once, journalled per outermost mandated evaluation, undone on failure | "visible immediately" needs real `Decl`s; spike verdict (§4.2) |
+| P6: stateful builtins fail under `EM_IgnoreSideEffects` | refusal = no proxy / potential-constant check / UB check / speculative sub-evaluation; never `EM_IgnoreSideEffects` | the mandated `static_assert` path runs in that mode (effects spike) |
+| H7: a `LateTemplateParser`-style callback | upstream #208877's `sema::TokenInjectionHandler` with our extra virtuals, one parser RAII, a Preprocessor caching RAII | shared with upstream; S2 found the caching hazard |
+| P3: bind names *or* parse in the pattern context | design A only (bind, parse as non-dependent code); non-type parameters bound as expressions, never objects | design B crashes on lambdas; A needs no Sema switching (S2) |
+| §5.6: injected statements spliced into `TransformCompoundStmt` via a side table | a new `InjectedTokensStmt` node | side tables do not survive PCH, dumps, other transforms (S2) |
+| P8: evaluation arena + promotion, or ref-counted sequences | persistent rope in an `ASTContext`-owned `TokenSequenceContext`; arena only as fallback | O(1) append removes the quadratic growth without touching `APValue` (§6) |
+| H8/§5.8: deferred class completion through `RequireCompleteTypeImpl` (+ spike S3) | **dropped**: classes complete at `}`; edits by "who, when" | owner decisions 续十三, 续十八–续二十 (§8.1) |
+| §9.4: `-j16`, 4 link jobs, no debug info | greedy builds (`-j16` per worker tree with 4 workers), 8 link jobs (largest job 1.2 GB), `-gline-tables-only` in split DWARF, host compiler clang-20 + lld-20, `CLANG_ENABLE_CIR=OFF`, `libc` in the sparse set | measured; trunk needs both configuration changes |
+| §9.5: first build 20–30 min | 79 min at -j12 under load 35–45; CPU 6.9 h (≈18–20 min on a quiet 30-CPU machine); build dir 2.5 GB with test tools (plan: 5–6 GB) | measured (status.md) |
+| §5.3/S4: speed of the evaluators unknown; maybe slower than GCC | trunk classic ≈ GCC fork per call on `println!`-style code; trunk bytecode accepts it and needs 0.41x the classic instructions | S4 + addendum |
+| R10 5–8 agent-days | 8–12, staged A–D; adopt upstream ByteCode PR #189410 | constexpr-exceptions spike |
+| Plan's own diagnostics `.td` inside Sema/Parse components | a separate diagnostic component `TokenInjection` | adding a diagnostic rebuilds 131 steps instead of all of Sema |
+| work split by branches per feature group | a ticket tree with 4 workers; `ti/<ticket>` / `r/<ticket>` branches merged by the coordinator | user's direction of 2026-12-02 |
+
 ## 13. Questions for the owner
+
+1. **License of the native interface headers** in the Clang tree: Apache-2.0 WITH LLVM-exception (this project's own
+   code from the GCC tree's `contrib/token-injection`). Done that way provisionally.
+2. **Decorator option spelling**: `-fdecorators` with `-fmetaclass` (GCC's spelling) as an alias — keep both?
+3. **GCC's own `g++.dg/reflect` tests** (GPL): used only out of tree, as an acceptance run with a pass threshold
+   (proposed 90%)?
+4. **Bytecode interpreter by default under `-ftoken-injection`** once T1's builtins pass in it (S4 addendum: 2.5x
+   cheaper on generator code)?
+5. **Generic lambdas** (S2): code injected at instantiation into the body of a generic lambda cannot add captures
+   (the closure is complete before its call operator is instantiated). Proposed: diagnose it.
+6. **Packs in tokens parsed at instantiation** (S2, design A): a template parameter pack cannot be named in injected
+   tokens (as in GCC, KNOWN_ISSUES 111). Keep as a limitation, or design an expansion syntax?
