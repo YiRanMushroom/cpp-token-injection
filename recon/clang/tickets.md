@@ -1,14 +1,14 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 05:00.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 05:05.
 
-Tickets: done 192, dropped 5, open 50, review 3.
+Tickets: done 195, dropped 5, open 50.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
-| w1 | a2f7212512ad64f90 | `/opt/clang-ti/wt-w1` | FIX-TIMEPROFILER-MCE |
+| w1 | a2f7212512ad64f90 | `/opt/clang-ti/wt-w1` |  |
 | w2 | a24febff36a6a1a20 | `/opt/clang-ti/wt-w2` |  |
 | w3 | a1b429c190f583ffd | `/opt/clang-ti/wt-w3` |  |
 | w4 | a194af6a0c0e3c8e6 | `/opt/clang-ti/wt-w4` |  |
@@ -217,9 +217,9 @@ Tickets: done 192, dropped 5, open 50, review 3.
   - FIX-META-EXC-WHAT  [done] std::meta::exception::what() of metafunction errors = GCC fork texts through one table (meta::getMetaExceptionText) keyed by metafunction/diag/arg
   - R10C-LIBERR  [done @w4] Library-side errors of <meta> (symbol_of, token functions, current_function/current_class) through one builtin __builtin_meta_library_error (HEADER BATCH: BuiltinsMetaDiag.td, DiagnosticMetaKinds.td): thrown/reported by throwMetaFailure like builtin errors, so from()/where() come from the shared frame walk and what() from the same table
   - FIX-T019-SPLICE-PACK  [done @w2] REGRESSION at ti-t019 (passed at t018): splice of a pack expansion: expression contains unexpanded parameter pack Rs in Reflection/splices/splice-exprs.cpp:315, splice-types.cpp:172 (base specifiers [:Rs:]...), library/p2996-ex-struct-to-tuple.cpp. Suspects: w2 SPLICE-WRAP-3 rounds 2-3 (a69d3a724824) or w3 R2B-NSALIAS-DEP (825c765996aa)
-  - FIX-FINAL-REGRESSIONS  [review @w1] Final check-clang (ti-t021 vs upstream base, same config): OpenMP/task_affinity_codegen.cpp + task_codegen.c assert in ASTReader::CompleteRedeclChain (PCH); SemaCUDA/deferred-diags-forced-emission.cu extra note
-  - FIX-UNITTEST-ASTIMPORTER  [review @w1] clang unittests do not build: clang/unittests/AST/ASTImporterTest.cpp:749/752/783/785 use APValue::getReflectionOperandKind / getReflectionOpaqueOperand, which no longer exist (reflection APValue API changed); update the unit test to the current API
-  - FIX-TIMEPROFILER-MCE  [review @w1] TimeProfilerTest.ConstantEvaluationCxx20 expects a separate EvaluateAsMandatedConstantExpr for the consteval call in a constexpr initializer (17:33); intended consequence of FIX-IMM-MCE-CONTEXT
+  - FIX-FINAL-REGRESSIONS  [done @w1] Final check-clang (ti-t021 vs upstream base, same config): OpenMP/task_affinity_codegen.cpp + task_codegen.c assert in ASTReader::CompleteRedeclChain (PCH); SemaCUDA/deferred-diags-forced-emission.cu extra note
+  - FIX-UNITTEST-ASTIMPORTER  [done @w1] clang unittests do not build: clang/unittests/AST/ASTImporterTest.cpp:749/752/783/785 use APValue::getReflectionOperandKind / getReflectionOpaqueOperand, which no longer exist (reflection APValue API changed); update the unit test to the current API
+  - FIX-TIMEPROFILER-MCE  [done @w1] TimeProfilerTest.ConstantEvaluationCxx20 expects a separate EvaluateAsMandatedConstantExpr for the consteval call in a constexpr initializer (17:33); intended consequence of FIX-IMM-MCE-CONTEXT
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
   - T1-VALUES  [open] READY T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
     - T1-HDR  [done @w1] T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
@@ -2497,7 +2497,7 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-FINAL-REGRESSIONS — Final check-clang (ti-t021 vs upstream base, same config): OpenMP/task_affinity_codegen.cpp + task_codegen.c assert in ASTReader::CompleteRedeclChain (PCH); SemaCUDA/deferred-diags-forced-emission.cu extra note
 
-- status: **review**, owner w1
+- status: **done**, owner w1
 - layer: R
 - files: `clang/lib/AST/ConstevalOnly.cpp`, `clang/test/SemaCUDA/deferred-diags-forced-emission.cu`
 - done when: three upstream tests pass
@@ -2505,10 +2505,12 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 04:28 w1: claimed (forced: assigned by coordinator)
   - 2026-12-03 04:36 w1: OpenMP: CGOpenMPRuntime emits DC-less ImplicitParamDecls via EmitVarDecl; isImmediateVariable (P4101 CodeGen skip) walked their redecls -> after PCH, ASTReader::CompleteRedeclChain asserts. Fix ac6a6b7e0701: parameters (ParmVarDecl/ImplicitParamDecl) are never immediate variables. CUDA: consequence of FIX-R11-CWG3153 (out-of-line defaulted dtor not escalating -> not deferred in C++20 -> note as in C++17); upstream behaviour for a non-escalating function; test expectation dev-cxx17-note -> dev-all-note (8fef82d71fed). Relink t021 (clangAST): 3 tests PASS.
   - 2026-12-03 04:42 w1: status review: landed 2d2876c53e35 (ac6a6b7e0701, 8fef82d71fed); relink t021: 3 tests pass, 3338-file cmp 0 regressions
+  - 2026-12-03 05:05 ?: status done
+  - 2026-12-03 05:05 ?: verified at ti-t023 (final tag; unit tests 27,470 pass)
 
 #### FIX-UNITTEST-ASTIMPORTER — clang unittests do not build: clang/unittests/AST/ASTImporterTest.cpp:749/752/783/785 use APValue::getReflectionOperandKind / getReflectionOpaqueOperand, which no longer exist (reflection APValue API changed); update the unit test to the current API
 
-- status: **review**, owner w1, branch `w1`
+- status: **done**, owner w1, branch `w1`
 - layer: R
 - files: `clang/unittests/AST/ASTImporterTest.cpp`
 - done when: AllClangUnitTests builds and the ASTImporter reflection tests pass
@@ -2516,15 +2518,19 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 04:34 w1: claimed
   - 2026-12-03 04:36 w1: b8b9cc76da66: getReflectionKind()/getReflection().castAsType()/getOpaqueOperand(); ti-check ok; unit binary not built (no ninja outside scratch).
   - 2026-12-03 04:42 w1: status review: landed 2d2876c53e35 (b8b9cc76da66); ti-check ok; unit binary not built
+  - 2026-12-03 05:05 ?: status done
+  - 2026-12-03 05:05 ?: verified at ti-t023 (final tag; unit tests 27,470 pass)
 
 #### FIX-TIMEPROFILER-MCE — TimeProfilerTest.ConstantEvaluationCxx20 expects a separate EvaluateAsMandatedConstantExpr for the consteval call in a constexpr initializer (17:33); intended consequence of FIX-IMM-MCE-CONTEXT
 
-- status: **review**, owner w1, branch `w1`
+- status: **done**, owner w1, branch `w1`
 - files: `clang/unittests/Support/TimeProfilerTest.cpp`
 - done when: TimeProfilerTest.* pass
   - 2026-12-03 05:00 w1: added
   - 2026-12-03 05:00 w1: claimed
   - 2026-12-03 05:00 w1: status review: landed ceda5d6f07c3; TimeProfilerTest.* 5/5 on relinked AllClangUnitTests
+  - 2026-12-03 05:05 ?: status done
+  - 2026-12-03 05:05 ?: verified at ti-t023 (final tag; unit tests 27,470 pass)
 
 ### T — Token injection features (T1-T4, T6, T7) on T0 + R
 

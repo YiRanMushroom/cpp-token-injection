@@ -1,13 +1,13 @@
 # Clang port: status
 
-Last updated: 2026-12-03 morning (stopping point before the token-injection discussion; final tag ti-t022).
+Last updated: 2026-12-03 morning (stopping point before the token-injection discussion; final tag ti-t023).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`.
 
 ## Hand-over (2026-12-03 morning): stopping point before the token-injection discussion
 
-**Final tag: `ti-t022` = `2d2876c53e35`** (verified; published as branch `token-injection` of
+**Final tag: `ti-t023` = `ceda5d6f07c3`** (verified; published as branch `token-injection` of
 <https://github.com/YiRanMushroom/clang-token-injection>). Targeted lit: **324 pass, 0 fail**, 32 XFAIL (fork library tests, cause stated in each). Built with the
 bytecode constant interpreter as default (`CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON`), X86 only, assertions on.
 
@@ -17,7 +17,7 @@ token-injection infrastructure that reflection needs (effects journal, nested ev
 consteval-only walk) is in place. Token injection itself (T1-INJECT onward: injection, macros, decorators) is parked
 for the discussion with the user.
 
-### What works: C++26 reflection by paper (targeted lit at ti-t022, all green)
+### What works: C++26 reflection by paper (targeted lit at ti-t023, all green)
 
 | Paper | State | Notes |
 |---|---|---|
@@ -48,7 +48,7 @@ for the discussion with the user.
   (t011: 39%; from t019 on each dg directive counts as one or more diagnostics, as DejaGnu does). Of the rest (t019 classification, `recon/clang/gcc-reflect-remaining.md`): 81 differ in wording only,
   8 environment (contracts, #embed data, dg-output), 2 missing feature (CWG3130 anonymous types), 1 GCC divergence,
   a handful of behaviour tickets.
-- **Full check-clang** on ti-t021 vs the upstream base 300a2bcecfda (same configuration): 54,610 tests: 49 failures. 48 of them fail at the base as well (base: 69 failures of 54,256, upstream's own failures with the bytecode default); **21 base failures now pass**; the one remaining difference is the unit test `TimeProfilerTest` (one fewer mandated-evaluation trace event after the immediate-context change; fix in progress, see below). No other regression outside files we changed on purpose; three regressions found by this run (OpenMP PCH assertion, a CUDA note, the ASTImporter unit test build) were fixed in t022.
+- **Full check-clang** on ti-t022 (+ unit tests at ti-t023) vs the upstream base 300a2bcecfda (same configuration): 54,610 tests: 49 failures. 48 of them fail at the base as well (base: 69 failures of 54,256, upstream's own failures with the bytecode default); **21 base failures now pass**; the one remaining difference, the unit test `TimeProfilerTest` (one fewer mandated-evaluation trace event: the intended effect of the immediate-context rule), was updated in t023. Clang unit tests at t023: 27,470 pass, 0 fail. No other regression outside files we changed on purpose; three regressions found by this run (OpenMP PCH assertion, a CUDA note, the ASTImporter unit test build) were fixed in t022.
 
 ### Known gaps (open tickets, all with reproducers)
 
@@ -61,7 +61,6 @@ for the discussion with the user.
 - **R11-REST**: a proper `bit_cast` note for info landed; Revzin's consteval-variable tests (C++29 explicit consteval variables) not ported.
 - **R13** (umbrella): members_of visibility across modules unchecked; storing every value kind in AST files (see debts).
 - **SPLICE-WRAP-3** (umbrella, non-blocking): 81 stress-only failures, cluster table `recon/clang/splice-stress-remaining.md`.
-- **TimeProfilerTest** unit test: being settled at hand-over time (see final note).
 - Token-injection tickets (T1-INJECT … T4, NAT-*, T2-STMTEXPR, T4-HASH now unblocked) are parked for the discussion.
 
 ### Structural debts (proper form written down)
@@ -90,6 +89,10 @@ for the discussion with the user.
 - Constexpr step limit under -freflection: 2^32-1 (the 32-bit LangOption field cannot hold GCC's 2^33; widening not worth a header batch for a factor of 2).
 - Decisions relayed by the main session during the night (user's answers): splice representation = transparent wrapper node + stress option; NARROW-EFFECTS order not guaranteed; alias mangling follows GCC behind a switch; P4101 in scope; GCC is the behavioural reference; no hacks.
 - Every deliberate difference from GCC: `recon/clang/gcc-divergences.md` (13 rows).
+
+### Branches left over
+
+- `w1-r13-wip` (d359a7ea5ed9, parked R13 work: storing every value kind) and `w2-base-typename-nns` (c7f71c69fb07, superseded by its cherry-pick d129427ff44a) are local only and dropped; every worker branch `w1`–`w4` equals `ti/main`.
 
 ### How to resume
 
@@ -222,6 +225,7 @@ edits land at the start of a cycle.
 | 2026-12-03 04:06 | ti-t020 | 3a1214a68b95 | 4: FIX-R13-ANNOT-IDENTITY (header batch), FIX-INFO-NEWINIT + splice fixes (header batch), FIX-T019-SPLICE-PACK + WRAP-3 round 4, FIX-CRASH-BC-CACHE-LATEST | build ok (721 s); lit: 323 pass, 1 fail | one test expectation (quotes) → fixed. Published |
 | 2026-12-03 04:11 | ti-t021 | 831e3acde5cf | 4: FIX-R13-STATIC-ARRAY-SPEC, FIX-SPLICE-BASE-TYPENAME-NNS, using-enum rejection, expectation fix | build ok; lit: **324 pass, 0 fail** | full check-clang vs base: 3 real regressions (OpenMP PCH assert, CUDA note) + unit-test build break → fixed in t022. Published |
 | 2026-12-03 04:43 | ti-t022 | 2d2876c53e35 | 1: FIX-FINAL-REGRESSIONS + FIX-UNITTEST-ASTIMPORTER | build ok; lit: **324 pass, 0 fail** | **final tag.** metalib 24/24 + module_test from unmodified sources. Full check-clang: 49 failures of 54,610, 48 shared with the base (base 69/54,256; 21 fixed), 1 unit test (TimeProfilerTest). Published |
+| 2026-12-03 05:01 | ti-t023 | ceda5d6f07c3 | 1: FIX-TIMEPROFILER-MCE (unit test expectation) | build ok; lit: **324 pass, 0 fail**; unit tests 27,470 pass, 0 fail | **final tag**, published |
 
 ## Published repository (from 2026-12-02 22:30)
 
