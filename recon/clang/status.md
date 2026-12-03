@@ -90,6 +90,29 @@ edits land at the start of a cycle.
 | 2026-12-02 21:09 | ti-t007 | d29ba7ee2258 | 5: R12-ERR+G1 header batch+FIX-T006-RAV, NARROW-EFFECTS+FIX-T006-NESTED, FIX-T006-AMP, INF-PARSER-SFINAE+INF-EFFECTS-UNDO2+R9 (header batch: near-full rebuild) | **build ok (1,500 s)**; lit: 196 pass, 4 fail | 10 tickets verified → done (R1-RAV, R1-PARSE-AMP, G6-NESTED(-FRAME), INF-PARSER-SFINAE, INF-EFFECTS-UNDO2, FIX-T006-*, T1-HDR). Fails → FIX-T007-R9 (w2: iterating.cpp, cxx2c-expansion-stmts.cpp), FIX-T007-DIAG (w3: one note text), FIX-T007-NARROW (w4). Snapshot = ti-t007 |
 | 2026-12-02 21:44 | ti-t008 | 33e4f2c055c9 | 6: T1-HDR, G1+R-ALIASMANGLE+FIX-T007-DIAG, G2+R1-DTOR-OPERAND, T1-REPR+T1-OPS, G3 (+tablegen fix), FIX-T007-R9 | **build ok (1,332 s)**; lit: 208 pass, 9 fail | R9 and R12-ERR verified. 6 fails = one G2 dispatch bug (evaluateMetaPredicates reads Args[0] as info before checking the builtin ID) → FIX-T008-DISPATCH (w4); names.cpp note location → FIX-T008-NAMES, alias-template mangling check → FIX-T008-MANGLE (w3); effects-narrowing fix not yet landed (FIX-T007-NARROW). shapes.cpp ran twice (duplicate tag-tests line, removed). Snapshot = ti-t008 |
 
+## Published repository (from 2026-12-02 22:30)
+
+**<https://github.com/YiRanMushroom/clang-token-injection>** — a public GitHub fork of llvm/llvm-project (user
+decision: the old fork `clang-p2996-ms-mangle` was deleted by the user so that this can be a real fork). Original
+commit hashes. Default branch **`token-injection`**; `main` is upstream's. Description "Clang implementation of C++
+token injection (research prototype)". First push: branch `token-injection` = ti-t009 + commit da0b78364113
+(`TOKEN_INJECTION.md`: what this is, link to cpp-token-injection, origin of ported code), tags ti-t002, t003, t004,
+t006, t007, t008, t009 (t001 superseded, t005 did not build). Checked before the push over all 187 commits since
+the base: every committer is the noreply identity, cherry-picks keep their upstream authors (Timm Bäder, Sirraide,
+Dan Katz, Ambrose Leeb, changkhothuychung), no private address, keys or tokens in messages or diffs.
+`TOKEN_INJECTION.md` is also on ti/main (bcaa0c33c21e, same blob), so later tags contain it.
+
+Incremental publish of a later verified tag `ti-tNNN` (never force; the branch only moves forward):
+```
+cd /opt/clang-ti/llvm-project
+git fetch --filter=blob:none --no-tags https://github.com/YiRanMushroom/clang-token-injection.git main:refs/remotes/fork/main
+C=$(git commit-tree ti-tNNN^{tree} -p publish/token-injection -p ti-tNNN -m "Merge ti-tNNN")
+git update-ref refs/heads/publish/token-injection $C
+# from Windows (WSL has no registered ssh key; Windows git's ssh works):
+git -c safe.directory='*' -C //wsl.localhost/Ubuntu-24.04/opt/clang-ti/llvm-project push     git@github.com:YiRanMushroom/clang-token-injection.git     refs/heads/publish/token-injection:refs/heads/token-injection refs/tags/ti-tNNN
+```
+(The merge keeps the tag's tree, which includes TOKEN_INJECTION.md from bcaa0c33c21e on.)
+
 ## C++26 reflection by paper (ti-t007, 2026-12-02 21:25)
 
 State: *not started* / *written* (committed, syntax-checked, not yet in a built tag) / *builds* (in a built tag) /
