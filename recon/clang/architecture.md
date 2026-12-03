@@ -150,6 +150,31 @@ for §6.3: tokens entered for a nested parse come from the persistent `TokenSequ
 
 ---
 
+### 4.3 Nested evaluations (G6-NESTED, design by w4)
+
+A metafunction or native callback that needs the value of another expression (expression template arguments kept as
+written, `invoke`/`invoke_info` from native code, `reflect_invoke`-like builtins) evaluates it as a **separate
+constant evaluation nested in the running one**: `interp::evaluateNested(InterpState &Parent, const Expr *E,
+ConstantExprKind, APValue &)` (`ByteCode/InterpBuiltinMeta.h`), reached from the meta core as
+`MetaContext::evaluateNested`. It is a new `InterpState` on the same `interp::Context` (shared stack, frame allocator
+and program; upstream's `Context::evaluate` supports recursion), not a call inside the parent's state.
+- **Boundary:** only constant-expression results (`APValue`s) cross; a pointer or reference to an object of the parent
+  (local, temporary, heap) is rejected, so the nested evaluation needs nothing from the parent's frames.
+- **State:** constant-expression mode, in a constant context; it gets the parent's `SemaProxy` only if the parent may
+  have effects (not speculating, not checking UB); refused while checking a potential constant expression; runs inside
+  an `EvalIDScope` (upstream's `Context::evaluate` bumps the evaluation ID without restoring it, which breaks the
+  parent's later allocations — possibly an upstream bug, also at `VD->evaluateValue()` inside the Compiler).
+- **Diagnostics:** the nested notes, with their own call stack, go to the parent's note list; first failure wins; UB
+  propagates. **Limits:** nesting depth 32; later counted against the parent's call depth and step budget.
+- **Effects:** a nested `EffectJournal` frame (G6-NESTED-FRAME), committed into the parent's frame on success, undone on
+  failure. **Exceptions:** an escaping exception makes the nested evaluation fail; for native `invoke` it becomes
+  `tin_result{ok=false, message}` (a `std::meta::exception`'s `what()`); rethrowing into the parent is R10's later.
+- **invoke:** the native session holds the `InterpState` of the calling builtin; the call is built by
+  `MetaSema::buildInvocation` (callee reflection, arguments as `ConstantExpr(OpaqueValueExpr, value)`, overload
+  resolution under a SFINAE trap). The classic evaluator keeps its merged template-argument path and gets no new users.
+
+---
+
 ## 5. Sema→Parser: `TokenInjectionHandler`
 
 From spike S2 (`spikes/s2-sema-parser-callback.md`): parsing saved tokens from Sema works at every point tried —
