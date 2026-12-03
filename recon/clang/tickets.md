@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:33.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:36.
 
-Tickets: blocked 2, claimed 5, done 18, open 72.
+Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
 
 ## Workers
 
@@ -67,10 +67,10 @@ Tickets: blocked 2, claimed 5, done 18, open 72.
     - R0-HELPERS  [open] waits:R0-CORE,R1 R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
   - R6  [open] READY R6 consteval blocks (rebase #188665)
   - R9  [open] waits:R6 R9 iterating expansion statements (rebase #208877)
-  - R10A  [open] overlap R10 stage A: throw in constant evaluation + 'uncaught exception: what()' diagnostic, both evaluators
-  - R10B  [open] waits:R10A R10 stage B: catch in the classic evaluator (unwinding with destructors)
-  - R10C  [open] waits:R10A R10 stage C: bytecode catch (adopt upstream PR #189410)
-  - R10D  [open] waits:R10B,R0 R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
+  - R10A  [open] overlap R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
+  - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
+  - R10C  [open] waits:R10A R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
+  - R10D  [open] waits:R0,R10C R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
   - R2A  [open] waits:R1 R2a splice core and expression splices
   - R2B  [open] waits:R2A R2b type, namespace, template and scope splices
   - G1  [open] waits:R0,R1 G1 names and source locations
@@ -527,22 +527,23 @@ c++26-milestone.md R0 acceptance
 - depends on: R6
 - files: `clang/lib/Sema/SemaExpand.cpp`, `clang/lib/Parse/ParseStmt.cpp`, `clang/test/Reflection/expansion/*`
 
-#### R10A — R10 stage A: throw in constant evaluation + 'uncaught exception: what()' diagnostic, both evaluators
+#### R10A — R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
 
 - status: **open**
 - layer: R
-- files: `clang/lib/AST/ExprConstant.cpp`, `clang/lib/AST/ByteCode/*`, `clang/test/SemaCXX/constexpr-exceptions*`
+- files: `clang/lib/AST/ByteCode/*`, `clang/test/AST/ByteCode/constexpr-exceptions*`
 - done when: spikes/constexpr-exceptions.md stage A
   - 2026-12-02 17:05 coordinator: user 2026-12-02: staged; classic evaluator first (throw + uncaught-exception diagnostic)
 
 #### R10B — R10 stage B: catch in the classic evaluator (unwinding with destructors)
 
-- status: **open**
+- status: **dropped**
 - layer: R
 - depends on: R10A
 - files: `clang/lib/AST/ExprConstant.cpp`, `clang/test/SemaCXX/constexpr-exceptions*`
+  - 2026-12-02 17:35 coordinator: status dropped: user 2026-12-02: no constexpr exceptions in the classic evaluator (upstream will not take them there); bytecode only
 
-#### R10C — R10 stage C: bytecode catch (adopt upstream PR #189410)
+#### R10C — R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
 
 - status: **open**
 - layer: R
@@ -555,7 +556,7 @@ c++26-milestone.md R0 acceptance
 
 - status: **open**
 - layer: R
-- depends on: R10B, R0
+- depends on: R0, R10C
 
 #### R2A — R2a splice core and expression splices
 

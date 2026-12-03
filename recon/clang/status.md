@@ -102,8 +102,25 @@ ninja -C build check-clang                                             # milesto
   Merged into `r/integration`: R1-CONTRACT, R1-PARSE. Verified: options tests 3/3, native header tests 3/3; the
   integration build after INF-SKEL is running.
 - In progress (workers): INF-SEQ (w1), INF-PARSER (w2), R1-TEMPLARG (w3), R0-CORE (w4, verifying).
-- Prior-art survey (upstream PRs per item, Clang forks with token injection): running as a separate research agent;
-  result will be `recon/clang/prior-art.md` (ticket PRIOR-ART).
+- Prior-art survey: done, `recon/clang/prior-art.md` (Barry Revzin's P4380 implementation is LLVM-licensed and
+  portable at function level; port notes are on the tickets).
+- **Constexpr exceptions: bytecode interpreter only** (user, 2026-12-02): no throwing in the classic evaluator,
+  because upstream will not take it there; adopt upstream #189410 (+ #246812, #247165) early (R10A), our additions on
+  top (R10C), R10B dropped. Metafunction logic stays in the evaluator-independent core; in the classic evaluator a
+  metafunction failure is a hard error.
+  - Does the bytecode interpreter run our metafunction-style code at all? Spike S4's rejection of `std::string` /
+    `std::vector` was measured with **clang-20** (system compiler). On **our trunk base** (`300a2bcecfda`) the
+    interpreter **accepts** the same code — the `std` variant, the consteval variant and the fixed-array variant all
+    compile — and needs 0.41x the instructions of the classic evaluator per call (S4 addendum). So nothing in the
+    interpreter is blocking for library-style generator code today.
+  - What remains to make "bytecode only" work for exceptions and metafunctions, as tickets: R10A (adopt #189410:
+    throw/catch/unwinding, about 1 agent-day of rebasing and testing); R0-CORE's bytecode adapter for the
+    `__builtin_meta_*` calling convention (in progress); R10C (uncaught-exception diagnostic with `what()`,
+    metafunction failures thrown from the core, 1–1.5 agent-days); R10D (P3378 constexpr exception types in libc++,
+    P3560 `std::meta::exception`, 1–1.5 agent-days). Risk to watch: features of `<meta>`/libc++ that the interpreter
+    still rejects; every reflection test already runs both evaluators, so such gaps show up as tickets.
+  - Consequence: tests that catch exceptions run only with `-fexperimental-new-constant-interpreter`; making it the
+    default under `-ftoken-injection` (architecture.md §13 question 4) becomes more attractive.
 - PCH evaluation for rebuild speed: ticket INF-PCH (open); dev trees currently build without PCHs so that ccache
   shares objects across trees.
 - Open: merging `r/integration` into `token-injection` (at the next milestone or
