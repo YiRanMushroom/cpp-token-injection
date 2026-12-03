@@ -1,9 +1,41 @@
 # Clang port: status
 
-Last updated: 2026-12-03 morning (stopping point before the token-injection discussion; final tag ti-t023).
+Last updated: 2026-12-03 midday (release train resumed; token-injection phase started).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
-`recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`.
+`recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
+`recon/clang/injection-roadmap.md`.
+
+## Current phase (2026-12-03 midday): stress remainder + injection step 0/1
+
+Release train resumed from `ti-t023`. User decisions: stress-only splice failures to 0 before injection work
+("我认为应该先修掉"), then the staffing change "我认为压力测试可以一个agent专门修，其他的可以去实现token
+injection，依然按照昨天那种节奏，在一块工作然后一块编译测试": one worker owns all stress tickets and keeps the
+count at 0 as injection code lands, the others implement the roadmap; same cadence (parallel work, land
+together, one build and test per tag).
+
+| Worker | Work | Tickets |
+|---|---|---|
+| w2 | all splice stress tickets; farm on every tag | STRESS-SCOPE, STRESS-ATTR-FN, STRESS-LOOKTHROUGH, STRESS-UNSAFE-BUFFER |
+| w3 | step 0.1: one `ParseInjected(Position, Tokens, InjectionContext)` entry point; the 4 `InjectedParseScope` methods become wrappers first | INJ-PARSE |
+| w4 | step 0.2: `sema::OpenClass` (`spikes/class-openness.md` §4, approved) | OC-CORE, then OC-FREEZE, OC-OVERRIDE, OC-READTRACK |
+| w5 | step 0.3: spikes (a) backtracking, (c) late parts at instantiation / `LateTemplateParser`, (b) statement receiver expanding to a declaration, (d) undoing a half-parsed statement | SPIKE-A, SPIKE-C, SPIKE-B, SPIKE-D |
+| w1 | step 1: token sequences are implemented (T1-HDR/REPR/OPS/LIT done); acceptance by the ported GCC tokseq and token-reflections tests | T1-ACCEPT (closes T1-VALUES) |
+
+Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A; T2-RECV for SPIKE-B;
+T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+Progress since `ti-t023`:
+- FIX-STATIC-OBJ-KIND (w1, landed 94a570ff4b2c): Clang already reflected template parameter objects
+  (`reflect_constant_string/array`, `define_static_*`, class-type template arguments, annotation values) as
+  objects: `is_object` true, `is_variable` false, no identifier, no parent, static storage duration,
+  `object_of`/`constant_of` give it back. Added an assertion in `ReflectionValue::makeDeclaration` (the only
+  constructor of declaration reflections) and `Reflection/define/static-object-kind.cpp`. The GCC fork fails at
+  least 8 of the checks; the GCC fix is in progress elsewhere, so no divergence row.
+- Stress (w2, part 1, not yet landed): the stress hook wraps only where a splice with the same meaning can be
+  written (C++; not the operand of `&` naming an overload set or an implicit member reference). Farm on
+  `ti-t023`: stress-only 81 → 42, real-mode regressions 0. STRESS-ATTR-FN follows GCC (a splice is rejected in
+  `cleanup`, accepted in `malloc`): one diagnostic at the attribute-argument path, header batch at the next cycle.
 
 ## Hand-over (2026-12-03 morning): stopping point before the token-injection discussion
 
