@@ -83,6 +83,8 @@ edits land at the start of a cycle.
 |---|---|---|---|---|---|
 | 2026-12-02 19:00 | ti-t001 | b4738a367814 | first tag (merge of `token-injection` and `r/integration`) | superseded: build stopped at 2031/3056 (load limit stalled it behind the GCC test suites) | — |
 | 2026-12-02 19:12 | ti-t002 | e2b025d0a805 | 7: NAT-LOAD, R0-HELPERS, INF-HDRBATCH-1, R1-SER, R1-TMPLKW, NAT-SESSION, R6 | **build ok (1,241 s)**; lit: 27 pass, 10 fail | fails → tickets: native load/session crash (FIX-T002-NAT, w1), infra/skeleton.cpp vs meta test builtins (FIX-T002-SKEL, w2), consteval-block -verify (FIX-T002-R6, w4), AST/ByteCode cxx20/cxx23/invalid (FIX-T002-BC, w3: default-flip baseline or R10A). Verified done: R1-SER, R1-TMPLKW, INF-HDRBATCH-1, R0-HELPERS |
+| 2026-12-02 19:38 | ti-t003 | 4237730cd9c8 | 8: NAT-REQ, R10A, INF-PARSER+INF-EFFECTS, R-DRIVER, INF-UTEST, FIX-T002-BC, FIX-T002-R6+T0-NODES, FIX-T002-NAT+INF-DIAGCKPT | **build ok (1,191 s)**; lit: 173 pass, 8 fail | whole AST/ByteCode dir passes (R10A verified). Fails → tickets: effects/effects-reevaluation (FIX-T003-EFF), parser-decls/parser-reentry (FIX-T003-PARSER), nodes.cpp dump (FIX-T003-NODES), native/load.cpp (FIX-T003-LOAD), Driver/reflection.cpp quotes (FIX-T003-DRV), skeleton.cpp (fixed after the cut) |
+| 2026-12-02 20:00 | ti-t004 | d32734be50e4 | 5: FIX-T002-SKEL+INF-LOC, R10C, INF-HDRBATCH-2+NAT-IMPORTFLAG, INF-LOC tests, INF-DIAGCKPT-HOOK | running (near-full rebuild: SourceManager.h, LangOptions.def, diagnostics) | |
 
 ## Measurements
 
