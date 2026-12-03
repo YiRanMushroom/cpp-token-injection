@@ -259,8 +259,10 @@ service of `TokenInjectionSema` (H4): `createIdentifierToken`, `createLiteralTok
 ### 6.3 Literals and injection
 
 - `^^{ ... }` is parsed with `ConsumeAndStoreUntil(tok::r_brace, ...)` into a `CXXTokenSequenceExpr` (AST node, T0)
-  that owns a leaf `TokenSequence` of the literal's tokens plus the interpolation sub-expressions; evaluating it
-  builds a new sequence with the interpolated pieces substituted.
+  that owns a `TokenSequence` of the literal's tokens plus the interpolation sub-expressions; evaluating it
+  builds a new sequence with the interpolated pieces substituted. Inside the literal an interpolation is a *slot
+  token* (`annot_primary_expr` with a null annotation value); the I-th slot is the I-th child expression (T0-NODES,
+  merged).
 - Queued injections hold `const TokenSequence *`. At the drain point the parser flattens the sequence and enters it
   with `Preprocessor::EnterTokenStream(Toks, /*DisableMacroExpansion=*/true, /*IsReinject=*/true)` followed by an
   `eof` token whose data pointer identifies the injection (the `ParseLexedMethodDef` pattern); the tokens are owned by
