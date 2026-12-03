@@ -543,15 +543,18 @@ best-known pitfall of Section~\ref{sec:splice} at its root: a block expression
 is one operand, however many statements it holds, so it cannot re-associate
 with its neighbours, and its helper variables cannot collide with the caller's.
 
-The second is redeclaration within a block. In a block scope, a variable may
-be declared again with the name of a variable declared earlier \emph{in the
-same block}. The new declaration hides the earlier one from its point of
-declaration to the end of the block; uses before it, and lambdas that captured
-the earlier variable, keep referring to the earlier variable. Both variables
-live until the end of the block and are destroyed in reverse order of
-construction, as any two variables of a block are. For a hiding declaration,
-the point of declaration is after its complete initializer, so that the
-initializer still sees the earlier variable:
+The second is redeclaration within a function body. Inside one function body
+(one flow of execution), a variable may be declared with the name of a
+variable that is already visible there: a function parameter, a name declared
+in the init-statement or condition of an \code{if}, \code{switch}, \code{for}
+or \code{while}, or a variable declared earlier in the same or an enclosing
+block. The new declaration hides the earlier one from its point of declaration
+to the end of its scope; uses before it, and lambdas that captured the earlier
+variable, keep referring to the earlier variable. Both variables live to the
+end of their own scopes and are destroyed in reverse order of construction, as
+any two variables of a block are. In the initializer of a hiding declaration,
+the name refers to the earlier variable if there is one, and only otherwise,
+as today, to the variable being declared:
 
 \begin{lstlisting}
 void g(std::string_view text) {
@@ -563,16 +566,21 @@ void g(std::string_view text) {
 \end{lstlisting}
 
 \noindent The rule is limited on purpose. It applies only to variables
-(structured bindings included) declared in the same compound statement; it does
-not apply to functions, types, namespace or class scope, or to a declaration
-that is not a variable. Function parameters, and names declared in the
-init-statement or condition of an \code{if}, \code{switch}, \code{for} or
-\code{while}, are not in the compound statement and keep today's rule: the
-outermost block of the body may not redeclare them. A jump that bypasses the
-hiding declaration follows the existing rules for bypassing a declaration with
-initialization. The rule makes ill-formed programs well-formed and changes the
-meaning of no valid program. An implementation may warn when hand-written code
-(not an expansion) uses it.
+(structured bindings included) in the scopes of a function body: its
+parameters, its blocks, and the init-statements and conditions inside it. It
+does not apply to functions, types, namespace or class scope, or to a
+declaration that is not a variable. A jump that bypasses the hiding declaration
+follows the existing rules for bypassing a declaration with initialization.
+Redeclaring in the same scope makes ill-formed programs well-formed. The rule
+for the initializer changes the meaning of one kind of valid program: a
+declaration in an inner block that names itself in its initializer while an
+outer variable of the same name is visible (\code{int x = 1; \{ int x = x; \}}),
+which today reads the uninitialized inner variable and is almost always a bug.
+The one intended use of that form, a lambda that captures the variable it
+initializes, then refers to the outer variable and must be written as two
+statements. We are measuring how often the changed form occurs in existing code
+(Section~\ref{sec:status}). An implementation may warn when hand-written code
+(not an expansion) relies on hiding.
 
 Without the rule, a statement-level macro that declares helper variables
 cannot be expanded twice in one block unless it invents names that nobody else
