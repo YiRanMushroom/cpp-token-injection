@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 17:37.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-02 18:01.
 
-Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
+Tickets: blocked 2, claimed 4, done 19, dropped 2, open 70.
 
 ## Workers
 
@@ -11,7 +11,7 @@ Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
 | w1 | a2d99906805d6bf45 | `/opt/clang-ti/wt-w1` | INF-SEQ |
 | w2 | a743fd93319ca2829 | `/opt/clang-ti/wt-w2` | INF-PARSER |
 | w3 | a7f9de63e98a057e4 | `/opt/clang-ti/wt-w3` | R1-TEMPLARG |
-| w4 | a9121a00df647593a | `/opt/clang-ti/wt-w4` | R0-CORE |
+| w4 | a9121a00df647593a | `/opt/clang-ti/wt-w4` |  |
 | coordinator | main | `` |  |
 
 ## Tree
@@ -39,7 +39,7 @@ Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
   - INF-INTEG  [open] READY Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
   - T0-NODES  [open] overlap T0 node kinds in one commit: InjectedTokensStmt (S2 4.3) and CXXTokenSequenceExpr skeleton; RecursiveASTVisitor, TreeTransform, StmtPrinter/TextNodeDumper/StmtProfile, serialization stubs
   - INF-DEPHOOK  [done @w1] PPCallbacks hook for files a compilation depends on that are not source files (a native macro library, a file read by depend_on_file): PPCallbacks::ExternalFileDependency, handled by DependencyCollector (-M/-MD/-MMD, also clang-scan-deps make output)
-  - INF-OPTS-FIX  [open] READY options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
+  - INF-OPTS-FIX  [dropped] options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
   - INF-PCH  [open] READY Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
 - NAT  [epic] Native interface (T5): native macro libraries, the C table, invoke, wire types
   - NAT-HDR  [done @w1] Native interface headers in the Clang tree: token_injection_native.h (C99, versioned append-only tin_api table, TIN_API_VERSION 3, TIN_VALUE_LIST), token_injection_native.hpp (C++17 layer), token_injection_wire.hpp; export macro for Windows DLLs (TIN_EXPORT); installed as resource headers
@@ -63,11 +63,11 @@ Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
     - R1-TMPLKW  [open] overlap ^^T::template X and ^^ns::template X without template arguments (ParseUnqualifiedId rejects the template keyword without <...> in the reflect operand); dependent template-name reflections through TreeTransform
     - R1-RAV  [open] READY RecursiveASTVisitor must not traverse the declaration a CXXReflectExpr names (port XRay3D 62add60fc2a)
   - R0  [epic] R0 builtin infrastructure: dispatch in both evaluators, evaluator-independent core, MetaSema on SemaProxy, per-group files, <meta> skeleton (cherry-pick #237637)
-    - R0-CORE  [claimed @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
-    - R0-HELPERS  [open] waits:R0-CORE,R1 R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
+    - R0-CORE  [done @w4] R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
+    - R0-HELPERS  [open] waits:R1 R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
   - R6  [open] READY R6 consteval blocks (rebase #188665)
   - R9  [open] waits:R6 R9 iterating expansion statements (rebase #208877)
-  - R10A  [open] overlap R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
+  - R10A  [open] READY R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
   - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
   - R10C  [open] waits:R10A R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
   - R10D  [open] waits:R0,R10C R10 stage D: P3378 constexpr exception types (libc++), P3560 std::meta::exception from metafunctions
@@ -297,13 +297,14 @@ Tickets: blocked 2, claimed 5, done 18, dropped 1, open 71.
 
 #### INF-OPTS-FIX — options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
 
-- status: **open**, branch `ti/inf-opts-fix`
+- status: **dropped**, branch `ti/inf-opts-fix`
 - files: `clang/lib/Frontend/CompilerInvocation.cpp`, `clang/test/TokenInjection/options/errors.cpp`
 - done when: options/errors.cpp passes (print the canonical option name, or change the CHECK line)
   - 2026-12-02 16:23 w2: added
   - 2026-12-02 16:24 w2: claimed
   - 2026-12-02 16:24 coordinator: status done: duplicate: already fixed by f576d0f on token-injection (quoting + alias spelling); merge token-injection into your branch
   - 2026-12-02 16:24 w2: released: already fixed: commit f576d0f7bbb0 on ti/inf-opts-fix (15:13, quotes + test expects -fmetaclass), made before this ticket existed; needs only merging
+  - 2026-12-02 18:01 coordinator: status dropped: duplicate: fixed by f576d0f on token-injection
 
 #### INF-PCH — Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
 
@@ -498,12 +499,14 @@ c++26-milestone.md R0 acceptance
 
 #### R0-CORE — R0 core: Meta diag component, MetaSema on SemaProxy, evaluator-independent dispatch + both adapters, per-group file skeleton, <meta> skeleton, test builtins for each argument shape
 
-- status: **claimed**, owner w4, branch `r/r0`
+- status: **done**, owner w4, branch `r/r0`
 - files: `clang/lib/AST/Meta/*`, `clang/lib/AST/ByteCode/InterpBuiltinMeta.cpp`, `clang/lib/AST/ByteCode/InterpBuiltinMeta.h`, `clang/lib/AST/ByteCode/InterpBuiltin.cpp`, `clang/lib/AST/ExprConstant.cpp`, `clang/include/clang/AST/MetaSema.h`, `clang/include/clang/AST/MetaGroups.def`, `clang/include/clang/AST/SemaProxy.h`, `clang/include/clang/Sema/SemaProxy.h`, `clang/lib/Sema/SemaProxy.cpp`, `clang/lib/Sema/SemaMeta*`, `clang/lib/Sema/SemaChecking.cpp`, `clang/include/clang/Basic/BuiltinsMeta*.td`, `clang/include/clang/Basic/DiagnosticMeta*`, `clang/include/clang/Basic/DiagnosticIDs.h`, `clang/lib/Basic/DiagnosticIDs.cpp`, `clang/include/clang/Basic/AllDiagnostic*`, `clang/include/clang/Basic/Diagnostic.td`, `clang/include/clang/Basic/CMakeLists.txt`, `clang/lib/AST/CMakeLists.txt`, `clang/lib/Sema/CMakeLists.txt`, `clang/lib/Headers/CMakeLists.txt`, `clang/lib/Headers/cxx/*`, `clang/test/Reflection/builtins/*`
 - done when: is_type through the new path in both evaluators; test builtins for info, integer, pointer+size, T* dummy, lvalue, string result round-trip in both evaluators; empty group stubs fillable without shared-file edits; trunk Headers/meta.cpp and SemaCXX/builtin-metafunctions.cpp pass
   - 2026-12-02 15:20 w4: added
   - 2026-12-02 15:59 w4: claimed (forced: w4 already working it; ExprConstant.cpp section-disjoint with R1-PARSE (hook vs ReflectionEvaluator); SemaChecking.cpp: separate builtin cases on separate base branches (r/ vs ti/), resolved at integration)
   - 2026-12-02 16:48 w4: Limits left for later tickets: bytecode adapter converts results of type bool/integer/enum/info/pointer (null, string literal, global var + one index) only; class, array and floating results fail with note_meta_unsupported_result (G6 owns the marked section in InterpBuiltinMeta.cpp). MetaContext has no evaluate(const Expr*) yet: nested evaluation inside a running bytecode State needs a design (G6). requireMetaSema() without a proxy is untested: every path reaching a consteval builtin today has an EvalProxy. Builtins.h Langs is uint16_t and REFLECTION_LANG is its last bit, so a TOKEN_INJECTION_LANG needs the field widened (T0); the hooks only call meta::isMetaBuiltin, so T extends that one function.
+  - 2026-12-02 18:00 w4: status review: commits 1589415ced3a..72eefa7b3ae7 on r/r0 (base e5de695298c4 = R1 contract): #237637 cherry-pick, Meta diag component, metafunction builtin infrastructure, <meta> per-group headers. Built (before the ccache-launch/no-PCH change); targeted lit 23/23 pass incl. Reflection/builtins/shapes.cpp in both evaluators, Headers/meta.cpp, SemaCXX/builtin-metafunctions.cpp, Sema/reflection-meta-info.*, PCH/reflection.cpp, CodeGenCXX/reflection-*, AST dump, Driver header-search tests, SemaCXX/builtins.cpp, AST/ByteCode/builtin-functions.cpp; manual <meta> smoke with -fmodules and both evaluators. Since then only attribution comments changed. Not run: the no-PCH verification build (in progress in wt-w4 under load ~150, log /opt/clang-ti/scratch/w4/build7.log), check-clang. Build cycle dominated by load: a no-PCH clangAST rebuild ran at ~2 steps/min.
+  - 2026-12-02 18:01 coordinator: status done: merged into r/integration 2cc38a392532 (clean merge with R1-PARSE); 23/23 targeted tests by w4 before the PCH change; integration rebuild at milestone. Interfaces: MetaGroups.def META_GROUP, evaluateMeta<Group>(ID, MetaContext&, ArrayRef<MetaArg>, APValue&, bool&), checkMeta<Group>Call, SemaProxy::getMetaSema(). Note: T side widened LanguageID to uint32 in INF-SKEL (TOKEN_INJECTION_LANG 0x10000) - reconcile when r/integration meets token-injection
 
 #### R0-HELPERS — R0 shared helpers: port fork ExprConstantMeta.cpp:1011-1960 into lib/AST/Meta/MetaCommon.cpp on R1 contract (makeDeclReflection/getDecl)
 
