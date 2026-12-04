@@ -38,9 +38,13 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t054 (2026-12-04 02:23 PST)
+
+**Latest verified tag: `ti-t054` = `a49b99ec044f`** (published, fork token-injection ba96fddef12d; /opt/clang-ti/verified = ti-t054): 1371 pass, 0 fail, 7 unsupported. Tests/example only: the native_eval example and native-eval-1/-2 build their native code with -fnative-source= (new example test native_eval_prebuilt keeps the prebuilt-library case, as in GCC); native-eval-3 stays on -fnative-macro-lib= (XFAIL until FIX-DEC-TMPL-TOKENS). Example check.sh 14/14 on w8's private build.
+
 ### ti-t053 (2026-12-04 02:17 PST)
 
-**Latest verified tag: `ti-t053` = `349b91d83ce9`** (published, fork token-injection a7f301e18dca; /opt/clang-ti/verified = ti-t053): same lit set: 1371 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t053` = `349b91d83ce9`** (published, fork token-injection a7f301e18dca; /opt/clang-ti/verified = ti-t053): same lit set: 1371 pass, 0 fail, 7 unsupported.
 - NAT-SOURCE (header batch: PreprocessorOptions.h, Options.td, DiagnosticTokenInjectionKinds.td): -fnative-source=, -fnative-source-options=, -fnative-cache=, -fnative-jobs=, -fnative-source-verbose; cache layout and keys as GCC NATIVE-CACHE.md (8e1be03f763), lock files + tmp/rename; native build errors reported in the requesting TU; all build-or-find logic in one class `NativeBuildCache` with the native-template seams (generated TU text, recorded header set + hash, never-replaced loaded libraries, one symbol name per specialization). Tests native/source-build, source-cache, source-error. Implementation defaults are in the NAT-SOURCE ticket notes.
 - Not ported in this ticket: GCC 8e1be03f763's move of the native_eval example to -fnative-source=.
 

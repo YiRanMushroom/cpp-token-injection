@@ -1,6 +1,6 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 02:18.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 02:23.
 
 Tickets: claimed 5, done 203, dropped 7, open 39, review 81.
 
@@ -3829,12 +3829,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 - status: **done**
 - depends on: NAT-EVAL
-  - 2026-12-04 01:50 ?: Started 2026-12-04 by w8 (fresh run), branch w8-natsrc from ti/main dc40067c5a26; lean: build-from-source, cache-hit, compile-error tests.
-  - 2026-12-04 01:50 ?: status claimed
   - 2026-12-04 01:59 w8: w8 design defaults: (1) flags in PreprocessorOptions next to NativeMacroPaths; the driver forwards the GCC COLLECT_GCC_OPTIONS subset as cc1-only -fnative-source-arg= (keyed: -B -I -isystem -iquote -L -nostdinc -nostdinc++ -nostdlibinc --gcc-toolchain= --gcc-install-dir= --sysroot= -stdlib=) and -fnative-source-diag-arg= (not keyed: -f[no-]diagnostics-*, -fmessage-length=, -f[no-]color-diagnostics); plain cc1 gets none. (2) driver = own executable (sys::fs::getMainExecutable) run with --driver-mode=g++; identity = getClangFullVersion + |path:size:mtime once (driver and compiler are one binary). (3) native compile: -std=c++26 -freflection -ftoken-injection -fdecorators -ftoken-reflections -fPIC -DTOKEN_INJECTION_RUNTIME, link -shared -fPIC (no -fPIC on Windows hosts); lib suffix .dll on Windows else .so (Darwin too, = GCC layout). (4) -fnative-source-verbose reports as remarks (group native-source, DefaultRemark) instead of GCC notes; same texts. (5) @response file in tmp/ only when the native command line exceeds host limits (sys::commandLineFitsWithinSystemLimits), host quoting. (6) -fnative-jobs: llvm::DefaultThreadPool(hardware_concurrency(n)), each job ExecuteAndWait (sliding window; GCC runs batches). (7) shared place: clang/Sema/NativeBuildCache.h (buildObjects/buildLibrary/buildSourceLibrary), owned by NativeMacroLibraries::buildCache(). Seams: Source{Name, optional Text} for generated TU text; Object.Headers + HeaderSetHash; loadBuiltLibrary (content-addressed path, never replaced); symbolName documented as the one symbol name per specialization. (8) after a failed source build later native calls report nothing (GCC).
   - 2026-12-04 02:15 w8: status review: landed 349b91d83ce9 (commit 220a011e2ac8, branch w8-natsrc). HEADER BATCH: PreprocessorOptions.h, Options.td, DiagnosticTokenInjectionKinds.td. Private full build wt-w8/build: native/source-build.cpp, source-cache.cpp, source-error.cpp pass (+ load-errors.cpp, call.cpp: changed diag) with CLANG_TEST_GCC_TOOLCHAIN=/opt/p3294/install-rel6/opt/gcc-token-injection. Not run: rest of native/, example check.sh. Not done: GCC example changes of 8e1be03f763 (native_eval via -fnative-source=, @wire both directions) belong to other tickets.
   - 2026-12-04 02:18 ?: Verified in ti-t053 349b91d83ce9 (published a7f301e18dca).
   - 2026-12-04 02:18 ?: status done
+  - 2026-12-04 02:21 w8: follow-up landed a49b99ec044f (commit f5e29f634e41): example native_eval via -fnative-source= + native_eval_prebuilt (as GCC 8e1be03f763); native-eval-1/-2 use -fnative-source= (REQUIRES cxx-stdlib now). Private build: native-eval-1/-2 pass, example check.sh 14/14. native-eval-3 (XFAIL, FIX-DEC-TMPL-TOKENS) left on -fnative-macro-lib=.
+  - 2026-12-04 02:23 ?: Follow-up (native_eval example + native-eval-1/-2 on -fnative-source=) verified in ti-t054 a49b99ec044f (published ba96fddef12d).
 
 #### FIX-WIRE-TOKEN-IMMCTX — wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
 
