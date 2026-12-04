@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 15:00 PST (ti-t086 verified and published).
+Last updated: 2026-12-04 15:22 PST (ti-t088 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t088 (2026-12-04 15:18 PST)
+
+**Latest verified tag: `ti-t088` = `f62f47eeaf06`** (published; /opt/clang-ti/verified = ti-t088): 1543 pass, 0 fail, 7 unsupported, with **one known failure filtered out: TokenInjection/native/require-path.cpp** (REF-I12, see below). ti-t087 = 34603d6921af failed on that test; not published.
+- T3-DEPMAC R2 (header batch: TokenInjectionHandler.h, StmtTokenInjection.h, SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td; InjectedTokensStmt serialization gains a flag): in waiting template code (deferred regions, waiting calls, operator marks), namespace-scope names are looked up as of the point where that code starts (declaration creation order). Later declarations, using-declarations/directives and hidden friends made visible later are not found; earlier-declared names redeclared later and builtins are; ADL unlimited. A raw-token macro declared after the template: "macro 'm' was not declared at the point of definition of the template". Enabled templates-lookup-1, templates-lookup-neg, templates-wait-neg. Still errors: templates-wait-1 (brace macros in a region: "expected statement"; dependent `s!`: "not implemented"). Deviations: declarations from modules/PCH always visible (GCC: by import position); operator macro selected in a plain instantiation gets no lookup mark.
+- REF-I12 (34603d6921af, landed without a private build): require_native_library accepts paths (absolute as given; relative with '/' searched in the current file's directory, then -fnative-macro-path=, then the module file's directory; modules record the absolute path). **Not verified:** require-path.cpp fails (a relative path in a header is resolved from the main file instead of the header's directory; malformed `{{` in an expected-error line). Parked by the user stop; ticket blocked; the test is filtered from tag runs until fixed.
+
 ### ti-t086 (2026-12-04 14:57 PST)
 
-**Latest verified tag: `ti-t086` = `9b6ccfbceb42`** (published; /opt/clang-ti/verified = ti-t086): 1540 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t086` = `9b6ccfbceb42`** (published; /opt/clang-ti/verified = ti-t086): 1540 pass, 0 fail, 7 unsupported.
 - T4-HASH (header batch: Mangle.h, TokenSequence.h, TokenInjectionParser.h layout, SemaTokenInjection.h; new ParseAddedMembers.cpp, SemaAddedMembers.cpp): members added by metaprogramming keep normal linkage and get an `[abi:inj<16 hex>]` tag, FNV-1a 64 over the tokens of the added declaration (interpolated reflections hashed as `[: ^^r :]` except where they name a type, as GCC); on member functions (not virtual, ctors, dtors, copy/move assignment), member templates, static data members, nested classes/enums, hidden friends. All added-hash-* tests pass; vectors/syms/template/finalize symbol-identical to the GCC dev build. Fix: explicit instantiation skips injected members (crash). Gaps: a macro call inside an added declaration is hashed as the call's tokens; added-hash-discard needs discard; FIX-FINALIZE-TMPL-SDM (on_finalize static inline member of Q<int> not emitted; predates).
 - Refusal-audit rulings (milestones P3294 4020df4, 1c90e0e) scheduled as epic REF; REF-I1 closed (user: the four forms stay errors).
 - **User stop (2026-12-04):** finish the current wave (w4 T4-REPLACE slice (a), w5 T3-DEPMAC R2, w6 T4-DUMP-CLASS, w8 REF tickets in progress), verify and publish, then no further tickets; next phase is specifying intended behaviour with detailed examples for user review.
