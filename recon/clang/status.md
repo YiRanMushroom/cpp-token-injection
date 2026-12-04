@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 ~08:30 UTC (ti-t050 verified and published).
+Last updated: 2026-12-04 13:25 PST (ti-t075 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,17 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t075 (2026-12-04 13:22 PST)
+
+**Latest verified tag: `ti-t075` = `839ff8718927`** (published, fork token-injection 5f47ec4f0d17; /opt/clang-ti/verified = ti-t075): 1490 pass, 0 fail, 7 unsupported. (ti-t074 = 44b07b167f8f failed: native-eval-2, fixed by 839ff8718927; not published.)
+- T2-OPER-TMPL part 2 (header batch: StmtTokenInjection.h, TokenInjectionParser.h, SemaTokenInjection.h): dependent operators in template code carry operator marks (GCC option 3); at instantiation an operator macro selected with the substituted operands replaces the operator. The probe follows `if constexpr` like substitution (only the kept branch; neither if the condition is unknown) and skips requires-expressions; `a(...)` counts as an operator call only when `a` names a variable. Operator marks serialize through modules (gcc/modules/tokseq-2 no longer XFAIL).
+- T2-OPER-TMPL part 3: waiting calls in the declared type of a function template specialization.
+- T4-SPEC parts 1-3 (header batch: Attr.td, SemaDecorator.h, SemaTokenInjection.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td): decorators after a template-head and on members of class templates run on each specialization at instantiation (class: members in declaration order, then the class, then its work queue, incl. on_derived of undecorated derived templates; functions at MarkFunctionReferenced / InstantiateFunctionDefinition; variable templates and static data members in InstantiateVariableInitializer, define_outside/on_finalize after the initializer). set_body/set_initializer on a specialization parse with the template parameter names bound. 22 more GCC decorator tests enabled; add-base-spec-hooks no longer XFAIL. Open: T4-SPEC-EXPL (explicit member specializations must not run the pattern's decorators; partial-specialization error), nested classes / member class templates in class templates, decorators in function template bodies, on_instantiation; define_outside from a per-specialization decorator is accepted (GCC needs -fdecorator-eager-instantiation).
+- Open in the area: T2-OPER-TMPL-PACK, mangling of waiting calls, T3-DEPMAC R2.
+
 ### ti-t073 (2026-12-04 12:50 PST)
 
-**Latest verified tag: `ti-t073` = `1f04393fd743`** (published, fork token-injection 3f9520f1cbf4; /opt/clang-ti/verified = ti-t073): 1461 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t073` = `1f04393fd743`** (published, fork token-injection 3f9520f1cbf4; /opt/clang-ti/verified = ti-t073): 1461 pass, 0 fail, 7 unsupported.
 - R11-CONSTEVAL-ADDR (user decision 2026-12-04, P4101R1): `constexpr auto b = plus1;` (consteval function, also member pointers and members holding one) is valid with -freflection; b is consteval-only; run-time uses stay errors and nothing reaches codegen (EvaluationResult.cpp). Non-constexpr `auto a = plus1;` now reports "initialized with a consteval-only value but is not declared constexpr". Ported tests updated; new consteval-only/immediate-function-pointer.cpp. GCC gets the same fix from the GCC side.
 - T3-DEPMAC m1: each statement of a deferred region is substituted as soon as it is parsed (region-local receivers whose expansion is a declaration); deferred-region-template enabled.
 - T2-OPER-TMPL part 1 (header batch: SemaTokenInjection.h): operator macros selected with known operands in template code.
