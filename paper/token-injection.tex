@@ -456,7 +456,10 @@ An operator macro is declared like an operator function, again without
 \code{consteval operator or(Bool, Bool) = or\_impl;}; it turns an operator
 expression into a macro expansion; the left operand is the
 \code{receiver} and the right operand \code{args}; the motivating use is
-short-circuit evaluation of user-defined \code{\&\&} and \code{||}. And a call
+short-circuit evaluation of user-defined \code{\&\&} and \code{||}, which
+lazy parameters were once proposed for~\cite{P0927} (as in Swift's
+\code{@autoclosure}) and which operator macros give without a new kind of
+parameter. And a call
 whose selection depends on a template parameter is selected and expanded at
 instantiation.
 
@@ -2447,6 +2450,10 @@ B.~Revzin, A.~Alexandrescu, D.~Vandevoorde.
 \bibitem[P4380]{P4380}
 B.~Revzin, D.~Vandevoorde, A.~Alexandrescu.
 \newblock \emph{Token Sequence Injection}. WG21 paper P4380R1, 2026.
+
+\bibitem[P0927]{P0927}
+J.~Dennett, G.~Romer.
+\newblock \emph{Towards A (Lazy) Forwarding Mechanism for C++}. WG21 paper P0927R2, 2018.
 
 \bibitem[P0707]{P0707}
 H.~Sutter.
