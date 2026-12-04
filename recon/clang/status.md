@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t057 (2026-12-04 02:44 PST)
+
+**Latest verified tag: `ti-t057` = `b9ac04d8d6e7`** (published, fork token-injection bad873c9f065; /opt/clang-ti/verified = ti-t057): 1377 pass, 0 fail, 7 unsupported.
+- T2-SPLICEMAC: `[:M:]!(...)` / `![...]` / `!{...}` and receiver forms `e.[:M:]!(...)`, `e->[:M:]!(...)`; the splice must designate a raw-token macro (an expression macro's reflection counts via its impl); no lookup, no overload resolution; deferred in templated functions. Recognized in the one shared name scan of ParseMacroCall.cpp; Sema `ActOnSpliceMacroCall`. GCC macro-call-splice-neg passes; macro-call-splice XFAIL (variable-template case `template<info F> constexpr int vt = [:F:]!(3);` needs T3-DEPMAC: macro calls outside deferred regions); macro-decl-syntax still off (unrelated failures).
+
 ### ti-t055 .. ti-t056 (2026-12-04 02:29 .. 02:32 PST)
 
-**Latest verified tag: `ti-t056` = `5a3281058e45`** (published, fork token-injection fc695dc4089e; /opt/clang-ti/verified = ti-t056): lit set of t054 plus SemaCXX/cxx2a-consteval.cpp, consteval-nested-outermost.cpp, cxx2b-consteval-propagate.cpp: 1375 pass, 0 fail, 7 unsupported. t055 (f5785619af2e) passed too: 1372.
+**Verified tag: `ti-t056` = `5a3281058e45`** (published, fork token-injection fc695dc4089e; /opt/clang-ti/verified = ti-t056): lit set of t054 plus SemaCXX/cxx2a-consteval.cpp, consteval-nested-outermost.cpp, cxx2b-consteval-propagate.cpp: 1375 pass, 0 fail, 7 unsupported. t055 (f5785619af2e) passed too: 1372.
 - FIX-DISPLAY-OBJECT (t055): display_string_of(reflect_object(x)) names the object as GCC does (`lib::t.lib::T::a[1]`, no `&`); APValue printing qualifies the variable and members when FullyQualifiedName is set (only reflection display strings set it). Kept choices: a base-class member prints `lib::t.lib::B::b` (GCC also spells the base subobject), a pointer value prints `&lib::g` (GCC `& lib::g`).
 - FIX-IMM-NESTED-OUTERMOST (t056): only the outermost immediate invocation is checked, as GCC; a nested one under an implicit cast is unwrapped like any other unless it already holds a value. Upstream expectations moved to GCC behaviour (cxx2a-consteval.cpp incl. issue_55601, ByteCode/new-delete.cpp).
 
