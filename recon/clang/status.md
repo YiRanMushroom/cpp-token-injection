@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 14:12 PST (ti-t080 verified and published).
+Last updated: 2026-12-04 14:16 PST (ti-t081 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t081 (2026-12-04 14:13 PST)
+
+**Latest verified tag: `ti-t081` = `97e8b790d9ff`** (published; /opt/clang-ti/verified = ti-t081): 1517 pass, 0 fail, 7 unsupported.
+- GCC wording for decorators GCC also refuses: nested classes / member class templates of class templates ("on this member of a class template"), decorators in templated function bodies ("in a templated entity"). Rest of gcc/decorators/neg-forms filed as T4-DEC-WHOLE-ADD, T4-DEC-CONCEPT, T4-DEC-BLOCK-ALIAS (w4 next). Known gap: in the explicit-specialization case a default member initializer given by a delayed member decorator applies only after the class is complete.
+
 ### ti-t080 (2026-12-04 14:10 PST)
 
-**Latest verified tag: `ti-t080` = `3cb207ad9574`** (published; /opt/clang-ti/verified = ti-t080): 1517 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t080` = `3cb207ad9574`** (published; /opt/clang-ti/verified = ti-t080): 1517 pass, 0 fail, 7 unsupported.
 - T4-DEC-ATTR-ORDER (header batch: TokenInjectionHandler.h InjectedResult layout, SemaDecorator.h): attributes from decorator macro expansions are collected as tokens and applied once after all expansions, as GCC does (checked against the GCC dev build). New case at the end of decorators/macros.cpp.
 
 ### ti-t079 (2026-12-04 14:05 PST)
