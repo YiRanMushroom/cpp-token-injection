@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:06.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:10.
 
-Tickets: claimed 6, done 207, dropped 7, open 34, review 81.
+Tickets: claimed 6, done 209, dropped 7, open 32, review 81.
 
 ## Workers
 
@@ -134,7 +134,7 @@ Tickets: claimed 6, done 207, dropped 7, open 34, review 81.
   - R5  [done @w3] R5 define_aggregate, define_static_*, reflect_constant_array/string
   - R7  [done @w1] R7 annotations (rebase #166287) + annotations_of(_with_type)
     - R7-BASE  [done @w1] R7: annotations on base-specifiers (storage for CXXBaseSpecifier annotations, ActOnBaseSpecifier, annotations_of of a base)
-    - R7-ANNOT-PACK  [claimed] Annotation pack expansion [[=N...]] (P3394) on declarations is a parse error (expected ,); base-specifier pack form works. GCC g++.dg/reflect/annotation-identity.C lines 32-35
+    - R7-ANNOT-PACK  [done] Annotation pack expansion [[=N...]] (P3394) on declarations is a parse error (expected ,); base-specifier pack form works. GCC g++.dg/reflect/annotation-identity.C lines 32-35
   - R8  [done @w4] R8 parameters (P3096)
   - R11  [done] R11 P4101 consteval-only values
     - R11-WALK  [done @w3] R11: reusable consteval-only result walk (P4101R1 [expr.const]/7.7.3): walk an evaluated APValue (and its type) for a consteval-only constituent value (non-null reflection; pointer / pointer-to-member to an immediate function or to/past the end of an immediate object) or a constituent reference to an immediate object/function; report the first offending subobject path for diagnostics. ONE entry point with a classification hook so the token-injection layer reuses it for escaping token sequences (coordinator 2026-12-02)
@@ -323,7 +323,7 @@ Tickets: claimed 6, done 207, dropped 7, open 34, review 81.
   - FIX-T009-CONSTEVAL  [done @w4] REGRESSION in upstream tests at ti-t009 (passed at t008): AST/ByteCode/new-delete.cpp line 500 and SemaCXX/cxx2a-consteval.cpp lines 387, 672, 1142, 1146: consteval-call errors/notes ('heap-allocated object is not a constant expression', 'call to consteval function ... is not a constant expression', 'subobject not initialized') no longer emitted. Suspect: FIX-T007-NARROW (ComplexRemove::TransformImplicitCastExpr keeping nested ConstantExpr) or FIX-T008-DISPATCH/G5
   - T1-ENTITY  [review @w3] Entity tokens (an interpolated reflection, \(^^x)) designate the entity when injected tokens are parsed: ParseInjected turns each entity token into tok::annot_splice (ActOnSpliceSpecifier on its ConstantExpr), with GCC rules (a type or template name needs no typename/template); ~15 GCC injection tests depend on it (area w3)
   - T2-BRACKETLESS  [review @w5] T2 bracketless calls name! (empty arguments) and token sequence variables name! (splice the value)
-  - T2-FRIENDMAC  [open] overlap T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
+  - T2-FRIENDMAC  [claimed] T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
   - T2-SPLICEMAC  [done] T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
   - T2-TMPLNAME  [done] T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
   - DIAG-ID-LOC  [review] An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
@@ -337,7 +337,7 @@ Tickets: claimed 6, done 207, dropped 7, open 34, review 81.
   - FIX-DISPLAY-QUALIFIED  [review @w6] display_string_of of a type/entity prints the fully qualified name independent of the call site (GCC prints lib::pt; Clang printed pt inside namespace lib). Coordinator decision: a reflection value must print the same everywhere; clear Clang defect
   - T1-META-HASH  [review @w10] __builtin_meta_hash(std::meta::info): consteval, size_t, FNV-1a 64 over the Itanium mangling of r as a template argument from Dm on; null -> 0; unmangleable -> kind tag only; deterministic; __has_builtin true. Spec identical to GCC (user 2026-12-04, main session); GCC values to be cross-checked
   - FIX-TYPETOKEN-TYPELOC  [review @w3] CRASH: an interpolated type token of a pointer to class (\(^^S*) p;) used as a decl-specifier asserts in TypeSpecLocFiller::VisitTagTypeLoc (castAs<TagTypeLoc>) via VisitPointerTypeLoc: the DeclSpec is TST_typename whose TInfo type is the PointerType itself, but the filler walks into the pointee. Proper form (one place): in GetFullTypeForDeclarator, when the DeclSpec is TST_typename and its TypeSourceInfo has exactly the type of CurrTL, copy the whole TypeLoc (as for ReturnTypeInfo) instead of visiting kind by kind. Repro /opt/clang-ti/scratch/w4/t45/type-token-ptr-crash.cpp (t044 verified clang). Blocks gcc/decorators/proto-is-separate (owner: type tokens, w1/w3)
-  - INFRA-SNAPSHOT-STALE-TOOLS  [open] READY verified/bin/clang-format segfaults (reported by w8): likely a stale binary against newer shared libs, since tag builds do not rebuild clang-format; build it in tag2.sh or leave it out of the snapshot
+  - INFRA-SNAPSHOT-STALE-TOOLS  [done] verified/bin/clang-format segfaults (reported by w8): likely a stale binary against newer shared libs, since tag builds do not rebuild clang-format; build it in tag2.sh or leave it out of the snapshot
   - FIX-SUPPORT-COMPILE-TIME  [review @w10] support/tests/compile_time.cpp (project repo E:/code/C++/P3294/support, commit 99d2478) fails on ti-t044 with GCC 16 libstdc++ (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection): could not evaluate consteval block at line 16, then static_assert line 31; GCC passes; not caused by the gtl rename. Reduce, find the Clang defect, fix
   - FIX-BC-APVALUE-FILLER  [review @w7] Upstream AST/ast-dump-APValue-{arithmetic,array,struct}.cpp fail under the fork bytecode-interpreter default (array APValues dumped with all elements where the classic evaluator gives a filler); pass with -fno-experimental-new-constant-interpreter; fail at t044 too. Make the bytecode result conversion produce array fillers as the classic evaluator does (or justify). Filtered out of tag runs until fixed
   - GTL-HEADERS  [review @w10] gtl/ header directory shipped with the compiler (user decision): <gtl/native>, <gtl/wire>, <gtl/hash_map>, <gtl/map>, <gtl/native.h> (C ABI) under clang/lib/Headers/gtl/, installed with resource headers; contents identical to GCC below the licence header; old token_injection_*.hpp become forwarding headers; in-tree examples/tests switched; one lit test per header
@@ -1570,11 +1570,15 @@ c++26-milestone.md R0 acceptance
 
 #### R7-ANNOT-PACK — Annotation pack expansion [[=N...]] (P3394) on declarations is a parse error (expected ,); base-specifier pack form works. GCC g++.dg/reflect/annotation-identity.C lines 32-35
 
-- status: **claimed**
+- status: **done**
 - files: `clang/lib/Parse/ParseDeclCXX.cpp`
 - done when: annotation-identity.C passes in the gccreflect harness
   - 2026-12-03 23:14 w6: added
   - 2026-12-04 03:04 ?: status claimed
+  - 2026-12-04 03:07 ?: w6: Landed 226ca139e568 (636b7e561a16, branch w6-annotpack); ti-check only, not run. Parser: ParseAnnotationSpecifier takes the optional ... and wraps the argument in ActOnPackExpansion (one attr, PackExpansionExpr arg; non-pack pattern -> err_pack_expansion_without_parameter_packs). Sema: new clang::substCXX26Annotation (SemaMetaImpl.h, def in SemaTemplateInstantiate.cpp) used by instantiateCxx26AnnotationAttr (declarations) and substBaseSpecifierAttrs (base-specifiers); SubstExprs expands the pack. Test Reflection/annotations/annotation-pack.cpp. GCC rel6 ICEs on the base-specifier form struct D : [[=N...]] B (handle_annotation_attribute, cp/tree.cc:6054), and rel6 fails annotation-identity.C line 34 (p1 == annotations_of(^^P<1,1>)[1]); reported to coordinator.
+  - 2026-12-04 03:07 ?: status review
+  - 2026-12-04 03:10 ?: Verified in ti-t059 226ca139e568 (published 6ba068ee262e).
+  - 2026-12-04 03:10 ?: status done
 
 #### R8 — R8 parameters (P3096)
 
@@ -3664,11 +3668,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T2-FRIENDMAC — T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
 
-- status: **open**
+- status: **claimed**
 - depends on: T2-CALL
 - files: `clang/lib/Sema/SemaMacroCall.cpp`
 - done when: GCC friend-macro, friend-macro-neg pass
   - 2026-12-03 14:15 w5: added
+  - 2026-12-04 03:07 ?: status claimed
 
 #### T2-SPLICEMAC — T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
 
@@ -3808,8 +3813,10 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### INFRA-SNAPSHOT-STALE-TOOLS — verified/bin/clang-format segfaults (reported by w8): likely a stale binary against newer shared libs, since tag builds do not rebuild clang-format; build it in tag2.sh or leave it out of the snapshot
 
-- status: **open**
+- status: **done**
   - 2026-12-03 22:52 ?: added
+  - 2026-12-04 03:10 ?: Fixed by coordinator: ti-verify builds clang-format; verified/bin/clang-format rebuilt at t059 and works.
+  - 2026-12-04 03:10 ?: status done
 
 #### FIX-SUPPORT-COMPILE-TIME — support/tests/compile_time.cpp (project repo E:/code/C++/P3294/support, commit 99d2478) fails on ti-t044 with GCC 16 libstdc++ (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection): could not evaluate consteval block at line 16, then static_assert line 31; GCC passes; not caused by the gtl rename. Reduce, find the Clang defect, fix
 

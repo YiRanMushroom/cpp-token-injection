@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t059 (2026-12-04 03:09 PST)
+
+**Latest verified tag: `ti-t059` = `226ca139e568`** (published, fork token-injection 6ba068ee262e; /opt/clang-ti/verified = ti-t059): 1380 pass, 0 fail, 7 unsupported.
+- R7-ANNOT-PACK: `[[=N...]]` annotation pack expansion on declarations (P3394), parsed in ParseAnnotationSpecifier; one shared instantiation helper `substCXX26Annotation` for declarations and base-specifiers expands one annotation per element. Test Reflection/annotations/annotation-pack.cpp. GCC rel6 problems reported to the main session (ICE on the base-specifier form; annotation-identity.C line 34 false).
+- INFRA-SNAPSHOT-STALE-TOOLS: ti-verify now builds clang-format with each tag, so the snapshot's clang-format matches its shared libraries.
+
 ### ti-t058 (2026-12-04 03:05 PST)
 
-**Latest verified tag: `ti-t058` = `7e19575b6ff6`** (published, fork token-injection 4aca1ea5dab9; /opt/clang-ti/verified = ti-t058): 1379 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t058` = `7e19575b6ff6`** (published, fork token-injection 4aca1ea5dab9; /opt/clang-ti/verified = ti-t058): 1379 pass, 0 fail, 7 unsupported.
 - T4-DEC-DEPTH (header batch: LangOptions.def, Options.td, SemaDecorator.h, DiagnosticTokenInjectionKinds.td): `-finjection-depth=N` (default 256) as GCC; each parse of decorator-generated code (add_members, define_outside, on_finalize additions) goes one level deeper; queued work records its depth; error at the first token of the generating sequence. gcc/decorators/adv-injection-depth{,2}.cpp enabled and pass. The installed GCC binary predates the flag, so the behaviour follows GCC's source and tests.
 - Infra note (w4): private worker builds need CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON like wt-infra (otherwise token-sequence literals do not evaluate), and private lit runs need CLANG_TEST_GCC_TOOLCHAIN.
 
