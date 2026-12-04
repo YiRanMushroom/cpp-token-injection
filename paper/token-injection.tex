@@ -274,6 +274,13 @@ token. A reflection becomes one token that denotes what the reflection
 represents wherever the sequence is later parsed: an \emph{entity token} for a
 type, a function, a variable and so on, and a \emph{value token} carrying the
 value itself for a reflection of a value. Neither can be written in source.
+When the sequence is parsed, such a token is read exactly as the splice
+\lstinline|[: r :]| written at that place, with \code{typename} or
+\code{template} implied by what \code{r} is; there are no other special
+cases, so it can appear wherever C++26 allows that kind of splice and never as
+the name being declared (a constructor is declared with
+\lstinline|\(id(identifier_of(cls)))|), and, as for any splice, the member it
+designates is not access-checked.
 Any other value is an error: a value is interpolated by reflecting it,
 \lstinline|\(std::meta::reflect_constant(v))|, so \lstinline|\(r)| always
 inserts what \code{r} represents and \lstinline|\(std::meta::reflect_constant(r))|
