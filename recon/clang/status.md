@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 13:25 PST (ti-t075 verified and published).
+Last updated: 2026-12-04 13:40 PST (ti-t076 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t076 (2026-12-04 13:34 PST)
+
+**Latest verified tag: `ti-t076` = `2756e526b610`** (published, fork token-injection 9196412cc889; /opt/clang-ti/verified = ti-t076): 1491 pass, 0 fail, 7 unsupported.
+- R11-FNPTR (GCC 9b278db6e55 parity): with -freflection, a call through a consteval-only function pointer (`b(1)`, `h.fp(2)`, `(O{}.*pm)()`) is treated as a direct call of the consteval function: constant calls are valid anywhere (also in non-constexpr functions and namespace-scope initializers), non-constant calls are errors or escalate the enclosing function (P2564); other run-time uses of b stay errors. Reading a plain member of an object holding such a pointer (`h.n`) is allowed, as in GCC. `call<b>()` / `C<b>` is accepted: b has the value of plus1, so it is the same specialization as `call<plus1>` (GCC still rejects it; known GCC gap, not a divergence). Port of g++.dg/reflect/consteval-only-fnptr1.C added.
+
 ### ti-t075 (2026-12-04 13:22 PST)
 
-**Latest verified tag: `ti-t075` = `839ff8718927`** (published, fork token-injection 5f47ec4f0d17; /opt/clang-ti/verified = ti-t075): 1490 pass, 0 fail, 7 unsupported. (ti-t074 = 44b07b167f8f failed: native-eval-2, fixed by 839ff8718927; not published.)
+**Verified tag: `ti-t075` = `839ff8718927`** (published, fork token-injection 5f47ec4f0d17; /opt/clang-ti/verified = ti-t075): 1490 pass, 0 fail, 7 unsupported. (ti-t074 = 44b07b167f8f failed: native-eval-2, fixed by 839ff8718927; not published.)
 - T2-OPER-TMPL part 2 (header batch: StmtTokenInjection.h, TokenInjectionParser.h, SemaTokenInjection.h): dependent operators in template code carry operator marks (GCC option 3); at instantiation an operator macro selected with the substituted operands replaces the operator. The probe follows `if constexpr` like substitution (only the kept branch; neither if the condition is unknown) and skips requires-expressions; `a(...)` counts as an operator call only when `a` names a variable. Operator marks serialize through modules (gcc/modules/tokseq-2 no longer XFAIL).
 - T2-OPER-TMPL part 3: waiting calls in the declared type of a function template specialization.
 - T4-SPEC parts 1-3 (header batch: Attr.td, SemaDecorator.h, SemaTokenInjection.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td): decorators after a template-head and on members of class templates run on each specialization at instantiation (class: members in declaration order, then the class, then its work queue, incl. on_derived of undecorated derived templates; functions at MarkFunctionReferenced / InstantiateFunctionDefinition; variable templates and static data members in InstantiateVariableInitializer, define_outside/on_finalize after the initializer). set_body/set_initializer on a specialization parse with the template parameter names bound. 22 more GCC decorator tests enabled; add-base-spec-hooks no longer XFAIL. Open: T4-SPEC-EXPL (explicit member specializations must not run the pattern's decorators; partial-specialization error), nested classes / member class templates in class templates, decorators in function template bodies, on_instantiation; define_outside from a per-specialization decorator is accepted (GCC needs -fdecorator-eager-instantiation).
