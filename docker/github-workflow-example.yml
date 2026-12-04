@@ -1,0 +1,64 @@
+# Example GitHub Actions workflow for the four compiler builds in docker/.
+# Not active: copy it to .github/workflows/ to use it.
+#
+# Standard GitHub-hosted runner (public repositories): 4 cores, 16 GB RAM, about 14 GB free
+# disk. The Clang builds need more disk than that, hence the "Free disk space" step; the Clang
+# Linux build links with LLVM_PARALLEL_LINK_JOBS=1 (LINK_JOBS) to stay within 16 GB of RAM.
+name: compilers
+
+on:
+  workflow_dispatch:
+    inputs:
+      gcc_ref:
+        description: GCC fork commit/tag/branch
+        default: e3d88ce1c4c8006cd8c1820de27dd7469395eb89
+      clang_ref:
+        description: Clang fork tag/commit/branch
+        default: ti-t044
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: gcc-linux
+            ref_arg: GCC_REF
+          - target: gcc-windows
+            ref_arg: GCC_REF
+          - target: clang-linux
+            ref_arg: CLANG_REF
+          - target: clang-windows
+            ref_arg: CLANG_REF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      # Removes preinstalled toolchains the build does not use (.NET, Android SDK, GHC,
+      # CodeQL, cached tool versions): about 14 GB free becomes about 45 GB.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.target }}
+        env:
+          REF: ${{ matrix.ref_arg == 'GCC_REF' && (inputs.gcc_ref || 'e3d88ce1c4c8006cd8c1820de27dd7469395eb89') || (inputs.clang_ref || 'ti-t044') }}
+        run: |
+          docker buildx build \
+            -f docker/${{ matrix.target }}.Dockerfile \
+            --build-arg ${{ matrix.ref_arg }}="$REF" \
+            --output type=local,dest=out \
+            docker
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          compression-level: 0   # already .tar.xz / .zip

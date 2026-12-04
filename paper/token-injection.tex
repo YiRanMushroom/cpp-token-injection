@@ -1487,7 +1487,7 @@ tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
   can thus call function templates of \code{std::meta}, such as
   \code{extract<int>}, and the user's own \code{constexpr} functions, which
   the compiler evaluates. The C++ layer spells it
-  \code{tin::invoke<R>(fn, args...)}. Non-static member functions,
+  \code{gtl::native::invoke<R>(fn, args...)}. Non-static member functions,
   constructors and destructors are not supported.
 \item \textbf{Class values, by convention.} A \emph{wire type} has
   \code{to\_wire()}, returning a tuple of \emph{wire elements} (integers,
@@ -1610,7 +1610,7 @@ generates both. A qualified name looked up at run time
 (\code{lookup("ns::T")}) stands in for \lstinline|^^ns::T|.
 The library also
 carries the derive-style customization points of Section~\ref{sec:decorators}
-(\code{ti::hashable}, \code{ti::formattable} and the matching partial
+(\code{gtl::hashable}, \code{gtl::formattable} and the matching partial
 specializations of \code{std::hash} and \code{std::formatter}), which are
 compile-time only. These were written for the earlier decorator model
 (Section~\ref{sec:decorators-before}) and are being ported to the current
@@ -2367,7 +2367,7 @@ Pack arguments of waiting expression macros; operator macros in fold expressions
 Token sequences and macro state in modules & Verified \\
 Structured native interface (handles, C function table, \code{invoke}, \code{lookup}, diagnostics, dependencies, C++ layer); \code{error\_at} and token accessors at compile time & Verified \\
 Interpolation converts handles to \code{info} & Verified \\
-Call by reflection (\code{invoke\_info}, \code{tin::invoke}, \code{std::meta::invoke}, \code{invoke\_reflect}); wire types & Verified \\
+Call by reflection (\code{invoke\_info}, \code{gtl::native::invoke}, \code{std::meta::invoke}, \code{invoke\_reflect}); wire types & Verified \\
 \code{annotate}, with duplicates; \code{at\_runtime}; per-instantiation decorators limited to their own class; \code{queue\_injection} into the decorated class; eager instantiation behind an option & Verified \\
 Decorators on members and member templates of class templates; spliced member function calls not access-checked; fix for an upstream ICE in expansion statements & Verified \\
 Support library (dual-mode \code{metalib}, \code{cppsyn}) & Verified \\
