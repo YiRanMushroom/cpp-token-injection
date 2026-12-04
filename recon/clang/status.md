@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t051 .. ti-t052 (2026-12-04 01:42 .. 01:48 PST)
+
+**Latest verified tag: `ti-t052` = `dc40067c5a26`** (published, fork token-injection f6c0d7113927; /opt/clang-ti/verified = ti-t052): same lit set as t050: 1368 pass, 0 fail, 7 unsupported.
+- New since t050: T2-TMPLNAME (`name<args>!` macro calls with template arguments); NAT-EVAL (`<gtl/native_eval>`, `@wire` both directions, `@native_consteval`, `std::meta::wire_value<T>`, `implement_wire<T>!()`, wire format 2, TIN_API_VERSION 4); gtl/wire body taken from GCC cd2bce561d4 (one-part TIN_WIRE clean under -pedantic before C++20).
+- t051: 2 fail, both test-side (native-eval-2 RUN lines lacked `-fproc-macro`; session.cpp test library checked API version 3), fixed.
+- Open: T4-SPEC (split first), T3-DEPMAC rest, T2-OPER-TMPL, NAT-INVOKE-CT, NAT-SOURCE (ready, held for budget), FIX-DEC-TMPL-TOKENS (parked until the gtl/native_eval rework next week; native-eval-3 XFAIL), FIX-DISPLAY-OBJECT, R7-ANNOT-PACK.
+
 ### ti-t049 .. ti-t050 (2026-12-04 00:09 .. 00:25 PST)
 
-**Latest verified tag: `ti-t050` = `2ba9f2642fb2`** (published, fork token-injection 4d9366ced462; /opt/clang-ti/verified = ti-t050): lit TokenInjection, Reflection, AST, SemaTemplate, SemaCXX/abstract.cpp, cxx2a-constexpr-dynalloc.cpp, Headers gtl-* and token-injection-native*: 1357 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t050` = `2ba9f2642fb2`** (published, fork token-injection 4d9366ced462; /opt/clang-ti/verified = ti-t050): lit TokenInjection, Reflection, AST, SemaTemplate, SemaCXX/abstract.cpp, cxx2a-constexpr-dynalloc.cpp, Headers gtl-* and token-injection-native*: 1357 pass, 0 fail, 7 unsupported.
 - Contains everything listed under t044..t048 plus: T4-ADD step 5 fixes and the add_base dump record; FIX-BC-THROW-ARG-DTOR; FIX-WIRE-TOKEN-IMMCTX (wire tokens materialized as tokens of the __wire_decode call); GTL-HEADERS part 2 (gtl/detail/hash, gtl/hash_map, gtl/map; all six gtl headers identical to GCC 088e066e559 below the licence header); T3-DEPMAC part 1 fixes.
 - t049: 4 fail (macro regions, wire-compile-time), fixed.
 - Open: T4-SPEC (large, split into sub-tickets first), T3-DEPMAC rest (new dependent expression node), T2-OPER-TMPL, NAT-INVOKE-CT, NAT-EVAL / NAT-SOURCE (wait for GCC), FIX-DISPLAY-OBJECT, R7-ANNOT-PACK.

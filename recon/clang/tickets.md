@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 00:26.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 01:49.
 
-Tickets: claimed 5, done 200, dropped 7, open 41, review 81.
+Tickets: claimed 5, done 202, dropped 7, open 40, review 81.
 
 ## Workers
 
@@ -13,10 +13,10 @@ Tickets: claimed 5, done 200, dropped 7, open 41, review 81.
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
 | w4 | adead91e166ccc428 | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
-| w5 | ad43ab7c6c9b7fba6 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
+| w5 | a0a7d717ef11d1260 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
 | w6 | af181b63444d10c43 | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
 | w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
-| w8 | a146357b60ddef996 | `` | NAT-RENAME-GTL |
+| w8 | af9b7c792b99e5e5d | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` | GTL-HEADERS |
 
@@ -325,7 +325,7 @@ Tickets: claimed 5, done 200, dropped 7, open 41, review 81.
   - T2-BRACKETLESS  [review @w5] T2 bracketless calls name! (empty arguments) and token sequence variables name! (splice the value)
   - T2-FRIENDMAC  [open] overlap T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
   - T2-SPLICEMAC  [open] overlap T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
-  - T2-TMPLNAME  [open] overlap T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
+  - T2-TMPLNAME  [done] T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
   - DIAG-ID-LOC  [review] An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
   - T2-HIDE  [review @w7] The new hiding marker (int *new p = p + 1;): marks block-scope variables in function bodies; hides an earlier visible block-scope variable/parameter (incl. condition/for-init names, enclosing function variables and captures from a lambda); in its initializer the name is the earlier variable if visible; error on parameters/members/catch params/namespace scope; no -Wshadow; under -ftoken-injection (user 2026-12-03)
   - T1-INTERP-KINDS  [review] Interpolation \(e) accepts only a token sequence, a single token (token, operators, punctuator) or a reflection (info or a class implicitly convertible to it); any other value is an error (values via reflect_constant); deviation from P4380R1 (user 2026-12-04)
@@ -341,9 +341,10 @@ Tickets: claimed 5, done 200, dropped 7, open 41, review 81.
   - FIX-SUPPORT-COMPILE-TIME  [review @w10] support/tests/compile_time.cpp (project repo E:/code/C++/P3294/support, commit 99d2478) fails on ti-t044 with GCC 16 libstdc++ (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection): could not evaluate consteval block at line 16, then static_assert line 31; GCC passes; not caused by the gtl rename. Reduce, find the Clang defect, fix
   - FIX-BC-APVALUE-FILLER  [review @w7] Upstream AST/ast-dump-APValue-{arithmetic,array,struct}.cpp fail under the fork bytecode-interpreter default (array APValues dumped with all elements where the classic evaluator gives a filler); pass with -fno-experimental-new-constant-interpreter; fail at t044 too. Make the bytecode result conversion produce array fillers as the classic evaluator does (or justify). Filtered out of tag runs until fixed
   - GTL-HEADERS  [review @w10] gtl/ header directory shipped with the compiler (user decision): <gtl/native>, <gtl/wire>, <gtl/hash_map>, <gtl/map>, <gtl/native.h> (C ABI) under clang/lib/Headers/gtl/, installed with resource headers; contents identical to GCC below the licence header; old token_injection_*.hpp become forwarding headers; in-tree examples/tests switched; one lit test per header
-  - NAT-EVAL  [open] READY <gtl/native_eval> (@wire decorator, @native_consteval("sym") on a bodiless consteval declaration, TIN_CONSTEVAL in <gtl/native>) copied verbatim from GCC once it lands; compiler part: public std::meta::wire_value<T>(token) in <meta>, inverse of wire_token (user decision; waits for the GCC commit from the main session)
-  - NAT-SOURCE  [open] waits:NAT-EVAL Native code built from source (user decision, after NAT-EVAL; GCC first): -fnative-source=<file> (repeatable, one library per TU), -fnative-source-options=, -fnative-cache=<dir> (default XDG_CACHE_HOME/gtl-native, ~/.cache/gtl-native, %LOCALAPPDATA%/gtl-native). Run own driver (own executable path) with user opts + -std=c++26 -freflection -shared -fPIC (Windows DLL) -DTOKEN_INJECTION_RUNTIME for the host; cache key = compiler version + options + content of every source and included header (deps via -MD, validated on reuse); temp name + atomic rename; native errors reported as errors of the requesting TU; then load as -fnative-macro-lib. One shared build-or-find place (later: per template instantiation). Tests: build from source, cache hit, native compile error
+  - NAT-EVAL  [done @w8] <gtl/native_eval> (@wire decorator, @native_consteval("sym") on a bodiless consteval declaration, TIN_CONSTEVAL in <gtl/native>) copied verbatim from GCC once it lands; compiler part: public std::meta::wire_value<T>(token) in <meta>, inverse of wire_token (user decision; waits for the GCC commit from the main session)
+  - NAT-SOURCE  [open] READY Native code built from source (user decision, after NAT-EVAL; GCC first): -fnative-source=<file> (repeatable, one library per TU), -fnative-source-options=, -fnative-cache=<dir> (default XDG_CACHE_HOME/gtl-native, ~/.cache/gtl-native, %LOCALAPPDATA%/gtl-native). Run own driver (own executable path) with user opts + -std=c++26 -freflection -shared -fPIC (Windows DLL) -DTOKEN_INJECTION_RUNTIME for the host; cache key = compiler version + options + content of every source and included header (deps via -MD, validated on reuse); temp name + atomic rename; native errors reported as errors of the requesting TU; then load as -fnative-macro-lib. One shared build-or-find place (later: per template instantiation). Tests: build from source, cache hit, native compile error
   - FIX-WIRE-TOKEN-IMMCTX  [review] wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
+  - FIX-DEC-TMPL-TOKENS  [open] overlap Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -3664,11 +3665,16 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T2-TMPLNAME — T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
 
-- status: **open**
+- status: **done**
 - depends on: T2-CALL
 - files: `clang/lib/Parse/ParseMacroCall.cpp`
 - done when: GCC macro-expr-template-id-* raw cases pass
-  - 2026-12-03 14:15 w5: added
+  - 2026-12-04 01:05 ?: coordinator: ready (main session correction: GCC already supports name<args>!(...); reference tests macro-expr-template-id-{basic,less,stream}.C, macro-qualified-name.C). Assigned to fresh w5.
+  - 2026-12-04 01:12 w5: w5 (fresh run) working on it on branch w5; claim refused only because of the overlap with my own still-open T2-OPER-DECL (same file)
+  - 2026-12-04 01:22 w5: landed (commit 673a537ca2a0). HEADER BATCH (SemaTokenInjection.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td text). Decisions: recognition by bracket counting + unqualified value-lookup rule (canBeMacroTemplateName); annotated template-ids accepted; raw macro templates: min required args = TemplateParameterList::getMinRequiredArguments, too few -> err_template_arg_list_different_arity; non-template name with targs -> err_non_template_in_template_id before parsing args; dependent targs of raw template outside regions -> err_ti_macro_expr_dependent (select 1). Private relink (t050 snap + 2 files): gcc macro-expr-template-id-{basic,less,stream,stream-neg}, macro-raw-template-id, macro-qualified-name, macros/template-args + call/receiver/bracketless/call-tentative pass.
+  - 2026-12-04 01:22 w5: status review: landed, syntax-checked + private targeted tests pass; not yet verified by a tag
+  - 2026-12-04 01:49 ?: Verified in ti-t052.
+  - 2026-12-04 01:49 ?: status done
 
 #### DIAG-ID-LOC — An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
 
@@ -3811,10 +3817,13 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### NAT-EVAL — <gtl/native_eval> (@wire decorator, @native_consteval("sym") on a bodiless consteval declaration, TIN_CONSTEVAL in <gtl/native>) copied verbatim from GCC once it lands; compiler part: public std::meta::wire_value<T>(token) in <meta>, inverse of wire_token (user decision; waits for the GCC commit from the main session)
 
-- status: **open**
-  - 2026-12-03 23:41 ?: added
-  - 2026-12-03 23:42 ?: coordinator (main session addendum): native side also gets @native_consteval_implementation (optional ("sym")), wrapping an ordinary function into the exported entry; TIN_CONSTEVAL stays as the macro form. Both in gtl/native_eval / gtl/native, verbatim from GCC (project-written, shareable). Clang-specific work is only std::meta::wire_value<T>.
-  - 2026-12-03 23:46 ?: coordinator (main session addendum 2, user decision): matching by entity: @native_consteval / @native_consteval_implementation take an optional qualified name (default: the function own qualified name); exported symbol derived from it; overloads dispatch by a signature check value. Wire pairs @wire / @wire_implementation (+ TIN_WIRE with explicit qualified name). The wire check value will include the fully qualified class name (wire table version may bump) -> Clang may need a matching change in the <meta> wire_token / wire check code beyond wire_value; wait for the GCC commit and exact format.
+- status: **done**, owner w8, branch `w8`
+  - 2026-12-04 01:38 w8: w8: decisions: isWireType = substitute the <meta> concept std::meta::__wire_type (one definition with __wire_encode/decode, covers wire_traits) instead of a member lookup; wire_value<arith> of a wire token reports not-a-value-token instead of failing in constant_of; op 16 = encoding of a wire token or null. Headers = GCC 03aa5a40b49 verbatim. Example: native_eval with the prebuilt library only (no -fnative-source in Clang). Shared header defect: TIN_WIRE((T),...) with one part gives -Wvariadic-macro-arguments-omitted under C++17 -pedantic (GCC -pedantic warns too) -> reported; test passes -Wno-.... Template decorators: FIX-DEC-TMPL-TOKENS (native-eval-3 XFAIL). Decorator before a bodiless template: no crash in Clang.
+  - 2026-12-04 01:38 w8: status review: landed 5a81fd3a1d94 (commit 0bf5d1192700), HEADER BATCH (.td diag text + comment). ti-check MetaNative, MetaTokens, NativeMacroLibraries, SemaMetaTokens ok. Against t050 + header overlay: wire-compile-time, wire-one-direction, native/wire.cpp, Headers/token-injection-native-cxx (3 modes), gtl-native-eval, gtl-wire pass. Need the tag: wire-value (op 16), native/native-eval-1 (version 4, missing-entry failure), native-eval-2 (T2-TMPLNAME), example check.sh native_eval. native-eval-3 XFAIL FIX-DEC-TMPL-TOKENS.
+  - 2026-12-04 01:42 ?: coordinator: gtl/wire updated to GCC cd2bce561d4 (TIN_WIRE one-part name pedantic fix), -Wno-variadic-macro-arguments-omitted dropped from the C++17 header test (ti/main 1b931eb5e2c1). FIX-DEC-TMPL-TOKENS parked by the main session: gtl/native_eval will stop round-tripping through text (next week, both sides); native-eval-3 stays XFAIL.
+  - 2026-12-04 01:46 w8: t051 fixes landed dc40067c5a26: native-eval-2 RUN lines lacked -fproc-macro (GCC test has it; not a T2-TMPLNAME defect); session.cpp hard-coded version 3 -> 4. Both pass on t051 build.
+  - 2026-12-04 01:49 ?: Verified in ti-t052 dc40067c5a26 (published f6c0d7113927).
+  - 2026-12-04 01:49 ?: status done
 
 #### NAT-SOURCE — Native code built from source (user decision, after NAT-EVAL; GCC first): -fnative-source=<file> (repeatable, one library per TU), -fnative-source-options=, -fnative-cache=<dir> (default XDG_CACHE_HOME/gtl-native, ~/.cache/gtl-native, %LOCALAPPDATA%/gtl-native). Run own driver (own executable path) with user opts + -std=c++26 -freflection -shared -fPIC (Windows DLL) -DTOKEN_INJECTION_RUNTIME for the host; cache key = compiler version + options + content of every source and included header (deps via -MD, validated on reuse); temp name + atomic rename; native errors reported as errors of the requesting TU; then load as -fnative-macro-lib. One shared build-or-find place (later: per template instantiation). Tests: build from source, cache hit, native compile error
 
@@ -3823,6 +3832,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-04 00:07 ?: added
   - 2026-12-04 00:10 ?: coordinator (main session, user: efficiency and reuse): two-level content-addressed cache: object per source keyed by hash(compiler version, options, source + included header contents); library keyed by hash(sorted object hashes, link options); shared across TUs and projects (content only, never TU/path); missing objects compile in parallel (-fnative-jobs=, default CPU count); concurrent compilers reuse one build (lock or temp + atomic rename); entry point object-granular (template instantiations add objects later). GCC on-disk layout is the reference: same format so one cache dir serves both compilers side by side.
   - 2026-12-04 00:14 ?: coordinator (main session): leave room for general native templates later (recon/native-template-feasibility.md in the project repo; Clang only, user decision): build requests accept generated TU text, not only files; record the native header set + its hash (+ optional PCH); the loader holds several mutually dependent libraries and never reloads/replaces a loaded one (Windows DLL locking, duplicated globals); one symbol name per specialization whether explicitly instantiated or generated. Only these seams now, no implementation.
+  - 2026-12-04 01:20 ?: coordinator: GCC reference landed 8e1be03f763 (-fnative-source*, -fnative-jobs, -fnative-source-verbose, cache layout contrib/token-injection/NATIVE-CACHE.md, lock-file reuse, diag-format options passed but not keyed, @response file).
 
 #### FIX-WIRE-TOKEN-IMMCTX — wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
 
@@ -3832,6 +3842,14 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-04 00:13 w3: w3: the wire token is now materialized as tokens: ::std::meta::__wire_decode < type token > ( encoding as a splice operand ). The parser builds the call in its own evaluation context. freshWireToken is replaced by expandWireToken. Landed f741e4b46094; ti-check ok; nothing run (no build has the fix). Test: gcc/token-injection/wire-compile-time.cpp; also check /opt/clang-ti/scratch/w7/wire/w2.cpp.
   - 2026-12-04 00:13 w3: status review: landed f741e4b46094, ti-check ok
   - 2026-12-04 00:14 w3: w8 agrees with the fix. Note: wire-compile-time.cpp is XFAIL on two bytecode interpreter defects, FIX-BC-NESTED-AGG-SSO and FIX-BC-THROW-ARG-DTOR. If w2.cpp f2/f3 still fail after f741e4b46094, check whether the failure is one of those (not materialization).
+
+#### FIX-DEC-TMPL-TOKENS — Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
+
+- status: **open**
+- files: `clang/lib/Parse/ParseDecorator.cpp`, `clang/lib/AST/Meta/MetaTokenReflections.cpp`
+- done when: native/native-eval-3.cpp passes without XFAIL
+  - 2026-12-04 01:37 w8: added
+  - 2026-12-04 01:42 ?: coordinator: parked (main session 2026-12-04): real fix is gtl/native_eval using reflection + token sequences instead of text round-trips, next week on both sides; native-eval-3 stays XFAIL.
 
 ### TST — Tests and validation
 
