@@ -22,9 +22,9 @@ together, one build and test per tag).
 
 Workers are assigned by code area so each worker's context stays homogeneous (user, 2026-12-03:
 "大概就是因为一个agent context最好都是相似的东西，这样成本比较低。不同的worker在不同地方工作"); follow-up
-tickets stay in their area. Budget rule (user via main session, 2026-12-04: "到usage90再通知停，最后应该能在92左右"): metric is the
-weekly limit ("Weekly · all models"); heads-up at 85% (no new long tickets), STOP at 90% (land verified work only,
-park the rest as tickets, push, "ALL STOPPED"), settling around 92%.
+tickets stay in their area. Budget rule (user via main session, 2026-12-04: "这周的usage应该能几乎把所有的都弄完，你只要保证最后给我留5%就行了"): metric is
+the weekly limit ("Weekly · all models"); heads-up at 90%, STOP at 93% (land verified work only, park the rest as
+tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then implementation and builds have priority.
 
 | Worker | Area | Done | Now | Later in the area |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@ limitation also present on the upstream base with the bytecode default, ticket F
   x86_64-w64-mingw32 UCRT; script clang/utils/token-injection/win/build-win.sh (not yet landed); no Windows-specific
   compile errors so far. D:\clang-ti-win and K:\clang-ti-win (partial clones of an abandoned native attempt) need
   manual deletion: a safety check blocked the agent.
-- Budget rule now: heads-up at 85%, STOP at 90% of the weekly limit.
+- Budget rule now: heads-up at 90%, STOP at 93%, finished at or below 95% of the weekly limit.
 
 ### ti-t033 (2026-12-03 18:23 PST) and the speed-first rules
 
