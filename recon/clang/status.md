@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 14:25 PST (ti-t082 verified and published).
+Last updated: 2026-12-04 14:30 PST (ti-t083 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t083 (2026-12-04 14:27 PST)
+
+**Latest verified tag: `ti-t083` = `086c7ede2f2a`** (published; /opt/clang-ti/verified = ti-t083): 1524 pass, 0 fail, 7 unsupported.
+- T4-DEC-CONCEPT (header: TokenInjectionParser.h, DecoratedDeclaration layout): decorators before a concept run on the concept (keep, void, add_members as GCC).
+- T4-DEC-BLOCK-ALIAS: a decorated block-scope alias stays accepted (positive test; GCC "not implemented yet" is a GCC gap, reported). A decorated block-scope using-directive now says "a using-directive cannot be decorated" (was a misleading parse error).
+- T4-DEC-WHOLE-ADD: add_members from a decorator before the template-head of a class template parses into the pattern (may name the template parameters). Enabled gcc/decorators neg-forms (GCC "not implemented" cases removed, pointing at T4-DEC-NESTED-PARTIAL), exit-template-whole, decorator-result-templates. partial-spec-neg.cpp (t078) still expects the GCC partial-specialization refusal; revisit with T4-DEC-NESTED-PARTIAL.
+
 ### ti-t082 (2026-12-04 14:22 PST)
 
-**Latest verified tag: `ti-t082` = `99e593a01476`** (published; /opt/clang-ti/verified = ti-t082): 1520 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t082` = `99e593a01476`** (published; /opt/clang-ti/verified = ti-t082): 1520 pass, 0 fail, 7 unsupported.
 - T2-OPER-TMPL-PACK (header batch: TokenSequence.h, TokenInjectionParser.h, SemaTokenInjection.h): element tokens (ParsedOperand moved to AST TokenSequence.h; display shows ts#k; source_text_of throws); pack arguments of expression macros are passed as element tokens; TemplateInstantiator rebuilds of binary, unary, subscript, call and fold operators expand a selected operator macro with element tokens. Enabled gcc/token-injection macro-expr-pack-args, macro-expr-operator-fold, macro-expr-operator-comma-call.
 - User rule (2026-12-04, via main session): a GCC "not implemented / sorry" refusal is a GAP, never ported as behaviour or wording; no restriction without a user ruling. T4-DEC-BLOCK-ALIAS retargeted (Clang keeps accepting; GCC gap). New T4-DEC-NESTED-PARTIAL (decorators on nested classes of class templates, local classes of function templates, partial specializations; blocked on the GCC commit).
 
