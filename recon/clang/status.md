@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 13:40 PST (ti-t076 verified and published).
+Last updated: 2026-12-04 13:55 PST (ti-t077 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t077 (2026-12-04 13:50 PST)
+
+**Latest verified tag: `ti-t077` = `63560f358408`** (published, fork token-injection 7f7e6b982805; /opt/clang-ti/verified = ti-t077): 1506 pass, 0 fail, 7 unsupported.
+- T7-X5 (header batch: DiagnosticSemaKinds.td, ExprCXX.h, Stmt.h, SpliceSpecifier.h, Initialization.h, SemaReflection.h): constructor and destructor splices under -fsplice-ctor-dtor. `[:c:](args)` / `[:c:]{args}` go through normal initialization with c as the only candidate (no access check, explicit allowed, `()` value-initializes, as GCC); the construct expression is marked so instantiation keeps the designated constructor; `new [:c:](args)`, `new [:c:][n]`, dependent splices after new (incl. `new [:c:]<T>(args)`); `obj.[:d:]()` rejected without the flag or without `()`. All 15 GCC splice-ctor-dtor tests pass (no XFAIL). Diagnostic wording differs from GCC (narrowing in `[:c:]{...}` is always an error in Clang, as the standard requires; GCC warns for non-constant values). Implementation choices for cases GCC's tests do not cover: `[:copy_ctor:](prvalue)` calls the designated constructor without elision; `[:ctmpl:](args)` gives no missing-`template` warning.
+- User decision (milestones 762f81c): per-instantiation/per-specialization decorators may inject outside their own class (define_outside, queue_injection(ns, ...), default namespace target); timing dependence is IFNDR. Clang keeps accepting and does not add -fdecorator-eager-instantiation; w4 extends acceptance to every form.
+
 ### ti-t076 (2026-12-04 13:34 PST)
 
-**Latest verified tag: `ti-t076` = `2756e526b610`** (published, fork token-injection 9196412cc889; /opt/clang-ti/verified = ti-t076): 1491 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t076` = `2756e526b610`** (published, fork token-injection 9196412cc889; /opt/clang-ti/verified = ti-t076): 1491 pass, 0 fail, 7 unsupported.
 - R11-FNPTR (GCC 9b278db6e55 parity): with -freflection, a call through a consteval-only function pointer (`b(1)`, `h.fp(2)`, `(O{}.*pm)()`) is treated as a direct call of the consteval function: constant calls are valid anywhere (also in non-constexpr functions and namespace-scope initializers), non-constant calls are errors or escalate the enclosing function (P2564); other run-time uses of b stay errors. Reading a plain member of an object holding such a pointer (`h.n`) is allowed, as in GCC. `call<b>()` / `C<b>` is accepted: b has the value of plus1, so it is the same specialization as `call<plus1>` (GCC still rejects it; known GCC gap, not a divergence). Port of g++.dg/reflect/consteval-only-fnptr1.C added.
 
 ### ti-t075 (2026-12-04 13:22 PST)
