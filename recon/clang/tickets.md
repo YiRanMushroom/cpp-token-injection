@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 04:41.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 05:15.
 
-Tickets: claimed 6, done 212, dropped 7, open 30, review 81.
+Tickets: claimed 6, done 213, dropped 7, open 30, review 81.
 
 ## Workers
 
@@ -11,7 +11,7 @@ Tickets: claimed 6, done 212, dropped 7, open 30, review 81.
 | w1 | a5c74cf7834aa9292 | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` | STRESS-THREAD-SAFETY |
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
-| w4 | ae9d158c2e6e6f232 | `/opt/clang-ti/wt-w4` | T4-ADD |
+| w4 | a075c93dc3087b75d | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
 | w5 | ab5543a9ffc717069 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
 | w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` |  |
@@ -346,6 +346,7 @@ Tickets: claimed 6, done 212, dropped 7, open 30, review 81.
   - FIX-WIRE-TOKEN-IMMCTX  [review] wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
   - FIX-DEC-TMPL-TOKENS  [open] overlap Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
   - FIX-REFL-AMBIG-FIRST  [done @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
+  - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -3342,11 +3343,16 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**
 - layer: T4
 - depends on: T4-DEC, INF-MUT
-  - 2026-12-04 03:53 ?: status claimed
-  - 2026-12-04 04:08 ?: w4: part 1 landed 380c30fc69fb (commit 7ee822e409aa, branch w4-self): remove of annotations = __builtin_ti_edit op 3; CXX26AnnotationAttr::isRemoved flag (removed annotations stay in the attr list so ReflectedAnnotation owner+ordinal identities stay stable), journaled RemovedAnnotation; annotations_of / annotate dup check / instantiation skip removed. Not serialized to AST files (TODO with T6-DEC). HEADER BATCH: Attr.td, TokenInjectionSema.h, EffectJournal.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td. Tests: gcc/decorators remove-annotation-neg, remove-annotation-value (Box part expects T4-SPEC refusal), merge6-remove-annotation. NEXT (not started): (a) remove of a member of a class being defined (cp_meta_remove; *-needs-remove tests; SemaOpenEntity removal + journal); (b) set_body: decorators of a function run at TokenInjectionParser::onFunctionBodyStart, so set_body records FD->tokens in SemaDecorator (only for the entity whose decorators are running: err can change only the declaration being decorated), and the parser, right after onFunctionBodyStart returns, skips the written body and parses the set tokens instead (namespace scope ParseFunctionDefinition, cached in-class LexedMethod bodies at class end, ctor-initializer replaced, function-try-block); body must begin with {, try or : (set-body-errors.cpp); tests set-body-*.cpp, *-set-body.cpp; (c) set_initializer the same at onInitializerStart; (d) is_open (no effect, any evaluation).
-  - 2026-12-04 04:10 ?: Part 1 (remove of annotations) verified in ti-t065 380c30fc69fb (published 514ed341cc0f).
-  - 2026-12-04 04:38 ?: w4: part 2 landed on branch w4-self2: 2a is_open 2c261c892105 (commit 691877998116; __builtin_ti_edit_query op 0 -> MetaSema::isOpenEntity -> SemaDecorator::isOpen; behaviour from the GCC tests, which differ from cp_meta_is_open; test TokenInjection/decorators/is-open.cpp); 2b set_body c8dec20211bb (commit 2f5bcfbff535; __builtin_ti_edit op 4, SemaDecorator::setBody/getSetBody journaled, function_body_of/body_tokens_of see it; a decorated namespace-scope definition caches its body before its decorators run, then parses cached or set body; ParseLexedMethodDef takes the set body); 2c 615dce2adf09 (commit 0143af60f883; ctor body without ctor-init keeps the written one; set_body on a declared-only function defines it (TokenInjectionParser::defineFromSetBody); redefinition note at set_body). Enabled: set-body-wrap, exit-logged-set-body, ctor-member-bodies-set-body, queue-injection-result-set-body, set-body-ctor, set-body-redefinition. Remaining set_body tests: set-body-errors (needs set_initializer + body set here note on parse errors), set-body-templates / merge6-member-forms-set-body / member-template-after-head-set-body / fn-template-template-code-set-body (T4-SPEC), scopes-set-body / adv-set-body-decl (set_initializer). NEXT: (3) member removal: remove(r) of a member of a class being defined = __builtin_ti_edit op 3 extended (SemaOpenEntity already has isRemovedMember; journal entry); tests *-needs-remove.cpp; (4) set_initializer = op 5 at TokenInjectionParser::onInitializerStart (same pattern as set_body: cache the written initializer, parse cached or set; NSDMI via LateParsedMemberInitializer; empty sequence removes it; must begin with = or {), with initializer_tokens_of seeing it; tests set-initializer*.cpp, set-default-argument.cpp, scopes-set-body, adv-set-body-decl, set-body-errors.
   - 2026-12-04 04:41 ?: Part 2 (is_open, set_body) verified in ti-t066 615dce2adf09 (published f3053b26f5d0).
+  - 2026-12-04 04:43 ?: is_open resolved (main session 2026-12-04): GCC tests are right; the real path is METAFN_IS_OPEN -> cp_entity_open_p (parser.cc); cp_meta_is_open in reflect.cc is an unused leftover. Clang matches GCC; no divergence.
+  - 2026-12-04 04:55 w4: w4: part 4a landed e8253cff0813 (commit d57d617ac4b1, branch w4-self3; in ti-t067). It is a HEADER BATCH: Decl.h FieldDecl::addInClassInitializer, DeclCXX.h CXXRecordDecl::addedInClassInitializer, TokenInjectionSema.h, SemaDecorator.h, EffectJournal.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td.
+How it works: set_initializer is __builtin_ti_edit op 5. SemaDecorator::GivenCode is one map for set_body bodies and set_initializer initializers, with one GiveCode journal entry. Variables: TokenInjectionParser::onInitializerStart caches the written initializer, runs the decorators, then enters the written or set initializer plus an eof for the variable as a token stream. The caller (ParseDecl init-declarator, and ParseDeclCXX for in-class static data members) recomputes the init kind and parses normally. onInitializerEnd reports tokens left over in a set initializer and consumes the eof. NSDMI: ParseLexedMemberInitializer replaces the tokens, or removes the initializer when the set sequence is empty. A field declared without an NSDMI gets one in applyGivenCode (the old defineFromSetBody). Errors inside set bodies and initializers now carry the SetBody / SetInitializer expansion notes ("in body set here by set_body", "in initializer set here by set_initializer").
+Tests enabled: scopes-set-body, adv-set-body-decl, set-body-errors (adapted; ^^S::S is FIX-REFL-CTOR-NAME). Only ti-check-td was run; nothing was built.
+Still open for set_initializer: default arguments (parameters are refused as not own; the GCC design is in set-default-argument.C and set-initializer-neg2.C), initializer_tokens_of (not in Clang at all; set-initializer*.cpp need it), the "declared in its class without inline" refusal, and set_initializer on static members of class template specializations (set-initializer-spec, T4-SPEC). After an NSDMI is removed, the class flags stay conservative.
+Part 3 (member removal) NOT done, and I believe it should be dropped. Current GCC removes only annotations with std::meta::remove; removing a declaration is an error that points to discard/replace (own-decorator-neg.C:93-95, token-injection/remove-neg.C header). All three *-needs-remove.C tests are dg-skip-if in GCC (IMPLEMENTATION_NOTES 7818-7832). Clang already refuses remove of a declaration (note_ti_remove_bad_reflection). Asked the coordinator. Stale Clang conversions from older GCC also exist: gcc/token-injection/remove-members, remove-hook, remove-template, remove-use-neg and remove-visibility have no GCC source any more.
+  - 2026-12-04 04:55 ?: Coordinator: part 3 (member removal) dropped: current GCC remove() takes annotations only, removing a declaration is an error pointing to discard/replace (own-decorator-neg.C, remove-neg.C); Clang already matches; *-needs-remove tests stay excluded (dg-skip-if in GCC). Orphaned converted tests remove-{members,hook,template,use-neg,visibility} to be deleted. Next: set_initializer on default arguments + initializer_tokens_of.
+  - 2026-12-04 04:56 w4: w4: landed f22c8d580ec5 (removed the five orphaned remove-* tests). Part 3 dropped. Next, default arguments + initializer_tokens_of: design in /opt/clang-ti/scratch/w4/HANDOVER.md (2026-12-04 section); not started.
+  - 2026-12-04 05:15 ?: Part 4a (set_initializer) verified in ti-t069 37e645a4b7ae (published b66a80ccd61f) after t067/t068 fixes. Open: default arguments, initializer_tokens_of (design in /opt/clang-ti/scratch/w4/HANDOVER.md), in-class-without-inline refusal; template forms with T4-SPEC.
 
 #### T4-REPLACE — T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
 
@@ -3900,6 +3906,16 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-04 03:50 ?: status review
   - 2026-12-04 03:52 ?: Verified in ti-t063 217375e5236e (published f13db6a9b3fe).
   - 2026-12-04 03:52 ?: status done
+
+#### FIX-REFL-CTOR-NAME — ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
+
+- status: **done**, owner w6
+  - 2026-12-04 04:53 w6: claimed
+  - 2026-12-04 04:58 ?: w6: Landed 0d10f31bb59b (6af5e28d4022, branch w6-ctorname); ti-check only, not run. GCC (rel6): ^^S::S names the constructors ([class.qual]/2): in class S before implicit ctors exist, the one ctor S() (is_constructor, display constexpr S::S()); with several (outside the class: implicit copy/move) an overload set error; no ctors declared yet: not declared error. Fix: ParseCXXReflectExpression passes AllowConstructorName=SS.isNotEmpty() to ParseUnqualifiedId; lookup/overload handling unchanged. Tests: Reflection/names/constructor-name.cpp (new), TokenInjection/gcc/decorators/set-body-errors.cpp (GCC expectations restored).
+  - 2026-12-04 04:58 ?: status review
+  - 2026-12-04 05:10 ?: w6: t068 failure was the test (follow-up error: auto without initializer); fixed test-only, passes with t068 clang; landed a09065897e7a.
+  - 2026-12-04 05:15 ?: Verified in ti-t069.
+  - 2026-12-04 05:15 ?: status done
 
 ### TST — Tests and validation
 

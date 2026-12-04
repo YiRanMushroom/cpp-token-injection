@@ -38,9 +38,18 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t067 .. ti-t069 (2026-12-04 05:06 .. 05:15 PST)
+
+**Latest verified tag: `ti-t069` = `37e645a4b7ae`** (published, fork token-injection b66a80ccd61f; /opt/clang-ti/verified = ti-t069): 1401 pass, 0 fail, 7 unsupported. t067 (e8253cff0813) and t068 (afce6e3c13f5) failed and were not published.
+- T4-SELF part 4a (header batch: Decl.h, DeclCXX.h, TokenInjectionSema.h, SemaDecorator.h, EffectJournal.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td): `set_initializer` for variables (namespace/block scope, extern, variable templates), static data members initialized in class, default member initializers (replace, remove, add); errors inside set bodies/initializers get "in body set here by set_body" / "in initializer set here by set_initializer". Enabled scopes-set-body, adv-set-body-decl, set-body-errors. It was landed after syntax checks only: t067 failed 360 tests (missing argument shape of __builtin_ti_edit op 5; fixed by the coordinator afce6e3c13f5), t068 failed 11 (initializer token stream entered from a stack buffer; set default member initializer without its eof; fixed by w4 37e645a4b7ae).
+- T4-SELF part 3 (member removal) dropped: current GCC remove() takes annotations only; removing a declaration is an error pointing to discard/replace; Clang already matches. Orphaned converted tests remove-{members,hook,template,use-neg,visibility} deleted (their GCC originals no longer exist).
+- FIX-REFL-CTOR-NAME: `^^C::C` after a class qualifier names the constructor(s) as in GCC (one declared constructor inside the class; overload-set error otherwise); fixed in ParseCXXReflectExpression. Test Reflection/names/constructor-name.cpp; set-body-errors expects GCC's diagnostics.
+- T4-SELF still open: set_initializer on default arguments, initializer_tokens_of (design in w4 hand-over), the "declared in its class without inline" refusal; template forms wait for T4-SPEC.
+- Budget: 90% heads-up reached after t069; no new tickets started.
+
 ### ti-t066 (2026-12-04 04:41 PST)
 
-**Latest verified tag: `ti-t066` = `615dce2adf09`** (published, fork token-injection f3053b26f5d0; /opt/clang-ti/verified = ti-t066): 1397 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t066` = `615dce2adf09`** (published, fork token-injection f3053b26f5d0; /opt/clang-ti/verified = ti-t066): 1397 pass, 0 fail, 7 unsupported.
 - T4-SELF part 2 (header batch: MetaSema.h, SemaDecorator.h, TokenInjectionSema.h, EffectJournal.h, TokenInjectionParser.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td):
   - `is_open`: query, any evaluation; true for a class being defined and for a function/variable/data member without body/initializer while its own decorators run or its class is defined. Matches GCC (main session confirmed: GCC's real path is cp_entity_open_p; the apparent disagreement came from an unused leftover cp_meta_is_open).
   - `set_body`: only on the open function whose own decorators run; function_body_of / body_tokens_of see the new body (wrapping decorators nest); namespace-scope decorated definitions cache the written body before the decorators run; in-class bodies at the end of the class; constructors keep a written ctor-initializer when the new body has none (also function-try-blocks); set_body on a declaration defines it; a later redefinition notes the set_body call.
