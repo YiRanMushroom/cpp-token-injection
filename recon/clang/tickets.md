@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:14.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:23.
 
-Tickets: claimed 8, done 309, dropped 8, open 24.
+Tickets: blocked 1, claimed 7, done 310, dropped 8, open 24.
 
 ## Workers
 
@@ -13,7 +13,7 @@ Tickets: claimed 8, done 309, dropped 8, open 24.
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` |  |
 | w4 | a4c23614ead5fde53 | `/opt/clang-ti/wt-w4` | T4-DEC-BLOCK-ALIAS |
 | coordinator | main | `` |  |
-| w5 | a9922058847b095fa | `/opt/clang-ti/wt-w5` | T2-OPER-TMPL-PACK |
+| w5 | a9922058847b095fa | `/opt/clang-ti/wt-w5` |  |
 | w6 | a943a4cf351045d4d | `/opt/clang-ti/wt-w6` | T4-HASH |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
 | w8 | ae8fa96a1bc860e94 | `` |  |
@@ -285,7 +285,7 @@ Tickets: claimed 8, done 309, dropped 8, open 24.
     - T2-OPER-FORM  [done] Operator form: an operator expression whose overload resolution selects an operator macro expands impl(left tokens, right tokens) (binary, unary, postfix, subscript, call, comma, assignment; rewritten candidates are errors)
     - T2-OPER-CACHE  [done @w5] Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
     - T2-OPER-TMPL  [claimed] Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
-      - T2-OPER-TMPL-PACK  [claimed @w5] Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
+      - T2-OPER-TMPL-PACK  [done @w5] Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
   - T3-INST  [done @w3] T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
     - T3-INST-REST  [done @w3] Remaining disabled gcc/token-injection template tests: loop-context and member-templates abort at run time; exit-type-erasure asserts in getTemplateTypeParmType (Depth>=0); exit-fwd-in-template parse error. Diagnose each, fix at the mechanism, enable
   - T3-DEPMAC  [claimed @w5] T3 dependent macro calls and rest-of-block deferral
@@ -295,6 +295,7 @@ Tickets: claimed 8, done 309, dropped 8, open 24.
     - T4-DEC-WHOLE-ADD  [open] READY add_members from a decorator before the template-head of a class template adds to the template (GCC: tokens inserted into the template, may name its parameters); Clang: add_members applies to the definition of a class
     - T4-DEC-CONCEPT  [open] overlap decorators before a concept are accepted by GCC (@same template <class T> concept C), Clang says not implemented
     - T4-DEC-BLOCK-ALIAS  [claimed @w4] a decorated alias-declaration at block scope: GCC error (decorators ... at block scope are not implemented yet), Clang accepts
+    - T4-DEC-NESTED-PARTIAL  [blocked] Decorators on nested classes of class templates (per instantiation of the enclosing template), local classes of function templates (per instantiation of the function template), and partial specializations (on each specialization instantiated from it). GCC never implemented them, no rule forbids them; the GCC side is implementing all three now. Port when the GCC commit is relayed; the current refusals are not settled behaviour.
   - T4-ADD  [done @w4] T4 class-level additive work: add_members, add_base (INF-MUT), annotate, work queue (on_class_completing, on_derived), on_finalize (non-layout additions after completion)
   - T4-SELF  [done] T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
   - T4-REPLACE  [open] READY T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
@@ -3327,12 +3328,14 @@ c++26-milestone.md R0 acceptance
 
 #### T2-OPER-TMPL-PACK — Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
 
-- status: **claimed**, owner w5, branch `w5-pack`
+- status: **done**, owner w5, branch `w5-pack`
 - files: `clang/lib/Sema/SemaMacroCall.cpp clang/lib/Sema/SemaOverload.cpp clang/lib/Parse/ParseMacroCall.cpp`, `clang/include/clang/AST/TokenSequence.h`, `clang/lib/AST/TokenSequence.cpp`, `clang/include/clang/Parse/TokenInjectionParser.h`, `clang/include/clang/Sema/SemaTokenInjection.h`, `clang/lib/Sema/SemaTemplateInstantiate.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`
 - done when: gcc/token-injection macro-expr-pack-args and macro-expr-operator-fold pass
   - 2026-12-04 12:50 w5: added
   - 2026-12-04 12:50 w5: w5 plan: a call whose written args include a pack expansion (or a fold step / operator on pack elements) is expanded at the substitution: receiver/args are element tokens, one per substituted operand (GCC cp_macro_element_token; display ts#0, source_text_of throws). Clang: a token kind standing for a pre-parsed Expr (reuse ParsedPiece/ParsedRun of the parse cache: the element token is replaced by the operand when the expansion is parsed); token-sequence side (display/source_text_of/split_commas) is w1 area: agree the token kind with w1. Hook for operators: CreateOverloadedBinOp/UnaryOp at instantiation selecting a TIMacroAttr function outside an OperatorMacroScope -> expand there (one expression) instead of err_ti_macro_expr_use.
   - 2026-12-04 13:31 w5: claimed
+  - 2026-12-04 14:15 w5: status review: landed 99e593a01476 (commit 11f9aecec0b8, HEADER BATCH TokenSequence.h TokenInjectionParser.h SemaTokenInjection.h): element tokens (annot_ti_parsed_operand with ParsedOperand::Element, AST TokenSequence::makeElementToken; display name#k; source_text_of throws); pack args of expression macros -> elements of args substituted evaluated; TemplateInstantiator Rebuild{Binary,Unary,ArraySubscript,Call,CXXOperatorCall} -> SemaTokenInjection::substituteOperator (OperatorMacroScope at OpLoc; selected macro expanded with element tokens, expansion parsed via InjectExpressionAtInstantiation); selectKnownOperator bails when an operand selects. Built; tgt.sh set + native + gcc/modules pass; 3 tests enabled. Not done: receiver naming a pack as element token (works via template code), element display for non-param packs prints plain names.
+  - 2026-12-04 14:23 ?: status done
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -3426,6 +3429,14 @@ c++26-milestone.md R0 acceptance
 - done when: gcc/decorators neg-forms line 84 (then enable neg-forms)
   - 2026-12-04 14:10 w4: added
   - 2026-12-04 14:12 w4: claimed
+  - 2026-12-04 14:17 ?: 2026-12-04 user rule: GCC refusal is a GAP; target = Clang accepts (works correctly); report GCC gap. Not a restriction to port.
+
+#### T4-DEC-NESTED-PARTIAL — Decorators on nested classes of class templates (per instantiation of the enclosing template), local classes of function templates (per instantiation of the function template), and partial specializations (on each specialization instantiated from it). GCC never implemented them, no rule forbids them; the GCC side is implementing all three now. Port when the GCC commit is relayed; the current refusals are not settled behaviour.
+
+- status: **blocked**
+  - 2026-12-04 14:16 ?: added
+  - 2026-12-04 14:16 ?: status blocked
+  - 2026-12-04 14:16 ?: waits for the GCC commit (main session will relay); then w4 area
 
 #### T4-ADD — T4 class-level additive work: add_members, add_base (INF-MUT), annotate, work queue (on_class_completing, on_derived), on_finalize (non-layout additions after completion)
 
