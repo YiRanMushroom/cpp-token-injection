@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 12:35.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 12:41.
 
-Tickets: claimed 8, done 298, dropped 8, open 28.
+Tickets: claimed 8, done 299, dropped 8, open 27.
 
 ## Workers
 
@@ -141,7 +141,7 @@ Tickets: claimed 8, done 298, dropped 8, open 28.
     - R11-HDR  [done] R11 header batch: immediate-variable mark on VarDecl / EvaluatedStmt (Decl.h; serialization), Sema diagnostics (consteval-only value in a non-constexpr variable; odr-use of an immediate variable outside an immediate function context; immediate object outliving a constant evaluation), any Sema.h hook
     - R11-VAR  [done @w3] R11: immediate variables: a constexpr variable whose initializer is an immediate constant expression becomes an immediate variable (CheckCompleteVariableDeclaration); a non-constexpr variable initialized with a consteval-only value is ill-formed; every immediate object is a constexpr variable's object, a template parameter object (template arguments through TPOs stay valid: C<^^char>), or lives within one core constant expression (bytecode EvaluationResult check)
     - R11-ESC  [done] R11: escalation and odr-use: an id-expression/splice naming an immediate variable or immediate function is immediate-escalating (MarkDeclRefReferenced, CheckForImmediateInvocation, MarkExpressionAsImmediateEscalating); odr-use of a variable that declares or refers to an immediate object outside an immediate function context is ill-formed. SemaExpr.cpp consteval code is shared with w4 (NARROW-EFFECTS / FIX-T009-CONSTEVAL): coordinate
-    - R11-REST  [claimed] R11 rest + tests: bit_cast via constexpr-unknown representation of std::meta::info (replaces the Mandates); null info in CodeGen (ConvertType); keep a discarded ^^x; tests: Revzin's cxx26-consteval-variables*.cpp rewritten without explicit consteval variables (C++29), fork consteval-only-types.cpp and libc++ p3603-consteval-only rewritten for P4101, all P4101R1 examples
+    - R11-REST  [done] R11 rest + tests: bit_cast via constexpr-unknown representation of std::meta::info (replaces the Mandates); null info in CodeGen (ConvertType); keep a discarded ^^x; tests: Revzin's cxx26-consteval-variables*.cpp rewritten without explicit consteval variables (C++29), fork consteval-only-types.cpp and libc++ p3603-consteval-only rewritten for P4101, all P4101R1 examples
     - FIX-IMM-ESCALATE-DEFER  [done @w4] P2564 escalation: generic lambda whose declaration was instantiated in an unevaluated operand (trailing decltype) and later called from an immediate-escalating function: error immediate function operator()<int> used before it is defined (upstream clang-20 too; GCC fork accepts). Blocks metalib: literal.hpp:41 define_static_array(range | views::transform([](auto&&e)->T{...})) with a consteval converting ctor (class_test, kinds_test, ... via libstdc++ invoke/ranges). Repro /opt/clang-ti/scratch/w5/repro/imm4.cpp: struct S { consteval S(int) {} }; template<class F> constexpr auto call(F f) -> decltype(f(0)) { return f(0); } consteval void g() { auto l = [](auto e) -> S { return S(e); }; call(l); }
     - FIX-DEBUGINFO-INFO  [done @w3] -g crashes (UNREACHABLE std::meta::info is consteval-only type, CGDebugInfo.cpp:1288 CreateType(BuiltinType)) whenever debug info reaches a consteval-only type: using-declaration of a consteval function taking/returning info (EmitUsingShadowDecl -> getFunctionFwdDeclOrStub), using-declaration of a constexpr info variable, info-typed template arguments of class and variable template specializations (T<^^int>, v<^^int>). Repros /opt/clang-ti/scratch/w5/repro/dbg1-3.cpp, d7.cpp, d8.cpp, d10.cpp (clang++ -std=c++26 -freflection -g -c). GCC fork accepts all. Blocks every metalib test (Debug build, -g): reflect.hpp:13 namespace with using-declarations. Proper form: one consteval-only predicate consulted at the debug-info entry points (skip immediate functions / consteval-only decls; omit or describe info template arguments), not per-site patches
     - FIX-T013-CGINFO  [done @w3] ti-t013: CodeGenCXX/reflection-consteval-only-codegen.cpp segfaults in isImmediateVariable (ConstevalOnly.cpp valueHasConstituent kept a function_ref to a temporary lambda)
@@ -314,7 +314,7 @@ Tickets: claimed 8, done 298, dropped 8, open 28.
     - T7-REC-KINDS  [done @w1] T7-REC kinds: splices of function-body / class-definition reflections rejected at the one splice operand evaluation (err_ti_splice_token_reflection)
     - T7-REC-RECORD  [done @w1] T7-REC recording: TokenRecorder (one buffer, PP watcher, LexLevel 0, not IsReinjected), owned by SemaTokenInjection, reached through MetaSema; parser hook onTokensOf for default arguments, NSDMIs and cached in-class function bodies
     - T7-REC-QUERIES  [done @w1] T7-REC queries: __builtin_ti_token_reflection/_query evaluation (MetaTokenReflections.cpp), Sema call shapes, catch epilog, <meta> __meta/token-reflections.h, un-XFAIL gcc/token-reflections
-  - T7-X5  [open] READY X5 constructor/destructor splices (-fsplice-ctor-dtor)
+  - T7-X5  [claimed] X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] READY M10 declaration cloning
   - T4-HASH  [open] READY Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
   - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
@@ -1674,15 +1674,17 @@ c++26-milestone.md R0 acceptance
 
 #### R11-REST — R11 rest + tests: bit_cast via constexpr-unknown representation of std::meta::info (replaces the Mandates); null info in CodeGen (ConvertType); keep a discarded ^^x; tests: Revzin's cxx26-consteval-variables*.cpp rewritten without explicit consteval variables (C++29), fork consteval-only-types.cpp and libc++ p3603-consteval-only rewritten for P4101, all P4101R1 examples
 
-- status: **claimed**
+- status: **done**
 - layer: R
 - depends on: R11-ESC
 - files: `clang/lib/AST/ByteCode/InterpBuiltinBitCast.cpp`, `clang/lib/CodeGen/CodeGenTypes.cpp`, `clang/test/Reflection/consteval-only`, `clang/lib/AST/ByteCode/Interp.h`, `clang/lib/AST/ByteCode/Compiler.cpp`
 - done when: all P4101R1 examples behave as specified
-  - 2026-12-02 23:10 w3: added
   - 2026-12-03 00:42 w3: w3: bit_cast (FIX-CRASH-BITCAST-INFO) commit a1f34864fc16; note text is note_constexpr_bit_cast_unsupported_type (not yet supported) until a header batch adds a P4101 note; tests Reflection/consteval-only/{values,bit-cast}.cpp. Revzin cxx26-consteval-variables*.cpp not ported (mostly explicit consteval variables, C++29, and choices GCC does not share).
   - 2026-12-03 02:44 w3: bit_cast note: header batch 604f58b8a444 (in f1674f997839), note_constexpr_bit_cast_invalid_type + std::meta::info; bit-cast.cpp updated, checked only at the tag build (generated .td)
   - 2026-12-04 12:24 ?: status claimed
+  - 2026-12-04 12:38 w6: status review: landed 4524640d62ba (commit 346dbceb5d77, branch w6-r11rest on 4e3d270a0464); no header batch. Built privately; Reflection + CodeGenCXX/reflection-*.cpp lit 177/177 pass. (1) CodeGenTypes: info -> integer of getTypeSize (pointer width), was i64: crashed on i686 (struct layout mismatch); test CodeGenCXX/reflection-null-info-32bit.cpp. (2) discarded ^^x; (discarded-value) was already checked like GCC; found and fixed: leaves inside a discarded statement (if constexpr unselected branch) were diagnosed/escalated, GCC does not (variables there still diagnosed); SemaConstevalOnly.cpp resolveLeaves + LeafFinder getNondiscardedCase; test consteval-only/discarded-statement.cpp. (3) ported to Reflection/consteval-only/gcc-*.cpp: bit_cast, bit_cast2, value1-8 (value6/7 run tests, cxx-stdlib-run), cwg3153, consteval-only-escalated, consteval-only-member-read, init1-19 (33 files). Not ported: cwg3153-2 (already ported as consteval-only/cwg3153.cpp). Differences kept as expectations: value1:25, value2:14, init4:52 constexpr var pointing to an immediate function - P4101 example says OK, GCC xfail (rejects), Clang rejects (R11-VAR choice); init2:17 Clang also reports the call of the invalid consteval f (follow-on). Revzin cxx26-consteval-variables / libc++ p3603 ports not done (see w3 note).
+  - 2026-12-04 12:41 ?: Verified in ti-t072 4524640d62ba (published 30bf1a009ddf). Open: P4101R1 consteval-address question (main session); Revzin/libc++ test ports.
+  - 2026-12-04 12:41 ?: status done
 
 #### FIX-IMM-ESCALATE-DEFER — P2564 escalation: generic lambda whose declaration was instantiated in an unevaluated operand (trailing decltype) and later called from an immediate-escalating function: error immediate function operator()<int> used before it is defined (upstream clang-20 too; GCC fork accepts). Blocks metalib: literal.hpp:41 define_static_array(range | views::transform([](auto&&e)->T{...})) with a consteval converting ctor (class_test, kinds_test, ... via libstdc++ invoke/ranges). Repro /opt/clang-ti/scratch/w5/repro/imm4.cpp: struct S { consteval S(int) {} }; template<class F> constexpr auto call(F f) -> decltype(f(0)) { return f(0); } consteval void g() { auto l = [](auto e) -> S { return S(e); }; call(l); }
 
@@ -3616,9 +3618,10 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T7-X5 — X5 constructor/destructor splices (-fsplice-ctor-dtor)
 
-- status: **open**
+- status: **claimed**
 - layer: T7
 - depends on: R2A
+  - 2026-12-04 12:39 ?: status claimed
 
 #### T7-M10 — M10 declaration cloning
 
@@ -4024,6 +4027,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **open**
 - depends on: T1-INJECT
   - 2026-12-02 19:42 coordinator: see T1-INJECT note: injection notes must be Sema notes for -verify
+  - 2026-12-04 12:36 w5: w5 2026-12-04: probe of the 101 disabled tests at 4e3d270a0464: 12 pass, enabled, landed d483b3955b09 (commit f1496b421ca0). 89 still fail. Causes: (a) declaration_of/forwarding_call_for missing (clone-* x20, integration-clone-in-template); (b) macro_expansion_context / source_location from a context missing (expansion-context-deferral, lexical-template, macro-signature, macro-exit-assert-text, macro-check-token-walk, macro-expansion-context); (c) decorators in templates (added-hash-finalize, complete-class-add-finalize, complete-class-add-friends); (d) operator macros in templates, T2-OPER-TMPL (macro-expr-operator-comma-call/-decl/-fold/-in-template, operator-template-reparse(-2), macro-expr-pack-args); (e) T3-DEPMAC m1/R2 and wait/lookup wording (deferred-region-template, templates-wait-1/-neg, templates-lookup-1/-neg, template-macro-in-template, macro-expr-dependent, defer-block-neg(-2), template-lazy-bodies(-neg), template, bracket-rule-1, macro-escape-ok: expected statement); (f) crashes: added-hash-template (InstantiateClassMembers assert), complete-class-add-neg (setInvalidDecl on a complete TagDecl), macro-mangle-two-tu (EvaluateAsInt assert), added-hash-tu (abort); (g) link: added-hash-node; (h) diagnostics expected but not seen or worded differently: the remaining neg tests (macro-escape-neg-1..6, macro-neg-*, macro-expr-neg-*, lexical-*, remove-*, meta-invoke(-neg), source-text-of, splice-expr-macro, splice-interpolated-constant, macro-error, macro-scoping, macro-exception-chain, macro-expr-overloads/-path-selection/-exit-tuple-index, macro-decl-syntax-neg, decltype-macro-neg, expansion-range, macro-exit-fwd (-Wunsequenced), added-hash-discard/-vectors, macro-query-source-location, macro-function-body-of). Full log /opt/clang-ti/scratch/w5/probe.log, per-test first errors probe-causes.txt.
 
 #### TST-ENABLE-DEC — Enable converted gcc/decorators tests
 

@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t072 (2026-12-04 12:41 PST)
+
+**Latest verified tag: `ti-t072` = `4524640d62ba`** (published, fork token-injection 30bf1a009ddf; /opt/clang-ti/verified = ti-t072): lit set now also includes CodeGenCXX/reflection-*.cpp: 1459 pass, 0 fail, 7 unsupported.
+- R11-REST (no header batch): null std::meta::info in CodeGen is an integer of the type's own size (was fixed 64-bit: crash on i686 struct layout); reflections in the unselected branch of if constexpr (and unselected statement-expression branches) are not checked and do not escalate, as GCC; 33 GCC reflect tests ported (Reflection/consteval-only/gcc-*.cpp: bit_cast*, value1-8, cwg3153, consteval-only-*, init1-19) plus discarded-statement.cpp and CodeGenCXX/reflection-null-info-32bit.cpp. Open question to the main session: P4101R1 allows `constexpr auto b = plus1;` (consteval function address); GCC and Clang reject (tests expect rejection). init2:17 has one extra follow-on error vs GCC. Not ported: Revzin cxx26-consteval-variables, libc++ p3603 tests.
+- TST-ENABLE-TI (w5): 12 converted gcc/token-injection tests that already passed enabled.
+
 ### ti-t071 (2026-12-04 12:34 PST)
 
-**Latest verified tag: `ti-t071` = `4e3d270a0464`** (published, fork token-injection 8ffbfbfb32f0; /opt/clang-ti/verified = ti-t071): 1406 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t071` = `4e3d270a0464`** (published, fork token-injection 8ffbfbfb32f0; /opt/clang-ti/verified = ti-t071): 1406 pass, 0 fail, 7 unsupported.
 - T3-DEPMAC packs (header batch: StmtTokenInjection.h, SemaTokenInjection.h; InjectedTokensExpr serialization changed): deferred regions and waiting calls are parsed as template code at each instantiation (one entry, SemaTokenInjection::ParseTemplateCodeAtInstantiation: the pattern's context, its recorded names incl. packs, its template parameters), then substituted like other template code, as GCC does; `fwd!(us)...` expands, discarded if-constexpr branches are not instantiated. Macro calls in that code are decided with the instantiation's arguments or wait again; implicit typename for dependent qualified names there (one hook in getTypeName); InjectedTokensExpr keeps parsed receiver/arguments as operands (waiting calls inside pack expansions); parse cache keeps dependent parsed arguments. template-exit-fwd-in-template enabled. Open: deferred-region-template m1 (declaration expansion of a region-local receiver), R2, macro-expr-pack-args (T2-OPER-TMPL).
 - Ticket bookkeeping (main session request): 81 tickets in review that were landed and verified by tags set to done; T7-REC, SPLICE-WRAP-3 and T4-ADD closed as done. Open/claimed count 39 -> 36 (including the new NAT-TMPL-A and infra/test/doc/Windows tickets). Triage of the remaining GCC-parity tickets: /opt/clang-ti/scratch/coord/triage-2026-12-04.md.
 
