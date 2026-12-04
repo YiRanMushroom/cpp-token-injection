@@ -259,22 +259,27 @@ reflection.
 
 A token sequence literal is \lstinline|^^{ ... }|. Its content is lexed and
 bracket-balanced but not parsed. Inside it, \lstinline|\(e)| interpolates the
-value of the constant expression \code{e}:
+constant expression \code{e}, which must be a token sequence, a token or a
+reflection:
 
 \begin{lstlisting}
 constexpr auto name = std::meta::id("get_", "x");
 constexpr int  width = 8;
-constexpr auto ts = ^^{ int \(name)() const { return x << \(width); } };
+constexpr auto ts = ^^{ int \(name)() const { return x << \(std::meta::reflect_constant(width)); } };
 \end{lstlisting}
 
-\noindent What interpolation produces depends on the type of \code{e}: a
-token sequence is spliced in token by token; an arithmetic value, a string or
-another structural value becomes a single opaque \emph{value token} carrying
-the value itself; a reflection becomes an \emph{entity token} that denotes
-that entity wherever the sequence is later parsed. The last two cannot be
-written in source. A value of class type that is implicitly convertible to
-\code{std::meta::info} is converted first and becomes an entity token, even if
-it could also be a value token; this lets libraries of typed reflection handles
+\noindent A token sequence is spliced in token by token, and a single token
+(\code{std::meta::token}, or an operator or punctuator) is inserted as that
+token. A reflection becomes one token that denotes what the reflection
+represents wherever the sequence is later parsed: an \emph{entity token} for a
+type, a function, a variable and so on, and a \emph{value token} carrying the
+value itself for a reflection of a value. Neither can be written in source.
+Any other value is an error: a value is interpolated by reflecting it,
+\lstinline|\(std::meta::reflect_constant(v))|, so \lstinline|\(r)| always
+inserts what \code{r} represents and \lstinline|\(std::meta::reflect_constant(r))|
+inserts the reflection \code{r} itself as a value, with no rule that depends on
+the type of the operand. A value of class type that is implicitly convertible to
+\code{std::meta::info} is converted first; this lets libraries of typed reflection handles
 (such as \code{metalib}, Section~\ref{sec:support}) be interpolated directly,
 \lstinline|\(member)| instead of \lstinline|\(member.info())|.\designed{}
 An entity token for a type is that type regardless of what
@@ -737,9 +742,11 @@ template <class F, class V>
 constexpr decltype(auto) visit1(F&& f, V&& v) {
     consteval {
         std::meta::token_sequence cases = ^^{ };
-        for (std::size_t i = 0; i < std::variant_size_v<std::remove_cvref_t<V>>; ++i)
-            cases += ^^{ case \(i):
-                return std::forward<F>(f)(std::get<\(i)>(std::forward<V>(v))); };
+        for (std::size_t i = 0; i < std::variant_size_v<std::remove_cvref_t<V>>; ++i) {
+            auto k = std::meta::reflect_constant(i);
+            cases += ^^{ case \(k):
+                return std::forward<F>(f)(std::get<\(k)>(std::forward<V>(v))); };
+        }
         std::meta::queue_injection(
             ^^{ switch (v.index()) { \(cases) default: std::unreachable(); } });
     }
@@ -932,7 +939,7 @@ consteval decorator_result add_id(info cls) {
 }
 consteval decorator_result count_fields(info cls) {   // runs after add_id: sees id
     auto n = nonstatic_data_members_of(cls, access_context::unchecked()).size();
-    return add_members(^^{ static constexpr std::size_t fields = \(n); });
+    return add_members(^^{ static constexpr std::size_t fields = \(reflect_constant(n)); });
 }
 @count_fields @add_id struct S { int x, y; };
 static_assert(S::fields == 3 && sizeof(S) == 3 * sizeof(int));
@@ -1890,7 +1897,8 @@ Expansion & One parsed construct & Tokens spliced into the stream, as in C \\
 Selection by type & Part of the macro facility & Annotated declarations and ordinary overload resolution, operators included \\
 Method-call form & Not present & \code{expr.name!(...)}, \code{expr.name!}; macros only \\
 Injection during evaluation & Queued only & Also \code{immediate\_injection} \\
-Nested literals & Interpolation binds to the innermost literal & Also explicit outer levels \\
+Nested literals & Interpolation binds to the innermost literal & Also explicit outer levels \
+Interpolated operands & Dispatched on the type: token sequence, reflection, token, otherwise any value & Token sequences, tokens and reflections only; a value is written \code{\textbackslash(std::meta::reflect\_constant(v))}, so a reflection is never ambiguous between what it represents and its own value \\
 Macros in templates & Not addressed & Dependent calls and the rest of their block parsed at instantiation \\
 Function bodies, class definitions & Not addressed & Token-level reflections \\
 Class transformation & Annotation hooks (\code{on\_complete}, \ldots) & Decorators that change the open entity (members, bases, bodies, initializers); hooks before completion and for derived classes \\
