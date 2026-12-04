@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:02.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:06.
 
-Tickets: claimed 8, done 306, dropped 8, open 23, review 1.
+Tickets: claimed 8, done 308, dropped 8, open 22.
 
 ## Workers
 
@@ -14,7 +14,7 @@ Tickets: claimed 8, done 306, dropped 8, open 23, review 1.
 | w4 | abcbdf0029cc5be7a | `/opt/clang-ti/wt-w4` | T4-DEC-ATTR-ORDER |
 | coordinator | main | `` |  |
 | w5 | a9922058847b095fa | `/opt/clang-ti/wt-w5` | T2-OPER-TMPL-PACK |
-| w6 | a943a4cf351045d4d | `/opt/clang-ti/wt-w6` |  |
+| w6 | a943a4cf351045d4d | `/opt/clang-ti/wt-w6` | T4-HASH |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
 | w8 | ae8fa96a1bc860e94 | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
@@ -296,12 +296,12 @@ Tickets: claimed 8, done 306, dropped 8, open 23, review 1.
   - T4-SELF  [done] T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
   - T4-REPLACE  [open] READY T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
   - T4-QUERY  [done @w6] T4 queries has_definition (all entity kinds), is_inline (续十四)
-  - T4-SPEC  [claimed] T4 per-specialization decorators (MarkFunctionReferenced / class instantiation)
+  - T4-SPEC  [done] T4 per-specialization decorators (MarkFunctionReferenced / class instantiation)
     - T4-SPEC-CLASS  [done @w4] T4-SPEC 1: the per-specialization mechanism (SemaDecorator::runPerSpecialization: substitute the decorators of the pattern, run them on the specialization) + class templates: decorators after the template-head and on members of class templates run on each specialization while it is instantiated (InstantiateClass, before completion); add_members into the specialization; set_body/set_initializer (NSDMI, static data members) of members of a specialization; remove of annotations per specialization
     - T4-SPEC-FN  [done] T4-SPEC 2: function templates (and member function templates) decorated after the template-head: decorators run once per specialization at its first use (MarkFunctionReferenced, and before InstantiateFunctionDefinition); set_body per specialization (parsed with the template parameters bound); set_initializer on a parameter of a specialization is an error
     - T4-SPEC-VAR  [done] T4-SPEC 3: variable templates and static data member templates decorated after the template-head: per specialization when named, before its initializer is instantiated; set_initializer per specialization
     - T4-SPEC-EXPL  [done @w4] T4-SPEC 4: explicit specializations of decorated templates are independent (own decorators only, the primary s do not run); partial specializations of a decorated template and decorators on partial specializations are errors
-    - T4-SPEC-NSINJ  [review] Namespace injection (define_outside, queue_injection(ns,...)) from a per-instantiation/per-specialization decorator is an error pointing to annotate + constrained partial specialization; no -fdecorator-eager-instantiation
+    - T4-SPEC-NSINJ  [done] Namespace injection (define_outside, queue_injection(ns,...)) from a per-instantiation/per-specialization decorator is an error pointing to annotate + constrained partial specialization; no -fdecorator-eager-instantiation
   - T4-RUNTIME  [open] READY T4 at_runtime
   - T4-DUMP  [claimed @w1] Expansion log / final class definition / compile-time printing of token sequences (续十)
     - T4-DUMP-PRETTY  [done] Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
@@ -320,7 +320,7 @@ Tickets: claimed 8, done 306, dropped 8, open 23, review 1.
     - T7-REC-QUERIES  [done @w1] T7-REC queries: __builtin_ti_token_reflection/_query evaluation (MetaTokenReflections.cpp), Sema call shapes, catch epilog, <meta> __meta/token-reflections.h, un-XFAIL gcc/token-reflections
   - T7-X5  [done] X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] READY M10 declaration cloning
-  - T4-HASH  [open] READY Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
+  - T4-HASH  [claimed @w6] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
   - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
   - T2-STMTEXPR  [done @w7] Statement expressions ({ ... }) used by macros: when porting the 10 g++.dg/token-injection tests that use them, check on Clang: statement expressions in constant evaluation under the bytecode interpreter; control flow leaving a statement expression (return/break/co_return) with temporaries alive; co_await inside one, incl. the bracketless early-return form ({ auto&& t = (co_await x); if (!t) co_return {}; *t; }) (GCC needed a fix: KNOWN_ISSUES 188, IMPLEMENTATION_NOTES ~line 3070)
@@ -3446,15 +3446,15 @@ c++26-milestone.md R0 acceptance
 
 #### T4-SPEC — T4 per-specialization decorators (MarkFunctionReferenced / class instantiation)
 
-- status: **claimed**
+- status: **done**
 - layer: T4
 - depends on: T4-DEC, T3-INST
-  - 2026-12-04 12:09 ?: status claimed
   - 2026-12-04 12:14 w4: w4 plan (2026-12-04): one mechanism SemaDecorator::runPerSpecialization(Spec): pattern = the declaration carrying the TIDecorators attribute (PerSpecialization) reached through getTemplateInstantiationPattern / instantiated-from; args = getTemplateInstantiationArgs(Spec); the decorator expressions are substituted with them and run on Spec (once per specialization). Hooks only where Clang instantiates: InstantiateClass (members in declaration order, then the class, then the work queue, before completion), MarkFunctionReferenced + InstantiateFunctionDefinition (function template specializations), variable template specialization/definition instantiation. Given code (set_body/set_initializer) of a specialization is parsed through the injection handler (InjectedPosition::FunctionBody/Initializer) with the InjectionSite frames that bind the template parameters (T3-INST), instead of substituting the pattern. Sub-tickets T4-SPEC-CLASS, -FN, -VAR, -EXPL in this order.
   - 2026-12-04 13:06 w4: w4: parts 1-3 (CLASS, FN, VAR) landed fa99b2eb4b7d in one commit. Mechanism: SemaDecorator runOnSpecialization/specializationUsed substitute the pattern decorators (TIDecorators, new AfterTemplateHead flag tells per-member-template from per-class) with the specialization args inside an InstantiatingTemplate and run them on the specialization once. Hooks: InstantiateClassImpl (members in order, class, work queue, then NSDMI flags of given/removed initializers), MarkFunctionReferenced + InstantiateFunctionDefinition, InstantiateVariableInitializer (finals held until after the initializer; a non-inline static member without in-class initializer takes the set initializer at its out-of-line definition), InstantiateInClassInitializer, BuildCXXDefaultInitInternal. Given code parsed via InjectedPosition::FunctionBody/Initializer with SemaTokenInjection::makeSpecializationSite frames; NSDMI via new TokenInjectionParser::parseMemberInitializer. Tests enabled (gcc/decorators): merge6-member-forms(-set-body), set-body-templates, member-template-after-head(-set-body), fn-template-template-code(-set-body), exit-var-template(-set-initializer), set-initializer-spec, annotate-template-id, exit-formattable, exit-mixins, exit-template, grammar-braced, integration-friend-macros, member-template-handler, member-template-template-code, member-template-void, on-class-completing, operator-templates, template; set-initializer-static/-neg2 restored to GCC; remove-annotation-value last section; add-base-spec-hooks not XFAIL. Open: T4-SPEC-EXPL; still refused: nested classes/member class templates of class templates, decorators in function template bodies; on_instantiation unimplemented; define_outside per specialization allowed (GCC wants -fdecorator-eager-instantiation).
   - 2026-12-04 13:23 ?: CLASS/FN/VAR verified at ti-t075; EXPL open
   - 2026-12-04 13:36 w4: user decision (milestones 762f81c, via coordinator 2026-12-04): a decorator that runs per instantiation/per specialization MAY inject outside its own class: define_outside, queue_injection(ns, ...), the default namespace target. Program depending on when it happens: IFNDR, no warning. Own-class-only rule revoked; no -fdecorator-eager-instantiation in Clang. GCC eager-only tests ported only if meaningful without the flag. Task: make any of the three forms that Clang still refuses work.
   - 2026-12-04 14:00 w4: task 2 landed ab1e157047fe: no code change (Clang accepted already); GCC 3394266a553 tests ported+enabled: per-inst-inject-outside, annotate-inject-neg, member-template-neg, neg-decorator-result, merge6-own-class-neg, merge6-eager-define-outside (no flag). Eager-hook tests (void-order*, exit-void-order*, inst-replace-consequences, adv-spec-members) left: GCC still gates early-instantiation hooks with the flag.
+  - 2026-12-04 14:06 ?: status done
 
 #### T4-SPEC-CLASS — T4-SPEC 1: the per-specialization mechanism (SemaDecorator::runPerSpecialization: substitute the decorators of the pattern, run them on the specialization) + class templates: decorators after the template-head and on members of class templates run on each specialization while it is instantiated (InstantiateClass, before completion); add_members into the specialization; set_body/set_initializer (NSDMI, static data members) of members of a specialization; remove of annotations per specialization
 
@@ -3504,7 +3504,7 @@ c++26-milestone.md R0 acceptance
 
 #### T4-SPEC-NSINJ — Namespace injection (define_outside, queue_injection(ns,...)) from a per-instantiation/per-specialization decorator is an error pointing to annotate + constrained partial specialization; no -fdecorator-eager-instantiation
 
-- status: **review**
+- status: **done**
 - files: `clang/lib/Sema/SemaDecorator.cpp`
 - done when: gcc/decorators tests using -fdecorator-eager-instantiation: eager-only dropped, annotate variants kept
   - 2026-12-04 13:31 w4: added
@@ -3512,6 +3512,7 @@ c++26-milestone.md R0 acceptance
   - 2026-12-04 13:33 w4: coordinator 2026-12-04 later: HOLD. The user questions the restriction itself; Clang keeps accepting define_outside from per-specialization decorators. Nothing written or landed for it (w4 did not start code).
   - 2026-12-04 13:36 w4: superseded by user decision 762f81c (see T4-SPEC note): no restriction; ticket repurposed: check the three forms work per specialization.
   - 2026-12-04 14:00 w4: status review: landed ab1e157047fe (tests only)
+  - 2026-12-04 14:06 ?: status done
 
 #### T4-RUNTIME — T4 at_runtime
 
@@ -3700,7 +3701,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T4-HASH — Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
 
-- status: **open**
+- status: **claimed**, owner w6, branch `w6-hash`
 - layer: T4
 - depends on: T4-ADD
 - done when: GCC test vectors pass; mixed GCC/Clang link test of an added member
@@ -3709,6 +3710,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
   - 2026-12-03 02:25 ?: status open
   - 2026-12-03 02:25 ?: unblocked 2026-12-03: specification in the project repo recon/gcc-notes/added-member-hash.md, subsection "Specification of the hash (for another compiler)" (tag inj + 16 hex digits FNV-1a 64 over canonical token spellings joined by spaces; literals by Itanium expr-primary, floats as target bit patterns, entity tokens as ^^ + reflection mangling; five test vectors; non-reproducible cases KNOWN_ISSUES 461). Token-injection phase: parked until the user discussion, not scheduled tonight.
+  - 2026-12-04 14:04 w6: claimed
 
 #### FIX-T006-NESTED — TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
 
