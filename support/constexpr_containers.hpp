@@ -1,13 +1,13 @@
-// constexpr_containers.hpp: ti::hash_map and ti::map, simple containers for consteval code (and run time).
+// constexpr_containers.hpp: gtl::hash_map and gtl::map, simple containers for consteval code (and run time).
 //
 // The standard libraries lag: libstdc++ has no constexpr std::map / std::unordered_map, libc++ has a constexpr
 // std::map but no std::unordered_map. Both containers here are built only on std::vector (constexpr in both), with
 // no node allocation. Simple over fast: erase is O(n) in both.
 //
-//   ti::hash_map<K, V, Hash = ti::hash<K>>   open addressing (linear probing) over an index table; the entries
+//   gtl::hash_map<K, V, Hash = gtl::hash<K>>   open addressing (linear probing) over an index table; the entries
 //                                            live in one std::vector in INSERTION ORDER, and iteration follows it
 //                                            (erase keeps the order of the others)
-//   ti::map<K, V, Compare = std::less<K>>    a sorted std::vector of pairs, binary search (flat_map style);
+//   gtl::map<K, V, Compare = std::less<K>>    a sorted std::vector of pairs, binary search (flat_map style);
 //                                            iteration in key order
 //
 // value_type is std::pair<K, V> (the key is not const): do not change a key through an iterator.
@@ -15,14 +15,14 @@
 // at() on a missing key throws std::out_of_range; in constant evaluation without constexpr exceptions that throw
 // makes the evaluation ill-formed (not a constant expression), which is the intended error.
 //
-// ti::hash<K>, the default Hash, tries in order:
+// gtl::hash<K>, the default Hash, tries in order:
 //   1. k.hash_code(), when the key has that member (give a class key a constexpr hash_code() const);
 //   2. hash_code(k) found by argument-dependent lookup (a constexpr free function next to the key's class);
-//   3. the built-in ti::hash_code(k) overloads, for keys that cannot have members; deterministic, never hashing an
+//   3. the built-in gtl::hash_code(k) overloads, for keys that cannot have members; deterministic, never hashing an
 //      address: integral types, enums, std::string / std::string_view (the characters), and (with reflection)
 //      std::meta::info (consteval: __builtin_meta_hash(r) when the compiler has it, else display_string_of(r) plus
 //      a few kind predicates; equal reflections give equal strings, and since keys are compared with == a
-//      collision only costs probing). ti::hash_combine(seed, h) combines hashes for a user's hash_code().
+//      collision only costs probing). gtl::hash_combine(seed, h) combines hashes for a user's hash_code().
 // Any other Hash: a type with constexpr std::size_t operator()(K const&) const.
 //
 // API, the std::unordered_map / std::map operations without buckets, node handles, allocators and heterogeneous
@@ -49,7 +49,7 @@
 #include <meta>
 #endif
 
-namespace ti {
+namespace gtl {
 
     namespace detail {
         // FNV-1a, 64 bit
@@ -74,7 +74,7 @@ namespace ti {
     }
 
     // The built-in hashes, deterministic and never hashing an address. Callable directly, e.g. to combine member
-    // hashes in a class's own hash_code(): return ti::hash_combine(ti::hash_code(name), ti::hash_code(id));
+    // hashes in a class's own hash_code(): return gtl::hash_combine(gtl::hash_code(name), gtl::hash_code(id));
     template<class T>
         requires(std::is_integral_v<T> || std::is_enum_v<T>)
     constexpr std::size_t hash_code(T v) {
@@ -120,18 +120,18 @@ namespace ti {
         };
         template<class K>
         concept builtin = requires(K const &k) {
-            { ti::hash_code(k) } -> std::convertible_to<std::size_t>;
+            { gtl::hash_code(k) } -> std::convertible_to<std::size_t>;
         };
 
         template<class K>
         constexpr std::size_t call(K const &k) {
             if constexpr (member<K>) return static_cast<std::size_t>(k.hash_code());
             else if constexpr (adl<K>) return static_cast<std::size_t>(hash_code(k));
-            else return ti::hash_code(k);
+            else return gtl::hash_code(k);
         }
     }
 
-    // the default Hash: k.hash_code(), else hash_code(k) by ADL, else ti::hash_code(k)
+    // the default Hash: k.hash_code(), else hash_code(k) by ADL, else gtl::hash_code(k)
     template<class K>
     struct hash {
         constexpr std::size_t operator()(K const &k) const
@@ -183,12 +183,12 @@ namespace ti {
 
         constexpr V &at(K const &k) {
             auto it = find(k);
-            if (it == end()) throw std::out_of_range("ti::hash_map::at: no such key");
+            if (it == end()) throw std::out_of_range("gtl::hash_map::at: no such key");
             return it->second;
         }
         constexpr V const &at(K const &k) const {
             auto it = find(k);
-            if (it == end()) throw std::out_of_range("ti::hash_map::at: no such key");
+            if (it == end()) throw std::out_of_range("gtl::hash_map::at: no such key");
             return it->second;
         }
 
@@ -329,12 +329,12 @@ namespace ti {
 
         constexpr V &at(K const &k) {
             auto it = find(k);
-            if (it == end()) throw std::out_of_range("ti::map::at: no such key");
+            if (it == end()) throw std::out_of_range("gtl::map::at: no such key");
             return it->second;
         }
         constexpr V const &at(K const &k) const {
             auto it = find(k);
-            if (it == end()) throw std::out_of_range("ti::map::at: no such key");
+            if (it == end()) throw std::out_of_range("gtl::map::at: no such key");
             return it->second;
         }
 
@@ -405,4 +405,4 @@ namespace ti {
         std::vector<value_type> entries_; // sorted by key
     };
 
-} // namespace ti
+} // namespace gtl

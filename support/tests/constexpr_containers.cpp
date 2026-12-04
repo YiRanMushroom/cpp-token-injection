@@ -1,4 +1,4 @@
-// ti::hash_map and ti::map (constexpr_containers.hpp) in consteval code and at run time.
+// gtl::hash_map and gtl::map (constexpr_containers.hpp) in consteval code and at run time.
 
 #include "constexpr_containers.hpp"
 
@@ -24,7 +24,7 @@ enum class color { red, green, blue };
 
 // hash_map: insertion order, growth, erase, hash_code() as the default hash
 consteval bool hash_map_test() {
-    ti::hash_map<int, int> m;
+    gtl::hash_map<int, int> m;
     for (int i = 0; i < 100; ++i) m[i * 7] = i;           // grows several times
     if (m.size() != 100 || m.at(693) != 99 || m.contains(1)) return false;
     if (m.erase(0) != 1 || m.erase(0) != 0 || m.size() != 99) return false;
@@ -34,7 +34,7 @@ consteval bool hash_map_test() {
     m.erase(m.begin(), m.begin() + 49);
     if (m.size() != 50 || m.begin()->first != 50 * 7 || m.find(49 * 7) != m.end()) return false;
 
-    ti::hash_map<std::string, int> s{{"one", 1}, {"two", 2}};
+    gtl::hash_map<std::string, int> s{{"one", 1}, {"two", 2}};
     auto [it, fresh] = s.try_emplace("two", 20);
     if (fresh || it->second != 2) return false;
     s.insert_or_assign("two", 22);
@@ -42,41 +42,41 @@ consteval bool hash_map_test() {
     if (s.at("two") != 22 || s.count("three") != 1 || s.begin()->first != "one") return false;
     auto [lo, hi] = s.equal_range("three");
     if (hi - lo != 1 || s.equal_range("four").first != s.end()) return false;
-    ti::hash_map<std::string, int> t{{"three", 3}, {"one", 1}, {"two", 22}};
+    gtl::hash_map<std::string, int> t{{"three", 3}, {"one", 1}, {"two", 22}};
     if (!(s == t)) return false;                          // order does not matter for ==
 
-    ti::hash_map<point, std::string_view> p;              // ti::hash<point> calls hash_code()
+    gtl::hash_map<point, std::string_view> p;              // gtl::hash<point> calls hash_code()
     p[{1, 2}] = "a";
     p[{2, 1}] = "b";
     if (p.size() != 2 || p.at({2, 1}) != "b") return false;
 
-    ti::hash_map<geo::cell, int> g;                       // ti::hash<geo::cell> calls geo::hash_code by ADL
+    gtl::hash_map<geo::cell, int> g;                       // gtl::hash<geo::cell> calls geo::hash_code by ADL
     for (int i = 0; i < 40; ++i) g[{i}] = i * i;
     if (g.size() != 40 || g.at({39}) != 39 * 39) return false;
 
-    ti::hash_map<color, int> c{{color::blue, 2}};
-    ti::hash_map<std::string_view, int> sv{{"x", 1}};
+    gtl::hash_map<color, int> c{{color::blue, 2}};
+    gtl::hash_map<std::string_view, int> sv{{"x", 1}};
     return c[color::blue] == 2 && c.size() == 1 && sv.contains("x");
 }
 static_assert(hash_map_test());
 
-static_assert(ti::hash<point>{}(point{1, 2}) == 33);
-static_assert(ti::hash<geo::cell>{}(geo::cell{5}) == 1005);
+static_assert(gtl::hash<point>{}(point{1, 2}) == 33);
+static_assert(gtl::hash<geo::cell>{}(geo::cell{5}) == 1005);
 struct person { // a hash_code() built from the built-in hashes
     std::string name;
     int id;
     constexpr bool operator==(person const &) const = default;
-    constexpr std::size_t hash_code() const { return ti::hash_combine(ti::hash_code(name), ti::hash_code(id)); }
+    constexpr std::size_t hash_code() const { return gtl::hash_combine(gtl::hash_code(name), gtl::hash_code(id)); }
 };
 consteval bool combine_test() {
-    ti::hash_map<person, int> m{{{"ann", 1}, 10}, {{"bob", 2}, 20}};
+    gtl::hash_map<person, int> m{{{"ann", 1}, 10}, {{"bob", 2}, 20}};
     return m.at({"bob", 2}) == 20 && !m.contains({"bob", 1}) &&
-           ti::hash_combine(ti::hash_code(1), ti::hash_code(2)) != ti::hash_combine(ti::hash_code(2), ti::hash_code(1));
+           gtl::hash_combine(gtl::hash_code(1), gtl::hash_code(2)) != gtl::hash_combine(gtl::hash_code(2), gtl::hash_code(1));
 }
 static_assert(combine_test());
-static_assert(ti::hash_code("abc") == ti::hash_code(std::string("abc")));
-static_assert(ti::hash<color>{}(color::green) == ti::hash_code(color::green));
-static_assert(ti::hash<int>{}(5) == ti::hash<int>{}(5) && ti::hash<int>{}(5) != ti::hash<int>{}(6));
+static_assert(gtl::hash_code("abc") == gtl::hash_code(std::string("abc")));
+static_assert(gtl::hash<color>{}(color::green) == gtl::hash_code(color::green));
+static_assert(gtl::hash<int>{}(5) == gtl::hash<int>{}(5) && gtl::hash<int>{}(5) != gtl::hash<int>{}(6));
 
 #if defined(__cpp_impl_reflection)
 namespace refl {
@@ -86,7 +86,7 @@ namespace refl {
     namespace { [[maybe_unused]] int hidden; }
 }
 consteval bool info_test() {
-    ti::hash_map<std::meta::info, int> m;
+    gtl::hash_map<std::meta::info, int> m;
     std::meta::info keys[] = {
         ^^int, ^^point, ^^color::red, ^^refl, ^^::, ^^refl::named, ^^refl::named::a, ^^refl::named::b,
         ^^refl::unnamed, ^^decltype(refl::anon), ^^refl::anon, ^^refl::hidden, ^^hash_map_test,
@@ -107,7 +107,7 @@ static_assert(info_test());
 
 // map: key order, bounds
 consteval bool map_test() {
-    ti::map<int, std::string> m{{5, "five"}, {1, "one"}, {3, "three"}};
+    gtl::map<int, std::string> m{{5, "five"}, {1, "one"}, {3, "three"}};
     m[4] = "four";
     m.emplace(2, "two");
     m.insert({9, "nine"});
@@ -124,18 +124,18 @@ consteval bool map_test() {
     if (m.erase(4) != 1 || m.erase(4) != 0) return false;
     m.erase(m.find(1));
     m.erase(m.lower_bound(2), m.lower_bound(5));
-    ti::map<int, std::string> rest{{9, "nine"}, {5, "five"}};
+    gtl::map<int, std::string> rest{{9, "nine"}, {5, "five"}};
     if (!(m == rest)) return false;
 
-    ti::map<std::string, int, std::greater<>> g{{"a", 1}, {"c", 3}, {"b", 2}};
+    gtl::map<std::string, int, std::greater<>> g{{"a", 1}, {"c", 3}, {"b", 2}};
     return g.begin()->first == "c" && g.size() == 3;
 }
 static_assert(map_test());
 
 int main() {
-    ti::hash_map<std::string, int> words;
+    gtl::hash_map<std::string, int> words;
     for (std::string_view w: {"b", "a", "b", "c", "a", "b"}) ++words[std::string(w)];
-    ti::map<int, std::string> by_count;
+    gtl::map<int, std::string> by_count;
     for (auto const &[w, n]: words) by_count[n] += w;
     std::string order;
     for (auto const &[w, n]: words) order += w;
