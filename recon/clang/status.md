@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 15:22 PST (ti-t088 verified and published).
+Last updated: 2026-12-04 15:42 PST (ti-t089 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t089 (2026-12-04 15:39 PST)
+
+**Latest verified tag: `ti-t089` = `f3be18769fa5`** (published; /opt/clang-ti/verified = ti-t089): 1550 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12) still filtered.
+- T4-REPLACE slice (a) (header batch: Attr.td TIDiscarded, DiagnosticTokenInjectionKinds.td, SemaDecorator.h, SemaOpenEntity.h, EffectJournal.h, TokenInjectionParser.h; CodeGenModule.cpp): `replace` at namespace scope for classes, functions, variables, aliases, and templates decorated before their template-head. The old name is unbound, its written body/initializer is not parsed and nothing of it is emitted; tokens parse in its place; queued work and the rest of the result land on the new entity, then the decorators that had not run; annotations move (milestones line 314). Enabled gcc/decorators basic-replace, exit-alias-replace, replace-chain, replace-neg, decorator-result-replace, chain-replace; new decorators/replace.cpp.
+- Still errors, user-ruled: different name/kind (lines 491, 595); with add_members/discard/second replace (567); entity declared before (639 a); more than 256 in a row (597). Not implemented yet (GAP): class members incl. static data members (slice b), block scope, per specialization / from hooks (slice c, Part 32), discard() (T4-DISCARD). replace-function and exit-variable-replace stay disabled.
+- GCC defect reported: GCC does not move a replaced entity's annotations (reproducer /opt/clang-ti/scratch/w4/ann.C).
+
 ### ti-t088 (2026-12-04 15:18 PST)
 
-**Latest verified tag: `ti-t088` = `f62f47eeaf06`** (published; /opt/clang-ti/verified = ti-t088): 1543 pass, 0 fail, 7 unsupported, with **one known failure filtered out: TokenInjection/native/require-path.cpp** (REF-I12, see below). ti-t087 = 34603d6921af failed on that test; not published.
+**Verified tag: `ti-t088` = `f62f47eeaf06`** (published; /opt/clang-ti/verified = ti-t088): 1543 pass, 0 fail, 7 unsupported, with **one known failure filtered out: TokenInjection/native/require-path.cpp** (REF-I12, see below). ti-t087 = 34603d6921af failed on that test; not published.
 - T3-DEPMAC R2 (header batch: TokenInjectionHandler.h, StmtTokenInjection.h, SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td; InjectedTokensStmt serialization gains a flag): in waiting template code (deferred regions, waiting calls, operator marks), namespace-scope names are looked up as of the point where that code starts (declaration creation order). Later declarations, using-declarations/directives and hidden friends made visible later are not found; earlier-declared names redeclared later and builtins are; ADL unlimited. A raw-token macro declared after the template: "macro 'm' was not declared at the point of definition of the template". Enabled templates-lookup-1, templates-lookup-neg, templates-wait-neg. Still errors: templates-wait-1 (brace macros in a region: "expected statement"; dependent `s!`: "not implemented"). Deviations: declarations from modules/PCH always visible (GCC: by import position); operator macro selected in a plain instantiation gets no lookup mark.
 - REF-I12 (34603d6921af, landed without a private build): require_native_library accepts paths (absolute as given; relative with '/' searched in the current file's directory, then -fnative-macro-path=, then the module file's directory; modules record the absolute path). **Not verified:** require-path.cpp fails (a relative path in a header is resolved from the main file instead of the header's directory; malformed `{{` in an expected-error line). Parked by the user stop; ticket blocked; the test is filtered from tag runs until fixed.
 
