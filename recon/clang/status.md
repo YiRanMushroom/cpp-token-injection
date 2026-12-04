@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t063 (2026-12-04 03:51 PST)
+
+**Latest verified tag: `ti-t063` = `217375e5236e`** (published, fork token-injection f13db6a9b3fe; /opt/clang-ti/verified = ti-t063): 1386 pass, 0 fail, 7 unsupported.
+- FIX-REFL-AMBIG-FIRST: `^^name` of a macro declared with abbreviated parameters (a function template) was reported ambiguous because the lookup result of a lone function template is "overloaded"; reflectMacroName now counts the declarations found. GCC macro-decl-syntax enabled.
+
 ### ti-t062 (2026-12-04 03:48 PST)
 
-**Latest verified tag: `ti-t062` = `820abd6f6095`** (published, fork token-injection 9863b3bcd200; /opt/clang-ti/verified = ti-t062): 1385 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t062` = `820abd6f6095`** (published, fork token-injection 9863b3bcd200; /opt/clang-ti/verified = ti-t062): 1385 pass, 0 fail, 7 unsupported.
 - T3-DEPMAC part 3a (no header change): receiver calls with a dependent receiver type outside function bodies (`dobj<T>.[:F:]!()`, `t.getv!()` in a class template's default member initializer) wait on the part-2 node; the node keeps the receiver tokens and `.`/`->`. Calls on packs (template-exit-fwd) not done: a pack is not visible where a deferred region is parsed at instantiation (needs pack bindings in the recorded names, or parsing the region as template code); notes in the ticket.
 
 ### ti-t061 (2026-12-04 03:43 PST)

@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:48.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:52.
 
-Tickets: claimed 6, done 210, dropped 7, open 32, review 81.
+Tickets: claimed 6, done 211, dropped 7, open 31, review 81.
 
 ## Workers
 
@@ -14,8 +14,8 @@ Tickets: claimed 6, done 210, dropped 7, open 32, review 81.
 | w4 | a8b431bc15f13474f | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
 | w5 | ab5543a9ffc717069 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
-| w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` | FIX-REFL-AMBIG-FIRST |
-| w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
+| w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` |  |
+| w7 | a0e9c81d9c863ab73 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
 | w8 | ae8fa96a1bc860e94 | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` | GTL-HEADERS |
@@ -237,7 +237,7 @@ Tickets: claimed 6, done 210, dropped 7, open 32, review 81.
   - FIX-T013-SPLICEBASES  [done] Reflection/splices/splice-bases.cpp line 107: diagnostic prints 'errors::D' where the test expects 'D' (test expectation or qualified-name printing)
   - FIX-IMM-NESTED-OUTERMOST  [done] Nested immediate invocations: GCC checks only the outermost immediate invocation (C++23 [expr.const]: a non-constant immediate invocation that is a subexpression of an immediate invocation is not immediate-escalating and not an error); Clang checks a nested one under an implicit cast on its own (RemoveNestedImmediateInvocation::TransformImplicitCastExpr, kept as upstream by 6f943656188c). Cases GCC accepts, Clang rejects: int g = G().add(1).build(); (namespace or local, non-constexpr; G::add consteval returning G& on a temporary), { int k = A().ret_a().ret_i(); } (nested heap allocation freed by the outer call), return h{nullptr}; (uninitialized subobject in nested ctor). Proper form: mark and unwrap the nested ConstantExpr under casts too, keep it when it already holds a value (narrowing check / escalation probe); update upstream expectations to GCC (SemaCXX/cxx2a-consteval.cpp 387, 1142, 1146; AST/ByteCode/new-delete.cpp 500). Repro /opt/clang-ti/scratch/w1/mce/c2.cpp c6.cpp c7.cpp a1.cpp
   - FIX-R9-NRVO-EXPANSION  [done] Instantiating an NRVO-candidate local declared in an expansion-statement body crashes (UNREACHABLE Unknown context type, TemplateDeclInstantiator::VisitVarDecl: DC is the CXXExpansionStmtDecl, not the function). Upstream too. metalib enumerator_test name_of (constexpr string_view name = ...; return name;)
-  - FIX-BC-STMTEXPR-DTOR  [open] READY Upstream bytecode bug (found by w4): VisitStmtExpr never runs the destructors of a statement expression variables when its last statement is an expression; relevant to T2-STMTEXPR (macros use ({ ... }))
+  - FIX-BC-STMTEXPR-DTOR  [claimed] Upstream bytecode bug (found by w4): VisitStmtExpr never runs the destructors of a statement expression variables when its last statement is an expression; relevant to T2-STMTEXPR (macros use ({ ... }))
   - FIX-META-EXC-FROM-WHERE  [done @w4] std::meta::exception from()/where() as GCC: from() = the metafunction the program called (outermost <meta> frame, template for a specialization), where() = location of that call; one frame walk shared with access_context::current (getCallingFunction). R-I1-GCC eh5/eh6
   - R-P3795-CURRENT  [done @w4] P3795 std::meta::current_function/current_class/current_namespace as GCC: library in <meta> (__meta/scope.h) on the access_context::current() scope; consteval blocks are not a scope (also for access_context::current)
   - FIX-T015-R11  [done @w3] ti-t015: R11 diagnostics change three tests: CodeGenCXX/reflection-emit-meta-info-{itanium,ms}.cpp line 5 now get consteval-only value outside an immediate function context instead of cannot compile this scalar expression yet (update expectations if that matches GCC); Headers/meta.cpp line 136 ref initialized with a consteval-only value but not constexpr (a reference to the immediate object r) - check against GCC: test or code
@@ -345,7 +345,7 @@ Tickets: claimed 6, done 210, dropped 7, open 32, review 81.
   - NAT-SOURCE  [done] Native code built from source (user decision, after NAT-EVAL; GCC first): -fnative-source=<file> (repeatable, one library per TU), -fnative-source-options=, -fnative-cache=<dir> (default XDG_CACHE_HOME/gtl-native, ~/.cache/gtl-native, %LOCALAPPDATA%/gtl-native). Run own driver (own executable path) with user opts + -std=c++26 -freflection -shared -fPIC (Windows DLL) -DTOKEN_INJECTION_RUNTIME for the host; cache key = compiler version + options + content of every source and included header (deps via -MD, validated on reuse); temp name + atomic rename; native errors reported as errors of the requesting TU; then load as -fnative-macro-lib. One shared build-or-find place (later: per template instantiation). Tests: build from source, cache hit, native compile error
   - FIX-WIRE-TOKEN-IMMCTX  [review] wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
   - FIX-DEC-TMPL-TOKENS  [open] overlap Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
-  - FIX-REFL-AMBIG-FIRST  [claimed @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
+  - FIX-REFL-AMBIG-FIRST  [done @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -2762,12 +2762,13 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-BC-STMTEXPR-DTOR — Upstream bytecode bug (found by w4): VisitStmtExpr never runs the destructors of a statement expression variables when its last statement is an expression; relevant to T2-STMTEXPR (macros use ({ ... }))
 
-- status: **open**
+- status: **claimed**
 - layer: R
 - done when: destructors run; test matches GCC
   - 2026-12-03 01:31 coordinator: added
   - 2026-12-03 17:34 w7: w7: fixed in T2-STMTEXPR commit ea5ad5406704 (unverified)
   - 2026-12-03 19:07 w7: fixed in 3a80fab49da2 (landed e5e26e07ad88, t034); test TokenInjection/stmtexpr-constexpr.cpp
+  - 2026-12-04 03:50 ?: status claimed
 
 #### FIX-META-EXC-FROM-WHERE — std::meta::exception from()/where() as GCC: from() = the metafunction the program called (outermost <meta> frame, template for a specialization), where() = location of that call; one frame walk shared with access_context::current (getCallingFunction). R-I1-GCC eh5/eh6
 
@@ -3885,9 +3886,13 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### FIX-REFL-AMBIG-FIRST — macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
 
-- status: **claimed**, owner w6
+- status: **done**, owner w6
   - 2026-12-04 03:46 ?: added
   - 2026-12-04 03:47 w6: claimed
+  - 2026-12-04 03:50 ?: w6: Landed 217375e5236e (ce9a274b9b1c, branch w6-ambigfirst). Cause: SemaTokenInjection::reflectMacroName (SemaMacroCall.cpp) used LookupResult::isSingleResult, false for a lone FunctionTemplateDecl (resolveKind -> FoundOverloaded); first!(auto&&, auto&&) is an abbreviated template. Clang plainly wrong; now counts declarations (llvm::hasSingleElement). Enabled gcc/token-injection/macro-decl-syntax in lit.local.cfg; the rest of the test runs and exits 0 with ti-t061 (with ^^first_impl substituted); fix itself ti-check only.
+  - 2026-12-04 03:50 ?: status review
+  - 2026-12-04 03:52 ?: Verified in ti-t063 217375e5236e (published f13db6a9b3fe).
+  - 2026-12-04 03:52 ?: status done
 
 ### TST — Tests and validation
 
