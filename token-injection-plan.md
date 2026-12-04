@@ -5,6 +5,8 @@
 Status: M0 done, M1 in progress
 Date: 2026-11-30
 
+> **Superseded macro declaration syntax (2026-12-04)**: every `[[=std::meta::macro_expr(^^impl)]] decltype(auto) f(...) = default;` in this document is obsolete. Expression macros are declared `consteval name!(params) = impl;` (milestones-r1 Part 27; a first parameter with `this` makes a receiver macro) and operator macros `consteval operator or(Bool, Bool) = or_impl;` (no `!`; milestones-r1 Part 40, 2026-12-04). The annotation form is removed. `recon/milestones-r1.md` is authoritative where it differs from this plan.
+
 > **Change of target (2026-11-30)**: the specification target changed from P3294R2 to P4380R1 "Token Sequence Injection".
 
 ## 1. What this project is
@@ -330,6 +332,8 @@ public:
 There is one more requirement on existing reflection: `members_of` must be able to act on a class being defined and see the members already declared (Explicit §2.4). Friend declarations are not seen.
 
 ### 3.2 Macros (switch `-fproc-macro`, depends on `-ftoken-injection`)
+
+> **Superseded macro declaration syntax (2026-12-04)**: every `[[=std::meta::macro_expr(^^impl)]] decltype(auto) f(...) = default;` in this document is obsolete. Expression macros are declared `consteval name!(params) = impl;` (milestones-r1 Part 27; a first parameter with `this` makes a receiver macro) and operator macros `consteval operator or(Bool, Bool) = or_impl;` (no `!`; milestones-r1 Part 40, 2026-12-04). The annotation form is removed. `recon/milestones-r1.md` is authoritative where it differs from this plan.
 
 This project's macros deviate from the paper, settled by the user 2026-11-30. First the paper's form is listed (not done by this project), then this project's form, and at the end a summary table of the differences.
 

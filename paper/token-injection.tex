@@ -174,8 +174,8 @@ auto r = xs.stream!{}
 
 \medskip\noindent\textbf{Some macros are chosen by overload resolution.}
 \begin{lstlisting}
-[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int) = default;
-[[=std::meta::macro_expr(^^debug_str)]] decltype(auto) debug(std::string_view) = default;
+consteval debug!(int) = debug_int;
+consteval debug!(std::string_view) = debug_str;
 debug!(compute());                          // expands debug_int
 \end{lstlisting}
 
@@ -411,37 +411,45 @@ struct P { int x; getter! };
 \label{sec:macroexpr}
 
 Raw-token macros cannot be overloaded on argument types, because there are no
-types yet when they run. When selection by type is the point, a function
-declaration is annotated with the implementation to expand:
+types yet when they run. When selection by type is the point, a macro is
+declared the way it is called, with a parameter list for overload resolution
+and the implementation to expand:
 
 \begin{lstlisting}
 consteval auto debug_int(seq receiver, seq args) -> seq;
-[[=std::meta::macro_expr(^^debug_int)]] decltype(auto) debug(int) = default;
+consteval auto at_impl(seq receiver, seq args) -> seq;
+consteval debug!(int) = debug_int;                          // debug!(e)
+template <class T> consteval at!(this T& self, std::size_t) = at_impl;   // obj.at!(3)
 \end{lstlisting}
 
 \noindent A call \code{debug!(e)} parses its arguments, runs ordinary
 overload resolution (member lookup, ADL, template argument deduction
 included), and then calls the implementation named by the selected
-declaration with the same two token sequences a raw-token macro gets. The
-annotated functions are never called. Every such declaration is written
-\code{= default}: it counts as a definition, so no body can be
-added later, but none is generated. The first parse may
+declaration with the same two token sequences a raw-token macro gets. There is
+no return type: the type of the result is whatever the expansion parses to. A
+first parameter written with \code{this} makes a receiver macro, called as
+\code{obj.name!(...)} with \code{obj} as the first argument for overload
+resolution; otherwise the macro is called as \code{name!(a, b)}.
+\code{\^{}\^{}name} reflects the implementation, so a macro passed through a
+reflection is called as a raw-token macro. The first parse may
 do anything a parse does; keeping it free of observable side effects is the
 user's responsibility.
 
 Reusing overload resolution gives three things. \code{name<targs>!(...)}
-works, and the annotation may depend on the template parameters (it is read
-from the selected specialization); \code{name<...>!(} is read as a
+works, and the implementation may depend on the template parameters (it is
+taken from the selected specialization); \code{name<...>!(} is read as a
 template-id only when \code{name} names a template, by C++'s existing rule.
-An annotated \code{operator} declaration turns an operator expression into a
-macro expansion with no \code{!} at the use site; the left operand is the
+An operator macro is declared like an operator function, again without
+\code{!} because none is written at the use site,
+\code{consteval operator or(Bool, Bool) = or\_impl;}; it turns an operator
+expression into a macro expansion; the left operand is the
 \code{receiver} and the right operand \code{args}; the motivating use is
 short-circuit evaluation of user-defined \code{\&\&} and \code{||}. And a call
 whose selection depends on a template parameter is selected and expanded at
 instantiation.
 
 Operator macros cover the unary and binary operators, the comma operator, and
-the function call operator: an annotated \code{operator()} may be declared as a
+the function call operator: an \code{operator()} macro may be declared as a
 non-member for this purpose, with the callee as \code{receiver} and the
 argument list as \code{args}. \code{->} and \code{->*} are left out; we saw no
 use that justified them. In a fold expression over an operator macro, the fold
@@ -450,14 +458,14 @@ is expanded first and each step is then replaced whole, so
 
 \begin{lstlisting}
 consteval seq add_impl(seq r, seq a) { return ^^{ V{ (\(r)).v + (\(a)).v } }; }
-[[=std::meta::macro_expr(^^add_impl)]] decltype(auto) operator+(V, V) = default;
+consteval operator+(V, V) = add_impl;
 template <class... Ts> V sum(Ts... ts) { return (ts + ...); }  // sum(V{1}, V{2}, V{3}).v == 6
 \end{lstlisting}
 
-Because the declaration counts as a definition, an expression macro can also
-be a hidden friend, found only by ADL, without running into P2996's rule
-against annotations on friend declarations that are not definitions. The
-\code{= default} spelling is a stopgap.
+\code{= }\textit{identifier} cannot be confused with \code{= default} or
+\code{= delete}. A macro declared in a class is a friend whether or not
+\code{friend} is written (macros are not members), so it can be a hidden
+friend found only by ADL.
 
 \subsection{Where macros live}
 
@@ -1827,7 +1835,7 @@ $n$ & time & memory & time & memory \\
 \end{center}
 
 \noindent With the cache the cost is linear, about 0.17 s and 3.2 MB per
-stage. A chain of $n$ annotated operators takes constant time up to
+stage. A chain of $n$ operator macros takes constant time up to
 $n = 128$.
 
 \paragraph{Token operations.} Appending to a sequence in a loop and rebuilding
@@ -2013,19 +2021,15 @@ depend on its annotations differ, an ODR violation that is not diagnosed.
 \subsection{Expression macros}
 
 Expression macros are the part of the design the first author likes least.
-They are function declarations that are never defined, with the
-implementation attached through an annotation and \code{= default} to make
-them definitions. This works because it reuses overload resolution exactly,
+They are declarations with a parameter list that are never called, only used
+to select an implementation. This works because it reuses overload resolution exactly,
 but the idea itself conflicts with both the C++ model and the notion of a
 macro: a macro is supposed to act before meaning is known, and here meaning
-(overload resolution) decides which macro acts. The syntax is entirely
-provisional: the declared return type means nothing, and the connection to the
-implementation is a reflection in an attribute. A language-level syntax for
-``an overload set of macros'' could be introduced, but an experimental
-implementation of new syntax means substantial parser changes, and we do not
-believe this part could enter a standard without large changes anyway. We have
-therefore not refined it; it is in the draft because without it macros cannot
-be overloaded, and the use cases that need that are real.
+(overload resolution) decides which macro acts. The declaration syntax
+(\code{consteval name!(params) = impl;}) makes the overload set of macros
+explicit, but we do not believe this part could enter a standard without large
+changes. It is in the draft because without it macros cannot be overloaded, and
+the use cases that need that are real.
 
 \subsection{Arguments parsed twice}
 
@@ -2339,7 +2343,7 @@ Token reflections, \code{has\_definition}, declaration cloning, constructor and 
 Decorators on the open entity: classes, functions, variables, members, aliases, class/function/variable templates; \code{decorator\_result}; work queue with \code{on\_class\_completing} and \code{on\_derived}; decorator grammar including braced initializer lists; decorator macros & Verified \\
 \code{remove} (class members, annotations), \code{define\_base} and \code{add\_base}, \code{set\_body}, \code{set\_initializer}, \code{initializer\_tokens\_of}, \code{is\_open} & Verified \\
 Delegating constructors give the target constructor; decorators on member templates; decorators before the template head; stable mangling of macro calls in signatures; \code{new}, placement new and array new with constructor splices & Verified \\
-Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; \code{= default} on expression macros; macros-only plain lookup & Verified \\
+Deferred region parsed as template code; outer interpolation levels; macros at namespace scope with friend association; declarations \code{consteval name!(params) = impl;} and \code{consteval operator@(params) = impl;}; macros-only plain lookup & Verified \\
 Lexical lookup mode (\code{-fmacro-lookup=lexical}) & Verified \\
 Pack arguments of waiting expression macros; operator macros in fold expressions; comma and call operator macros & Verified \\
 Token sequences and macro state in modules & Verified \\
