@@ -38,9 +38,17 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t066 (2026-12-04 04:41 PST)
+
+**Latest verified tag: `ti-t066` = `615dce2adf09`** (published, fork token-injection f3053b26f5d0; /opt/clang-ti/verified = ti-t066): 1397 pass, 0 fail, 7 unsupported.
+- T4-SELF part 2 (header batch: MetaSema.h, SemaDecorator.h, TokenInjectionSema.h, EffectJournal.h, TokenInjectionParser.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td):
+  - `is_open`: query, any evaluation; true for a class being defined and for a function/variable/data member without body/initializer while its own decorators run or its class is defined. GCC tests and GCC source disagree (namespace-scope function declaration; variable during its decorators); Clang follows the tests; question sent to the main session.
+  - `set_body`: only on the open function whose own decorators run; function_body_of / body_tokens_of see the new body (wrapping decorators nest); namespace-scope decorated definitions cache the written body before the decorators run; in-class bodies at the end of the class; constructors keep a written ctor-initializer when the new body has none (also function-try-blocks); set_body on a declaration defines it; a later redefinition notes the set_body call.
+  - Enabled: set-body-wrap, exit-logged-set-body, ctor-member-bodies-set-body, queue-injection-result-set-body, set-body-ctor, set-body-redefinition; new decorators/is-open.cpp. Still off: template forms (T4-SPEC), scopes-set-body / adv-set-body-decl / set-body-errors (set_initializer; w4 running).
+
 ### ti-t064 .. ti-t065 (2026-12-04 03:55 .. 04:10 PST)
 
-**Latest verified tag: `ti-t065` = `380c30fc69fb`** (published, fork token-injection 514ed341cc0f; /opt/clang-ti/verified = ti-t065): 1390 pass, 0 fail, 7 unsupported. t064 (52684fbafbc3, 1387) published with it.
+**Verified tag: `ti-t065` = `380c30fc69fb`** (published, fork token-injection 514ed341cc0f; /opt/clang-ti/verified = ti-t065): 1390 pass, 0 fail, 7 unsupported. t064 (52684fbafbc3, 1387) published with it.
 - t064: FIX-BC-STMTEXPR-DTOR was already fixed by 3a80fab49da2 (t034); upstream-style test AST/ByteCode/stmt-expr-dtor.cpp (both evaluators). FIX-BC-PRE17-TEMPLATE-ARG investigated: the three filtered tests fail identically on upstream 300a2bcecfda (five separate bytecode-interpreter gaps: past-the-end pointers, temporaries, string-literal subobjects, type_info, __func__); filter kept, ticket open, not scheduled.
 - t065: T4-SELF part 1 (header batch: Attr.td, TokenInjectionSema.h, EffectJournal.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td): `std::meta::remove(annotation)`; a removed annotation is flagged, not erased (annotation reflections are positional); annotations_of, annotate's duplicate check and instantiation skip it; undone if the evaluation fails; not serialized yet (T6-DEC). gcc/decorators remove-annotation-neg, remove-annotation-value (last section waits for T4-SPEC), merge6-remove-annotation enabled. Next: is_open, set_body, member removal, set_initializer (w4 running).
 

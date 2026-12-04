@@ -1,6 +1,6 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 04:10.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 04:41.
 
 Tickets: claimed 6, done 212, dropped 7, open 30, review 81.
 
@@ -11,7 +11,7 @@ Tickets: claimed 6, done 212, dropped 7, open 30, review 81.
 | w1 | a5c74cf7834aa9292 | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` | STRESS-THREAD-SAFETY |
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
-| w4 | a8b431bc15f13474f | `/opt/clang-ti/wt-w4` | T4-ADD |
+| w4 | ae9d158c2e6e6f232 | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
 | w5 | ab5543a9ffc717069 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
 | w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` |  |
@@ -3345,6 +3345,8 @@ c++26-milestone.md R0 acceptance
   - 2026-12-04 03:53 ?: status claimed
   - 2026-12-04 04:08 ?: w4: part 1 landed 380c30fc69fb (commit 7ee822e409aa, branch w4-self): remove of annotations = __builtin_ti_edit op 3; CXX26AnnotationAttr::isRemoved flag (removed annotations stay in the attr list so ReflectedAnnotation owner+ordinal identities stay stable), journaled RemovedAnnotation; annotations_of / annotate dup check / instantiation skip removed. Not serialized to AST files (TODO with T6-DEC). HEADER BATCH: Attr.td, TokenInjectionSema.h, EffectJournal.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td. Tests: gcc/decorators remove-annotation-neg, remove-annotation-value (Box part expects T4-SPEC refusal), merge6-remove-annotation. NEXT (not started): (a) remove of a member of a class being defined (cp_meta_remove; *-needs-remove tests; SemaOpenEntity removal + journal); (b) set_body: decorators of a function run at TokenInjectionParser::onFunctionBodyStart, so set_body records FD->tokens in SemaDecorator (only for the entity whose decorators are running: err can change only the declaration being decorated), and the parser, right after onFunctionBodyStart returns, skips the written body and parses the set tokens instead (namespace scope ParseFunctionDefinition, cached in-class LexedMethod bodies at class end, ctor-initializer replaced, function-try-block); body must begin with {, try or : (set-body-errors.cpp); tests set-body-*.cpp, *-set-body.cpp; (c) set_initializer the same at onInitializerStart; (d) is_open (no effect, any evaluation).
   - 2026-12-04 04:10 ?: Part 1 (remove of annotations) verified in ti-t065 380c30fc69fb (published 514ed341cc0f).
+  - 2026-12-04 04:38 ?: w4: part 2 landed on branch w4-self2: 2a is_open 2c261c892105 (commit 691877998116; __builtin_ti_edit_query op 0 -> MetaSema::isOpenEntity -> SemaDecorator::isOpen; behaviour from the GCC tests, which differ from cp_meta_is_open; test TokenInjection/decorators/is-open.cpp); 2b set_body c8dec20211bb (commit 2f5bcfbff535; __builtin_ti_edit op 4, SemaDecorator::setBody/getSetBody journaled, function_body_of/body_tokens_of see it; a decorated namespace-scope definition caches its body before its decorators run, then parses cached or set body; ParseLexedMethodDef takes the set body); 2c 615dce2adf09 (commit 0143af60f883; ctor body without ctor-init keeps the written one; set_body on a declared-only function defines it (TokenInjectionParser::defineFromSetBody); redefinition note at set_body). Enabled: set-body-wrap, exit-logged-set-body, ctor-member-bodies-set-body, queue-injection-result-set-body, set-body-ctor, set-body-redefinition. Remaining set_body tests: set-body-errors (needs set_initializer + body set here note on parse errors), set-body-templates / merge6-member-forms-set-body / member-template-after-head-set-body / fn-template-template-code-set-body (T4-SPEC), scopes-set-body / adv-set-body-decl (set_initializer). NEXT: (3) member removal: remove(r) of a member of a class being defined = __builtin_ti_edit op 3 extended (SemaOpenEntity already has isRemovedMember; journal entry); tests *-needs-remove.cpp; (4) set_initializer = op 5 at TokenInjectionParser::onInitializerStart (same pattern as set_body: cache the written initializer, parse cached or set; NSDMI via LateParsedMemberInitializer; empty sequence removes it; must begin with = or {), with initializer_tokens_of seeing it; tests set-initializer*.cpp, set-default-argument.cpp, scopes-set-body, adv-set-body-decl, set-body-errors.
+  - 2026-12-04 04:41 ?: Part 2 (is_open, set_body) verified in ti-t066 615dce2adf09 (published f3053b26f5d0).
 
 #### T4-REPLACE — T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
 
