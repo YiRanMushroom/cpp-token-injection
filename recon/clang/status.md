@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 ~02:40 UTC (ti-t033 verified and published; new tag procedure).
+Last updated: 2026-12-04 ~05:55 UTC (ti-t040 verified and published; t041 building).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -37,6 +37,45 @@ park the rest as tickets, push, "ALL STOPPED"), settling around 92%.
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t034 .. ti-t040 (2026-12-03 19:27 .. 21:50 PST): integration tags under the speed-first procedure
+
+**Latest verified tag: `ti-t040` = `6b15052552f7`** (published, /opt/clang-ti/verified = ti-t040): build ok; lit
+TokenInjection + Reflection + upstream Preprocessor, Lexer, CXX/module and native-header tests: 1000 pass, 0 fail,
+52 XFAIL, 18 unsupported; known upstream baseline failures excluded with LIT_FILTER_OUT (scratch/coord/known-fail-filter.txt:
+SemaTemplate/temp_arg_nontype_cxx20, _cxx2c, CXX/temp/temp.arg/temp.arg.nontype/p1.cpp; the last is a bytecode-interpreter
+limitation also present on the upstream base with the bytecode default, ticket FIX-BC-PRE17-TEMPLATE-ARG parked).
+- Procedure (user, 2026-12-04): workers compile only their changed files (ti-check), land, and name the related
+  tests; each integration tag builds everything and runs only those tests (ti-verify honours TI_LIT_PATHS); the full
+  pass (unit tests, metalib, stress farm) runs at feature milestones. t034 (11 fails), t035 (10), t036 (4), t037
+  (build break: a removed helper still called by a test hook), t038 (11), t039 (1) were fixed by their owners and the
+  failures re-run; most failures were test expectations written without running them, a few real defects.
+- Landed since t033 (tickets in review):
+  - macro calls: T2-RECV (receiver calls), T2-BRACKETLESS (`name!` without brackets, token-sequence variables),
+    T2-OPER-DECL (`consteval operator@(params) = impl;` and expression macros, GCC 2bedb6d8cf3; 50 GCC tests
+    re-converted), T2-OPER-FORM (operator expressions; landed after t040, in t041). Next: T2-OPER-CACHE, T2-OPER-TMPL,
+    T3-DEPMAC.
+  - injection at template instantiation: T3-INST, T3-INST-TTP (template template parameters), T3-INST-SHADOW,
+    T3-INST-REST (member templates of specializations; consteval blocks after case labels).
+  - T2-HIDE (`new` hiding marker), T2-STMTEXPR, T2-STMTEXPR-RETURN (bytecode; `return` out of `({...})`).
+  - decorators T4-DEC a+b+c (decorators on classes, functions, variables, members; decorator macros); open:
+    T4-DEC-DEPTH, T4-DEC-ATTR-ORDER, T4-SPEC, T4-ADD.
+  - T4-QUERY (has_definition, is_inline), T4-DUMP (formatter, -fdump-lang-injection), T1-DIAG-AT (error_at,
+    warning_at, note_at), DIAG-ID-LOC, std::meta::split_commas, INFRA-META-BUILTIN-TABLE (builtin membership from
+    the .td).
+  - native macros (new worker w8, API identical to GCC; Clang keeps its own library-side headers, user: "头文件只要
+    符合我们规定的API就行"): NAT-CALL + T1-SRCTEXT (native_call, source_text_of), NAT-REFL, NAT-INVOKE (native part)
+    + NAT-INVOKE-GAPS, NAT-EXAMPLE (clang/utils/token-injection/example). Open: NAT-INVOKE-CT (compile-time invoke,
+    needs an interpreter capability), NAT-WIRE.
+  - printer: function-body display follows one rule for members of class template specializations (`C<int>`
+    form; user preference, recorded in gcc-divergences.md as a real choice).
+- gcc-divergences.md now holds only real choices (user 2026-12-04); plain GCC defects are reported to the main
+  session and listed as pending until fixed; plain Clang defects are ticketed and fixed.
+- Windows host (worker w9): cross-build in WSL with clang (llvm-mingw 20261202, pinned sha256) for
+  x86_64-w64-mingw32 UCRT; script clang/utils/token-injection/win/build-win.sh (not yet landed); no Windows-specific
+  compile errors so far. D:\clang-ti-win and K:\clang-ti-win (partial clones of an abandoned native attempt) need
+  manual deletion: a safety check blocked the agent.
+- Budget rule now: heads-up at 85%, STOP at 90% of the weekly limit.
 
 ### ti-t033 (2026-12-03 18:23 PST) and the speed-first rules
 
@@ -473,6 +512,13 @@ edits land at the start of a cycle.
 | 2026-12-03 15:22 | ti-t031 | 41e903a820b9 | XFAIL removed (tokenize-no-preprocess) | build ok; lit 479 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 | 2026-12-03 16:26 | ti-t032 | 104391516de9 | 4: T1-ENTITY, T2-CALL leftovers, FIX-INTERP-ODR-TEMPLATE (Attr.td), T1-MODDECL (Preprocessor.h, .td) | build ok; lit 510 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 | 2026-12-03 18:23 | ti-t033 | 47f744504bc6 | 2: OC-READTRACK-BASES (DeclCXX.h), T2-RECV header batch | build ok; lit 510 pass, 0 fail (unit/metalib now only at milestones) | published |
+| 2026-12-03 19:27 | ti-t034 | e5e26e07ad88 | 5 | build ok; related tests 32 pass, 11 fail | not published |
+| 2026-12-03 19:47 | ti-t035 | 6dee77acd5e3 | 11 | build ok; 631 pass, 10 fail (2 known upstream) | not published |
+| 2026-12-03 19:56 | ti-t036 | a04c81bbd6ae | 8 | build ok; 688 pass, 4 fail | not published |
+| 2026-12-03 20:50 | ti-t037 | 3cecfb35f4c9 | 8 | build failed (stale caller of a removed helper) | not published |
+| 2026-12-03 21:18 | ti-t038 | 76c5f33f21e7 | 2 | build ok; 957 pass, 11 fail, 2 XPASS | not published |
+| 2026-12-03 21:45 | ti-t039 | 53062d938abb | 7 | build ok; 999 pass, 1 fail | not published |
+| 2026-12-03 21:50 | ti-t040 | 6b15052552f7 | 2 | build ok; 1000 pass, 0 fail (TokenInjection, Reflection, Preprocessor, Lexer, CXX/module) | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
