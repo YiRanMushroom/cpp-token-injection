@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t053 (2026-12-04 02:17 PST)
+
+**Latest verified tag: `ti-t053` = `349b91d83ce9`** (published, fork token-injection a7f301e18dca; /opt/clang-ti/verified = ti-t053): same lit set: 1371 pass, 0 fail, 7 unsupported.
+- NAT-SOURCE (header batch: PreprocessorOptions.h, Options.td, DiagnosticTokenInjectionKinds.td): -fnative-source=, -fnative-source-options=, -fnative-cache=, -fnative-jobs=, -fnative-source-verbose; cache layout and keys as GCC NATIVE-CACHE.md (8e1be03f763), lock files + tmp/rename; native build errors reported in the requesting TU; all build-or-find logic in one class `NativeBuildCache` with the native-template seams (generated TU text, recorded header set + hash, never-replaced loaded libraries, one symbol name per specialization). Tests native/source-build, source-cache, source-error. Implementation defaults are in the NAT-SOURCE ticket notes.
+- Not ported in this ticket: GCC 8e1be03f763's move of the native_eval example to -fnative-source=.
+
 ### ti-t051 .. ti-t052 (2026-12-04 01:42 .. 01:48 PST)
 
-**Latest verified tag: `ti-t052` = `dc40067c5a26`** (published, fork token-injection f6c0d7113927; /opt/clang-ti/verified = ti-t052): same lit set as t050: 1368 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t052` = `dc40067c5a26`** (published, fork token-injection f6c0d7113927; /opt/clang-ti/verified = ti-t052): same lit set as t050: 1368 pass, 0 fail, 7 unsupported.
 - New since t050: T2-TMPLNAME (`name<args>!` macro calls with template arguments); NAT-EVAL (`<gtl/native_eval>`, `@wire` both directions, `@native_consteval`, `std::meta::wire_value<T>`, `implement_wire<T>!()`, wire format 2, TIN_API_VERSION 4); gtl/wire body taken from GCC cd2bce561d4 (one-part TIN_WIRE clean under -pedantic before C++20).
 - t051: 2 fail, both test-side (native-eval-2 RUN lines lacked `-fproc-macro`; session.cpp test library checked API version 3), fixed.
 - Open: T4-SPEC (split first), T3-DEPMAC rest, T2-OPER-TMPL, NAT-INVOKE-CT, NAT-SOURCE (ready, held for budget), FIX-DEC-TMPL-TOKENS (parked until the gtl/native_eval rework next week; native-eval-3 XFAIL), FIX-DISPLAY-OBJECT, R7-ANNOT-PACK.
