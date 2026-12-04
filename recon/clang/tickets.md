@@ -1,6 +1,6 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:21.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:44.
 
 Tickets: claimed 5, done 210, dropped 7, open 32, review 81.
 
@@ -3282,12 +3282,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-03 19:37 ?: Also covers gcc/token-injection/template-exit-fwd-in-template (macro call fwd!(u) in a template), per w3 T3-INST-REST.
-  - 2026-12-03 23:01 w5: claimed
   - 2026-12-03 23:19 w5: w5: d09bff946a39 deferred regions in blocks (scan at each block statement, InjectedTokensStmt with fixed tokens; HEADER BATCH TokenInjectionParser.h). Open: waiting expression node outside blocks + calls on packs (template-exit-fwd), R2 lookup mark, operator macros on dependent operands (T2-OPER-TMPL). Details /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-03 23:48 w5: w5: landed 71a95ee42db4 (6d4f1d4d4b9e regions, b319098a7370 call.cpp:103 entity-token fix). Related tests: TokenInjection/macros/{region,call-template,call,bracketless,call-tentative,receiver}.cpp, gcc/token-injection/{bracketless-basic,defer-block-1,deferred-region-constructs,macro-exit-defer}.cpp. T3-DEPMAC stays open (outside-block waiting expressions, packs, R2).
   - 2026-12-04 00:22 w5: w5: t049 fixes landed 2ba9f2642fb2 (call.cpp, receiver-in-template, seq-var-neg, parse-cache-args-1, receiver-macros-only)
   - 2026-12-04 03:20 ?: 2026-12-04: fresh w5 run on part 2 (waiting dependent macro-call node outside function bodies: variable templates, default member initializers); branch w5-depmac2 from 20b353660836.
+  - 2026-12-04 03:41 ?: w5: part 2 landed 77e62abaaccc (commit 15fd1d9b6d28, HEADER BATCH StmtNodes.td/ASTBitCodes.h/StmtTokenInjection.h/RecursiveASTVisitor.h/SemaTokenInjection.h/TokenInjectionHandler.h/TokenInjectionParser.h): InjectedTokensExpr (owns an InjectedTokensStmt placeholder, form Expression) for dependent macro calls outside regions; parsed at instantiation via ParseInjected(Expression). Tests: gcc/token-injection/macro-call-splice (un-XFAILed), macro-call-dependent-scope (enabled), macros/splice-call. Open: receiver calls outside blocks, packs (template-exit-fwd), T2-OPER-TMPL, R2. Details /opt/clang-ti/scratch/w5/HANDOVER.md
+  - 2026-12-04 03:44 ?: Part 2 (InjectedTokensExpr, waiting calls outside function bodies) verified in ti-t061 77e62abaaccc (published 39c1dbf22e1a). Open: dependent receiver calls outside bodies, packs, T2-OPER-TMPL, R2.
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 

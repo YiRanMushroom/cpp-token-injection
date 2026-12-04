@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t061 (2026-12-04 03:43 PST)
+
+**Latest verified tag: `ti-t061` = `77e62abaaccc`** (published, fork token-injection 39c1dbf22e1a; /opt/clang-ti/verified = ti-t061): 1385 pass, 0 fail, 7 unsupported.
+- T3-DEPMAC part 2 (header batch: StmtNodes.td, ASTBitCodes.h, StmtTokenInjection.h, RecursiveASTVisitor.h, SemaTokenInjection.h, TokenInjectionHandler.h, TokenInjectionParser.h): new node `InjectedTokensExpr` (type/value dependent) wrapping an `InjectedTokensStmt` of form Expression with the call's written tokens and visible names; dependent macro calls outside function bodies (variable template initializers, default member initializers; dependent `P::m!`, `[:F:]!`, dependent template arguments, expression macros with dependent arguments/receiver) wait and are parsed at instantiation through ParseInjected(Expression). Serialized (EXPR_INJECTED_TOKENS). macro-call-splice no longer XFAIL; macro-call-dependent-scope enabled.
+- T3-DEPMAC still open: dependent receiver calls outside function bodies (`obj.[:F:]!()`), calls on packs (template-exit-fwd), T2-OPER-TMPL, R2 (lookup as of the region start); member variable templates of class templates untested.
+
 ### ti-t060 (2026-12-04 03:21 PST)
 
-**Latest verified tag: `ti-t060` = `20b353660836`** (published, fork token-injection d5eff19872ef; /opt/clang-ti/verified = ti-t060): 1383 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t060` = `20b353660836`** (published, fork token-injection d5eff19872ef; /opt/clang-ti/verified = ti-t060): 1383 pass, 0 fail, 7 unsupported.
 - T2-FRIENDMAC (header batch: DiagnosticTokenInjectionKinds.td): `C::name!(...)` calls the friend macros of C and its bases (raw macros with an empty receiver; expression macros selected by the arguments, no ADL); `obj.C::name!(...)` without such a friend is an error; a static member written as a raw macro is an error ("macros are declared at namespace scope", 2026-12-04 decision, current GCC). Lookup in the shared ActOnMacroCall path. GCC friend-macro, friend-macro-neg enabled.
 - R7-ANNOT-PACK follow-up: GCC annotations-base-pack.C (9b4d4d9cb32) ported, passes unchanged.
 - Still off: macro-call-dependent-scope (T3-DEPMAC part 2, in progress), macro-decl-syntax (`^^first` reported ambiguous).
