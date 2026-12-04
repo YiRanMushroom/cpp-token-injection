@@ -22,9 +22,4 @@ Upstream ABI differences outside this project's scope (not GCC logic errors; Cla
 Reported to the main session 2026-12-04 (the alias-template and subobject mangling entries on 2026-12-03). Clang implements the correct behaviour; Clang tests
 that expect it differ from the GCC tests until the fix. Not a defect, so not listed: printed token text need not re-lex (user 2026-12-02: `display_string_of` is debugging output with no re-parse guarantee; Clang tests must not depend on spacing or re-lexing).
 
-Earlier entries reported on 2026-12-03/04 were fixed on the GCC side: alias-template mangling earlier; the reflection defects in 33dd6be13b5; subobject (template parameter object) mangling now Itanium `so ... E` with shared substitutions; statement-expression double destruction. They are in this file's git history.
-
-| Case | GCC behaviour | Why it is wrong | Clang | Reproducer |
-|---|---|---|---|---|
-| `has_linkage(^^ns_alias)` for a namespace alias | true | [basic.link]p4 lists the names that have linkage; a namespace alias is not among them | false | GCC g++.dg/reflect/has_linkage1.C (reported 2026-12-04) |
-| `has_linkage(^^cls_tmpl_alias)` for an alias template | false | an alias template is a template, and [basic.link]p4 gives templates linkage | true | GCC g++.dg/reflect/has_linkage1.C (reported 2026-12-04) |
+None pending. The entries reported on 2026-12-03/04 were fixed on the GCC side: alias-template mangling earlier; the reflection defects in 33dd6be13b5; subobject (template parameter object) mangling now Itanium `so ... E` with shared substitutions; statement-expression double destruction. They are in this file's git history.
