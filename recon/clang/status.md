@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 ~06:20 UTC (ti-t043 verified and published).
+Last updated: 2026-12-04 ~08:00 UTC (ti-t044 verified and published; t045-t048 integration tags).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -37,6 +37,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t044 .. ti-t048 (2026-12-03 22:18 .. 23:51 PST)
+
+**Latest verified tag: `ti-t044` = `e8d43ee757e8`** (published, fork token-injection ffcf0a8f4e17; /opt/clang-ti/verified = ti-t044): FIX-DISPLAY-QUALIFIED (display_string_of prints fully qualified names independent of the call site; coordinator decision). 432 pass, 0 fail.
+- t045 (12 fail), t046 (12 fail, 1310 pass), t047 (6 fail, 1323 pass), t048 (7 fail, 1333 pass): full rebuilds (header batches every cycle); failures routed to owners and fixed.
+- Landed since t044: T1-INTERP-SPLICE (w3: \(r) is exactly [: r :], Token::SpliceOperand guard) and T1-INTERP-KINDS (w1: __interpolable, re-sync of ~110 GCC tests migrated by GCC 70a151375c7); T4-ADD steps 1-5 (annotate, decorator work queue, on_finalize, additions to a complete class, BaseDescription + define_base/add_base); NAT-WIRE (wire_token, lists in tin_api), NAT-RENAME-GTL (tin:: -> gtl::native::), GTL-HEADERS part 1 (<gtl/native>, <gtl/wire>, <gtl/native.h>; old names forward); T2-OPER-CACHE; T3-DEPMAC part 1 (deferred regions); T1-META-HASH (__builtin_meta_hash, values identical to GCC d6ad73245a2); CWG3130-ANON-TYPE; FIX-DISPLAY-ENUM-CONSTANT; FIX-P1306-DEP-PARAM (upstream P1306 defect); FIX-TYPETOKEN-TYPELOC; FIX-SPLICE-TMPLKW-PERMERROR (a pedwarn as in GCC, not an error); FIX-BC-NESTED-AGG-SSO (upstream bytecode defect); text lexer keeps leading whitespace (support compile_time.cpp line 31).
+- AST/ast-dump-APValue-{arithmetic,array,struct}.cpp pinned to the classic evaluator (bytecode keeps no initializer shape; upstream has the same gap).
+- gcc-divergences.md: all reported GCC defects fixed on the GCC side; only real choices remain.
+- Worker headers shared with GCC contrib (gtl/native, gtl/wire, hash_map/map) are project-written and identical in both trees on purpose (provenance in NAT-WIRE / GTL-HEADERS notes).
 
 ### ti-t041 .. ti-t043 (2026-12-03 21:58 .. 22:13 PST)
 
@@ -531,6 +540,11 @@ edits land at the start of a cycle.
 | 2026-12-03 21:58 | ti-t041 | 2f3e197279f6 | 1 | build ok; 428 pass, 3 fail | not published |
 | 2026-12-03 22:06 | ti-t042 | 2f95372793f6 | 4 | build ok; 570 pass, 1 fail | not published |
 | 2026-12-03 22:13 | ti-t043 | 137444d93e4a | 3 | build ok; 572 pass, 0 fail (TokenInjection, Reflection, AST/ByteCode) | published |
+| 2026-12-03 22:18 | ti-t044 | e8d43ee757e8 | 1 | build ok; 432 pass, 0 fail | published |
+| 2026-12-03 22:44 | ti-t045 | 3e7886e81c18 | 3 | build ok; 434 pass, 12 fail | not published |
+| 2026-12-03 23:05 | ti-t046 | 0c274728b483 | 8 | build ok; 1310 pass, 12 fail | not published |
+| 2026-12-03 23:39 | ti-t047 | af88375b5a1d | 11 | build ok; 1323 pass, 6 fail | not published |
+| 2026-12-03 23:51 | ti-t048 | 798534ff4b23 | 6 | build ok; 1333 pass, 7 fail | not published |
 
 ## Published repository (from 2026-12-02 22:30)
 

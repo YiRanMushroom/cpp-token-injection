@@ -1,23 +1,24 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 22:14.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-03 23:52.
 
-Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
+Tickets: claimed 7, done 200, dropped 7, open 41, review 77.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
-| w1 | ac74278f8753a138c | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
+| w1 | a9a053997c307dc6a | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` | STRESS-THREAD-SAFETY |
-| w3 | a7c16a42ef2397059 | `/opt/clang-ti/wt-w3` | T1-INTERP-SPLICE |
-| w4 | a83b54fd0ced7054d | `/opt/clang-ti/wt-w4` | T4-ADD |
+| w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
+| w4 | adead91e166ccc428 | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
-| w5 | ae78faa6636c9e3ea | `/opt/clang-ti/wt-w5` | T2-OPER-CACHE |
-| w6 | a152e57af2b3e0295 | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-QUALIFIED |
-| w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-CONSTPTR-FOLD |
-| w8 | aada4d94b3da0c69a | `` | NAT-EXAMPLE |
+| w5 | ad43ab7c6c9b7fba6 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
+| w6 | af181b63444d10c43 | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
+| w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
+| w8 | w8-nat-wire | `` | NAT-RENAME-GTL |
 | w9 | aeffc31e7824baba1 | `` |  |
+| w10 | a6fe01882a85c8583 | `` | GTL-HEADERS |
 
 ## Tree
 
@@ -77,7 +78,7 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - NAT-CALL  [review @w8] std::meta::native_call(info fn, token_sequence) builtin (both native interfaces), errors thrown as std::meta::exception (hard errors until R10c)
   - NAT-REFL  [review @w8] Reflection functions of tin_api (identifier_of ... members_of, type_of, parent_of, dealias)
   - NAT-INVOKE  [review @w8] invoke (by name), invoke_info (by reflection), std::meta::invoke<R>(fn, args...), tin_value kinds
-  - NAT-WIRE  [open] READY Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
+  - NAT-WIRE  [review @w8] Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
   - NAT-DIAG  [done @w1] Diagnostics at a token from native code (error_at/warning_at/note_at), depend_on_file(path)
   - NAT-CMAKE  [done @w1] CMake support: target_native_macros (the example project is NAT-EXAMPLE)
   - NAT-EXAMPLE  [review @w8] Example project for Clang (clang/utils/token-injection/example): text and structured native macros through std::meta::native_call, CTest
@@ -85,6 +86,9 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - NAT-IMPORTFLAG  [done @w1] Importer of a module that requires a native library needs no flag (GCC: loading for a module turns -fnative-call on): NativeCall is a NotCompatible LangOpt, so an importer without -fnative-call is rejected before NATIVE_MACRO_LIBRARIES is read; make NativeCall benign (LangOptions.def: header batch) and gate native calls on NativeCall || libraries loaded
   - NAT-INVOKE-CT  [open] READY Compile-time std::meta::invoke<R>(fn, args...) and invoke_reflect: pass the user argument objects (forwarding references, non-structural types), evaluate the built call in the current evaluation frame against existing pointers, exceptions propagate (GCC). Needs a bytecode-interpreter capability to evaluate a built call in the current frame (G6 area); reuses w8 buildInvocation. Enables meta-invoke.cpp, meta-invoke-neg.cpp
   - NAT-INVOKE-GAPS  [review @w8] Native invoke: three differences from GCC to fix (source_location result, not-a-function display string, access_context::current())
+  - NAT-RENAME-GTL  [review @w8] Native C++ layer namespace tin:: -> gtl::native:: (user decision; C ABI names tin_api, TIN_*, C structs unchanged)
+  - FIX-BC-NESTED-AGG-SSO  [claimed @w7] Bytecode interpreter (upstream too): nested aggregate init of a class with a std::string member, shape s{"box", {7, "seven"}}, fails: construction of subobject of object outside its lifetime (libstdc++ SSO _M_local_buf via construct_at); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bcrepro/nested-sso.cpp (host or GCC17 libstdc++). Blocks gcc/token-injection/wire-compile-time and example structured_wire
+  - FIX-BC-THROW-ARG-DTOR  [open] overlap Bytecode interpreter constexpr exceptions: an exception thrown while evaluating the arguments of a call destroys the callee by-value class parameters that were never constructed (read of object outside its lifetime in ~basic_string). Repro /opt/clang-ti/scratch/w8/bcrepro/throw-arg-dtor.cpp (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection). Blocks wire-compile-time (__wire_decode element mismatch inside from_wire(args...))
 - R  [epic] C++26 reflection and companions on trunk (recon/clang/c++26-milestone.md)
   - R1  [epic] R1 representation and ^^ (cherry-pick #232074, #242722; typed ReflectionValue for all kinds; header contract frozen in the first commit)
     - R1-CONTRACT  [done @w3] R1 frozen header contract: all ReflectionKinds (+TokenSequence ext), typed ReflectionValue, uniqued Value/Object/Base/DataMemberSpec nodes, APValue + interp::Reflect storage, Profile/==/print in Reflection.cpp, H3 helpers; users converted, types stored as QualType
@@ -102,8 +106,10 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - R6  [done @w4] R6 consteval blocks (rebase #188665)
   - R9  [done @w2] R9 iterating expansion statements (rebase #208877)
     - FIX-R4-EXPANSION-ESCALATE  [done @w1] consteval call in the expansion-initializer of template for escalates the enclosing function to immediate (should be manifestly constant-evaluated: no escalation)
-    - FIX-P1306-DEP-PARAM  [claimed @w6] crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
+    - FIX-P1306-DEP-PARAM  [review @w6] crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
     - FIX-R9-EXPANSION-SCOPE  [done @w1] template for inside a function template: a local declared in the expansion body and used in a nested block, or declared in a nested if, crashes instantiation: Assertion isa<LabelDecl>(D) declaration not instantiated in this scope (repro /opt/clang-ti/scratch/w5/repro/x9.cpp: template<class E> constexpr int f(E v) { template for (constexpr int e : {1, 2}) { if (v == e) { constexpr int n = e; return n; } } return 0; } static_assert(f(2) == 2);  also x6.cpp, x10.cpp); metalib enumerator_test.cpp:17-21 (same shape, class-typed loop variable) gives UNREACHABLE Unknown context type SemaTemplateInstantiateDecl.cpp:1907 under SubstDecl <- VisitCXXExpansionStmtDecl. GCC fork accepts all
+    - FIX-DISPLAY-ENUM-CONSTANT  [review @w6] display_string_of(reflect_constant(enum value)) prints the integer (lib::e1 -> "1", lib::F::f2 -> "2"); GCC prints the qualified enumerator
+    - FIX-DISPLAY-OBJECT  [open] READY display_string_of(reflect_object(x)) prints the lvalue with & ("&t.a[1]"); GCC prints the designated object (g, t.T::a[1])
   - R10A  [done @w3] R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
   - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
   - R10C  [done @w3] R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
@@ -128,13 +134,14 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - R5  [done @w3] R5 define_aggregate, define_static_*, reflect_constant_array/string
   - R7  [done @w1] R7 annotations (rebase #166287) + annotations_of(_with_type)
     - R7-BASE  [done @w1] R7: annotations on base-specifiers (storage for CXXBaseSpecifier annotations, ActOnBaseSpecifier, annotations_of of a base)
+    - R7-ANNOT-PACK  [open] overlap Annotation pack expansion [[=N...]] (P3394) on declarations is a parse error (expected ,); base-specifier pack form works. GCC g++.dg/reflect/annotation-identity.C lines 32-35
   - R8  [done @w4] R8 parameters (P3096)
   - R11  [done] R11 P4101 consteval-only values
     - R11-WALK  [done @w3] R11: reusable consteval-only result walk (P4101R1 [expr.const]/7.7.3): walk an evaluated APValue (and its type) for a consteval-only constituent value (non-null reflection; pointer / pointer-to-member to an immediate function or to/past the end of an immediate object) or a constituent reference to an immediate object/function; report the first offending subobject path for diagnostics. ONE entry point with a classification hook so the token-injection layer reuses it for escaping token sequences (coordinator 2026-12-02)
     - R11-HDR  [done] R11 header batch: immediate-variable mark on VarDecl / EvaluatedStmt (Decl.h; serialization), Sema diagnostics (consteval-only value in a non-constexpr variable; odr-use of an immediate variable outside an immediate function context; immediate object outliving a constant evaluation), any Sema.h hook
     - R11-VAR  [done @w3] R11: immediate variables: a constexpr variable whose initializer is an immediate constant expression becomes an immediate variable (CheckCompleteVariableDeclaration); a non-constexpr variable initialized with a consteval-only value is ill-formed; every immediate object is a constexpr variable's object, a template parameter object (template arguments through TPOs stay valid: C<^^char>), or lives within one core constant expression (bytecode EvaluationResult check)
     - R11-ESC  [done] R11: escalation and odr-use: an id-expression/splice naming an immediate variable or immediate function is immediate-escalating (MarkDeclRefReferenced, CheckForImmediateInvocation, MarkExpressionAsImmediateEscalating); odr-use of a variable that declares or refers to an immediate object outside an immediate function context is ill-formed. SemaExpr.cpp consteval code is shared with w4 (NARROW-EFFECTS / FIX-T009-CONSTEVAL): coordinate
-    - R11-REST  [open] READY R11 rest + tests: bit_cast via constexpr-unknown representation of std::meta::info (replaces the Mandates); null info in CodeGen (ConvertType); keep a discarded ^^x; tests: Revzin's cxx26-consteval-variables*.cpp rewritten without explicit consteval variables (C++29), fork consteval-only-types.cpp and libc++ p3603-consteval-only rewritten for P4101, all P4101R1 examples
+    - R11-REST  [open] overlap R11 rest + tests: bit_cast via constexpr-unknown representation of std::meta::info (replaces the Mandates); null info in CodeGen (ConvertType); keep a discarded ^^x; tests: Revzin's cxx26-consteval-variables*.cpp rewritten without explicit consteval variables (C++29), fork consteval-only-types.cpp and libc++ p3603-consteval-only rewritten for P4101, all P4101R1 examples
     - FIX-IMM-ESCALATE-DEFER  [done @w4] P2564 escalation: generic lambda whose declaration was instantiated in an unevaluated operand (trailing decltype) and later called from an immediate-escalating function: error immediate function operator()<int> used before it is defined (upstream clang-20 too; GCC fork accepts). Blocks metalib: literal.hpp:41 define_static_array(range | views::transform([](auto&&e)->T{...})) with a consteval converting ctor (class_test, kinds_test, ... via libstdc++ invoke/ranges). Repro /opt/clang-ti/scratch/w5/repro/imm4.cpp: struct S { consteval S(int) {} }; template<class F> constexpr auto call(F f) -> decltype(f(0)) { return f(0); } consteval void g() { auto l = [](auto e) -> S { return S(e); }; call(l); }
     - FIX-DEBUGINFO-INFO  [done @w3] -g crashes (UNREACHABLE std::meta::info is consteval-only type, CGDebugInfo.cpp:1288 CreateType(BuiltinType)) whenever debug info reaches a consteval-only type: using-declaration of a consteval function taking/returning info (EmitUsingShadowDecl -> getFunctionFwdDeclOrStub), using-declaration of a constexpr info variable, info-typed template arguments of class and variable template specializations (T<^^int>, v<^^int>). Repros /opt/clang-ti/scratch/w5/repro/dbg1-3.cpp, d7.cpp, d8.cpp, d10.cpp (clang++ -std=c++26 -freflection -g -c). GCC fork accepts all. Blocks every metalib test (Debug build, -g): reflect.hpp:13 namespace with using-declarations. Proper form: one consteval-only predicate consulted at the debug-info entry points (skip immediate functions / consteval-only decls; omit or describe info template arguments), not per-site patches
     - FIX-T013-CGINFO  [done @w3] ti-t013: CodeGenCXX/reflection-consteval-only-codegen.cpp segfaults in isImmediateVariable (ConstevalOnly.cpp valueHasConstituent kept a function_ref to a temporary lambda)
@@ -190,7 +197,7 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
       - FIX-CRASH-CG-INFO  [done] CRASH (owner w3, R11-REST): CodeGen emits a constant containing std::meta::info: UNREACHABLE std::meta::info is consteval-only type (CGExprConstant.cpp:2779) for a namespace-scope constexpr struct with an info member odr-used at run time (GCC serialize1, value7; link tests)
       - FIX-CRASH-SB-INFO  [done @w4] CRASH (w4, consteval): constexpr structured binding of a class with an info member in a function body: assertion MaybeODRUseExprs.empty() in ActOnFinishFunctionBody. struct B { decltype(^^int) x; }; void foo(){ constexpr B b{^^int}; constexpr auto [bx] = b; } (GCC crash16)
       - FIX-CRASH-DEP-TSPEC  [done @w4] CRASH (w4, templates/G5): ^^visit<0> of a member function template specialization inside a class template, instantiated: assertion Template argument kind mismatch in TransformTemplateTypeParmType. template<class F> struct S { template<int I> static constexpr int visit(F&&){return 42;} static constexpr decltype(^^int) r = ^^visit<0>; }; constexpr auto x = S<int>::r; (GCC dep13)
-      - FIX-CRASH-EXPANSION-LAMBDA  [open] overlap CRASH (owner w2, R9): template for over a static constexpr info array with obj.[:field:] in a function template: assertion declaration not instantiated in this scope (findInstantiationOf) via TransformCXXExpansionSelectExpr -> TransformLambdaExpr (GCC expansion-stmt3)
+      - FIX-CRASH-EXPANSION-LAMBDA  [review @w6] CRASH (owner w2, R9): template for over a static constexpr info array with obj.[:field:] in a function template: assertion declaration not instantiated in this scope (findInstantiationOf) via TransformCXXExpansionSelectExpr -> TransformLambdaExpr (GCC expansion-stmt3)
       - FIX-CRASH-BC-CACHE-LATEST  [done @w4] CRASH (upstream bytecode interpreter, not reflection): iterating std::views::cache_latest in a consteval function: assertion !hasPointer(P) in interp::Block::addPointer (Init<Ptr>). Repro /opt/clang-ti/scratch/w4/crash/ra2.cpp with GCC-fork libstdc++ (no meta). Check upstream trunk first; fix or report as upstream (GCC range_args)
       - FIX-REFLECT-DEP-NONSTATIC  [done @w2] ^^mem<1> of a non-static member template inside a class template: after FIX-CRASH-DEP-TSPEC the operand stays dependent, but TreeTransformCXXReflectExpr (DependentExpr) transforms the ULE as an ordinary expression, giving an implicit member access: call to non-static member function without an object argument. Transform it as an address-of operand (TransformUnresolvedLookupExpr(ULE, IsAddressOfOperand=true)), as for DependentScopeDeclRefExpr. GCC accepts.
       - FIX-REFLECT-UNQUAL-MEMBER  [done] ^^f / ^^g<1> naming a non-static member function by an unqualified name inside its class: we diagnose err_reflect_unqualified_member_function (SemaReflect.cpp diagnoseIllFormedAddressOfFunction, reading [expr.reflect] as &id-expression); GCC accepts (struct A { void f(); static constexpr auto r = ^^f; }; also in class templates). Decide: match GCC (drop the check) or keep
@@ -206,8 +213,8 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
     - FIX-SPLICE-ANON-NS-MEMBER  [done @w2] [:^^m:] of a member of a namespace-scope static anonymous union is accepted as an expression; GCC: error 'cannot implicitly reference a class member <unnamed union>::m through a splice' (block scope is already rejected, with other wording). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-anon-ns.cpp. GCC anon2 lines 6, 11 (owner w2, R2A)
     - FIX-SPLICE-BASE-TYPENAME  [done @w2] Base-specifier 'typename [:r:]' (also 'public typename [:r:]') is rejected ('typename' is redundant; base classes are implicitly types); GCC accepts (splice-type-specifier); GCC rejects only 'typename [:r:]::A' (pr122634-2: keyword typename not allowed). Repro /opt/clang-ti/scratch/w4/triage/rep/w2-base-splice.cpp. GCC pr122634-1 (with R2B-NNS for [:^^N:]::B bases) (owner w2)
     - FIX-SPLICE-USING-ENUM  [done @w2] using enum [:^^Enum:]; (class and class template) is rejected ('using enum requires an enum or typedef name'); GCC accepts. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-using-enum.cpp. GCC type5 (owner w2, R2B-TYPE)
-    - FIX-SPLICE-TMPLKW-PERMERROR  [open] READY Splice of a template followed by < without 'template' (s.[:^^S::tfn:](42), [:r:]<int>): GCC makes it a permerror in -Wmissing-template-keyword (error by default, warning with -fpermissive, silent with -Wno-missing-template-keyword); ours is a hard error not controlled by the flag. Default behaviour already matches. Needs a .td change (header batch). GCC diag1a, diag1b (owner w3, low priority)
-    - CWG3130-ANON-TYPE  [open] READY Missing feature CWG3130: an anonymous union/struct type obtained through a splice (typename [: parent_of(^^A::a) :]) may not be used to declare a variable, member, parameter, temporary, array element, base, or as a throw/typeid operand; GCC diagnoses each use ('declaration of variable b with anonymous union type U'), Clang accepts all. Shape: one helper checkAnonymousClassTypeUse(QualType, UseKind, Loc) called from the declaration/temporary/throw sites. GCC anon6, anon7 (owner: free; types)
+    - FIX-SPLICE-TMPLKW-PERMERROR  [review @w3] Splice of a template followed by < without 'template' (s.[:^^S::tfn:](42), [:r:]<int>): GCC makes it a permerror in -Wmissing-template-keyword (error by default, warning with -fpermissive, silent with -Wno-missing-template-keyword); ours is a hard error not controlled by the flag. Default behaviour already matches. Needs a .td change (header batch). GCC diag1a, diag1b (owner w3, low priority)
+    - CWG3130-ANON-TYPE  [review @w6] Missing feature CWG3130: an anonymous union/struct type obtained through a splice (typename [: parent_of(^^A::a) :]) may not be used to declare a variable, member, parameter, temporary, array element, base, or as a throw/typeid operand; GCC diagnoses each use ('declaration of variable b with anonymous union type U'), Clang accepts all. Shape: one helper checkAnonymousClassTypeUse(QualType, UseKind, Loc) called from the declaration/temporary/throw sites. GCC anon6, anon7 (owner: free; types)
     - FIX-SPLICE-TMPL-NNS-DECL  [done @w3] Splice-scope-specifier with template arguments at declaration start: (a) 'template [:^^TCls:]<3>::type v4 = 4;' at namespace scope is parsed as an explicit instantiation and rejected; GCC accepts (P2996 example); (b) '[:^^TCls:]<3>::type v6 = 6;' (no template) is accepted; GCC: error missing 'template' in a scope splice with template arguments. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-tmpl-nns.cpp. GCC p2996-11, p2996-3 (owner w3, R2B-NNS follow-up)
     - FIX-SPLICE-DEP-USING-BLOCK  [done @w3] Block-scope using-declaration through a dependent namespace splice: 'using typename [:ns:]::S;' is rejected (using declaration cannot refer to class member) and 'using [:ns:]::S;' resolving to a type at instantiation is rejected (dependent using declaration resolved to type without typename); GCC accepts both for ns = ^^N. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-dep-using.cpp. GCC ns11, ns12 (owner w3, R2B-NNS follow-up)
     - FIX-SPLICE-BASE-TYPENAME-NNS  [done @w4] Regression at t019 (after FIX-SPLICE-BASE-TYPENAME): base-specifier 'typename [: ^^N :]::A' (typename before a splice-scope-specifier in a base clause, also in templates and with a dependent splice) is now accepted; GCC: error keyword 'typename' not allowed in this context (the base class is implicitly a type). Only 'typename [:r:]' alone (splice-type-specifier) is allowed. Repro /opt/clang-ti/scratch/w4/triage/rep/w2-base-typename-nns.cpp. GCC pr122634-2 (passed at t018) (owner w2)
@@ -274,11 +281,11 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - T2-OPER  [claimed @w5] T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
     - T2-OPER-DECL  [claimed @w5] Expression and operator macro declarations consteval name!(params) = impl; / consteval operator@(params) = impl; (GCC 2bedb6d8cf3): parse rewrite, TIMacro attr, impl check, friend at class scope, ^^name = impl, use diagnostics; non-dependent calls name!(args) and obj.name!(args) selected by overload resolution, expansion parsed as one expression; classifyMacroName ExpressionMacro
     - T2-OPER-FORM  [review] Operator form: an operator expression whose overload resolution selects an operator macro expands impl(left tokens, right tokens) (binary, unary, postfix, subscript, call, comma, assignment; rewritten candidates are errors)
-    - T2-OPER-CACHE  [claimed @w5] Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
+    - T2-OPER-CACHE  [review @w5] Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
     - T2-OPER-TMPL  [open] waits:T2-OPER-DECL,T3-DEPMAC Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
   - T3-INST  [review @w3] T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
     - T3-INST-REST  [review @w3] Remaining disabled gcc/token-injection template tests: loop-context and member-templates abort at run time; exit-type-erasure asserts in getTemplateTypeParmType (Depth>=0); exit-fwd-in-template parse error. Diagnose each, fix at the mechanism, enable
-  - T3-DEPMAC  [open] READY T3 dependent macro calls and rest-of-block deferral
+  - T3-DEPMAC  [claimed @w5] T3 dependent macro calls and rest-of-block deferral
   - T4-DEC  [review @w4] T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
     - T4-DEC-DEPTH  [open] overlap Depth limit of declarations generated by decorators (GCC -finjection-depth=, default 256: declarations generated by decorators nested more than N deep); now unbounded: gcc/decorators/adv-injection-depth.cpp overflows the stack (define_outside / add_members of a self-decorated declaration)
     - T4-DEC-ATTR-ORDER  [open] READY Decorator macros: apply a macro expansion attributes after all expansions are done, as GCC does (Clang applies them as each expansion is parsed); GCC is the reference, no test shows the difference yet
@@ -310,7 +317,7 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
   - T2-STMTEXPR  [review @w7] Statement expressions ({ ... }) used by macros: when porting the 10 g++.dg/token-injection tests that use them, check on Clang: statement expressions in constant evaluation under the bytecode interpreter; control flow leaving a statement expression (return/break/co_return) with temporaries alive; co_await inside one, incl. the bracketless early-return form ({ auto&& t = (co_await x); if (!t) co_return {}; *t; }) (GCC needed a fix: KNOWN_ISSUES 188, IMPLEMENTATION_NOTES ~line 3070)
     - T2-STMTEXPR-RETURN  [review @w7] constant evaluation of return (and co_return-free early exits) out of a statement expression: Clang (both evaluators) reports this use of statement expressions is not supported in a constant expression; GCC evaluates it (bracketless-early-return.C quarter(6))
-    - FIX-BC-PRE17-TEMPLATE-ARG  [open] READY Upstream clang/test/CXX/temp/temp.arg/temp.arg.nontype/p1.cpp fails at -std=c++11/14 with the bytecode evaluator (line 184: not a constant expression instead of does not refer to any declaration; passes with -fno-experimental-new-constant-interpreter) and at c++98 with both evaluators (lines 201/205, (int *)1). Already failing at verified t033, not in the farm baseline list. Find why (our default-evaluator config or a port change), fix at the mechanism so the upstream test passes
+    - FIX-BC-PRE17-TEMPLATE-ARG  [open] overlap Upstream clang/test/CXX/temp/temp.arg/temp.arg.nontype/p1.cpp fails at -std=c++11/14 with the bytecode evaluator (line 184: not a constant expression instead of does not refer to any declaration; passes with -fno-experimental-new-constant-interpreter) and at c++98 with both evaluators (lines 201/205, (int *)1). Already failing at verified t033, not in the farm baseline list. Find why (our default-evaluator config or a port change), fix at the mechanism so the upstream test passes
     - FIX-BC-CONSTPTR-FOLD  [review @w7] MISCOMPILE: bytecode interpreter folds if(!p) on a mutable global/thread_local const T *p = nullptr to true at CodeGen even at -O0 (repro /opt/clang-ti/scratch/w8/tls/min.cpp: const int *r = nullptr; int h(){ if(!r) return 1; return 2; } gives ret i32 1). Upstream base folds the same; our fork defaults to the bytecode interpreter, so user programs are miscompiled. Suspect CheckConstant in clang/lib/AST/ByteCode/Interp.cpp (~688): T->isPointerOrReferenceType() lets a non-constant pointer with const pointee be read in C++11; should match the classic evaluator (references only). Blocks NAT-EXAMPLE (tin::run).
   - FIX-T008-TOKENS  [done @w1] TokenInjection/values/token-builtins.cpp line 74: no matching token_sequence constructor; token-builtins-errors.cpp lines 11-14: std::meta::id calls not constant (seen after the dispatch guard, w2 relink of t008)
   - FIX-T009-CONSTEVAL  [done @w4] REGRESSION in upstream tests at ti-t009 (passed at t008): AST/ByteCode/new-delete.cpp line 500 and SemaCXX/cxx2a-consteval.cpp lines 387, 672, 1142, 1146: consteval-call errors/notes ('heap-allocated object is not a constant expression', 'call to consteval function ... is not a constant expression', 'subobject not initialized') no longer emitted. Suspect: FIX-T007-NARROW (ComplexRemove::TransformImplicitCastExpr keeping nested ConstantExpr) or FIX-T008-DISPATCH/G5
@@ -321,13 +328,20 @@ Tickets: claimed 9, done 200, dropped 7, open 41, review 62.
   - T2-TMPLNAME  [open] overlap T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
   - DIAG-ID-LOC  [review] An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
   - T2-HIDE  [review @w7] The new hiding marker (int *new p = p + 1;): marks block-scope variables in function bodies; hides an earlier visible block-scope variable/parameter (incl. condition/for-init names, enclosing function variables and captures from a lambda); in its initializer the name is the earlier variable if visible; error on parameters/members/catch params/namespace scope; no -Wshadow; under -ftoken-injection (user 2026-12-03)
-  - T1-INTERP-KINDS  [claimed] Interpolation \(e) accepts only a token sequence, a single token (token, operators, punctuator) or a reflection (info or a class implicitly convertible to it); any other value is an error (values via reflect_constant); deviation from P4380R1 (user 2026-12-04)
+  - T1-INTERP-KINDS  [review] Interpolation \(e) accepts only a token sequence, a single token (token, operators, punctuator) or a reflection (info or a class implicitly convertible to it); any other value is an error (values via reflect_constant); deviation from P4380R1 (user 2026-12-04)
   - T3-INST-TTP  [review @w3] T3: bind template template parameters (and record packs) for tokens parsed at instantiation; enable template-contexts and the remaining template-* converted tests
   - T3-INST-SHADOW  [review @w3] T3: at function-template instantiation, a declaration injected into an enclosing block wrongly shadows a same-named local of a nested block for later injections
   - FIX-SEQVAR-CASCADE  [dropped] An erroneous token sequence variable call in the in-class initializer of a static constexpr member of a class template (static constexpr int b = dep!;) is followed by a cascaded error "constexpr variable b must be initialized by a constant expression"; GCC reports one error. Remove the extra expectation in gcc/token-injection/seq-var-neg when fixed (area w5)
   - T7-DECLTOKENS  [review @w6] std::meta::declaration_tokens_of(info) missing from Clang <meta> (GCC has it; used by gcc/decorators neg-decorator-macro, adapted)
-  - T1-INTERP-SPLICE  [claimed @w3] \(r) is exactly [: r :] (typename/template implied, one materialization point); remove T1-ENTITY exceptions; template-argument splice needs parentheses; no double splice on nested re-injection (GCC 70a151375c7)
-  - FIX-DISPLAY-QUALIFIED  [claimed @w6] display_string_of of a type/entity prints the fully qualified name independent of the call site (GCC prints lib::pt; Clang printed pt inside namespace lib). Coordinator decision: a reflection value must print the same everywhere; clear Clang defect
+  - T1-INTERP-SPLICE  [review @w3] \(r) is exactly [: r :] (typename/template implied, one materialization point); remove T1-ENTITY exceptions; template-argument splice needs parentheses; no double splice on nested re-injection (GCC 70a151375c7)
+  - FIX-DISPLAY-QUALIFIED  [review @w6] display_string_of of a type/entity prints the fully qualified name independent of the call site (GCC prints lib::pt; Clang printed pt inside namespace lib). Coordinator decision: a reflection value must print the same everywhere; clear Clang defect
+  - T1-META-HASH  [review @w10] __builtin_meta_hash(std::meta::info): consteval, size_t, FNV-1a 64 over the Itanium mangling of r as a template argument from Dm on; null -> 0; unmangleable -> kind tag only; deterministic; __has_builtin true. Spec identical to GCC (user 2026-12-04, main session); GCC values to be cross-checked
+  - FIX-TYPETOKEN-TYPELOC  [review @w3] CRASH: an interpolated type token of a pointer to class (\(^^S*) p;) used as a decl-specifier asserts in TypeSpecLocFiller::VisitTagTypeLoc (castAs<TagTypeLoc>) via VisitPointerTypeLoc: the DeclSpec is TST_typename whose TInfo type is the PointerType itself, but the filler walks into the pointee. Proper form (one place): in GetFullTypeForDeclarator, when the DeclSpec is TST_typename and its TypeSourceInfo has exactly the type of CurrTL, copy the whole TypeLoc (as for ReturnTypeInfo) instead of visiting kind by kind. Repro /opt/clang-ti/scratch/w4/t45/type-token-ptr-crash.cpp (t044 verified clang). Blocks gcc/decorators/proto-is-separate (owner: type tokens, w1/w3)
+  - INFRA-SNAPSHOT-STALE-TOOLS  [open] READY verified/bin/clang-format segfaults (reported by w8): likely a stale binary against newer shared libs, since tag builds do not rebuild clang-format; build it in tag2.sh or leave it out of the snapshot
+  - FIX-SUPPORT-COMPILE-TIME  [review @w10] support/tests/compile_time.cpp (project repo E:/code/C++/P3294/support, commit 99d2478) fails on ti-t044 with GCC 16 libstdc++ (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection): could not evaluate consteval block at line 16, then static_assert line 31; GCC passes; not caused by the gtl rename. Reduce, find the Clang defect, fix
+  - FIX-BC-APVALUE-FILLER  [review @w7] Upstream AST/ast-dump-APValue-{arithmetic,array,struct}.cpp fail under the fork bytecode-interpreter default (array APValues dumped with all elements where the classic evaluator gives a filler); pass with -fno-experimental-new-constant-interpreter; fail at t044 too. Make the bytecode result conversion produce array fillers as the classic evaluator does (or justify). Filtered out of tag runs until fixed
+  - GTL-HEADERS  [claimed @w10] gtl/ header directory shipped with the compiler (user decision): <gtl/native>, <gtl/wire>, <gtl/hash_map>, <gtl/map>, <gtl/native.h> (C ABI) under clang/lib/Headers/gtl/, installed with resource headers; contents identical to GCC below the licence header; old token_injection_*.hpp become forwarding headers; in-tree examples/tests switched; one lit test per header
+  - NAT-EVAL  [open] READY <gtl/native_eval> (@wire decorator, @native_consteval("sym") on a bodiless consteval declaration, TIN_CONSTEVAL in <gtl/native>) copied verbatim from GCC once it lands; compiler part: public std::meta::wire_value<T>(token) in <meta>, inverse of wire_token (user decision; waits for the GCC commit from the main session)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -896,11 +910,16 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 
 #### NAT-WIRE — Wire types: TIN_VALUE_LIST, to_wire/from_wire, checksum of member names and types, @tin::wire decorator (TIN_WIRE macro fallback)
 
-- status: **open**
+- status: **review**, owner w8, branch `w8`
 - layer: T5
 - depends on: NAT-INVOKE, T4-DEC
-  - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
+- files: `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/AST/TokenSequence.h`, `clang/include/clang/Sema/SemaNativeMacro.h`, `clang/lib/AST/Meta/MetaNative.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/lib/Sema/SemaNativeMacroSession.cpp`, `clang/lib/Headers/cxx/__meta/wire.h`, `clang/utils/token-injection/example`, `clang/test/TokenInjection/native/wire.cpp`
   - 2026-12-03 18:48 ?: coordinator 2026-12-04 (user scope decision, milestones last entry): the native macro interface needs to support only Linux and Windows UCRT hosts. macOS (.dylib) and legacy msvcrt are out of scope: do not test or extend them; existing code may stay.
+  - 2026-12-03 22:27 w8: claimed
+  - 2026-12-03 22:28 w1: w1 (T1-INTERP-KINDS, GCC 70a151375c7): std::meta::wire_token(v) (GCC: token(__token_tag(), __builtin_token_seq(14, ^^T, __wire_encode(v)))) replaces \(v) of a wire type; agreed with w8: wire_token, its value token and its materialization are NAT-WIRE (wire.h). Also: native token_value reads an entity token whose reflection is an integer or floating constant (reflect_constant(42)) as that scalar.
+  - 2026-12-03 22:52 w8: status review: landed 4b8735acd9e3 (see Land merge on ti/main); ti-check of the changed .cpp files clean; native C++ side of the example (wire_native.cpp, C++17) and the C library of native/wire.cpp compile; library half of wire.h verified on t044 (round trip, make_wire check value, mismatch messages of wire-compile-time). Not run: anything needing the new compiler (op 15, lists, materialization). Tests: TokenInjection/native/wire.cpp, gcc/token-injection/wire-compile-time.cpp (enabled), Headers/token-injection-native-cxx.cpp, example CTest structured_wire (check.sh, now 12 tests). Decorator @tin::wire: GCC has none (it has make_wire in token_injection_wire.hpp, kept); not added.
+  - 2026-12-03 23:10 ?: coordinator: provenance: clang/lib/Headers/token_injection_wire.hpp and token_injection_native.hpp are identical to GCC fork contrib/token-injection/ below the licence header on purpose. That contrib code was written by this project (the user's own code, the shared library-side interface), not taken from upstream GCC, so identical copies in both trees are allowed (main session 2026-12-04). The no-copy rule still applies to GCC compiler code (gcc/cp/*, upstream libstdc++).
+  - 2026-12-03 23:45 w8: t047: native/wire.cpp fixed (test bug) and passes against wt-infra t047; b7ddeb937cf2 (merge 798534ff4b23): getWireCall strips ExprWithCleanups (token_value of a wire type with std::string failed; unverified until next tag). wire-compile-time XFAIL on FIX-BC-NESTED-AGG-SSO + FIX-BC-THROW-ARG-DTOR (interpreter). check.sh on t047: 11/12, structured_wire fails on FIX-BC-NESTED-AGG-SSO (and the cleanups bug, fixed).
 
 #### NAT-DIAG — Diagnostics at a token from native code (error_at/warning_at/note_at), depend_on_file(path)
 
@@ -937,12 +956,12 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 - depends on: NAT-CMAKE, NAT-CALL
 - files: `clang/utils/token-injection/example/*`
 - done when: the example configures with the built clang, builds the macro library and the app, CTest passes (text interface; structured interface where NAT-REFL is merged)
-  - 2026-12-03 21:27 w8: claimed
   - 2026-12-03 21:33 w8: status review: landed 949da2d8efcc (116e2910d1eb). Library syntax-checked (g++ -std=c++17); app and CTest not run yet: run clang/utils/token-injection/example/check.sh <t039 bin> /opt/clang-ti/scratch/w8/ex /opt/p3294/install-rel6/opt/gcc-token-injection after t039. Wire (wire.cpp, wire_native.cpp) left for NAT-WIRE. Not in lit; not built by LLVM.
   - 2026-12-03 21:53 w8: check.sh on t039: text interface + C-table structured functions work; every tin::run function fails (tin: no structured native call is running). Cause: miscompile of the macro library by our clang (new constant interpreter, also upstream-base): CodeGen folds if (!p) to true for a mutable global/thread_local const T *p = nullptr. ByteCode Interp.cpp CheckConstant lets a non-const pointer variable with a const pointee be read (T->isPointerOrReferenceType() branch). Repro /opt/clang-ti/scratch/w8/tls/min.cpp (-O0 -emit-llvm: ret i32 1; -fno-experimental-new-constant-interpreter correct). g++-built library works. Reported to coordinator; example waits on that fix, then rerun check.sh.
   - 2026-12-03 21:55 w8: t040 check (verified): app/text/C-table OK; tin::run functions blocked by FIX-BC-CONSTPTR-FOLD (w7). Workaround run (library built with -fno-experimental-new-constant-interpreter, scratch copy /opt/clang-ti/scratch/w8/exs): 9/11 pass (app, all error paths, depfile). structured_v2 and structured_v3 fail: invoke("substitute", template, ARRAY) -> "invoke: std::meta::substitute: the call is not a constant expression" (ARRAY passed as compound literal info[N] to substitute(info, R&&) range). Next w8 step: fix that in MetaNative/SemaMetaInvoke, then rerun check.sh after the FIX-BC-CONSTPTR-FOLD tag.
   - 2026-12-03 21:58 w8: landed 4a030e4b18f9 (b25432e796c9): invoke ARRAY argument as prvalue info[N]{...} (compound literal at namespace scope had static storage). Source-level confirmed with t040; test case resub in native/invoke.cpp. Remaining: rerun check.sh after FIX-BC-CONSTPTR-FOLD tag.
   - 2026-12-03 22:09 w8: t042 check.sh (wt-infra, has FIX-BC-CONSTPTR-FOLD): 9/11 pass. Landed 137444d93e4a (60e118dfe9bf): member_offset INT (std::meta lookup), only vector<info> is ARRAY. Remaining v3 e_not_fn: Clang display_string_of prints a type as written (namespace lib { ^^pt } -> pt; GCC lib::pt); lookup() reflections have no written qualifier, so invoke_info says pt. Outside NAT (display_string_of owner); reported to coordinator. After both land: rerun check.sh, expect 11/11.
+  - 2026-12-03 22:21 w8: t044 check.sh: 10/11 (all but v3 e_not_structural). Landed 349ae0a48bb9 (ac0fb306e60e): non-structural class result fails with GCC text before reflect_constant. Expect 11/11 on the next verified tag.
 
 #### NAT-DLOPEN — LLVM Support: open flags for DynamicLibrary (Unix RTLD_NOW|RTLD_LOCAL, optional DEEPBIND; Windows LoadLibraryExW with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|DEFAULT_DIRS) so a broken macro library fails at load time and its symbols stay local
 
@@ -986,6 +1005,33 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
   - 2026-12-03 21:13 w8: w8 analysis (code: NativeInvoker in clang/lib/AST/Meta/MetaNative.cpp). (1) std::source_location result: GCC gives STRING file:line:column (calls file_name(), line(), column() on the result and evaluates). Clang: result() sends every class result other than string/vector/member_offset to reflect_constant -> INFO. Fix: detect std::source_location (isStdClass) and build the three member calls on the result (MetaSema service: build a member call on an expression, or evaluate the struct and read std::source_location::__impl fields file/line/col from the APValue); test with invoke("source_location_of", INFO). (2) not-a-function message: GCC prints invoke_name = qualified name of a function/template, display_string_of otherwise ("invoke_info: int: ..." with 'int'). Clang run() falls back to ReflectionValue::print (gives ^^int). Fix: get the display string through Ctx.runQuery(BI__builtin_meta_display_string_of) as MetaNativeQueries::string does (move that helper so NativeInvoker can use it); also use it for the NotAValue argument message (GCC: argument 1: 'int' is not a reflection...). (3) access_context::current(): GCC = the function containing the call of std::meta::native_call (walks the constexpr call stack to the native_call frame, takes the callee before it; consteval-block lambda -> its scope; outside a function the current class/namespace). Clang builds access_context::current() as a call and evaluates it nested, so its scope is Sema current context (the point of evaluation), wrong when native_call is called from a consteval function. Fix: MetaContext::getCallingFunction() of the native builtin frame gives the right function (G4 semantics; null -> Sema scope); build the access_context from that scope (e.g. a MetaSema/AST helper making access_context{scope reflection, null}) instead of calling current(). Test: v2.cpp-like case, a consteval function with a private member access via TIN_ACCESS_CURRENT. All three: add cases to clang/test/TokenInjection/native/invoke.cpp.
   - 2026-12-03 21:15 w8: claimed
   - 2026-12-03 21:27 w8: status review: landed e1c6f75a417e (commit 78e180fd424d); ti-check MetaNative/MetaAccess/SemaMetaInvoke ok; test lib compiles; main.cpp not run (needs NAT-INVOKE build). Decisions: source_location via buildInvocation member-call support (object = first Expression arg); TIN_ACCESS_* as ConstantExpr values access_context{scope,null}; current scope = meta::getCurrentAccessScope (shared with __builtin_meta_access_context). Not changed: err_native_call_not_function keeps ^^int (GCC %qE of the reflect expr).
+
+#### NAT-RENAME-GTL — Native C++ layer namespace tin:: -> gtl::native:: (user decision; C ABI names tin_api, TIN_*, C structs unchanged)
+
+- status: **review**, owner w8, branch `w8`
+- files: `clang/lib/Headers/token_injection_native.hpp`, `clang/lib/Headers/token_injection_wire.hpp`, `clang/test/Headers/token-injection-native-cxx.cpp`, `clang/utils/token-injection/example`
+- done when: no tin:: left; header test and example pass
+  - 2026-12-03 22:43 w8: added
+  - 2026-12-03 22:43 w8: claimed
+  - 2026-12-03 22:43 w8: commit 1faaa2a950a0 on w8: sed rename in native.hpp, wire.hpp, Headers/token-injection-native-cxx.cpp, example structured.cpp/errors.cpp, gcc/wire-compile-time.cpp. Macros (TIN_WIRE, TIN_SELF) and C ABI unchanged. GCC rename not landed yet (checked e3d88ce1c4c): re-check its naming when it lands. Checked: header test 3 RUN modes and example structured.cpp syntax with verified clang + new headers.
+  - 2026-12-03 23:09 w8: GCC 03ccf4ace09 landed: Clang token_injection_wire.hpp identical to GCC except license header (commit 0ce91a244434); native.hpp differs only in one rewrapped comment; example/test names match.
+  - 2026-12-03 23:09 w8: status review
+  - 2026-12-03 23:10 ?: coordinator: see NAT-WIRE provenance note (shared project-authored headers may be identical to GCC contrib).
+
+#### FIX-BC-NESTED-AGG-SSO — Bytecode interpreter (upstream too): nested aggregate init of a class with a std::string member, shape s{"box", {7, "seven"}}, fails: construction of subobject of object outside its lifetime (libstdc++ SSO _M_local_buf via construct_at); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bcrepro/nested-sso.cpp (host or GCC17 libstdc++). Blocks gcc/token-injection/wire-compile-time and example structured_wire
+
+- status: **claimed**, owner w7, branch `w7`
+- files: `clang/lib/AST/ByteCode`, `clang/lib/AST/ByteCode/Interp.h`, `clang/test/AST/ByteCode/nested-aggregate-lifetime.cpp`
+- done when: repro passes with -fexperimental-new-constant-interpreter; wire-compile-time XFAIL removed
+  - 2026-12-03 23:45 w8: added
+  - 2026-12-03 23:49 w7: claimed
+
+#### FIX-BC-THROW-ARG-DTOR — Bytecode interpreter constexpr exceptions: an exception thrown while evaluating the arguments of a call destroys the callee by-value class parameters that were never constructed (read of object outside its lifetime in ~basic_string). Repro /opt/clang-ti/scratch/w8/bcrepro/throw-arg-dtor.cpp (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection). Blocks wire-compile-time (__wire_decode element mismatch inside from_wire(args...))
+
+- status: **open**
+- files: `clang/lib/AST/ByteCode`
+- done when: repro passes; wire-compile-time XFAIL removed
+  - 2026-12-03 23:45 w8: added
 
 ### R — C++26 reflection and companions on trunk (recon/clang/c++26-milestone.md)
 
@@ -1176,11 +1222,12 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-P1306-DEP-PARAM — crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
 
-- status: **claimed**, owner w6, branch `w6-decltokens`
+- status: **review**, owner w6, branch `w6-p1306`
 - files: `clang/lib/Sema/SemaExpand.cpp`, `clang/lib/Sema/TreeTransform.h`
 - done when: repros /opt/clang-ti/scratch/w1/esc/dep-param-enum.cpp, dep-param-destr.cpp, dep-meta-enum.cpp compile (GCC fork accepts all three); test in Reflection/expansion
   - 2026-12-02 23:40 w1: added
   - 2026-12-03 22:09 w6: claimed
+  - 2026-12-03 22:20 ?: status review: w6: landed 6d1e352b36f3 (b781ba60f130). (b) upstream P1306 defect: parser MaybeCreateExprWithCleanups wrapped the typeless syntactic InitListExpr whenever an element creates a temporary with a destructor (no reflection needed); fix: ActOnCXXExpansionInitList discards the element cleanups (each expansion rebuilds the selected element as its own full-expression). (a) no longer reproduces at t043/t044 (fixed incidentally earlier). Test Reflection/expansion/dependent-initializer.cpp (GCC fork accepts it; ti-check only, not built).
 
 #### FIX-R9-EXPANSION-SCOPE — template for inside a function template: a local declared in the expansion body and used in a nested block, or declared in a nested if, crashes instantiation: Assertion isa<LabelDecl>(D) declaration not instantiated in this scope (repro /opt/clang-ti/scratch/w5/repro/x9.cpp: template<class E> constexpr int f(E v) { template for (constexpr int e : {1, 2}) { if (v == e) { constexpr int n = e; return n; } } return 0; } static_assert(f(2) == 2);  also x6.cpp, x10.cpp); metalib enumerator_test.cpp:17-21 (same shape, class-typed loop variable) gives UNREACHABLE Unknown context type SemaTemplateInstantiateDecl.cpp:1907 under SubstDecl <- VisitCXXExpansionStmtDecl. GCC fork accepts all
 
@@ -1193,6 +1240,24 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 01:09 w1: status review: landed 64774802b1ea (7c6fd4e47d3f); relinked on t014: template-scope.cpp, x6/x9/x10 pass; SemaTemplate+CXX/temp+CXX/stmt.stmt 553 files 0 diffs. metalib enumerator_test still UNREACHABLE (second bug, investigating under FIX-R9-ENUM-CLASSVAR)
   - 2026-12-03 01:50 ?: status done
   - 2026-12-03 01:50 ?: verified at ti-t015
+
+#### FIX-DISPLAY-ENUM-CONSTANT — display_string_of(reflect_constant(enum value)) prints the integer (lib::e1 -> "1", lib::F::f2 -> "2"); GCC prints the qualified enumerator
+
+- status: **review**, owner w6, branch `w6-anon`
+- files: `clang/lib/AST/Meta/MetaNames.cpp`, `clang/lib/AST/APValue.cpp`, `clang/lib/AST/TemplateBase.cpp`, `clang/include/clang/AST/PrettyPrinter.h`, `clang/include/clang/AST/APValue.h`, `clang/test/Reflection/library/names.cpp`, `clang/test/Reflection/names/display-constant.cpp`
+- done when: repro /opt/clang-ti/scratch/w6/p1306/disp.cpp prints lib::e1 / lib::F::f2 / 42 like the GCC fork; test in Reflection/library/names.cpp
+  - 2026-12-03 22:22 w6: added
+  - 2026-12-03 22:22 ?: w6: cause: MetaNames.cpp ReflectionKind::Value uses APValue::printPretty, whose Int case prints the bare integer for enum types. Enumerator-aware printing exists only as printIntegral in TemplateBase.cpp (qualified enumerator, else a cast). Plan: one shared constant printer for integral values of enum type (from printIntegral), used by APValue::printPretty or by the reflection printer; check the effect on upstream diagnostic notes if APValue::printPretty changes. w1 (T1-INTERP-KINDS, TokenSequence::print) will switch the token printer to the same function once it lands: tell w1 where it lives.
+  - 2026-12-03 22:42 w6: claimed
+  - 2026-12-03 22:44 w6: status review: 457d7d485441 landed: APValue::printIntegral (shared, from TemplateBase printIntegral) + PrintingPolicy::UseEnumeratorsInValues set by MetaNames displayString; ti-check ok; test Reflection/names/display-constant.cpp not run. Not added to library/names.cpp (XFAIL: *).
+  - 2026-12-03 22:47 w6: w1: token printer (TokenSequence.cpp printConstant) uses APValue::printPretty with UseEnumeratorsInValues, landed 901f799d07dd
+
+#### FIX-DISPLAY-OBJECT — display_string_of(reflect_object(x)) prints the lvalue with & ("&t.a[1]"); GCC prints the designated object (g, t.T::a[1])
+
+- status: **open**
+- files: `clang/lib/AST/Meta/MetaNames.cpp`
+- done when: display of object reflections matches the GCC fork
+  - 2026-12-03 23:09 w6: added
 
 #### R10A — R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
 
@@ -1492,6 +1557,13 @@ c++26-milestone.md R0 acceptance
   - 2026-12-02 23:07 w1: status review: landed 3b6742082cd5, syntax-checked; not yet verified
   - 2026-12-02 23:30 ?: status done
   - 2026-12-02 23:30 ?: verified at ti-t012
+
+#### R7-ANNOT-PACK — Annotation pack expansion [[=N...]] (P3394) on declarations is a parse error (expected ,); base-specifier pack form works. GCC g++.dg/reflect/annotation-identity.C lines 32-35
+
+- status: **open**
+- files: `clang/lib/Parse/ParseDeclCXX.cpp`
+- done when: annotation-identity.C passes in the gccreflect harness
+  - 2026-12-03 23:14 w6: added
 
 #### R8 — R8 parameters (P3096)
 
@@ -2221,10 +2293,12 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-CRASH-EXPANSION-LAMBDA — CRASH (owner w2, R9): template for over a static constexpr info array with obj.[:field:] in a function template: assertion declaration not instantiated in this scope (findInstantiationOf) via TransformCXXExpansionSelectExpr -> TransformLambdaExpr (GCC expansion-stmt3)
 
-- status: **open**
+- status: **review**, owner w6, branch `w6-explambda`
 - files: `clang/lib/Sema/TreeTransform.h`
 - done when: GCC expansion-stmt3 passes
   - 2026-12-02 23:35 w4: added
+  - 2026-12-03 22:22 w6: claimed
+  - 2026-12-03 22:26 ?: status review: w6: no longer reproduces at t044 (GCC reflect/expansion-stmt3 compiles, links, runs; fixed by an earlier landing). Landed 134595a83e14: test only, Reflection/expansion/splice-member-in-template.cpp (passes with verified t044).
 
 #### FIX-CRASH-BC-CACHE-LATEST — CRASH (upstream bytecode interpreter, not reflection): iterating std::views::cache_latest in a consteval function: assertion !hasPointer(P) in interp::Block::addPointer (Init<Ptr>). Repro /opt/clang-ti/scratch/w4/crash/ra2.cpp with GCC-fork libstdc++ (no meta). Check upstream trunk first; fix or report as upstream (GCC range_args)
 
@@ -2396,16 +2470,25 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-SPLICE-TMPLKW-PERMERROR — Splice of a template followed by < without 'template' (s.[:^^S::tfn:](42), [:r:]<int>): GCC makes it a permerror in -Wmissing-template-keyword (error by default, warning with -fpermissive, silent with -Wno-missing-template-keyword); ours is a hard error not controlled by the flag. Default behaviour already matches. Needs a .td change (header batch). GCC diag1a, diag1b (owner w3, low priority)
 
-- status: **open**
+- status: **review**, owner w3, branch `w3`
+- files: `clang/include/clang/Basic/DiagnosticSemaKinds.td`, `clang/include/clang/Sema/SemaReflection.h`, `clang/lib/Parse/ParseExpr.cpp`, `clang/lib/Parse/ParseSplice.cpp`, `clang/lib/Sema/SemaSplice.cpp`, `clang/test/Reflection/splices/splice-missing-template-kw.cpp`
 - done when: diag1a/diag1b match GCC acceptance under their options
   - 2026-12-03 02:47 w4: added
   - 2026-12-03 03:52 w3: w3 analysis (not started): GCC default is a WARNING (not error): -Wmissing-template-keyword, both with and without -fpermissive (diag1a passes with warnings). GCC treats < after a splice as template arguments by a tentative heuristic: dependent [:R:]<1>() and [:R:]<1> are template-ids (warning), but dependent [:R:] < 5 and [:R:] < 5 && 2 > 1 are comparisons; non-dependent [:r:]<int> with r a template warns, [:^^x:] < 5 compares. Needs: a DefaultWarn in group missing-template-keyword (.td), Sema: member/expr splice of a template without template -> warn and continue as template (buildSpliceSemantic, buildMemberSpliceSemantic), Parser: tentative template-argument parse after an expression splice (dependent: GCC-like heuristic; non-dependent: only if it designates a template, without evaluating twice). Repros: g++.dg/reflect/diag1a.C, diag1b.C, /opt/clang-ti/scratch/w4/triage/rep/w3-tmpl-kw.cpp, /opt/clang-ti/scratch/w3/newinit/lt.cpp (must stay comparisons).
+  - 2026-12-03 23:09 w3: claimed
+  - 2026-12-03 23:10 w3: w3: 7f48a47890c2 on w3 (HEADER BATCH: DiagnosticSemaKinds.td adds ext_splice_template_missing_kw, ExtWarn in -Wmissing-template-keyword). GCC rule followed: a missing template keyword is a pedwarn when the splice has template args or designates a function template, otherwise the hard error stays. A < after a non-dependent splice of a function, variable or concept template, in a splice-expression or a member splice, starts template args (SemaReflection::isExpressionTemplateSplice = tentative evaluation with KeepEffects=false; the operand is evaluated again when the splice is built). A class template stays a comparison parse (GCC errors there too). Dependent splices: < stays a comparison. ti-check-td ok. Test Reflection/splices/splice-missing-template-kw.cpp (three RUN modes; checked against GCC: same diagnostic lines).
+  - 2026-12-03 23:10 w3: status review: 7f48a47890c2 on w3, header batch; ti-check-td ok; not run: lit. Tests: Reflection/splices/ (splice-missing-template-kw.cpp, splice-errors.cpp)
+  - 2026-12-03 23:10 w3: w3: kept as ExtWarn (pedwarn), not DefaultError. The GCC fork shows: no flags = warning, -pedantic-errors = error, -fpermissive = warning, -Wno-missing-template-keyword = silent; GCC calls missing_template_diag with kind::pedwarn, and diag1a (dg-options empty, so no -pedantic-errors) expects dg-warning. The title saying permerror was wrong. -fpermissive needs no mapping because it does not change GCC here. Landed in 5225dfa8bfbb.
 
 #### CWG3130-ANON-TYPE — Missing feature CWG3130: an anonymous union/struct type obtained through a splice (typename [: parent_of(^^A::a) :]) may not be used to declare a variable, member, parameter, temporary, array element, base, or as a throw/typeid operand; GCC diagnoses each use ('declaration of variable b with anonymous union type U'), Clang accepts all. Shape: one helper checkAnonymousClassTypeUse(QualType, UseKind, Loc) called from the declaration/temporary/throw sites. GCC anon6, anon7 (owner: free; types)
 
-- status: **open**
+- status: **review**, owner w6, branch `w6-anon`
+- files: `clang/include/clang/Sema/Sema.h`, `clang/include/clang/Basic/DiagnosticSemaKinds.td`, `clang/lib/Sema/SemaDeclCXX.cpp`, `clang/lib/Sema/SemaDecl.cpp`, `clang/lib/Sema/SemaChecking.cpp`, `clang/lib/Sema/SemaExprCXX.cpp`, `clang/lib/Sema/SemaInit.cpp`, `clang/test/Reflection/splice/anon-record-use.cpp`, `clang/test/Reflection/splices/anon-record-use.cpp`
 - done when: GCC anon6/anon7 differ in wording only
   - 2026-12-03 02:47 w4: added
+  - 2026-12-03 22:27 w6: claimed
+  - 2026-12-03 22:42 w6: 376f07ab6862 on w6-anon: Sema::CheckAnonymousRecordUse (SemaDeclCXX.cpp) called from var/static member, field, definition params, InitializationSequence unnamed objects (createsUnnamedObject: temporaries, by-value args/results, vararg copies), new, throw, catch, base. Exempt: unnamed var/member (the anonymous object itself). Array type formation stays valid (GCC accepts using UA = U[2]). HEADER BATCH Sema.h + DiagnosticSemaKinds.td. ti-check-td 5 files ok; test Reflection/splices/anon-record-use.cpp not run (no build). auto c = plugh() gives 1 error (variable) where GCC gives 2 (variable + temporary).
+  - 2026-12-03 22:44 w6: status review: landed with w6-anon (head 376f07ab6862); ti-check-td ok; test Reflection/splices/anon-record-use.cpp not run
 
 #### FIX-SPLICE-TMPL-NNS-DECL — Splice-scope-specifier with template arguments at declaration start: (a) 'template [:^^TCls:]<3>::type v4 = 4;' at namespace scope is parsed as an explicit instantiation and rejected; GCC accepts (P2996 example); (b) '[:^^TCls:]<3>::type v6 = 6;' (no template) is accepted; GCC: error missing 'template' in a scope splice with template arguments. Repro /opt/clang-ti/scratch/w4/triage/rep/w3-tmpl-nns.cpp. GCC p2996-11, p2996-3 (owner w3, R2B-NNS follow-up)
 
@@ -3135,11 +3218,13 @@ c++26-milestone.md R0 acceptance
 
 #### T2-OPER-CACHE — Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
 
-- status: **claimed**, owner w5, branch `w5`
+- status: **review**, owner w5, branch `w5`
 - layer: T2
 - depends on: T2-OPER-DECL
   - 2026-12-03 19:38 w5: added
   - 2026-12-03 21:55 w5: claimed (forced: dep T2-OPER-DECL landed, review)
+  - 2026-12-03 22:25 w5: design: new annotation annot_ti_parsed_operand (TokenKinds.def, appended after BuiltinTraits.inc so no kind shifts; HEADER BATCH) holding TokenInjectionParser::ParsedOperand {tokens copied into ASTContext, Expr or null, DeclContext, unevaluated}. Pieces noted at the call (receiver: MacroCallParser::parseReceiverCall; expression-macro args: per-argument token ranges from ParseExpressionList ExpressionStarts; operator operands: OperatorSite::ReceiverExpr/ArgsExpr). Runs found before relocation (findParsedRuns, GCC rules: not after . -> :: ^^, not before ::, not decltype(whole)), markers made in prepareInjectedTokens after logging (log stays pristine). parseParsedOperand in ParseCastExpression: same CurContext+unevaluated -> cached Expr, else parseInPlace of the tokens as one operand. beginsAt() maps cached Expr begin locs to the marker for receiver/operator start checks. Raw macro args and token sequence literals take the marker tokens.
+  - 2026-12-03 22:59 w5: status review: landed with ebc4398ff2ba (HEADER BATCH TokenKinds.def, TokenInjectionParser.h). Private relink on snapshot of t045 base: macro-expr-basic, parse-cache-receiver-1 pass; args/operator non-template parts pass (XFAIL until T2-OPER-TMPL); operator tests, macros/{bracketless,call-tentative,receiver} pass; macros/call.cpp,call-template.cpp fail identically on the base build under my runner (lit env difference, not this change).
 
 #### T2-OPER-TMPL — Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
 
@@ -3147,6 +3232,7 @@ c++26-milestone.md R0 acceptance
 - layer: T2
 - depends on: T2-OPER-DECL, T3-DEPMAC
   - 2026-12-03 19:38 w5: added
+  - 2026-12-03 22:59 w5: w5 2026-12-04: not started; plan in /opt/clang-ti/scratch/w5/HANDOVER.md (dependent call node keeping tokens + template operands; select/expand at instantiation via w3 ParseInjected; substituted operands as parse cache)
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -3174,15 +3260,15 @@ c++26-milestone.md R0 acceptance
 
 #### T3-DEPMAC — T3 dependent macro calls and rest-of-block deferral
 
-- status: **open**
+- status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-02 17:32 coordinator: REFERENCE brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): ParseDeferredMacroArguments ParseReflect.cpp:1244-1360 (design pending anyway).
-  - 2026-12-02 17:37 coordinator: still blocked: rules decided on the GCC side (续二十五, 续二十六) but the GCC notes are not passed on yet
-  - 2026-12-02 20:38 ?: status open
   - 2026-12-02 20:38 ?: unblocked: spec = recon/gcc-notes/macros-in-templates-round3.md in the Windows repo (E:/code/C++/P3294; GCC mainline 809db572727, IMPLEMENTATION_NOTES Macros in templates round 3). Rules R1-R6: every ! expansion in a template waits for instantiation (deferred region = block-level statement to } of innermost block in a templated function body; elsewhere an expression call waits as one expression; class/namespace-scope declaration macros expand where written); names in a region looked up as of region start, ADL at instantiation; arguments never evaluated before the macro runs; call forms [:M:]!(...), expr.[:M:]!, expr->[:M:]!, C::m!(...) friend macros (wait if C dependent); closing-bracket rule IFNDR; declaration syntax template-head(opt) friend(opt) consteval name!(params) = impl. Port GCC tests templates-wait-*, templates-lookup-*, macro-call-splice*, macro-call-dependent-scope, macro-decl-syntax*, bracket-rule-1 as lit tests (spec only, no GCC code). Still waits for T3-INST, T2-CALL.
   - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
   - 2026-12-03 19:37 ?: Also covers gcc/token-injection/template-exit-fwd-in-template (macro call fwd!(u) in a template), per w3 T3-INST-REST.
+  - 2026-12-03 23:01 w5: claimed
+  - 2026-12-03 23:19 w5: w5: d09bff946a39 deferred regions in blocks (scan at each block statement, InjectedTokensStmt with fixed tokens; HEADER BATCH TokenInjectionParser.h). Open: waiting expression node outside blocks + calls on packs (template-exit-fwd), R2 lookup mark, operator macros on dependent operands (T2-OPER-TMPL). Details /opt/clang-ti/scratch/w5/HANDOVER.md
+  - 2026-12-03 23:48 w5: w5: landed 71a95ee42db4 (6d4f1d4d4b9e regions, b319098a7370 call.cpp:103 entity-token fix). Related tests: TokenInjection/macros/{region,call-template,call,bracketless,call-tentative,receiver}.cpp, gcc/token-injection/{bracketless-basic,defer-block-1,deferred-region-constructs,macro-exit-defer}.cpp. T3-DEPMAC stays open (outside-block waiting expressions, packs, R2).
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3215,12 +3301,13 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w4, branch `w4-add`
 - layer: T4
 - depends on: T4-DEC, INF-MUT, R7
-- files: `clang/lib/Sema/SemaMetaDefine.cpp`, `clang/include/clang/Sema/SemaReflection.h`, `clang/lib/Sema/SemaDecorator.cpp`, `clang/include/clang/Sema/SemaDecorator.h`, `clang/lib/Parse/ParseDecorator.cpp`, `clang/lib/Parse/ParseDeclCXX.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/EffectJournal.h`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/include/clang/Basic/DiagnosticTokenInjectionKinds.td`, `clang/lib/Headers/cxx/__meta/annotations.h`, `clang/lib/Headers/cxx/__meta/decorators.h`, `clang/test/TokenInjection/decorators/*`, `clang/test/TokenInjection/gcc/decorators/*`
-  - 2026-12-02 17:32 coordinator: IDEAS brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): cd3837f1 (inject_members callback), e5f7e74d, a80384de.
-  - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
-  - 2026-12-03 10:36 w4: w4: OC-CORE moved the completed-class case of clang/test/TokenInjection/infra/parser-positions.cpp (generic4 MEMBER_SPECIFICATION into struct Grown {} after its completion, then Grown{}.added == 5) to inject from inside Grown; restore the completed-class case here with addMembersToCompleteClass.
-  - 2026-12-03 10:44 w4: w4 (OC-FREEZE): after an addition to a completed class, restore HasOnlyCMembers from SemaOpenEntity::Frozen (the completion snapshot; isCLike() keeps its completion value, codegen X86_32ABIInfo::canExpandIndirectArgument) and then call checkFrozenClass(RD); special-member bits are exempt from the freeze (lazy implicit members), so the allow-list must refuse special members itself.
+- files: `clang/lib/Sema/SemaMetaDefine.cpp`, `clang/include/clang/Sema/SemaReflection.h`, `clang/lib/Sema/SemaDecorator.cpp`, `clang/include/clang/Sema/SemaDecorator.h`, `clang/lib/Parse/ParseDecorator.cpp`, `clang/lib/Parse/ParseDeclCXX.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/EffectJournal.h`, `clang/include/clang/Basic/BuiltinsTokenInjection.td`, `clang/include/clang/Basic/DiagnosticTokenInjectionKinds.td`, `clang/lib/Headers/cxx/__meta/annotations.h`, `clang/lib/Headers/cxx/__meta/decorators.h`, `clang/test/TokenInjection/decorators/*`, `clang/test/TokenInjection/gcc/decorators/*`, `clang/include/clang/Sema/SemaOpenEntity.h`, `clang/lib/Sema/SemaOpenEntity.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/include/clang/Sema/TokenInjectionHandler.h`, `clang/lib/Sema/SemaTokenInjectionTest.cpp`, `clang/test/TokenInjection/infra/parser-positions.cpp`, `clang/test/TokenInjection/gcc/token-injection/lit.local.cfg`, `clang/test/TokenInjection/gcc/token-injection/add-base-*`, `clang/test/TokenInjection/gcc/token-injection/complete-class-add-base-neg.cpp`, `clang/lib/Sema/SemaDeclCXX.cpp`, `clang/lib/Sema/SemaDecl.cpp`, `clang/lib/Sema/SemaReflect.cpp`, `clang/include/clang/Sema/SemaTokenInjection.h`, `clang/lib/Sema/SemaTokenInjectionHandler.cpp`, `clang/lib/AST/Meta/MetaEval.h`, `clang/lib/AST/Meta/MetaDispatch.cpp`, `clang/include/clang/AST/Reflection.h`, `clang/lib/AST/Reflection.cpp`, `clang/lib/AST/DeclCXX.cpp`, `clang/include/clang/AST/TokenInjectionDump.h`, `clang/lib/AST/TokenInjectionDump.cpp`, `clang/test/TokenInjection/dump/add-base-log.cpp`
   - 2026-12-03 22:01 w4: claimed
+  - 2026-12-03 22:20 w4: w4: branch w4-add: 0e67e4f8e542 annotate (HEADER BATCH td x2, TokenInjectionSema.h, EffectJournal.h, SemaReflection.h; __builtin_ti_edit op 0), df872552d0dd work queue + on_finalize + on_class_completing + on_derived (SemaDecorator: Finals queue with HoldAt insertion points, Completing hooks, DerivedHooks map keyed by canonical class / template pattern), 2f880a2c2e77 tests. ti-check-td ok; unbuilt. Remaining: complete-class additions from on_finalize (step 4), add_base API (define_base needs a reflection kind, w6), on_definition/on_instantiation not in scope.
+  - 2026-12-03 22:22 w4: w4: LANDED 3e7886e81c18 (steps 1-3: annotate HEADER BATCH, work queue/on_finalize/on_class_completing/on_derived, tests). Remaining: step 4 complete-class additions from on_finalize, step 5 add_base (w6 agreed: w4 adds the base-description ReflectionKind as a Reflection.h header batch, w6 reviews). Design notes: /opt/clang-ti/scratch/w4/HANDOVER-OC.md UPDATE 15.
+  - 2026-12-03 22:44 w4: w4: LANDED 622eb3524a69 (commit d0847671ff6c) step 4, HEADER BATCH (td 3 diags, SemaOpenEntity.h): complete-class additions from on_finalize. Design: SemaOpenEntity::addMembersToCompleteClass -> ParseInjected(MemberSpecification, OpenClass=null) = own member-spec + late parts at once; parser calls checkCompleteClassAddition after each member-declaration: rejects (GCC kinds + names in class/bases), removes via shared removeFromClass, restores definition data to completion snapshot (lazy-implicit bits from before the rejected item) and the 4 RecordDecl bits. Tests: infra/parser-positions.cpp, gcc/decorators adv-complete-add{,-ok}, complete-class-add-own, adv-finalize-names.
+  - 2026-12-03 22:51 w4: w4: LANDED 0c274728b483 (t045 fix: nameMetafunction in ConstantEvaluated context; errors.cpp). Step 5 (add_base) not started; plan in HANDOVER-OC.md UPDATE 16. proto-is-separate crash = FIX-TYPETOKEN-TYPELOC (type tokens, not w4).
+  - 2026-12-03 23:31 w4: w4: LANDED af88375b5a1d (BaseDescription kind, HEADER BATCH, w6-reviewed; t046 fixes: early rejection of special members in complete-class additions, %q names, dependent ^^f<N> reflect-expr) and 3f31781db194 (step 5: define_base/add_base, base initializers, hasAnyDependentBases with consteval block, <meta> API in decorators.h, add-base-* tests enabled; HEADER BATCH). ti-check-td ok, unbuilt. Open: injection dump record for add_base; overrides from AddOverriddenMethods not undone with a failed add_base. Design: HANDOVER-OC.md UPDATE 17.
 
 #### T4-SELF — T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
 
@@ -3604,14 +3691,15 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T1-INTERP-KINDS — Interpolation \(e) accepts only a token sequence, a single token (token, operators, punctuator) or a reflection (info or a class implicitly convertible to it); any other value is an error (values via reflect_constant); deviation from P4380R1 (user 2026-12-04)
 
-- status: **claimed**
+- status: **review**
 - layer: T1
 - done when: GCC commits landed and affected GCC tests re-converted; same results as GCC; plain-value interpolation tests migrated
-  - 2026-12-03 16:53 coordinator: added
-  - 2026-12-03 16:53 ?: coordinator 2026-12-04: design change relayed by the main session (recon/milestones-r1.md last Part 40 entry; paper updated). \(std::meta::reflect_constant(r)) inserts reflection r as a value; \(r) inserts what r represents. Do not start before GCC lands it (after its macro-declaration migration); the main session sends both hashes. Then: re-convert affected GCC tests, migrate our own plain-value tests. Cleanup: the int-valued case of the gcc-divergences row (constant local in a template) becomes moot. Check before removing TIConstantValue / CheckConstantValueOperand: a constexpr local token_sequence or info named in \(e) is still bound to the __interp parameter by reference, so the non-odr-use marking (and its template path) may still be needed for those kinds. Remove only what the new rule makes dead; adjust the row to the remaining kinds or drop it.
-  - 2026-12-03 17:03 ?: coordinator 2026-12-04 addition (user; milestones bd1c08b, paper d43fec6): an interpolated reflection parses exactly as [: r :] written there, typename/template implied by what r is, no other special cases. Remove T1-ENTITY exceptions that mirrored GCC (check w3 Run 6/7 hand-over and commits 1ac42696e100 61fd93d88127 d1d9673dd40c): [: \(r) :] kept as is (now [: [: r :] :]); ^^\(r) -> r (now ^^[: r :]); class being defined -> injected-class-name (constructors now declared via \(id(identifier_of(cls)))). Splices are not access-checked, as now. Waits for the GCC commits.
   - 2026-12-03 22:09 ?: coordinator: unblocked, GCC fork 70a151375c7 (+ e3d88ce1c4c bracketless operator->). Split: w1 = operand kinds (__interpolable concept, parse + instantiation, error+note), str_lit, wire_token, native token_value of a constant-reflection entity token, display (reflect_constant(42), u8/L char, f16/bf16, UDL), example-5 hash vector, re-sync of ~110 converted GCC tests; w3 = T1-INTERP-SPLICE.
   - 2026-12-03 22:10 w1: status claimed
+  - 2026-12-03 22:19 w1: w1 run a9a053997c307dc6a: branch w1-interp (from ti/main 137444d93e4a). tokens.h: concept std::meta::__interpolable; __interp value/string branches removed, last branch a consteval __token_error (no static_assert: the specialization body is instantiated before the argument check, a static_assert would give a second error). GCC tests re-synced by 3-way merge (dg2lit of GCC 2bedb6d8cf3 vs 70a151375c7 merged into the Clang copies with git merge-file).
+  - 2026-12-03 22:41 w1: w1 b7db5bcb9800 on w1-interp (rebased on ti/main 134595a83e14). Decisions: (1) one check place: Sema::GatherArgumentsForCall for parameters with TIConstantValueAttr calls SemaTokenInjection::CheckInterpolationOperand (concept std::meta::__interpolable via CheckConceptTemplateId, type T& for an lvalue as forwarding deduction), so the check runs at build and at instantiation rebuild with no per-callee code in TreeTransform; then CheckConstantValueOperand (TIConstantValue / CheckConstantValueOperand kept: still needed for constexpr locals of info / token / token_sequence, ticket note confirmed). (2) __interp's last branch is a consteval __token_error, not static_assert: Clang instantiates the consteval specialization before the argument check, a static_assert would add a second error. (3) operand with an unexpanded pack: check deferred to the expanded rebuild (else \(Is)... gives two errors). (4) wrong-level interpolator (\^(v) with too few literals): operand parsed, nothing built (GCC: one error). (5) display in TokenSequence::print only (constant reflection as std::meta::reflect_constant(v), char prefixes, f16/bf16 by value with suffix, UDL as spelled); display_string_of(info) of enums is w6 FIX-DISPLAY-ENUM-CONSTANT. (6) wire_token + native token_value of constant-reflection tokens: NAT-WIRE (w8, agreed). str_lit already existed. (7) GCC tests re-synced by dg2lit of GCC 2bedb6d8cf3 vs 70a151375c7 + git merge-file into the Clang copies (4 conflicts resolved by hand); Clang adaptations marked // clang:. Header batch: DiagnosticTokenInjectionKinds.td (2 diags), SemaTokenInjection.h, Attr.td comment.
+  - 2026-12-03 22:47 w1: status review: landed 901f799d07dd (commits bec930747b79, 7cc63f4bd0b5); ti-check-td ok on SemaTokenSequence.cpp, SemaExpr.cpp, ParseTokenSequence.cpp, TokenSequence.cpp; not run with the new compiler (no private build). Related tests: clang/test/TokenInjection/values/, decorators/, infra/, macros/call.cpp, macros/receiver.cpp, dump/injection-log.cpp, gcc/token-injection/, gcc/decorators/. Token printer uses w6 UseEnumeratorsInValues.
+  - 2026-12-03 23:09 w1: t046 fixes landed b5f73ebdc089 (5c2f1996f3ab): <meta> __interp/__interp_list/__interp_comma now call unchecked helpers __interp_piece/__interp_join, so the operands are checked only at the program call (the consteval specializations are instantiated before the argument check, and their internal calls repeated the error inside <meta>); token-builtins-errors tests builtin mode 4 directly. Verified with the t046 clang + new tokens.h: interp-value-bad-type, token-builtins-errors, interp-info-other, interp-dollar-nested-and-pack, values/literal, values/token-builtins pass. macros/call.cpp:103 handed to w5 (entity token as a nested macro-call argument gives [:<null expr>:]; repro /opt/clang-ti/scratch/w1/interp/c1.cpp).
 
 #### T3-INST-TTP — T3: bind template template parameters (and record packs) for tokens parsed at instantiation; enable template-contexts and the remaining template-* converted tests
 
@@ -3653,15 +3741,75 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T1-INTERP-SPLICE — \(r) is exactly [: r :] (typename/template implied, one materialization point); remove T1-ENTITY exceptions; template-argument splice needs parentheses; no double splice on nested re-injection (GCC 70a151375c7)
 
-- status: **claimed**, owner w3, branch `w3`
+- status: **review**, owner w3, branch `w3`
+- files: `clang/include/clang/Lex/Token.h`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/test/TokenInjection/gcc/token-injection/entity-token-nested-reinject.cpp`
   - 2026-12-03 22:09 ?: added
   - 2026-12-03 22:10 w3: claimed
+  - 2026-12-03 22:19 w3: w3 impl decisions: (1) one place: materializeBoundTokens (ParseTokenInjection.cpp), shared by ParseInjected and macro calls via prepareInjectedTokens; removed [: \(r) :], ^^\(r), injected-class-name (S.CurContext check), class-key dropping; kept written typename before a type token not followed by ::. (2) double-splice guard = new Token flag Token::SpliceOperand (0x8000, last free bit of Token::Flags, no layout change; header batch, like IsDigraph 4d38e3117f21) set on the operand between the made [: :]; a marked entity token is only refreshed (freshBoundToken) on re-materialization. Token flags survive TokenSequence capture (literal parser pushes P.Tok as is). (3) Template-argument splice without parentheses: Clang already errors (unparenthesized splice expression cannot be used as a template argument); nothing to change. (4) Test split agreed with w1 (msg to a9a053997c307dc6a): w1 re-syncs all GCC tests incl. those depending on this half and macros/call.cpp:101; w3 adds entity-token-nested-reinject only.
+  - 2026-12-03 22:20 w3: status review: landed 0526140b5788 (e8c5830d2bbb header batch Token.h, b3b0c22122c9 impl+test); ti-check ParseTokenInjection, Lexer, TokenSequence, ParseTokenSequence ok; no tests run (no build of the change)
 
 #### FIX-DISPLAY-QUALIFIED — display_string_of of a type/entity prints the fully qualified name independent of the call site (GCC prints lib::pt; Clang printed pt inside namespace lib). Coordinator decision: a reflection value must print the same everywhere; clear Clang defect
 
-- status: **claimed**, owner w6, branch `w6-decltokens`
+- status: **review**, owner w6, branch `w6-decltokens`
+- files: `clang/lib/AST/Meta/MetaNames.cpp`
   - 2026-12-03 22:10 ?: added
   - 2026-12-03 22:10 w6: claimed
+  - 2026-12-03 22:15 w6: status review: Decision (coordinator): a reflection value prints the same everywhere -> fully qualified (PrintingPolicy::FullyQualifiedName + printQualifiedName in displayString), class specializations with args, [with] only for a function's own template params (unchanged). Locals stay unqualified (GCC). Not changed: anonymous namespace spelling ((anonymous namespace) vs GCC {anonymous}), inline namespaces suppressed when redundant (GCC iv::inl), no {aka} for aliases, reflect_constant(enum) prints the number (GCC lib::e1). Landed ; ti-check only. Reflection/library/names.cpp (XFAIL) still has unqualified expectations.
+  - 2026-12-03 22:15 w6: landed e8d43ee757e8 (MetaNames.cpp ti-check ok)
+
+#### T1-META-HASH — __builtin_meta_hash(std::meta::info): consteval, size_t, FNV-1a 64 over the Itanium mangling of r as a template argument from Dm on; null -> 0; unmangleable -> kind tag only; deterministic; __has_builtin true. Spec identical to GCC (user 2026-12-04, main session); GCC values to be cross-checked
+
+- status: **review**, owner w10, branch `w10`
+  - 2026-12-03 22:36 ?: added
+  - 2026-12-03 22:38 w10: claimed
+  - 2026-12-03 22:38 w10: status claimed
+  - 2026-12-03 22:45 w10: status review: landed (commit b5c69245505c; header batch: BuiltinsMetaNames.td + Mangle.h), ti-check-td MetaNames.cpp ItaniumMangle.cpp ok; test clang/test/Reflection/meta-hash.cpp not yet run. Choices: hash bytes = mangling from Dm incl. closing E; TokenSequence -> DmtsE, Annotation -> DmanE (unmangleable); fresh ItaniumMangleContext per call, also on MS-ABI targets
+
+#### FIX-TYPETOKEN-TYPELOC — CRASH: an interpolated type token of a pointer to class (\(^^S*) p;) used as a decl-specifier asserts in TypeSpecLocFiller::VisitTagTypeLoc (castAs<TagTypeLoc>) via VisitPointerTypeLoc: the DeclSpec is TST_typename whose TInfo type is the PointerType itself, but the filler walks into the pointee. Proper form (one place): in GetFullTypeForDeclarator, when the DeclSpec is TST_typename and its TypeSourceInfo has exactly the type of CurrTL, copy the whole TypeLoc (as for ReturnTypeInfo) instead of visiting kind by kind. Repro /opt/clang-ti/scratch/w4/t45/type-token-ptr-crash.cpp (t044 verified clang). Blocks gcc/decorators/proto-is-separate (owner: type tokens, w1/w3)
+
+- status: **review**, owner w3, branch `w3`
+- files: `clang/lib/Sema/SemaType.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/test/TokenInjection/gcc/decorators/lit.local.cfg`
+- done when: repro compiles; proto-is-separate enabled
+  - 2026-12-03 22:52 w3: claimed
+  - 2026-12-03 23:02 w3: w3: fixed where the type token is materialized, not in GetFullTypeForDeclarator: the annot_typename now carries the type the parser builds for typename [: r :] (BuildSpliceSpecifier over the fresh entity expr + ActOnReflectionSpliceType -> ReflectionSpliceType, one TypeLoc). Root cause was the ad-hoc trivial TSI of a bare non-name type; upstream never makes a TST_typename whose TSI is a PointerTypeLoc, and the splice path (typename [: ^^S* :] p) already worked. ReflectionSpliceType prints as the designated type, so diagnostics unchanged. Commit 66cbbddc on w3 (rebased), ti-check ok. Tests: infra/inject-type-token.cpp (non-pointer-to-class parts pass on t044), decorators/proto-is-separate enabled.
+  - 2026-12-03 23:10 w3: w3: t046 (wt-infra) still crashes on the repro, as expected (fix not in t046). Fix commit d5619c948819 on w3.
+  - 2026-12-03 23:10 w3: status review: d5619c948819 on w3; ti-check ok; not run: repro and lit (no private build, per procedure). Tests for the tag: TokenInjection/infra/inject-type-token.cpp, gcc/decorators/proto-is-separate.cpp
+  - 2026-12-03 23:10 w3: landed in 5225dfa8bfbb
+  - 2026-12-03 23:41 w3: t047: inject-type-token.cpp failed only because %clang_cc1 has no <type_traits>; now uses __is_same. Passes against wt-infra (t047). Landed 1776c0ebf816.
+
+#### INFRA-SNAPSHOT-STALE-TOOLS — verified/bin/clang-format segfaults (reported by w8): likely a stale binary against newer shared libs, since tag builds do not rebuild clang-format; build it in tag2.sh or leave it out of the snapshot
+
+- status: **open**
+  - 2026-12-03 22:52 ?: added
+
+#### FIX-SUPPORT-COMPILE-TIME — support/tests/compile_time.cpp (project repo E:/code/C++/P3294/support, commit 99d2478) fails on ti-t044 with GCC 16 libstdc++ (--gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection): could not evaluate consteval block at line 16, then static_assert line 31; GCC passes; not caused by the gtl rename. Reduce, find the Clang defect, fix
+
+- status: **review**, owner w10, branch `w10`
+  - 2026-12-03 23:07 ?: added
+  - 2026-12-03 23:07 w10: claimed
+  - 2026-12-03 23:13 w10: status review: landed; part 2 (line 31): lexTokenText cleared first token LeadingSpace, GCC keeps it; fixed in clang/lib/AST/TokenSequence.cpp, ti-check ok, test values/token-builtins.cpp (new lines fail on t046 as expected). Part 1 (line 16) is NOT a Clang defect: support/token_injection.hpp sets METALIB_HAS_META_EXCEPTION 0 for __clang__, disabling record::being_defined; with -DMETALIB_HAS_META_EXCEPTION=1 Clang t046 passes line 16. Needs a support-library change (project repo).
+
+#### FIX-BC-APVALUE-FILLER — Upstream AST/ast-dump-APValue-{arithmetic,array,struct}.cpp fail under the fork bytecode-interpreter default (array APValues dumped with all elements where the classic evaluator gives a filler); pass with -fno-experimental-new-constant-interpreter; fail at t044 too. Make the bytecode result conversion produce array fillers as the classic evaluator does (or justify). Filtered out of tag runs until fixed
+
+- status: **review**, owner w7, branch `w7`
+- files: `clang/test/AST/ast-dump-APValue-arithmetic.cpp`, `clang/test/AST/ast-dump-APValue-array.cpp`, `clang/test/AST/ast-dump-APValue-struct.cpp`
+  - 2026-12-03 23:09 ?: added
+  - 2026-12-03 23:12 w7: claimed
+  - 2026-12-03 23:12 w7: status review: landed ca4ce0dbd05f: test-only. Classic filler follows init syntax (struct.cpp S5 arr0 vs arr1 same value, different shape), bytecode has no syntax info; upstream ByteCode has no filler support and no lit feature for the bytecode default. RUN lines pinned with -fno-experimental-new-constant-interpreter; all 8 ast-dump-APValue-*.cpp pass on wt-infra. Optional follow-up (not done): compact trailing equal elements into a filler in Pointer::toRValue for memory/PCH size; cannot give exact classic shapes.
+
+#### GTL-HEADERS — gtl/ header directory shipped with the compiler (user decision): <gtl/native>, <gtl/wire>, <gtl/hash_map>, <gtl/map>, <gtl/native.h> (C ABI) under clang/lib/Headers/gtl/, installed with resource headers; contents identical to GCC below the licence header; old token_injection_*.hpp become forwarding headers; in-tree examples/tests switched; one lit test per header
+
+- status: **claimed**, owner w10, branch `w10`
+  - 2026-12-03 23:26 ?: added
+  - 2026-12-03 23:26 w10: claimed
+  - 2026-12-03 23:35 w10: 1/2 landed 28d0b04d0b0e (commit 6920a5fa3614): clang/lib/Headers/gtl/{native.h,native,wire} (git mv of token_injection_*), old names = one-line forwarding headers, CMake gtl_files (copy + install include/gtl in clang-resource-headers and token-injection-resource-headers), modulemap new names + textual compat submodule, in-tree tests/examples/comments renamed (TokenInjection/gcc/ kept on old names = forwarding coverage), new test Headers/gtl-native.cpp. Checked: Headers/token-injection-native{.c,.cpp,-cxx.cpp} + gtl-native.cpp against verified clang with an overlay of the new headers; ti-check SemaNativeMacroSession.cpp ok. Provenance: project-written (support library), shared verbatim with the GCC fork. 2/2 (gtl/detail/hash, gtl/hash_map, gtl/map from support/constexpr_containers.hpp) WAITING for the GCC split to land in /opt/p3294/gcc (not there at 03ccf4ace09); then copy its files verbatim below the licence header, add to gtl_files (+ a gtl_detail_files list installed to include/gtl/detail), one lit test per header (hash_map in a constexpr).
+
+#### NAT-EVAL — <gtl/native_eval> (@wire decorator, @native_consteval("sym") on a bodiless consteval declaration, TIN_CONSTEVAL in <gtl/native>) copied verbatim from GCC once it lands; compiler part: public std::meta::wire_value<T>(token) in <meta>, inverse of wire_token (user decision; waits for the GCC commit from the main session)
+
+- status: **open**
+  - 2026-12-03 23:41 ?: added
+  - 2026-12-03 23:42 ?: coordinator (main session addendum): native side also gets @native_consteval_implementation (optional ("sym")), wrapping an ordinary function into the exported entry; TIN_CONSTEVAL stays as the macro form. Both in gtl/native_eval / gtl/native, verbatim from GCC (project-written, shareable). Clang-specific work is only std::meta::wire_value<T>.
+  - 2026-12-03 23:46 ?: coordinator (main session addendum 2, user decision): matching by entity: @native_consteval / @native_consteval_implementation take an optional qualified name (default: the function own qualified name); exported symbol derived from it; overloads dispatch by a signature check value. Wire pairs @wire / @wire_implementation (+ TIN_WIRE with explicit qualified name). The wire check value will include the fully qualified class name (wire table version may bump) -> Clang may need a matching change in the <meta> wire_token / wire check code beyond wire_value; wait for the GCC commit and exact format.
 
 ### TST — Tests and validation
 
