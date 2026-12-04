@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 14:50 PST (ti-t085 verified and published).
+Last updated: 2026-12-04 15:00 PST (ti-t086 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t086 (2026-12-04 14:57 PST)
+
+**Latest verified tag: `ti-t086` = `9b6ccfbceb42`** (published; /opt/clang-ti/verified = ti-t086): 1540 pass, 0 fail, 7 unsupported.
+- T4-HASH (header batch: Mangle.h, TokenSequence.h, TokenInjectionParser.h layout, SemaTokenInjection.h; new ParseAddedMembers.cpp, SemaAddedMembers.cpp): members added by metaprogramming keep normal linkage and get an `[abi:inj<16 hex>]` tag, FNV-1a 64 over the tokens of the added declaration (interpolated reflections hashed as `[: ^^r :]` except where they name a type, as GCC); on member functions (not virtual, ctors, dtors, copy/move assignment), member templates, static data members, nested classes/enums, hidden friends. All added-hash-* tests pass; vectors/syms/template/finalize symbol-identical to the GCC dev build. Fix: explicit instantiation skips injected members (crash). Gaps: a macro call inside an added declaration is hashed as the call's tokens; added-hash-discard needs discard; FIX-FINALIZE-TMPL-SDM (on_finalize static inline member of Q<int> not emitted; predates).
+- Refusal-audit rulings (milestones P3294 4020df4, 1c90e0e) scheduled as epic REF; REF-I1 closed (user: the four forms stay errors).
+- **User stop (2026-12-04):** finish the current wave (w4 T4-REPLACE slice (a), w5 T3-DEPMAC R2, w6 T4-DUMP-CLASS, w8 REF tickets in progress), verify and publish, then no further tickets; next phase is specifying intended behaviour with detailed examples for user review.
+
 ### ti-t085 (2026-12-04 14:45 PST)
 
-**Latest verified tag: `ti-t085` = `707498cde06d`** (published; /opt/clang-ti/verified = ti-t085): 1535 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t085` = `707498cde06d`** (published; /opt/clang-ti/verified = ti-t085): 1535 pass, 0 fail, 7 unsupported.
 - T4-RUNTIME (header: TokenInjectionSema.h, EffectJournal.h, TokenInjectionParser.h): `std::meta::at_runtime` as op 3 of `__builtin_ti_inject`. Entries are journal effects (undone when the evaluation fails); at TU end each becomes `[[maybe_unused]] static const bool __at_runtime.N = ([]{S}(), true)` (implicit) in the namespace enclosing the consteval block or decorated declaration; allow_duplicates=false compares with TokenSequence::isIdentical; members_of skips implicit VarDecls. Enabled gcc/decorators at-runtime-basic/-neg/-dup/-ns/-tu, merge6-at-runtime-results, on-finalize-order, on-derived; add-base-on-derived and dump-injection-queue no longer XFAIL. Gap: T4-RUNTIME-EOTU (entries queued by instantiations inside ActOnEndOfTranslationUnit).
 - T4-REPLACE design approved (tk note; restrictions limited to user-ruled milestones lines 491/567/595-598/639; GCC's I8 restriction and any hook/per-specialization ban not implemented, per recon/refusal-audit.md); w4 implementing slice (a).
 

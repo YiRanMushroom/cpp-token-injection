@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:45.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:57.
 
-Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
+Tickets: blocked 1, claimed 7, done 316, dropped 8, open 32, review 1.
 
 ## Workers
 
@@ -14,9 +14,9 @@ Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
 | w4 | ab3662a862fe57ce2 | `/opt/clang-ti/wt-w4` | T4-REPLACE |
 | coordinator | main | `` |  |
 | w5 | a02dd140313e2d21f | `/opt/clang-ti/wt-w5` |  |
-| w6 | a943a4cf351045d4d | `/opt/clang-ti/wt-w6` | T4-HASH |
+| w6 | ab4072088f1241b9a | `/opt/clang-ti/wt-w6` | T4-DUMP-CLASS |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
-| w8 | ae8fa96a1bc860e94 | `` |  |
+| w8 | a566232fc00862edd | `` | REF-I12 |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` |  |
 
@@ -312,7 +312,7 @@ Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
     - T4-DUMP-PRETTY  [done] Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
     - T1-DIAG-AT  [done] std::meta::error_at / warning_at / note_at (token_sequence|token, msg) and note_at(ts) (GCC meta-error-at.C): diagnostic at the first token where it was written, else at the evaluation; -Wmeta-diagnostics. HEADER BATCH: DiagnosticTokenInjectionKinds.td (3 diags + group), BuiltinsTokenInjection.td (comment: token_seq op 14)
     - T4-DUMP-LOG  [done] Expansion log -fdump-lang-injection (GCC format) for macro:raw/receiver, queue_injection, immediate_injection; -fdump-lang-class-final option plumbing. HEADER BATCH: Options.td, LangOptions.h, TokenInjectionSema.h, EffectJournal.h, SemaTokenInjection.h; new AST/TokenInjectionDump
-    - T4-DUMP-CLASS  [open] READY Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
+    - T4-DUMP-CLASS  [claimed @w6] Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
     - FIX-DISPLAY-FNBODY-TEMPLATE  [done @w1] display_string_of(function_body_of(^^f)) for a function template prints <function-body of f>; print the template header and signature as GCC does (<function-body of template<class T> T f(T)>), MetaNames.cpp FunctionBody case. Clang defect, no divergence row (user 2026-12-04)
     - FIX-TEST-NO-RELEX  [done @w1] Clang tests must not depend on display/print spacing or re-lexing (user 2026-12-02: display_string_of is debugging output, no re-parse guarantee): relax values/digraphs.cpp and any other test checking the re-lex guard spacing (--1, 1.x, [:); the guard itself may stay
     - INFRA-META-BUILTIN-TABLE  [done @w1] One table for the token-injection/meta builtin IDs: the lists are duplicated in isMetaBuiltin, checkMetaTokenInjectionCall, the SemaTokenInjection routing and evaluateMetaTokenInjection (w8 finding); derive all four from one source (e.g. a .def/.td-generated list) so a new builtin is added in one place
@@ -325,7 +325,7 @@ Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
     - T7-REC-QUERIES  [done @w1] T7-REC queries: __builtin_ti_token_reflection/_query evaluation (MetaTokenReflections.cpp), Sema call shapes, catch epilog, <meta> __meta/token-reflections.h, un-XFAIL gcc/token-reflections
   - T7-X5  [done] X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] READY M10 declaration cloning
-  - T4-HASH  [claimed @w6] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
+  - T4-HASH  [done @w6] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
     - FIX-FINALIZE-TMPL-SDM  [open] READY A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
   - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
@@ -363,6 +363,18 @@ Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
   - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
   - NAT-TMPL-A  [open] READY Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
   - T4-RUNTIME-EOTU  [open] READY at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
+  - REF  [open] READY Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
+    - REF-I3  [open] READY I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
+    - REF-I4  [open] READY I4: wide/u16/u32 string literals become tokens with their prefix (remove refusal MetaTokens.cpp:330)
+    - REF-I5  [open] READY I5: decorator macro expansion may contain anything, parsed as usual (remove refusals ParseTokenInjection.cpp:1339/1346)
+    - REF-I10  [open] READY I10: on_finalize from a declaration-only class runs when the class is defined (remove refusals SemaDecorator.cpp:1042/1099)
+    - REF-I12  [review @w8] I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
+    - REF-I2  [open] READY I2: m<T>!(x) with dependent template arguments waits for instantiation (verify/make work)
+    - REF-I6I7  [open] READY I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
+    - REF-I8  [open] READY I8: replace tokens may carry declarations after the class, landing where define_outside would (part of T4-REPLACE)
+    - REF-I9  [open] READY I9: declaration-only explicit specialization may be decorated (@d template<> struct X<int>;)
+    - REF-I1  [done] I1: decorating using-declaration/using-directive/explicit instantiation/static_assert revoked in principle; target semantics pending user answer. DO NOT IMPLEMENT YET
+    - REF-I13  [open] READY I13: header units in reflect_module (GAP, later work)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -3632,12 +3644,14 @@ Slices: (a) replace of namespace-scope classes, functions, variables and aliases
 
 #### T4-DUMP-CLASS — Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
 
-- status: **open**
+- status: **claimed**, owner w6, branch `w6-dumpclass`
 - depends on: T4-ADD, T4-SELF
 - files: `clang/lib/AST/TokenInjectionDump.cpp`, `clang/include/clang/AST/TokenInjectionDump.h`
 - done when: dump-class-final.cpp, added-hash-dump.cpp scans as FileCheck
   - 2026-12-03 18:36 w1: added
   - 2026-12-03 18:36 w1: w1 design: option and file (header line) exist since T4-DUMP-LOG (SemaTokenInjection::getClassFinalDump). Needs per member-declaration token ranges: a parser hook around each member-declaration (Parser, w3/w4 area) recording the tokens consumed (written and injected buffers), plus the class edits of T4-ADD/T4-SELF (remove, add_base, set_body, set_initializer, annotate) noting their effect into a per-class record dropped at completion (OpenClass completion, w4). Most content needs those features, so it waits for them; the subset now possible (members added by consteval blocks / macro expansions in the class) would be built on the same per-member token hook.
+  - 2026-12-04 14:49 w6: w6 2026-12-04: T4-HASH (landed 9b6ccfbceb42) adds TokenInjectionParser::MemberDeclarationScope (ParseAddedMembers.cpp) around every member-declaration and getWrittenTokens(First, Last) (pristine tokens across source and injected layers); the dump can record per-member tokens there. Plan in /opt/clang-ti/scratch/w6/HANDOVER.md (Next: T4-DUMP-CLASS); GCC reference dumps in scratch/w6/hash.
+  - 2026-12-04 14:50 w6: claimed
 
 #### FIX-DISPLAY-FNBODY-TEMPLATE — display_string_of(function_body_of(^^f)) for a function template prints <function-body of f>; print the template header and signature as GCC does (<function-body of template<class T> T f(T)>), MetaNames.cpp FunctionBody case. Clang defect, no divergence row (user 2026-12-04)
 
@@ -3772,16 +3786,16 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T4-HASH — Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
 
-- status: **claimed**, owner w6, branch `w6-hash`
+- status: **done**, owner w6, branch `w6-hash`
 - layer: T4
 - depends on: T4-ADD
 - done when: GCC test vectors pass; mixed GCC/Clang link test of an added member
-  - 2026-12-02 17:05 coordinator: added
-  - 2026-12-02 17:05 coordinator: status blocked: waits for the GCC specification with test vectors (IMPLEMENTATION_NOTES Symbol names of added members); coordinator passes it on
-  - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
   - 2026-12-03 02:25 ?: status open
   - 2026-12-03 02:25 ?: unblocked 2026-12-03: specification in the project repo recon/gcc-notes/added-member-hash.md, subsection "Specification of the hash (for another compiler)" (tag inj + 16 hex digits FNV-1a 64 over canonical token spellings joined by spaces; literals by Itanium expr-primary, floats as target bit patterns, entity tokens as ^^ + reflection mangling; five test vectors; non-reproducible cases KNOWN_ISSUES 461). Token-injection phase: parked until the user discussion, not scheduled tonight.
   - 2026-12-04 14:04 w6: claimed
+  - 2026-12-04 14:48 w6: status review: landed 9b6ccfbceb42 (f8baa02684b7, branch w6-hash). Built privately; gcc/token-injection/added-hash-{vectors,syms,template,finalize,node,tu,dump,node-b} pass, every tag equal to GCC dev build; TokenInjection/ 465 pass 18 xfail. Design: MemberDeclarationScope (ParseAddedMembers.cpp) + InjectedLog layer walk (getWrittenTokens) + shapeEntityTokens (GCC hashes entity tokens as [: ^^r :] except type names) + SemaAddedMembers.cpp. Gaps: macro calls inside an added declaration are not descended into (call tokens hashed); discard not implemented (added-hash-discard). Found FIX-FINALIZE-TMPL-SDM.
+  - 2026-12-04 14:50 ?: status review
+  - 2026-12-04 14:57 ?: status done
 
 #### FIX-FINALIZE-TMPL-SDM — A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
 
@@ -4171,6 +4185,73 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 - status: **open**
   - 2026-12-04 14:40 ?: added
+
+#### REF — Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+  - 2026-12-04 14:49 ?: I11 (decorator_result chain limit) kept by user.
+
+#### REF-I3 — I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I4 — I4: wide/u16/u32 string literals become tokens with their prefix (remove refusal MetaTokens.cpp:330)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+  - 2026-12-04 14:57 w8: not started (user stop 2026-12-04)
+
+#### REF-I5 — I5: decorator macro expansion may contain anything, parsed as usual (remove refusals ParseTokenInjection.cpp:1339/1346)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I10 — I10: on_finalize from a declaration-only class runs when the class is defined (remove refusals SemaDecorator.cpp:1042/1099)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I12 — I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
+
+- status: **review**, owner w8, branch `w8-ref`
+  - 2026-12-04 14:49 ?: added
+  - 2026-12-04 14:50 w8: claimed
+  - 2026-12-04 14:57 w8: status review: landed 34603d6921af (commit cd65279da867), ti-check NativeMacroLibraries.cpp + ASTReader.cpp ok; tests not run (user procedure): native/require-path.cpp (new), native/load-errors.cpp, gcc/token-injection/native-require-neg.cpp, native/module-require*.cpp. HEADER BATCH: DiagnosticTokenInjectionKinds.td (text only, no ID shift), NativeMacroLibraries.h (statics + default arg, no layout change). Decisions: path = absolute or contains a host separator (/; also \ on Windows); a\b on POSIX stays bad name; relative search: dir of file of expansion loc, then -fnative-macro-path=, then ExtraDirs; paths not cached by name (load() dedups by real path); module records absolute path.
+
+#### REF-I2 — I2: m<T>!(x) with dependent template arguments waits for instantiation (verify/make work)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I6I7 — I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I8 — I8: replace tokens may carry declarations after the class, landing where define_outside would (part of T4-REPLACE)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I9 — I9: declaration-only explicit specialization may be decorated (@d template<> struct X<int>;)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
+
+#### REF-I1 — I1: decorating using-declaration/using-directive/explicit instantiation/static_assert revoked in principle; target semantics pending user answer. DO NOT IMPLEMENT YET
+
+- status: **done**
+  - 2026-12-04 14:49 ?: added
+  - 2026-12-04 14:49 ?: status blocked
+  - 2026-12-04 14:53 ?: User ruling 2026-12-04 (milestones P3294 1c90e0e): decorated using-declarations, using-directives, explicit instantiations and static_assert stay errors; "using" in the first decorator entry meant alias-declarations. No change; audit class USER.
+  - 2026-12-04 14:53 ?: status done
+
+#### REF-I13 — I13: header units in reflect_module (GAP, later work)
+
+- status: **open**
+  - 2026-12-04 14:49 ?: added
 
 ### TST — Tests and validation
 
