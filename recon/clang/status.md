@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 14:08 PST (ti-t079 verified and published).
+Last updated: 2026-12-04 14:12 PST (ti-t080 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t080 (2026-12-04 14:10 PST)
+
+**Latest verified tag: `ti-t080` = `3cb207ad9574`** (published; /opt/clang-ti/verified = ti-t080): 1517 pass, 0 fail, 7 unsupported.
+- T4-DEC-ATTR-ORDER (header batch: TokenInjectionHandler.h InjectedResult layout, SemaDecorator.h): attributes from decorator macro expansions are collected as tokens and applied once after all expansions, as GCC does (checked against the GCC dev build). New case at the end of decorators/macros.cpp.
+
 ### ti-t079 (2026-12-04 14:05 PST)
 
-**Latest verified tag: `ti-t079` = `ab1e157047fe`** (published, fork token-injection 291c8c5785b5; /opt/clang-ti/verified = ti-t079): 1517 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t079` = `ab1e157047fe`** (published, fork token-injection 291c8c5785b5; /opt/clang-ti/verified = ti-t079): 1517 pass, 0 fail, 7 unsupported.
 - T4-SPEC-NSINJ (user decision, milestones 762f81c; GCC 3394266a553): Clang already accepted define_outside, queue_injection(ns, ...) and the default namespace target from per-instantiation decorators; ported GCC's per-inst-inject-outside (new), annotate-inject-neg, member-template-neg, neg-decorator-result, merge6-own-class-neg; merge6-eager-define-outside runs without the flag. The remaining eager-flag tests (void-order*, exit-void-order*, inst-replace-consequences, adv-spec-members) test early-instantiation hooks that GCC still gates behind -fdecorator-eager-instantiation; left disabled (Clang has no such flag).
 
 ### ti-t078 (2026-12-04 14:02 PST)
