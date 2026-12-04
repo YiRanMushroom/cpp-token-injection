@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 ~08:00 UTC (ti-t044 verified and published; t045-t048 integration tags).
+Last updated: 2026-12-04 ~08:30 UTC (ti-t050 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -37,6 +37,13 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t049 .. ti-t050 (2026-12-04 00:09 .. 00:25 PST)
+
+**Latest verified tag: `ti-t050` = `2ba9f2642fb2`** (published, fork token-injection 4d9366ced462; /opt/clang-ti/verified = ti-t050): lit TokenInjection, Reflection, AST, SemaTemplate, SemaCXX/abstract.cpp, cxx2a-constexpr-dynalloc.cpp, Headers gtl-* and token-injection-native*: 1357 pass, 0 fail, 7 unsupported.
+- Contains everything listed under t044..t048 plus: T4-ADD step 5 fixes and the add_base dump record; FIX-BC-THROW-ARG-DTOR; FIX-WIRE-TOKEN-IMMCTX (wire tokens materialized as tokens of the __wire_decode call); GTL-HEADERS part 2 (gtl/detail/hash, gtl/hash_map, gtl/map; all six gtl headers identical to GCC 088e066e559 below the licence header); T3-DEPMAC part 1 fixes.
+- t049: 4 fail (macro regions, wire-compile-time), fixed.
+- Open: T4-SPEC (large, split into sub-tickets first), T3-DEPMAC rest (new dependent expression node), T2-OPER-TMPL, NAT-INVOKE-CT, NAT-EVAL / NAT-SOURCE (wait for GCC), FIX-DISPLAY-OBJECT, R7-ANNOT-PACK.
 
 ### ti-t044 .. ti-t048 (2026-12-03 22:18 .. 23:51 PST)
 
@@ -545,6 +552,8 @@ edits land at the start of a cycle.
 | 2026-12-03 23:05 | ti-t046 | 0c274728b483 | 8 | build ok; 1310 pass, 12 fail | not published |
 | 2026-12-03 23:39 | ti-t047 | af88375b5a1d | 11 | build ok; 1323 pass, 6 fail | not published |
 | 2026-12-03 23:51 | ti-t048 | 798534ff4b23 | 6 | build ok; 1333 pass, 7 fail | not published |
+| 2026-12-04 00:09 | ti-t049 | 0afb96a93bee | 5 | build ok; 1344 pass, 4 fail, 2 XPASS | not published |
+| 2026-12-04 00:25 | ti-t050 | 2ba9f2642fb2 | 3 | build ok; 1357 pass, 0 fail | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
