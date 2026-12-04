@@ -1,20 +1,20 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 02:23.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 02:32.
 
-Tickets: claimed 5, done 203, dropped 7, open 39, review 81.
+Tickets: claimed 6, done 205, dropped 7, open 36, review 81.
 
 ## Workers
 
 | Name | Agent | Tree | Ticket |
 |---|---|---|---|
-| w1 | a9a053997c307dc6a | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
+| w1 | a5c74cf7834aa9292 | `/opt/clang-ti/wt-w1` | INFRA-META-BUILTIN-TABLE |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` | STRESS-THREAD-SAFETY |
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
 | w4 | adead91e166ccc428 | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
-| w5 | a0a7d717ef11d1260 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
-| w6 | af181b63444d10c43 | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
+| w5 | a0bed91677c4b21a8 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
+| w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
 | w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
 | w8 | ae8fa96a1bc860e94 | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
@@ -109,7 +109,7 @@ Tickets: claimed 5, done 203, dropped 7, open 39, review 81.
     - FIX-P1306-DEP-PARAM  [review @w6] crashes in expansion statements over a dependent initializer: (a) a function parameter named in the body of an enumerating or destructuring expansion statement (findInstantiationOf assertion; upstream-base crashes too); (b) {enumerators_of(^^E)[0]} as an enumerating list crashes at parse time (null QualType in ActOnCXXExpansionStmtPattern)
     - FIX-R9-EXPANSION-SCOPE  [done @w1] template for inside a function template: a local declared in the expansion body and used in a nested block, or declared in a nested if, crashes instantiation: Assertion isa<LabelDecl>(D) declaration not instantiated in this scope (repro /opt/clang-ti/scratch/w5/repro/x9.cpp: template<class E> constexpr int f(E v) { template for (constexpr int e : {1, 2}) { if (v == e) { constexpr int n = e; return n; } } return 0; } static_assert(f(2) == 2);  also x6.cpp, x10.cpp); metalib enumerator_test.cpp:17-21 (same shape, class-typed loop variable) gives UNREACHABLE Unknown context type SemaTemplateInstantiateDecl.cpp:1907 under SubstDecl <- VisitCXXExpansionStmtDecl. GCC fork accepts all
     - FIX-DISPLAY-ENUM-CONSTANT  [review @w6] display_string_of(reflect_constant(enum value)) prints the integer (lib::e1 -> "1", lib::F::f2 -> "2"); GCC prints the qualified enumerator
-    - FIX-DISPLAY-OBJECT  [open] READY display_string_of(reflect_object(x)) prints the lvalue with & ("&t.a[1]"); GCC prints the designated object (g, t.T::a[1])
+    - FIX-DISPLAY-OBJECT  [done] display_string_of(reflect_object(x)) prints the lvalue with & ("&t.a[1]"); GCC prints the designated object (g, t.T::a[1])
   - R10A  [done @w3] R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
   - R10B  [dropped] R10 stage B: catch in the classic evaluator (unwinding with destructors)
   - R10C  [done @w3] R10 stage C: our additions on the bytecode interpreter: uncaught-exception diagnostic with what(), metafunction failures thrown from the evaluator-independent core; classic evaluator reports a clear hard error (no exceptions there)
@@ -235,7 +235,7 @@ Tickets: claimed 5, done 203, dropped 7, open 39, review 81.
   - FIX-IMM-MCE-CONTEXT  [done @w1] P2564R3 [expr.const]: a subexpression of a manifestly constant-evaluated expression is in an immediate function context, so consteval calls inside a constexpr variable initializer (static_assert, template argument, ...) are not immediate invocations of their own. Clang (upstream too) checks each: G().add(1).add(2).build() with consteval G& add() fails (reference to temporary is not a constant expression). Repro /opt/clang-ti/scratch/w5/repro/chain1.cpp. GCC fork accepts. Same rule as FIX-R4-EXPANSION-ESCALATE (w1, per-site for the instantiated expansion-initializer): proper form is one predicate in Sema (isImmediateFunctionContext true for every manifestly-constant-evaluated context) that both use. metalib codegen_test.cpp:49,187, generate_module.cpp:7
   - FIX-T013-CODEGEN  [done] CodeGenCXX/reflection-consteval-only-codegen.cpp CRASHES (exit -11, segfault) at ti-t013 (R11-WALK / FIX-DEBUGINFO-INFO first run)
   - FIX-T013-SPLICEBASES  [done] Reflection/splices/splice-bases.cpp line 107: diagnostic prints 'errors::D' where the test expects 'D' (test expectation or qualified-name printing)
-  - FIX-IMM-NESTED-OUTERMOST  [open] overlap Nested immediate invocations: GCC checks only the outermost immediate invocation (C++23 [expr.const]: a non-constant immediate invocation that is a subexpression of an immediate invocation is not immediate-escalating and not an error); Clang checks a nested one under an implicit cast on its own (RemoveNestedImmediateInvocation::TransformImplicitCastExpr, kept as upstream by 6f943656188c). Cases GCC accepts, Clang rejects: int g = G().add(1).build(); (namespace or local, non-constexpr; G::add consteval returning G& on a temporary), { int k = A().ret_a().ret_i(); } (nested heap allocation freed by the outer call), return h{nullptr}; (uninitialized subobject in nested ctor). Proper form: mark and unwrap the nested ConstantExpr under casts too, keep it when it already holds a value (narrowing check / escalation probe); update upstream expectations to GCC (SemaCXX/cxx2a-consteval.cpp 387, 1142, 1146; AST/ByteCode/new-delete.cpp 500). Repro /opt/clang-ti/scratch/w1/mce/c2.cpp c6.cpp c7.cpp a1.cpp
+  - FIX-IMM-NESTED-OUTERMOST  [done] Nested immediate invocations: GCC checks only the outermost immediate invocation (C++23 [expr.const]: a non-constant immediate invocation that is a subexpression of an immediate invocation is not immediate-escalating and not an error); Clang checks a nested one under an implicit cast on its own (RemoveNestedImmediateInvocation::TransformImplicitCastExpr, kept as upstream by 6f943656188c). Cases GCC accepts, Clang rejects: int g = G().add(1).build(); (namespace or local, non-constexpr; G::add consteval returning G& on a temporary), { int k = A().ret_a().ret_i(); } (nested heap allocation freed by the outer call), return h{nullptr}; (uninitialized subobject in nested ctor). Proper form: mark and unwrap the nested ConstantExpr under casts too, keep it when it already holds a value (narrowing check / escalation probe); update upstream expectations to GCC (SemaCXX/cxx2a-consteval.cpp 387, 1142, 1146; AST/ByteCode/new-delete.cpp 500). Repro /opt/clang-ti/scratch/w1/mce/c2.cpp c6.cpp c7.cpp a1.cpp
   - FIX-R9-NRVO-EXPANSION  [done] Instantiating an NRVO-candidate local declared in an expansion-statement body crashes (UNREACHABLE Unknown context type, TemplateDeclInstantiator::VisitVarDecl: DC is the CXXExpansionStmtDecl, not the function). Upstream too. metalib enumerator_test name_of (constexpr string_view name = ...; return name;)
   - FIX-BC-STMTEXPR-DTOR  [open] READY Upstream bytecode bug (found by w4): VisitStmtExpr never runs the destructors of a statement expression variables when its last statement is an expression; relevant to T2-STMTEXPR (macros use ({ ... }))
   - FIX-META-EXC-FROM-WHERE  [done @w4] std::meta::exception from()/where() as GCC: from() = the metafunction the program called (outermost <meta> frame, template for a specialization), where() = location of that call; one frame walk shared with access_context::current (getCallingFunction). R-I1-GCC eh5/eh6
@@ -324,7 +324,7 @@ Tickets: claimed 5, done 203, dropped 7, open 39, review 81.
   - T1-ENTITY  [review @w3] Entity tokens (an interpolated reflection, \(^^x)) designate the entity when injected tokens are parsed: ParseInjected turns each entity token into tok::annot_splice (ActOnSpliceSpecifier on its ConstantExpr), with GCC rules (a type or template name needs no typename/template); ~15 GCC injection tests depend on it (area w3)
   - T2-BRACKETLESS  [review @w5] T2 bracketless calls name! (empty arguments) and token sequence variables name! (splice the value)
   - T2-FRIENDMAC  [open] overlap T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
-  - T2-SPLICEMAC  [open] overlap T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
+  - T2-SPLICEMAC  [claimed] T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
   - T2-TMPLNAME  [done] T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
   - DIAG-ID-LOC  [review] An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
   - T2-HIDE  [review @w7] The new hiding marker (int *new p = p + 1;): marks block-scope variables in function bodies; hides an earlier visible block-scope variable/parameter (incl. condition/for-init names, enclosing function variables and captures from a lambda); in its initializer the name is the earlier variable if visible; error on parameters/members/catch params/namespace scope; no -Wshadow; under -ftoken-injection (user 2026-12-03)
@@ -1259,10 +1259,15 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-DISPLAY-OBJECT — display_string_of(reflect_object(x)) prints the lvalue with & ("&t.a[1]"); GCC prints the designated object (g, t.T::a[1])
 
-- status: **open**
+- status: **done**
 - files: `clang/lib/AST/Meta/MetaNames.cpp`
 - done when: display of object reflections matches the GCC fork
-  - 2026-12-03 23:09 w6: added
+  - 2026-12-04 02:24 ?: status claimed
+  - 2026-12-04 02:27 ?: status review
+  - 2026-12-04 02:27 ?: w6: Landed f5785619af2e (8ba198266220, branch w6-dispobj); ti-check only, not run. MetaNames Object case prints the lvalue as a reference (no &); APValue::printPretty LValue writes the base variable and path members with printQualifiedName under PrintingPolicy::FullyQualifiedName (precedent: StmtPrinter DeclRefExpr). Base-class member: lib::t.lib::B::b (GCC also spells the base subobject lib::t.lib::T::lib::B.lib::B::b, not copied). Pointer value: &lib::g (GCC & lib::g). Anonymous namespace spelling unchanged. Test Reflection/names/display-object.cpp. First land 2ff342dc5c1d had message --help (ti-land misuse); replaced via CAS with the same tree before anyone landed on it.
+  - 2026-12-04 02:27 ?: status review
+  - 2026-12-04 02:32 ?: Verified in ti-t055 f5785619af2e (published).
+  - 2026-12-04 02:32 ?: status done
 
 #### R10A — R10 stage A: adopt upstream #189410 (with prerequisites #246812, #247165) early: throw/catch/unwinding in the bytecode interpreter; cherry-picks with authorship, rebased onto r/integration
 
@@ -2729,10 +2734,14 @@ c++26-milestone.md R0 acceptance
 
 #### FIX-IMM-NESTED-OUTERMOST — Nested immediate invocations: GCC checks only the outermost immediate invocation (C++23 [expr.const]: a non-constant immediate invocation that is a subexpression of an immediate invocation is not immediate-escalating and not an error); Clang checks a nested one under an implicit cast on its own (RemoveNestedImmediateInvocation::TransformImplicitCastExpr, kept as upstream by 6f943656188c). Cases GCC accepts, Clang rejects: int g = G().add(1).build(); (namespace or local, non-constexpr; G::add consteval returning G& on a temporary), { int k = A().ret_a().ret_i(); } (nested heap allocation freed by the outer call), return h{nullptr}; (uninitialized subobject in nested ctor). Proper form: mark and unwrap the nested ConstantExpr under casts too, keep it when it already holds a value (narrowing check / escalation probe); update upstream expectations to GCC (SemaCXX/cxx2a-consteval.cpp 387, 1142, 1146; AST/ByteCode/new-delete.cpp 500). Repro /opt/clang-ti/scratch/w1/mce/c2.cpp c6.cpp c7.cpp a1.cpp
 
-- status: **open**
+- status: **done**
 - files: `clang/lib/Sema/SemaExpr.cpp`
 - done when: c2/c6/c7/a1 match GCC; effects-narrowing.cpp still passes
   - 2026-12-03 01:06 w1: added
+  - 2026-12-04 02:24 ?: status claimed
+  - 2026-12-04 02:29 ?: w1: landed 5a3281058e45 (commit 5fe80172f84d). TransformImplicitCastExpr in RemoveNestedImmediateInvocation hands a nested immediate ConstantExpr under casts to TransformConstantExpr (mark + unwrap, kept when it already holds a value). Also changed: cxx2a-consteval.cpp issue_55601 (x() nested in operator int: only the outer error, as GCC) besides 387/1142/1146; new-delete.cpp 500 (+ note count 3->2 at 468). New test SemaCXX/consteval-nested-outermost.cpp. c2/c6/c7/a1 match GCC; effects-narrowing.cpp passes. Tag tests: SemaCXX/cxx2a-consteval.cpp SemaCXX/consteval-nested-outermost.cpp SemaCXX/cxx2b-consteval-propagate.cpp AST/ByteCode/new-delete.cpp TokenInjection/infra/effects-narrowing.cpp
+  - 2026-12-04 02:32 ?: Verified in ti-t056 5a3281058e45 (published fc695dc4089e).
+  - 2026-12-04 02:32 ?: status done
 
 #### FIX-R9-NRVO-EXPANSION — Instantiating an NRVO-candidate local declared in an expansion-statement body crashes (UNREACHABLE Unknown context type, TemplateDeclInstantiator::VisitVarDecl: DC is the CXXExpansionStmtDecl, not the function). Upstream too. metalib enumerator_test name_of (constexpr string_view name = ...; return name;)
 
@@ -3657,11 +3666,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T2-SPLICEMAC — T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
 
-- status: **open**
+- status: **claimed**
 - depends on: T2-CALL
 - files: `clang/lib/Parse/ParseMacroCall.cpp`
 - done when: GCC macro-call-splice-neg and the [:M:]! cases pass
   - 2026-12-03 14:15 w5: added
+  - 2026-12-04 02:30 ?: status claimed
 
 #### T2-TMPLNAME — T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
 

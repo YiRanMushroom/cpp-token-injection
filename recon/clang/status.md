@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t055 .. ti-t056 (2026-12-04 02:29 .. 02:32 PST)
+
+**Latest verified tag: `ti-t056` = `5a3281058e45`** (published, fork token-injection fc695dc4089e; /opt/clang-ti/verified = ti-t056): lit set of t054 plus SemaCXX/cxx2a-consteval.cpp, consteval-nested-outermost.cpp, cxx2b-consteval-propagate.cpp: 1375 pass, 0 fail, 7 unsupported. t055 (f5785619af2e) passed too: 1372.
+- FIX-DISPLAY-OBJECT (t055): display_string_of(reflect_object(x)) names the object as GCC does (`lib::t.lib::T::a[1]`, no `&`); APValue printing qualifies the variable and members when FullyQualifiedName is set (only reflection display strings set it). Kept choices: a base-class member prints `lib::t.lib::B::b` (GCC also spells the base subobject), a pointer value prints `&lib::g` (GCC `& lib::g`).
+- FIX-IMM-NESTED-OUTERMOST (t056): only the outermost immediate invocation is checked, as GCC; a nested one under an implicit cast is unwrapped like any other unless it already holds a value. Upstream expectations moved to GCC behaviour (cxx2a-consteval.cpp incl. issue_55601, ByteCode/new-delete.cpp).
+
 ### ti-t054 (2026-12-04 02:23 PST)
 
-**Latest verified tag: `ti-t054` = `a49b99ec044f`** (published, fork token-injection ba96fddef12d; /opt/clang-ti/verified = ti-t054): 1371 pass, 0 fail, 7 unsupported. Tests/example only: the native_eval example and native-eval-1/-2 build their native code with -fnative-source= (new example test native_eval_prebuilt keeps the prebuilt-library case, as in GCC); native-eval-3 stays on -fnative-macro-lib= (XFAIL until FIX-DEC-TMPL-TOKENS). Example check.sh 14/14 on w8's private build.
+**Verified tag: `ti-t054` = `a49b99ec044f`** (published, fork token-injection ba96fddef12d; /opt/clang-ti/verified = ti-t054): 1371 pass, 0 fail, 7 unsupported. Tests/example only: the native_eval example and native-eval-1/-2 build their native code with -fnative-source= (new example test native_eval_prebuilt keeps the prebuilt-library case, as in GCC); native-eval-3 stays on -fnative-macro-lib= (XFAIL until FIX-DEC-TMPL-TOKENS). Example check.sh 14/14 on w8's private build.
 
 ### ti-t053 (2026-12-04 02:17 PST)
 
