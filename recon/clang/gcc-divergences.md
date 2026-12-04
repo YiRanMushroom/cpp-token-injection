@@ -18,7 +18,7 @@ Upstream ABI differences outside this project's scope (not GCC logic errors; Cla
 ## Reported GCC defects, pending the GCC fix (delete each entry when GCC is fixed)
 
 Reported to the main session 2026-12-04 (the alias-template and subobject mangling entries on 2026-12-03). Clang implements the correct behaviour; Clang tests
-that expect it differ from the GCC tests until the fix.
+that expect it differ from the GCC tests until the fix. The constexpr-local `\(e)` row is covered by the GCC interpolation-kinds task (T1-INTERP-KINDS). Not a defect, so not listed: printed token text need not re-lex (user 2026-12-02: `display_string_of` is debugging output with no re-parse guarantee; Clang tests must not depend on spacing or re-lexing).
 
 | Case | GCC behaviour | Why it is wrong | Clang | Reproducer |
 |---|---|---|---|---|
@@ -38,6 +38,3 @@ that expect it differ from the GCC tests until the fix.
 | Printing a character literal token with an encoding prefix (`display_string_of` / `__report_tokens` of `^^{ u8'b' L'c' }`) | prints `98`, `99` | `98` lexes as an `int` literal, a different token of a different type, so `tokenize(display_string_of(s)) == s` fails for source tokens | prints `u8'b'`, `L'c'` as written (other literals print in GCC's canonical form, T1-NUMLIT) | `consteval { __report_tokens(^^{ u8'b' L'c' }); }`; `clang/test/TokenInjection/values/numeric-literals.cpp` |
 | Printing an extended floating literal token (`^^{ 1.5f16 1.5bf16 }`) | prints `(_Float16)1.5e+0f`, `(__bf16)1.5e+0f` | a cast is several tokens, not one literal | prints `1.5f16`, `1.5bf16` as written | `__report_tokens(^^{ 1.5f16 1.5bf16 })` |
 | Printing a user-defined floating literal token (`^^{ 1.5_x }`) | prints `1.5e+0l_x` | the ud-suffix becomes `l_x`, so a different literal operator would be called | prints `1.5_x` as written | `__report_tokens(^^{ 1.5_x })` |
-| Printing adjacent tokens whose texts re-lex differently: `-` followed by the value token `-1` (`^^{-} + ^^{\(-1)}`) | prints `--1` (lexes as `--` `1`) | printed text must lex back to the same tokens | prints `- -1` (GCC's spacing rule plus a guard that adds a space wherever the texts would lex differently, T1-DIGRAPH) | `clang/test/TokenInjection/values/digraphs.cpp` |
-| Value token `1` followed by `.x` (`^^{\(1)} + ^^{.x}`) | prints `1.x` (one pp-number) | same | prints `1 .x` | same file |
-| `tokenize("[") + tokenize(":")` | prints `[:` (a splice opener with `-freflection`) | same | prints `[ :` | same file |
