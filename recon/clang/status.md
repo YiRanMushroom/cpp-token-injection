@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 ~16:45 (ti-t032 verified and published).
+Last updated: 2026-12-04 ~02:40 UTC (ti-t033 verified and published; new tag procedure).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -36,6 +36,38 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t033 (2026-12-03 18:23 PST) and the speed-first rules
+
+**Latest verified tag: `ti-t033` = `47f744504bc6`** (published): build ok, lit TokenInjection/Reflection 510 pass /
+0 fail. Stress farm at t032: all four legs 0.
+- OC-READTRACK-BASES (w4, header batch DeclCXX.h): bases, virtual bases, conversions and friends tracked by length;
+  lookups into an open class's bases tracked by name and re-checked at each `add_base` and at completion (finds the
+  [basic.scope.class] re-evaluation case); `AddOverriddenMethods` is a second lookup site and its re-run by
+  `addBase` refreshes instead of reporting; prefix readers marked: conversion-template redeclaration lookup, the
+  CWG401 friend check.
+- T2-RECV header batch (w5): `TokenInjectionParser.h` hooks, builtin `__builtin_ti_macro_query`
+  (`macro_receiver_is_arrow`), 2 diagnostics. Implementation in progress. GCC's receiver semantics changed after the
+  splicing decision (receiver = tokens as written within the layer of its first token; friend macros first;
+  qualified names and `template` after the dot); recorded in the ticket.
+- User rules relayed 2026-12-04, in every worker preface:
+  - "一次慢没有问题，不要怕麻烦就不在正确的地方改动。你只要觉得应该在那就可以。": put changes where they belong,
+    even in Attr.td / DeclSpec.h / Decl.h / Sema.h; slow rebuilds are fine.
+  - "慢就慢吧，反正让其他实现继续就行了": no area idles behind builds; every area now has a ticket.
+  - "所有的agent工作都要记住要最小化开发中的测试，只在最后完整测试，必须以最快速度完成": workers run only targeted
+    tests while developing; the tag build is the one full test; the stress farm runs per tag.
+- New tag procedure (main session's implementation decision): per tag = build + lit TokenInjection/Reflection +
+  w2's stress farm; Clang unit tests, metalib and full check-clang only at milestone tags (end of a roadmap step or
+  after a large batch, at most every ~5 tags). Script: `/opt/clang-ti/scratch/coord/tag2.sh TAG HASH [milestone]`.
+  The tag script already snapshots only when lit passes.
+- Tooling: `ti-check-td` now regenerates `DiagnosticStableIDs.inc`.
+- Other user decisions noted in tickets: T1-INTERP-KINDS (`\(e)` only for token sequences, single tokens and
+  reflections; an interpolated reflection parses exactly as `[: r :]`; T1-ENTITY's GCC-mirrored exceptions go;
+  waits for GCC); NAT-* supports only Linux and Windows UCRT hosts.
+- t034 cycle (all areas staffed): w7 T2-HIDE + T2-STMTEXPR (header batch, building), w6 T4-QUERY (header batch
+  Sema.h/MetaSema.h/builtins), w1 T1-DIAG-AT + T4-DUMP (header batch), w4 T4-DEC (design: `TIDecorators` implicit
+  attr on the Decl, transient run state in SemaDecorator; header batch), w3 T3-INST, w5 T2-RECV implementation, w2
+  farm at t033.
 
 ### ti-t032 (2026-12-03 16:26)
 
@@ -439,6 +471,7 @@ edits land at the start of a cycle.
 | 2026-12-03 15:02 | ti-t030 | 6d3d6754ae7c | 4: OC-READTRACK behaviour, FIX-ODR-DISCARDED-CAPTURE + FIX-INTERP-ODR-CAPTURE, T1-INJECT tests, T2-CALL | build ok; lit 478 pass, 1 XPASS; unit 27,471 / 0; metalib 25/25 | not published |
 | 2026-12-03 15:22 | ti-t031 | 41e903a820b9 | XFAIL removed (tokenize-no-preprocess) | build ok; lit 479 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 | 2026-12-03 16:26 | ti-t032 | 104391516de9 | 4: T1-ENTITY, T2-CALL leftovers, FIX-INTERP-ODR-TEMPLATE (Attr.td), T1-MODDECL (Preprocessor.h, .td) | build ok; lit 510 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
+| 2026-12-03 18:23 | ti-t033 | 47f744504bc6 | 2: OC-READTRACK-BASES (DeclCXX.h), T2-RECV header batch | build ok; lit 510 pass, 0 fail (unit/metalib now only at milestones) | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
