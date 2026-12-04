@@ -38,9 +38,14 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t062 (2026-12-04 03:48 PST)
+
+**Latest verified tag: `ti-t062` = `820abd6f6095`** (published, fork token-injection 9863b3bcd200; /opt/clang-ti/verified = ti-t062): 1385 pass, 0 fail, 7 unsupported.
+- T3-DEPMAC part 3a (no header change): receiver calls with a dependent receiver type outside function bodies (`dobj<T>.[:F:]!()`, `t.getv!()` in a class template's default member initializer) wait on the part-2 node; the node keeps the receiver tokens and `.`/`->`. Calls on packs (template-exit-fwd) not done: a pack is not visible where a deferred region is parsed at instantiation (needs pack bindings in the recorded names, or parsing the region as template code); notes in the ticket.
+
 ### ti-t061 (2026-12-04 03:43 PST)
 
-**Latest verified tag: `ti-t061` = `77e62abaaccc`** (published, fork token-injection 39c1dbf22e1a; /opt/clang-ti/verified = ti-t061): 1385 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t061` = `77e62abaaccc`** (published, fork token-injection 39c1dbf22e1a; /opt/clang-ti/verified = ti-t061): 1385 pass, 0 fail, 7 unsupported.
 - T3-DEPMAC part 2 (header batch: StmtNodes.td, ASTBitCodes.h, StmtTokenInjection.h, RecursiveASTVisitor.h, SemaTokenInjection.h, TokenInjectionHandler.h, TokenInjectionParser.h): new node `InjectedTokensExpr` (type/value dependent) wrapping an `InjectedTokensStmt` of form Expression with the call's written tokens and visible names; dependent macro calls outside function bodies (variable template initializers, default member initializers; dependent `P::m!`, `[:F:]!`, dependent template arguments, expression macros with dependent arguments/receiver) wait and are parsed at instantiation through ParseInjected(Expression). Serialized (EXPR_INJECTED_TOKENS). macro-call-splice no longer XFAIL; macro-call-dependent-scope enabled.
 - T3-DEPMAC still open: dependent receiver calls outside function bodies (`obj.[:F:]!()`), calls on packs (template-exit-fwd), T2-OPER-TMPL, R2 (lookup as of the region start); member variable templates of class templates untested.
 

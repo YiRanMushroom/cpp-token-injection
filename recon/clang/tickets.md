@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:44.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:48.
 
-Tickets: claimed 5, done 210, dropped 7, open 32, review 81.
+Tickets: claimed 6, done 210, dropped 7, open 32, review 81.
 
 ## Workers
 
@@ -14,7 +14,7 @@ Tickets: claimed 5, done 210, dropped 7, open 32, review 81.
 | w4 | a8b431bc15f13474f | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
 | w5 | ab5543a9ffc717069 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
-| w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
+| w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` | FIX-REFL-AMBIG-FIRST |
 | w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
 | w8 | ae8fa96a1bc860e94 | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
@@ -345,6 +345,7 @@ Tickets: claimed 5, done 210, dropped 7, open 32, review 81.
   - NAT-SOURCE  [done] Native code built from source (user decision, after NAT-EVAL; GCC first): -fnative-source=<file> (repeatable, one library per TU), -fnative-source-options=, -fnative-cache=<dir> (default XDG_CACHE_HOME/gtl-native, ~/.cache/gtl-native, %LOCALAPPDATA%/gtl-native). Run own driver (own executable path) with user opts + -std=c++26 -freflection -shared -fPIC (Windows DLL) -DTOKEN_INJECTION_RUNTIME for the host; cache key = compiler version + options + content of every source and included header (deps via -MD, validated on reuse); temp name + atomic rename; native errors reported as errors of the requesting TU; then load as -fnative-macro-lib. One shared build-or-find place (later: per template instantiation). Tests: build from source, cache hit, native compile error
   - FIX-WIRE-TOKEN-IMMCTX  [review] wire_token value token: __wire_decode<T>(enc) is built at materialization (materializeBoundTokens -> freshWireToken, ParseTokenInjection.cpp:578/678) in the injection site evaluation context, not the consteval body it is parsed in; becomes an immediate invocation and fails (non-constant / heap pointer). Breaks gcc/token-injection/wire-compile-time.cpp at t049. Repro /opt/clang-ti/scratch/w7/wire/w2.cpp (f2, f3 fail; hand-written f4 passes). Fix: build the call where the parser consumes the token.
   - FIX-DEC-TMPL-TOKENS  [open] overlap Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
+  - FIX-REFL-AMBIG-FIRST  [claimed @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -3282,12 +3283,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-03 23:19 w5: w5: d09bff946a39 deferred regions in blocks (scan at each block statement, InjectedTokensStmt with fixed tokens; HEADER BATCH TokenInjectionParser.h). Open: waiting expression node outside blocks + calls on packs (template-exit-fwd), R2 lookup mark, operator macros on dependent operands (T2-OPER-TMPL). Details /opt/clang-ti/scratch/w5/HANDOVER.md
-  - 2026-12-03 23:48 w5: w5: landed 71a95ee42db4 (6d4f1d4d4b9e regions, b319098a7370 call.cpp:103 entity-token fix). Related tests: TokenInjection/macros/{region,call-template,call,bracketless,call-tentative,receiver}.cpp, gcc/token-injection/{bracketless-basic,defer-block-1,deferred-region-constructs,macro-exit-defer}.cpp. T3-DEPMAC stays open (outside-block waiting expressions, packs, R2).
   - 2026-12-04 00:22 w5: w5: t049 fixes landed 2ba9f2642fb2 (call.cpp, receiver-in-template, seq-var-neg, parse-cache-args-1, receiver-macros-only)
   - 2026-12-04 03:20 ?: 2026-12-04: fresh w5 run on part 2 (waiting dependent macro-call node outside function bodies: variable templates, default member initializers); branch w5-depmac2 from 20b353660836.
   - 2026-12-04 03:41 ?: w5: part 2 landed 77e62abaaccc (commit 15fd1d9b6d28, HEADER BATCH StmtNodes.td/ASTBitCodes.h/StmtTokenInjection.h/RecursiveASTVisitor.h/SemaTokenInjection.h/TokenInjectionHandler.h/TokenInjectionParser.h): InjectedTokensExpr (owns an InjectedTokensStmt placeholder, form Expression) for dependent macro calls outside regions; parsed at instantiation via ParseInjected(Expression). Tests: gcc/token-injection/macro-call-splice (un-XFAILed), macro-call-dependent-scope (enabled), macros/splice-call. Open: receiver calls outside blocks, packs (template-exit-fwd), T2-OPER-TMPL, R2. Details /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-04 03:44 ?: Part 2 (InjectedTokensExpr, waiting calls outside function bodies) verified in ti-t061 77e62abaaccc (published 39c1dbf22e1a). Open: dependent receiver calls outside bodies, packs, T2-OPER-TMPL, R2.
+  - 2026-12-04 03:46 ?: w5: part 3 landed 820abd6f6095 (commit add570050a9a): dependent receiver calls (obj.name!/obj.[:F:]! with dependent obj type or splice) outside regions wait as InjectedTokensExpr. Test macros/splice-call.cpp. Packs (template-exit-fwd) not done: pack not visible in regions parsed at instantiation. Left T2-OPER-TMPL, R2.
+  - 2026-12-04 03:48 ?: Part 3a verified in ti-t062 820abd6f6095 (published 9863b3bcd200).
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3881,6 +3882,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - done when: native/native-eval-3.cpp passes without XFAIL
   - 2026-12-04 01:37 w8: added
   - 2026-12-04 01:42 ?: coordinator: parked (main session 2026-12-04): real fix is gtl/native_eval using reflection + token sequences instead of text round-trips, next week on both sides; native-eval-3 stays XFAIL.
+
+#### FIX-REFL-AMBIG-FIRST — macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
+
+- status: **claimed**, owner w6
+  - 2026-12-04 03:46 ?: added
+  - 2026-12-04 03:47 w6: claimed
 
 ### TST — Tests and validation
 
