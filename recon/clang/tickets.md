@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:28.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 14:45.
 
-Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
+Tickets: blocked 1, claimed 7, done 314, dropped 8, open 23.
 
 ## Workers
 
@@ -11,9 +11,9 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
 | w1 | a5c74cf7834aa9292 | `/opt/clang-ti/wt-w1` |  |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` |  |
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` |  |
-| w4 | a4c23614ead5fde53 | `/opt/clang-ti/wt-w4` |  |
+| w4 | ab3662a862fe57ce2 | `/opt/clang-ti/wt-w4` | T4-REPLACE |
 | coordinator | main | `` |  |
-| w5 | a9922058847b095fa | `/opt/clang-ti/wt-w5` |  |
+| w5 | a02dd140313e2d21f | `/opt/clang-ti/wt-w5` |  |
 | w6 | a943a4cf351045d4d | `/opt/clang-ti/wt-w6` | T4-HASH |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
 | w8 | ae8fa96a1bc860e94 | `` |  |
@@ -286,6 +286,7 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
     - T2-OPER-CACHE  [done @w5] Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
     - T2-OPER-TMPL  [claimed] Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
       - T2-OPER-TMPL-PACK  [done @w5] Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
+    - T2-MANGLE-TARGS  [open] READY Mangling of waiting name<args>! and [:M:]! calls in a signature (still cannot-mangle); GCC also mangles template arguments of the callee
   - T3-INST  [done @w3] T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
     - T3-INST-REST  [done @w3] Remaining disabled gcc/token-injection template tests: loop-context and member-templates abort at run time; exit-type-erasure asserts in getTemplateTypeParmType (Depth>=0); exit-fwd-in-template parse error. Diagnose each, fix at the mechanism, enable
   - T3-DEPMAC  [claimed @w5] T3 dependent macro calls and rest-of-block deferral
@@ -298,7 +299,7 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
     - T4-DEC-NESTED-PARTIAL  [blocked] Decorators on nested classes of class templates (per instantiation of the enclosing template), local classes of function templates (per instantiation of the function template), and partial specializations (on each specialization instantiated from it). GCC never implemented them, no rule forbids them; the GCC side is implementing all three now. Port when the GCC commit is relayed; the current refusals are not settled behaviour.
   - T4-ADD  [done @w4] T4 class-level additive work: add_members, add_base (INF-MUT), annotate, work queue (on_class_completing, on_derived), on_finalize (non-layout additions after completion)
   - T4-SELF  [done] T4 self-edits by an entity's own decorators during its own declaration: remove, set_body, set_initializer (incl. static data members, specializations, default arguments), is_open
-  - T4-REPLACE  [open] READY T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
+  - T4-REPLACE  [claimed @w4] T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
   - T4-QUERY  [done @w6] T4 queries has_definition (all entity kinds), is_inline (续十四)
   - T4-SPEC  [done] T4 per-specialization decorators (MarkFunctionReferenced / class instantiation)
     - T4-SPEC-CLASS  [done @w4] T4-SPEC 1: the per-specialization mechanism (SemaDecorator::runPerSpecialization: substitute the decorators of the pattern, run them on the specialization) + class templates: decorators after the template-head and on members of class templates run on each specialization while it is instantiated (InstantiateClass, before completion); add_members into the specialization; set_body/set_initializer (NSDMI, static data members) of members of a specialization; remove of annotations per specialization
@@ -306,7 +307,7 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
     - T4-SPEC-VAR  [done] T4-SPEC 3: variable templates and static data member templates decorated after the template-head: per specialization when named, before its initializer is instantiated; set_initializer per specialization
     - T4-SPEC-EXPL  [done @w4] T4-SPEC 4: explicit specializations of decorated templates are independent (own decorators only, the primary s do not run); partial specializations of a decorated template and decorators on partial specializations are errors
     - T4-SPEC-NSINJ  [done] Namespace injection (define_outside, queue_injection(ns,...)) from a per-instantiation/per-specialization decorator is an error pointing to annotate + constrained partial specialization; no -fdecorator-eager-instantiation
-  - T4-RUNTIME  [open] READY T4 at_runtime
+  - T4-RUNTIME  [done @w4] T4 at_runtime
   - T4-DUMP  [claimed @w1] Expansion log / final class definition / compile-time printing of token sequences (续十)
     - T4-DUMP-PRETTY  [done] Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
     - T1-DIAG-AT  [done] std::meta::error_at / warning_at / note_at (token_sequence|token, msg) and note_at(ts) (GCC meta-error-at.C): diagnostic at the first token where it was written, else at the evaluation; -Wmeta-diagnostics. HEADER BATCH: DiagnosticTokenInjectionKinds.td (3 diags + group), BuiltinsTokenInjection.td (comment: token_seq op 14)
@@ -325,6 +326,7 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
   - T7-X5  [done] X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [open] READY M10 declaration cloning
   - T4-HASH  [claimed @w6] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
+    - FIX-FINALIZE-TMPL-SDM  [open] READY A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
   - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
   - T2-STMTEXPR  [done @w7] Statement expressions ({ ... }) used by macros: when porting the 10 g++.dg/token-injection tests that use them, check on Clang: statement expressions in constant evaluation under the bytecode interpreter; control flow leaving a statement expression (return/break/co_return) with temporaries alive; co_await inside one, incl. the bracketless early-return form ({ auto&& t = (co_await x); if (!t) co_return {}; *t; }) (GCC needed a fix: KNOWN_ISSUES 188, IMPLEMENTATION_NOTES ~line 3070)
@@ -360,6 +362,7 @@ Tickets: blocked 1, claimed 6, done 313, dropped 8, open 22.
   - FIX-REFL-AMBIG-FIRST  [done @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
   - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
   - NAT-TMPL-A  [open] READY Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
+  - T4-RUNTIME-EOTU  [open] READY at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -3319,12 +3322,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**
 - layer: T2
 - depends on: T2-OPER-DECL, T3-DEPMAC
-  - 2026-12-04 12:32 ?: status claimed
   - 2026-12-04 12:49 w5: w5: part 1 landed 1f04393fd743 (commit c5f090d85338, HEADER BATCH SemaTokenInjection.h): in template code a type-dependent operator built in an OperatorMacroScope is substituted with known args (selectKnownOperator); the selection is recorded and spliced by the parser. deferred-region-template enabled. Next: option 3 operator marks (InjectedTokensForm::OperatorMark), packs/element tokens.
   - 2026-12-04 12:50 ?: Part 1 verified in ti-t073 1f04393fd743.
   - 2026-12-04 13:04 w5: w5: part 2 landed a8e8b3f1912a (commit d56fb7493d90, HEADER BATCH StmtTokenInjection.h TokenInjectionParser.h SemaTokenInjection.h): operator marks (InjectedTokensForm::OperatorMark, GCC option 3); part 3 landed 44b07b167f8f (e80dda51d5a0): waiting calls in declared types of specializations expanded. Tests enabled: operator-template-reparse(-2), macro-expr-operator-in-template, macro-expr-operator-decl, parse-cache-operator-1 (XFAIL off); macros/splice-call fw. Open: mangling of InjectedTokensExpr (GCC u12__macro_call scheme; macro-mangle-two-tu), packs = T2-OPER-TMPL-PACK. Details /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-04 13:15 w5: w5: t074 fix landed 839ff8718927 (commit f0d521d9c064): operator-mark probes substitute only the kept branch of if constexpr (condition substituted and evaluated), skip requires-expressions; object-call sites only for variables. native/native-eval-2 fixed; gcc/modules/tokseq-2 XFAIL removed.
   - 2026-12-04 13:23 ?: parts 2-3 + t074 fix verified at ti-t075 (839ff8718927); open: T2-OPER-TMPL-PACK, mangling of waiting calls
+  - 2026-12-04 14:39 w5: w5: mangling of waiting calls landed f031b7d06f53 (commit 039143603798, HEADER BATCH StmtTokenInjection.h InjectedTokensExpr layout, TokenSequence.h printToken, SemaTokenInjection.h; serialization): InjectedTokensCall recorded by the parser; Itanium u12__macro_call scheme identical to GCC dev xg++. Tests macro-mangle (FileCheck), macro-mangle-two-tu enabled. Packs = T2-OPER-TMPL-PACK landed 99e593a01476. Open: name<args>! / [:M:]! waiting calls not mangled. Details /opt/clang-ti/scratch/w5/HANDOVER.md
 
 #### T2-OPER-TMPL-PACK — Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
 
@@ -3336,6 +3339,12 @@ c++26-milestone.md R0 acceptance
   - 2026-12-04 13:31 w5: claimed
   - 2026-12-04 14:15 w5: status review: landed 99e593a01476 (commit 11f9aecec0b8, HEADER BATCH TokenSequence.h TokenInjectionParser.h SemaTokenInjection.h): element tokens (annot_ti_parsed_operand with ParsedOperand::Element, AST TokenSequence::makeElementToken; display name#k; source_text_of throws); pack args of expression macros -> elements of args substituted evaluated; TemplateInstantiator Rebuild{Binary,Unary,ArraySubscript,Call,CXXOperatorCall} -> SemaTokenInjection::substituteOperator (OperatorMacroScope at OpLoc; selected macro expanded with element tokens, expansion parsed via InjectExpressionAtInstantiation); selectKnownOperator bails when an operand selects. Built; tgt.sh set + native + gcc/modules pass; 3 tests enabled. Not done: receiver naming a pack as element token (works via template code), element display for non-param packs prints plain names.
   - 2026-12-04 14:23 ?: status done
+
+#### T2-MANGLE-TARGS — Mangling of waiting name<args>! and [:M:]! calls in a signature (still cannot-mangle); GCC also mangles template arguments of the callee
+
+- status: **open**
+  - 2026-12-04 14:39 ?: added
+  - 2026-12-04 14:39 ?: from w5 f031b7d06f53 (u12__macro_call scheme byte-identical to GCC for plain calls)
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -3367,12 +3376,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-04 03:48 ?: Part 3a verified in ti-t062 820abd6f6095 (published 9863b3bcd200).
   - 2026-12-04 12:31 w5: w5: part 4 landed 4e3d270a0464 (commit 61e5fe32c2bd, HEADER BATCH StmtTokenInjection.h, SemaTokenInjection.h): regions and InjectedTokensExpr are template code parsed at the instantiation (pattern context + pattern names incl. packs), then substituted; calls decided with known args (substituteKnown), else wait; InjectedTokensExpr has operands (packs); getTypeName implicit typename in template code. template-exit-fwd-in-template enabled. Open: statement expansion on region-local (deferred-region-template m1: per-statement substitution), element tokens for pack args (macro-expr-pack-args), operator macros (T2-OPER-TMPL), R2. Details HANDOVER.md.
   - 2026-12-04 12:35 ?: Packs (part 4) verified in ti-t071 4e3d270a0464 (published 8ffbfbfb32f0).
   - 2026-12-04 12:44 w5: w5: m1 landed ecf771207aad (commit 554a5a796c9b, HEADER BATCH TokenInjectionHandler.h TokenInjectionParser.h SemaTokenInjection.h): statements of a deferred region are substituted one by one as parsed (InjectionContext::OnStatement), so later statements see instantiated region locals. Test macros/region.cpp m1. deferred-region-template waits for e1 (operator macros, T2-OPER-TMPL).
   - 2026-12-04 12:50 ?: m1 verified in ti-t073. Remaining: R2.
   - 2026-12-04 13:04 w5: w5: deferred-region-template enabled (m1 + e1) in 1f04393fd743. Left: R2, templates-wait/-lookup tests.
+  - 2026-12-04 14:39 w5: w5 run t076: R2 not started (context limit); next run. HANDOVER.md updated.
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3472,9 +3481,21 @@ c++26-milestone.md R0 acceptance
 
 #### T4-REPLACE — T4 replace(tokens): discard the declaration and parse tokens in its place; remaining decorators and queued hooks move to the new entity of the same name (续二十)
 
-- status: **open**
+- status: **claimed**, owner w4, branch `w4-replace`
 - layer: T4
 - depends on: T4-SELF
+  - 2026-12-04 14:41 w4: 2026-12-04 w4 DESIGN (not implemented; waiting for the coordinator's ok). Reference: GCC IMPLEMENTATION_NOTES "Who may change a declaration ... / replace" and "discard" (lines ~8576-8740), tests g++.dg/decorators/*replace*.C (30).
+(0) Scope: replace(tokens) only. discard() shares step 2 and becomes ticket T4-DISCARD, which comes after this one.
+(1) Where it is accepted: SemaDecorator::parseResult already decodes kind 10 (Replace); applyOpen reports "not implemented". New rule: accepted only from Mode::Decorator, as the result of a decorator of the declaration itself (not from a hook, not per specialization). It is an error together with add_members, discard or a second replace in the same result. It is also an error if the entity was declared before this declaration ("cannot replace 'X': it was declared before this declaration"; Decl has a redeclaration earlier than DecoratedDeclaration::LastBefore).
+(2) Discarding the written entity: one shared mechanism, SemaOpenEntity::discardEntity(Decl*). It unbinds the name: from the Scope/IdResolver and the DeclContext lookup (namespace or block); for a class being defined, through the existing OpenEntity::removeMembers; for a complete class, from the lookup only. It marks the decl invalid plus a Discarded bit (an attribute or a side set in SemaDecorator), so codegen skips it and splices/uses give "'X' was removed". A class takes its members and its friend functions first declared in it along. Unparsed parts are skipped, not parsed: for a function or variable decorated before its body/initializer, the set_body/set_initializer path consumes the written body (GCC does not parse it). For a class replaced at '}', the late-parsed parts of that ParsingClass are dropped (a flag on Parser::ParsingClass checked in ParseLexedMethodDefs/MemberInitializers/MethodDeclarations: Parser.h, header batch). Work queued by member decorators and at_runtime entries whose owner is inside a discarded class are dropped (at_runtime entries get an Owner field).
+(3) The replacement parse: at the end of the decorated declaration (DecoratedDeclaration destructor, ClassBody::end for classes), the tokens are relocated to the decorator (ExpansionKind::Injection) and parsed with ParseInjected at the position of the declaration: DeclarationSeq (namespace), MemberSpecification (class, with the current access), StatementSeq (block). There is no new parser entry point. The first declaration is parsed as a decorated declaration: TokenInjectionParser gets a pending "Inherited" record that the next DecoratedDeclaration takes. Its decorators run in this order: those written in the replacement, then the decorators of the original that had not run (written after the replacing one). The inherited operations are applied before them. Check: the first declaration declares an entity with the same name and kind (class/class template, function/function template, variable/variable template, non-static data member, alias), otherwise "the tokens of 'replace' must begin with a declaration of 'X' of the same kind". The rest of the tokens are ordinary declarations of that scope.
+(4) What the new entity inherits: the Later operations (define_outside, on_finalize, on_instantiation, on_class_completing except a member's, on_definition, on_derived) of the decorators that already ran and of the rest of the replacing result. In SemaDecorator::queueFinal they are re-keyed from the old entity to the new one. A replaced class does not run its own work queue at '}'.
+(5) Recursion: a ReplaceDepth counter, limit 256, "'replace' replaced 'X' more than 256 times in a row".
+(6) Annotations survive replacement (GCC section 7, deannotate): check whether annotations_of on the new entity sees the old annotations; port what GCC does.
+Files: SemaDecorator.cpp/.h, SemaOpenEntity.cpp/.h, ParseDecorator.cpp, ParseTokenInjection.cpp, ParseCXXInlineMethods.cpp, TokenInjectionParser.h, Parser.h, EffectJournal (at_runtime owner), DiagnosticTokenInjectionKinds.td. These are header batch items.
+Slices: (a) replace of namespace-scope classes, functions, variables and aliases: basic-replace, replace-function, exit-variable-replace, exit-alias-replace, replace-chain, replace-neg, decorator-result-replace, chain-replace. (b) members, plus discarding late-parsed parts: adv-replace-*, nested-copy-replace, set-body-replace, exit-value-replace, exit-void-order-replace, adv-at-runtime-replaced. (c) templates: decorator-result-templates-replace, neg-templates-replace, inst-replace-* (check which ones GCC accepts).
+  - 2026-12-04 14:43 w4: claimed
+  - 2026-12-04 14:43 w4: 2026-12-04 w4 (run t085): coordinator corrections. (1) no diagnostic forbidding replace from hooks/per specialization: slice (a) only reaches replace from the declaration own decorators; hook/specialization replace stays not-implemented (GAP) until slice (c) (Part 32, milestones ~587). (2) never implement GCC "replace tokens for a class specialization may not continue after the class definition" (INVENTED I8; contradicts Part 20 line 491). Restrictions implemented = only user-ruled ones (milestones-r1.md lines): same name and kind as a fixed list (491, 595); no combining with add_members/discard/second replace (567); only on the first declaration (639a); member staticness unchanged (595); discard before replace transfers to the replaced entity (595); access specifiers in replacing tokens do not leak (596); injection chain depth limit (597); at_runtime registered by members of a replaced class dropped (597); reflections of replaced entities only compared/displayed (598); annotations transfer to the final entity, dropped with a warning if none (314); remaining decorators/hooks land on the new entity (490-493). Anything else GCC refuses: ask the coordinator first.
 
 #### T4-QUERY — T4 queries has_definition (all entity kinds), is_inline (续十四)
 
@@ -3561,9 +3582,14 @@ c++26-milestone.md R0 acceptance
 
 #### T4-RUNTIME — T4 at_runtime
 
-- status: **open**
+- status: **done**, owner w4, branch `w4-forms`
 - layer: T4
 - depends on: T4-DEC
+- files: `clang/lib/Headers/cxx/__meta/inject.h`, `clang/lib/Sema/SemaMetaTokens.cpp`, `clang/lib/AST/Meta/MetaTokens.cpp`, `clang/include/clang/AST/TokenInjectionSema.h`, `clang/include/clang/Sema/EffectJournal.h`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`, `clang/include/clang/Parse/TokenInjectionParser.h`, `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/lib/Parse/Parser.cpp`, `clang/lib/AST/Meta/MetaCommon.cpp`
+  - 2026-12-04 14:28 w4: claimed
+  - 2026-12-04 14:40 w4: status review: landed 707498cde06d (commit fdf826f2f7d4): __builtin_ti_inject op 3; EffectJournal::queueAtRuntime/takeAtRuntime (undo with evaluation; duplicate check by TokenSequence::isIdentical at take time); TokenInjectionParser::emitAtRuntime at TU eof (Parser.cpp before ActOnEndOfTranslationUnit) parses [[maybe_unused]] static const bool __at_runtime.N = ([]{S}(), true) in the namespace; var implicit via onInitializerStart (now called whenever TokenInjection exists); members_of skips implicit VarDecls (MetaCommon isReflectableDecl). Gaps: at_runtime from instantiations in ActOnEndOfTranslationUnit not emitted; replaced-member drop needs T4-REPLACE (adv-at-runtime-replaced).
+  - 2026-12-04 14:40 ?: landed 707498cde06d (w4); gap filed as T4-RUNTIME-EOTU
+  - 2026-12-04 14:45 ?: status done
 
 #### T4-DUMP — Expansion log / final class definition / compile-time printing of token sequences (续十)
 
@@ -3756,6 +3782,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-03 02:25 ?: status open
   - 2026-12-03 02:25 ?: unblocked 2026-12-03: specification in the project repo recon/gcc-notes/added-member-hash.md, subsection "Specification of the hash (for another compiler)" (tag inj + 16 hex digits FNV-1a 64 over canonical token spellings joined by spaces; literals by Itanium expr-primary, floats as target bit patterns, entity tokens as ^^ + reflection mangling; five test vectors; non-reproducible cases KNOWN_ISSUES 461). Token-injection phase: parked until the user discussion, not scheduled tonight.
   - 2026-12-04 14:04 w6: claimed
+
+#### FIX-FINALIZE-TMPL-SDM — A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
+
+- status: **open**
+- done when: added-hash-finalize.cpp run line passes
+  - 2026-12-04 14:44 w6: added
 
 #### FIX-T006-NESTED — TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
 
@@ -4134,6 +4166,11 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 - status: **open**
   - 2026-12-04 12:13 ?: added
+
+#### T4-RUNTIME-EOTU — at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
+
+- status: **open**
+  - 2026-12-04 14:40 ?: added
 
 ### TST — Tests and validation
 

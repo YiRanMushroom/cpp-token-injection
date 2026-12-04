@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 14:30 PST (ti-t083 verified and published).
+Last updated: 2026-12-04 14:50 PST (ti-t085 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,20 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t085 (2026-12-04 14:45 PST)
+
+**Latest verified tag: `ti-t085` = `707498cde06d`** (published; /opt/clang-ti/verified = ti-t085): 1535 pass, 0 fail, 7 unsupported.
+- T4-RUNTIME (header: TokenInjectionSema.h, EffectJournal.h, TokenInjectionParser.h): `std::meta::at_runtime` as op 3 of `__builtin_ti_inject`. Entries are journal effects (undone when the evaluation fails); at TU end each becomes `[[maybe_unused]] static const bool __at_runtime.N = ([]{S}(), true)` (implicit) in the namespace enclosing the consteval block or decorated declaration; allow_duplicates=false compares with TokenSequence::isIdentical; members_of skips implicit VarDecls. Enabled gcc/decorators at-runtime-basic/-neg/-dup/-ns/-tu, merge6-at-runtime-results, on-finalize-order, on-derived; add-base-on-derived and dump-injection-queue no longer XFAIL. Gap: T4-RUNTIME-EOTU (entries queued by instantiations inside ActOnEndOfTranslationUnit).
+- T4-REPLACE design approved (tk note; restrictions limited to user-ruled milestones lines 491/567/595-598/639; GCC's I8 restriction and any hook/per-specialization ban not implemented, per recon/refusal-audit.md); w4 implementing slice (a).
+
+### ti-t084 (2026-12-04 14:41 PST)
+
+**Verified tag: `ti-t084` = `f031b7d06f53`** (published): 1525 pass, 0 fail, 7 unsupported.
+- Mangling of waiting macro calls (header batch: StmtTokenInjection.h InjectedTokensExpr layout + serialization, TokenSequence.h printToken, SemaTokenInjection.h): GCC's `u12__macro_call` scheme incl. FNV-1a hash of unparsed arguments, byte-identical to the GCC dev build. macro-mangle now FileChecks IR; macro-mangle-two-tu enabled. Open: T2-MANGLE-TARGS (`name<args>!` / `[:M:]!` in a signature), qualifier mangled as written (GCC: scope of first declaration).
+
 ### ti-t083 (2026-12-04 14:27 PST)
 
-**Latest verified tag: `ti-t083` = `086c7ede2f2a`** (published; /opt/clang-ti/verified = ti-t083): 1524 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t083` = `086c7ede2f2a`** (published; /opt/clang-ti/verified = ti-t083): 1524 pass, 0 fail, 7 unsupported.
 - T4-DEC-CONCEPT (header: TokenInjectionParser.h, DecoratedDeclaration layout): decorators before a concept run on the concept (keep, void, add_members as GCC).
 - T4-DEC-BLOCK-ALIAS: a decorated block-scope alias stays accepted (positive test; GCC "not implemented yet" is a GCC gap, reported). A decorated block-scope using-directive now says "a using-directive cannot be decorated" (was a misleading parse error).
 - T4-DEC-WHOLE-ADD: add_members from a decorator before the template-head of a class template parses into the pattern (may name the template parameters). Enabled gcc/decorators neg-forms (GCC "not implemented" cases removed, pointing at T4-DEC-NESTED-PARTIAL), exit-template-whole, decorator-result-templates. partial-spec-neg.cpp (t078) still expects the GCC partial-specialization refusal; revisit with T4-DEC-NESTED-PARTIAL.
