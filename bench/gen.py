@@ -479,7 +479,7 @@ consteval void hashable(std::meta::info cls) {
 def w7_Tlib(n):
     out = ["#include <token_injection.hpp>\n", HASH_HDR]
     for i in range(n):
-        out.append(cls_decl(i, prefix="@ti::hashable ") + hash_use(i))
+        out.append(cls_decl(i, prefix="@gtl::hashable ") + hash_use(i))
     out.append(main_sum([f"use_{i}()" for i in range(n)]))
     return "".join(out)
 
@@ -541,7 +541,7 @@ WORKLOADS = [
     ("w3p_println", "H", STD, w3p_H, "std::println as the macro would write it"),
     ("w3p_println", "T", MAC, w3p_T, "println! (examples/println.cpp)"),
     ("w3p_println", "T-native-plain", MAC + NATIVE_LIB.format("plain"), w3p_Tnative,
-     "println! calling a native function, plain C++ over the tin C++ layer (bench/native/println_plain.cpp)"),
+     "println! calling a native function, plain C++ over the gtl::native C++ layer (bench/native/println_plain.cpp)"),
     ("w3p_println", "T-native-cppsyn", MAC + NATIVE_LIB.format("cppsyn"), w3p_Tnative,
      "println! calling a native function, cppsyn code in the support library's run-time mode "
      "(bench/native/println_dual.hpp)"),
@@ -558,7 +558,7 @@ WORKLOADS = [
     ("w7_hash", "H", STD, w7_H, "explicit std::hash specialization per class"),
     ("w7_hash", "P", REFL, w7_P, "[[=hash_tag{}]] + generic specialization with template for"),
     ("w7_hash", "T", DEC, w7_T, "@hashable: annotate + hidden friend + generic specialization"),
-    ("w7_hash", "T-lib", DEC + " -I include", w7_Tlib, "@ti::hashable from support/token_injection.hpp"),
+    ("w7_hash", "T-lib", DEC + " -I include", w7_Tlib, "@gtl::hashable from support/token_injection.hpp"),
 ]
 
 

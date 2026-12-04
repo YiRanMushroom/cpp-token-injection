@@ -94,12 +94,12 @@ import metalib;      // or parts of it: metalib.core, metalib.reflect, metalib.c
 
 A generator written against metalib runs at compile time or at run time, chosen by one macro before the
 include (the support header [`support/token_injection.hpp`](../support/README.md) bundles all of this with the
-`tin` C++ layer and cppsyn):
+`gtl::native` C++ layer and cppsyn):
 
 | mode | macro | `METALIB_EVAL` | where the queries are answered | result of a generator |
 |---|---|---|---|---|
 | compile time (default) | none | `consteval` | `std::meta`, in the compiler | `std::meta::token_sequence` |
-| run time | `METALIB_RUNTIME` (or `TOKEN_INJECTION_RUNTIME`; `METALIB_BACKEND=runtime`, `native`, `mock` mean the same) | `constexpr` | a backend chosen at run time: the compiler through the structured native interface (`tin_api`) inside a native function loaded with `-fnative-macro-lib=`, or an in-memory model built by hand (`metalib::mock::model`) | `metalib::code` → `tin::token_sequence` or text |
+| run time | `METALIB_RUNTIME` (or `TOKEN_INJECTION_RUNTIME`; `METALIB_BACKEND=runtime`, `native`, `mock` mean the same) | `constexpr` | a backend chosen at run time: the compiler through the structured native interface (`tin_api`) inside a native function loaded with `-fnative-macro-lib=`, or an in-memory model built by hand (`metalib::mock::model`) | `metalib::code` → `gtl::native::token_sequence` or text |
 
 Native: generation logic is ordinary compiled code (fast, debuggable, can read files), yet the same source as the
 compile-time version. Mock: generation logic can be unit-tested and stepped through in a debugger with no

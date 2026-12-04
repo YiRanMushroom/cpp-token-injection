@@ -17,8 +17,8 @@
 //     METALIB_INJECT / METALIB_INJECT_NATIVE; compile time only: reflect<^^x>, registries, cache, extract, ...
 //   - the C interface and C++ layer of structured native functions (token_injection_native.h/.hpp), run time
 //   - cppsyn (cppsyn/cppsyn.hpp): syn-like parsers over metalib::token_source, in both modes
-//   - derive-style customization points (support/derive.hpp), compile time: tags, ti::has_annotation,
-//     std::hash / std::formatter bridges, the decorators @ti::hashable and @ti::formattable
+//   - derive-style customization points (support/derive.hpp), compile time: tags, gtl::has_annotation,
+//     std::hash / std::formatter bridges, the decorators @gtl::hashable and @gtl::formattable
 //
 // Compile with -std=c++26 -freflection (and -ftoken-injection where the code is injected). metalib's own type
 // machinery uses reflection in both modes, so run-time code too is compiled by a compiler with reflection.
@@ -323,12 +323,12 @@ typedef tin_result tin_native_fn (const tin_api *api, tin_seq args,
 // stays the C table and integer handles; nothing here crosses it.  C++17,
 // no dependency on <meta> or on the compiler that builds the library.
 //
-//   (a) tin::info, tin::token, tin::token_sequence wrap handles; free
+//   (a) gtl::native::info, gtl::native::token, gtl::native::token_sequence wrap handles; free
 //       functions with the names and semantics of std::meta
 //       (identifier_of, type_of, members_of, is_class_type, ...); building
 //       with  seq += "text"  (lexed, no preprocessing) and  seq += info
 //       (an entity token).
-//   (b) tin::typed: handles whose kind says what they reflect and offers
+//   (b) gtl::native::typed: handles whose kind says what they reflect and offers
 //       only the queries that make sense for it, kinds composed from
 //       abilities, checked narrowing with try_into<K>() (in the style of
 //       metalib).
@@ -338,15 +338,15 @@ typedef tin_result tin_native_fn (const tin_api *api, tin_seq args,
 //   extern "C" tin_result my_macro (const tin_api *api, tin_seq args,
 //                                   tin_seq *result)
 //   {
-//     return tin::run (api, args, result, [] (tin::token_sequence in) {
-//       tin::token_sequence out;
+//     return gtl::native::run (api, args, result, [] (gtl::native::token_sequence in) {
+//       gtl::native::token_sequence out;
 //       ...
 //       return out;
 //     });
 //   }
 //
-// tin::run checks the version of the table, makes the API current for the
-// call, and turns a C++ exception (tin::exception for a failed query) into
+// gtl::native::run checks the version of the table, makes the API current for the
+// call, and turns a C++ exception (gtl::native::exception for a failed query) into
 // { false, message }, which the compiler throws as std::meta::exception.
 
 #ifndef TOKEN_INJECTION_NATIVE_HPP
@@ -362,7 +362,7 @@ typedef tin_result tin_native_fn (const tin_api *api, tin_seq args,
 #include <utility>
 #include <vector>
 
-namespace tin {
+namespace gtl::native {
 
 class exception : public std::runtime_error
 {
@@ -378,7 +378,7 @@ inline const tin_api &
 api ()
 {
   if (!current)
-    throw exception ("tin: no structured native call is running");
+    throw exception ("gtl::native: no structured native call is running");
   return *current;
 }
 
@@ -726,9 +726,9 @@ from_value (const tin_value &v, const char *name)
 /// std::meta::NAME (args...) through the constant evaluator, for any
 /// function of <meta>.  R: info, bool, an integer type, double,
 /// std::string_view or std::vector<info>.  Arguments: info, bool,
-/// integers, double, strings, std::vector<info>, tin::access.  A function
+/// integers, double, strings, std::vector<info>, gtl::native::access.  A function
 /// that takes an access context gets access::unchecked when none is
-/// passed.  Throws tin::exception with the compiler's message on failure.
+/// passed.  Throws gtl::native::exception with the compiler's message on failure.
 template <class R, class... A>
 R
 invoke (const char *name, const A &...args)
@@ -816,7 +816,7 @@ inline void depend_on_file (const std::string &path)
 /// The body of a structured native function: checks that the compiler
 /// provides at least version REQUIRED of the table, runs F (token_sequence
 /// -> token_sequence) and stores its result, or reports the message of an
-/// exception as the failure (a tin::token_error is first reported at its
+/// exception as the failure (a gtl::native::token_error is first reported at its
 /// token).  Functions of a newer version check the version themselves.
 template <uint32_t Required = 1, class F>
 tin_result
@@ -881,7 +881,7 @@ public:
   bool has_value () const { return v_.has_value (); }
   explicit operator bool () const { return has_value (); }
   const std::string &error () const { return error_; }
-  /// The value; throws tin::exception with the message otherwise.
+  /// The value; throws gtl::native::exception with the message otherwise.
   const T &unwrap () const
   {
     if (!v_)
@@ -1038,10 +1038,10 @@ struct identifiable
 {
   static bool check (info) { return true; }
   static constexpr std::nullptr_t requirement = nullptr;
-  bool has_identifier () const { return tin::has_identifier (TIN_SELF); }
+  bool has_identifier () const { return gtl::native::has_identifier (TIN_SELF); }
   result<std::string_view> try_get_identifier () const
   {
-    if (!tin::has_identifier (TIN_SELF))
+    if (!gtl::native::has_identifier (TIN_SELF))
       return result<std::string_view>::failure (
         "reflection '" + std::string (display_string_of (TIN_SELF))
         + "' has no identifier");
@@ -1058,7 +1058,7 @@ struct parented
   static constexpr std::nullptr_t requirement = nullptr;
   result<handle> try_get_parent () const
   {
-    tin_info p = tin::detail::api ().parent_of (TIN_SELF.handle ());
+    tin_info p = gtl::native::detail::api ().parent_of (TIN_SELF.handle ());
     if (!p)
       return result<handle>::failure (
         "reflection '" + std::string (display_string_of (TIN_SELF))
@@ -1164,9 +1164,9 @@ struct accessible
 {
   static bool check (info) { return true; }
   static constexpr std::nullptr_t requirement = nullptr;
-  bool is_public () const { return tin::is_public (TIN_SELF); }
-  bool is_protected () const { return tin::is_protected (TIN_SELF); }
-  bool is_private () const { return tin::is_private (TIN_SELF); }
+  bool is_public () const { return gtl::native::is_public (TIN_SELF); }
+  bool is_protected () const { return gtl::native::is_protected (TIN_SELF); }
+  bool is_private () const { return gtl::native::is_private (TIN_SELF); }
 };
 
 #undef TIN_SELF
@@ -1174,7 +1174,7 @@ struct accessible
 
 } // namespace ability
 } // namespace typed
-} // namespace tin
+} // namespace gtl::native
 
 #endif // TOKEN_INJECTION_NATIVE_HPP
 
@@ -5119,7 +5119,7 @@ namespace metalib {
 //   metalib::token_provider the type-erased source of tokens: size, token at i, subsequence
 //   metalib::token_source   an owning handle of a provider (copies clone it): what cppsyn parses
 //
-// Providers: at compile time std::meta::token_sequence; at run time tin::token_sequence (inside a native call) and
+// Providers: at compile time std::meta::token_sequence; at run time gtl::native::token_sequence (inside a native call) and
 // a small lexer over text (the mock, unit tests). token_source::from_text(text) picks the one of the mode.
 //
 // Diagnostics, one name in both modes: error_at(token, msg), warning_at, note_at: std::meta::error_at at compile
@@ -5240,7 +5240,7 @@ namespace metalib::inline core {
         }
         consteval operator std::meta::token_sequence() const { return sequence(); }
 #else
-        token_source(tin::token_sequence s);
+        token_source(gtl::native::token_sequence s);
 #endif
 
         /// The tokens of the text: std::meta::tokenize at compile time; a sequence of the compiler inside a native
@@ -5313,11 +5313,11 @@ namespace metalib::inline core {
         /// A range of a sequence of the compiler (inside a native call).
         class native_tokens final : public token_provider {
         public:
-            native_tokens(tin::token_sequence s, std::size_t pos, std::size_t n) : m_s(s), m_pos(pos), m_n(n) {}
+            native_tokens(gtl::native::token_sequence s, std::size_t pos, std::size_t n) : m_s(s), m_pos(pos), m_n(n) {}
             token_provider *clone() const override { return new native_tokens(*this); }
             std::size_t size() const override { return m_n; }
             token at(std::size_t i) const override {
-                tin::token t = m_s[m_pos + i];
+                gtl::native::token t = m_s[m_pos + i];
                 token out;
                 out.kind = token_kind(int(t.kind()));
                 out.native = t.handle();
@@ -5332,7 +5332,7 @@ namespace metalib::inline core {
             }
 
         private:
-            tin::token_sequence m_s;
+            gtl::native::token_sequence m_s;
             std::size_t m_pos, m_n;
         };
 
@@ -5468,12 +5468,12 @@ namespace metalib::inline core {
         }
     }
 
-    inline token_source::token_source(tin::token_sequence s)
+    inline token_source::token_source(gtl::native::token_sequence s)
         : m_p(new details::native_tokens(s, 0, s.size())) {}
 
     constexpr token_source token_source::from_text(std::string_view text) {
-        if (tin::detail::current) {
-            tin::token_sequence s;
+        if (gtl::native::detail::current) {
+            gtl::native::token_sequence s;
             s += text;
             return token_source(s);
         }
@@ -5500,12 +5500,12 @@ namespace metalib::inline core {
 
     namespace details {
         inline void diagnose(severity level, token const &t, std::string_view msg) {
-            if (t.native && tin::detail::current) {
+            if (t.native && gtl::native::detail::current) {
                 std::string const m(msg);
-                tin::token const where(t.native);
-                if (level == severity::error) tin::error_at(where, m);
-                else if (level == severity::warning) tin::warning_at(where, m);
-                else tin::note_at(where, m);
+                gtl::native::token const where(t.native);
+                if (level == severity::error) gtl::native::error_at(where, m);
+                else if (level == severity::warning) gtl::native::warning_at(where, m);
+                else gtl::native::note_at(where, m);
                 return;
             }
             recorded_diagnostics().push_back({level, std::string(msg), t.spelling});
@@ -5569,7 +5569,7 @@ namespace metalib::inline core {
 // as it is (entity and value tokens stay what they are).
 //
 //   compile time: std::meta::token_sequence (tokenize for text, ^^{\(r)} for an entity)  -> tokens()
-//   run time:     pieces (text, entity, token of the compiler); tokens() makes a tin::token_sequence inside a
+//   run time:     pieces (text, entity, token of the compiler); tokens() makes a gtl::native::token_sequence inside a
 //                 native call, str() writes the text with an entity as \(display string)
 
 #include <charconv>
@@ -5678,12 +5678,12 @@ namespace metalib::inline core {
         }
 
         /// A sequence of the compiler (inside a native call).
-        tin::token_sequence tokens() {
+        gtl::native::token_sequence tokens() {
             flush();
-            tin::token_sequence out;
+            gtl::native::token_sequence out;
             for (piece const &p: m_pieces) {
-                if (p.entity.id) out += tin::info(p.entity.id);
-                else if (p.native) out += tin::token(p.native);
+                if (p.entity.id) out += gtl::native::info(p.entity.id);
+                else if (p.native) out += gtl::native::token(p.native);
                 else out += p.text;
             }
             return out;
@@ -5699,7 +5699,7 @@ namespace metalib::inline core {
                     out += meta::display_string_of(p.entity);
                     out += ")";
                 } else if (p.native) {
-                    tin::token t(p.native);
+                    gtl::native::token t(p.native);
                     out += t.spelling().value_or("?");
                     out += ' ';
                 } else {
@@ -5742,7 +5742,7 @@ namespace metalib::inline core {
 //   metalib::try_from<K>(x) -> meta_result<K>        metalib::from<K>(x) -> K (unwrap)
 //
 //   both modes:  meta::info (std::meta::info / a run-time handle, e.g. from a mock model)
-//   run time:    tin::info, tin::typed::handle (and its kinds), tin::token and metalib::token (an entity token)
+//   run time:    gtl::native::info, gtl::native::typed::handle (and its kinds), gtl::native::token and metalib::token (an entity token)
 //
 // What has no run-time counterpart (reflect<^^x>, a reflection as a template argument) stays compile time only.
 
@@ -5772,18 +5772,18 @@ namespace metalib::inline core {
 
 #if !METALIB_CONSTEVAL
     template<details::kind K>
-    meta_result<K> try_from(tin::info r) {
+    meta_result<K> try_from(gtl::native::info r) {
         return try_make_reflection<K>(meta::info{r.handle()});
     }
 
     template<details::kind K>
-    meta_result<K> try_from(tin::typed::handle const &h) {
+    meta_result<K> try_from(gtl::native::typed::handle const &h) {
         return try_make_reflection<K>(meta::info{h.get_info().handle()});
     }
 
     template<details::kind K>
-    meta_result<K> try_from(tin::token t) {
-        tin::info e = t.entity();
+    meta_result<K> try_from(gtl::native::token t) {
+        gtl::native::info e = t.entity();
         if (!e) return meta_result<K>(details::not_an_entity(t.spelling().value_or("")));
         return try_make_reflection<K>(meta::info{e.handle()});
     }
@@ -5880,7 +5880,7 @@ namespace metalib::native {
         using meta::info;
         using meta::value;
 
-        inline tin_api const &api() { return tin::detail::api(); }
+        inline tin_api const &api() { return gtl::native::detail::api(); }
 
         [[noreturn]] inline void fail(std::string_view name) {
             char const *e = api().last_error();
@@ -6049,13 +6049,13 @@ namespace metalib::native {
     /// A generator: the entity tokens of the argument are its reflections.
     template<typename... P>
     tin_result run(void (*gen)(code &, P...), tin_api const *api, tin_seq args, tin_seq *result) {
-        return tin::run<1>(api, args, result, [&](tin::token_sequence in) {
+        return gtl::native::run<1>(api, args, result, [&](gtl::native::token_sequence in) {
             std::vector<meta::info> reflections;
-            for (tin::token t: in) {
-                if (tin::info e = t.entity()) reflections.push_back(meta::info{e.handle()});
+            for (gtl::native::token t: in) {
+                if (gtl::native::info e = t.entity()) reflections.push_back(meta::info{e.handle()});
             }
             if (reflections.size() != sizeof...(P)) {
-                throw tin::exception("metalib generator: expected " + std::to_string(sizeof...(P))
+                throw gtl::native::exception("metalib generator: expected " + std::to_string(sizeof...(P))
                                      + " reflections (entity tokens), got " + std::to_string(reflections.size()));
             }
             details::scoped_backend backend;
@@ -6068,7 +6068,7 @@ namespace metalib::native {
 
     /// A macro over tokens: code fn(metalib::token_source args) (for example with cppsyn).
     inline tin_result run_macro(code (*fn)(token_source), tin_api const *api, tin_seq args, tin_seq *result) {
-        return tin::run<1>(api, args, result, [&](tin::token_sequence in) {
+        return gtl::native::run<1>(api, args, result, [&](gtl::native::token_sequence in) {
             details::scoped_backend backend;
             return fn(token_source(in)).tokens();
         });
@@ -6576,7 +6576,7 @@ namespace metalib::inline core::details {
 // ---- begin cppsyn/cppsyn.hpp
 // cppsyn: parsing helpers for token-sequence macros, modelled on Rust's syn. The dual header version: the same
 // parsers run at compile time (consteval macros, over std::meta::token_sequence) and at run time (native
-// functions, over tin token sequences; unit tests, over text lexed by metalib), chosen like metalib
+// functions, over gtl::native token sequences; unit tests, over text lexed by metalib), chosen like metalib
 // (METALIB_RUNTIME / TOKEN_INJECTION_RUNTIME before the include).
 //
 //   METALIB_EVAL metalib::code m(metalib::token_source args) {
@@ -6589,7 +6589,7 @@ namespace metalib::inline core::details {
 //     return out;
 //   }
 //
-// The tokens come from a metalib::token_source (a type-erased provider: std::meta::token_sequence, a tin
+// The tokens come from a metalib::token_source (a type-erased provider: std::meta::token_sequence, a gtl::native
 // sequence, or lexed text). Nodes are written to metalib::code with <<; at compile time they also convert to
 // std::meta::token_sequence, so ^^{ f(\(node)) } works there.
 //
@@ -7230,15 +7230,15 @@ METALIB_EVAL code join(const Range& items, punctuator sep = punctuator::comma) {
 
 // Derive-style customization points (compile time; part of token_injection.hpp).
 //
-//   @ti::hashable struct P { int x; std::string name; };     // std::hash<P> works
-//   @ti::formattable struct P { ... };                       // std::format("{}", p) == "P{x: 1, name: a}"
-//   @ti::hashable template <class T> struct Box { T v; };    // before the template-head: each specialization
-//   template <class T> @ti::hashable struct Box { T v; };    // after it: the same, per instantiation
+//   @gtl::hashable struct P { int x; std::string name; };     // std::hash<P> works
+//   @gtl::formattable struct P { ... };                       // std::format("{}", p) == "P{x: 1, name: a}"
+//   @gtl::hashable template <class T> struct Box { T v; };    // before the template-head: each specialization
+//   template <class T> @gtl::hashable struct Box { T v; };    // after it: the same, per instantiation
 //
-// A decorator annotates its class with a tag ([[=ti::hash_tag{}]], via std::meta::annotate) and adds a hidden
+// A decorator annotates its class with a tag ([[=gtl::hash_tag{}]], via std::meta::annotate) and adds a hidden
 // friend built from the non-static data members (hash, to_string). Generic constrained partial specializations of
-// std::hash and std::formatter, enabled by ti::has_annotation<T, tag>, call that friend by argument-dependent
-// lookup. The same works by hand: annotate the class [[=ti::hash_tag{}]] and declare friend hash(const C&).
+// std::hash and std::formatter, enabled by gtl::has_annotation<T, tag>, call that friend by argument-dependent
+// lookup. The same works by hand: annotate the class [[=gtl::hash_tag{}]] and declare friend hash(const C&).
 //
 // The decorators return std::meta::decorator_result and exist with -fmetaclass; the bridges and has_annotation
 // work without it.
@@ -7253,7 +7253,7 @@ METALIB_EVAL code join(const Range& items, punctuator sep = punctuator::comma) {
 #include <string_view>
 #include <type_traits>
 
-namespace ti {
+namespace gtl {
     /// The class has a hidden friend  std::size_t hash(const C&)  (std::hash<C> calls it).
     struct hash_tag {};
     /// The class has a hidden friend  std::string to_string(const C&)  (std::formatter<C> formats it).
@@ -7280,7 +7280,11 @@ namespace ti {
     concept has_annotation = detail::annotated(^^T, ^^Tag);
 
     namespace detail {
-        // by argument-dependent lookup only: inside std::hash<T>, a plain hash(x) would find the class itself
+        // by argument-dependent lookup only: inside std::hash<T>, a plain hash(x) would find the class itself, and
+        // from here gtl::hash (constexpr_containers.hpp) would hide the friends; these stop ordinary lookup
+        void hash() = delete;
+        void to_string() = delete;
+
         template<class T>
         std::size_t adl_hash(const T &x) {
             return hash(x);
@@ -7314,7 +7318,7 @@ namespace ti {
         consteval std::meta::token_sequence hash_friend(std::meta::token_sequence self, std::meta::info r) {
             std::meta::token_sequence body;
             for (std::meta::info m: std::meta::nonstatic_data_members_of(r, std::meta::access_context::unchecked()))
-                body += ^^{ h = ::ti::detail::hash_combine(h, ::ti::detail::hash_value(x.\id(identifier_of(m)))); };
+                body += ^^{ h = ::gtl::detail::hash_combine(h, ::gtl::detail::hash_value(x.\id(identifier_of(m)))); };
             return ^^{ friend std::size_t hash(const \(self) &x) { std::size_t h = 0; \(body) return h; } };
         }
 
@@ -7328,7 +7332,7 @@ namespace ti {
             }
             return ^^{
                 friend std::string to_string(const \(self) &x) {
-                    std::string s(::ti::detail::display_name<\(self)>());
+                    std::string s(::gtl::detail::display_name<\(self)>());
                     s += "{"; \(body) s += "}"; return s;
                 }
             };
@@ -7352,7 +7356,7 @@ namespace ti {
         }
     }
 
-    /// @ti::hashable: annotate the class hash_tag and add  friend std::size_t hash(const C&),  combining std::hash of
+    /// @gtl::hashable: annotate the class hash_tag and add  friend std::size_t hash(const C&),  combining std::hash of
     /// every non-static data member. On a plain class (the decorator runs on a prototype: the friend names the class
     /// by its identifier, the annotation is made by an `on_finalize` on the final class); on a class template after
     /// the template-head (per instantiation, on the completed specialization: annotated and the friend added to it);
@@ -7367,7 +7371,7 @@ namespace ti {
                 .with_next(std::meta::on_finalize(^^detail::annotate_with<hash_tag>));
     }
 
-    /// @ti::formattable: annotate the class format_tag and add  friend std::string to_string(const C&),
+    /// @gtl::formattable: annotate the class format_tag and add  friend std::string to_string(const C&),
     /// "Name{member: value, ...}" with std::format("{}") of each non-static data member. Same forms as hashable.
     consteval std::meta::decorator_result formattable(std::meta::info r) {
         if (std::meta::is_class_template(r))
@@ -7380,21 +7384,21 @@ namespace ti {
 #endif
 }
 
-/// std::hash of a class annotated ti::hash_tag: its hidden friend hash.
+/// std::hash of a class annotated gtl::hash_tag: its hidden friend hash.
 template<class T>
-    requires ti::has_annotation<T, ti::hash_tag>
+    requires gtl::has_annotation<T, gtl::hash_tag>
 struct std::hash<T> {
-    std::size_t operator()(const T &x) const { return ti::detail::adl_hash(x); }
+    std::size_t operator()(const T &x) const { return gtl::detail::adl_hash(x); }
 };
 
-/// std::formatter of a class annotated ti::format_tag: the text of its hidden friend to_string, formatted like a
+/// std::formatter of a class annotated gtl::format_tag: the text of its hidden friend to_string, formatted like a
 /// string (width, fill and alignment work).
 template<class T>
-    requires ti::has_annotation<T, ti::format_tag>
+    requires gtl::has_annotation<T, gtl::format_tag>
 struct std::formatter<T, char> : std::formatter<std::string_view, char> {
     template<class Context>
     auto format(const T &x, Context &ctx) const {
-        return std::formatter<std::string_view, char>::format(ti::detail::adl_to_string(x), ctx);
+        return std::formatter<std::string_view, char>::format(gtl::detail::adl_to_string(x), ctx);
     }
 };
 #endif

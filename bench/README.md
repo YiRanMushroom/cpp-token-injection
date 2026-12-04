@@ -160,7 +160,7 @@ it; see "Noise" below. Cells: wall / user+sys seconds, peak RSS.
 **H**: std::println as the macro would write it; **T**: println! (examples/println.cpp); **T-cppsyn**: the
 cppsyn code of `native/println_dual.hpp` as a consteval macro; **T-native-cppsyn**: println! calling a native
 function, the same cppsyn code compiled in the support library's run-time mode; **T-native-plain**: println!
-calling a native function, plain C++ over the tin C++ layer (`native/println_plain.cpp`).
+calling a native function, plain C++ over the gtl::native C++ layer (`native/println_plain.cpp`).
 
 - **Per call** (user+sys slope): native plain +0.08 ms over H, native cppsyn +0.15 ms, consteval +5.6 ms,
   consteval cppsyn +25.1 ms. The native macro's own work is within about 0.1 ms of the noise of H's slope; the
@@ -280,7 +280,7 @@ Load average before the first compile: 1.6; range over this workload 1.6 to 2.5.
 | per item | 76.52 / 76.49 ms, 4495 KB | 85.38 / 84.68 ms, 4550 KB | 80.51 / 80.08 ms, 4603 KB | 86.69 / 85.84 ms, 4486 KB |
 | cpu slope vs H | 1.0x | 1.1x | 1.0x | 1.1x |
 
-**H**: explicit std::hash specialization per class; **P**: [[=hash_tag{}]] + generic specialization with template for; **T**: @hashable: annotate + hidden friend + generic specialization; **T-lib**: @ti::hashable from support/token_injection.hpp.
+**H**: explicit std::hash specialization per class; **P**: [[=hash_tag{}]] + generic specialization with template for; **T**: @hashable: annotate + hidden friend + generic specialization; **T-lib**: @gtl::hashable from support/token_injection.hpp.
 
 `-ftime-report`, T at N=1000: total 75.3 s (parsing 11.3 s, lang. deferred 20.4 s, opt and generate 43.7 s); top timers: template instantiation 26.4 s, integrated RA 6.6 s, callgraph ipa passes 5.4 s, garbage collection 3.7 s, LRA non-specific 3.6 s.
 
@@ -415,7 +415,7 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    of `examples/println.cpp` (named arguments, string rewriting at compile time) against the `std::println` call
    it expands to. The same macro as a native function (`std::meta::native_call`, structured interface; the
    macro's body is `return std::meta::native_call(^^println_native, args);` and the library is passed with
-   `-fnative-macro-lib=`): T-native-plain is plain C++ over the tin C++ layer (`native/println_plain.cpp`, built
+   `-fnative-macro-lib=`): T-native-plain is plain C++ over the gtl::native C++ layer (`native/println_plain.cpp`, built
    `-O2`); T-native-cppsyn is cppsyn code written once (`native/println_dual.hpp`) compiled in the run-time mode
    of `support/token_injection.hpp` (`native/println_cppsyn.cpp`); T-cppsyn is that same cppsyn code as a
    consteval macro. `run.py` builds the libraries with `--cxx` before compiling anything, and `--check` also
@@ -435,7 +435,7 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    `std::hash` specialization per class. P: `[[=hash_tag{}]]` on each class and one generic constrained
    `std::hash<T>` that hashes the members with `template for`. T: `@hashable`, a void decorator that annotates
    the class (`std::meta::annotate`) and injects a hidden friend `hash`, plus one generic constrained
-   `std::hash<T>` (the paper's design). T-lib: the same with `@ti::hashable` from `support/token_injection.hpp`.
+   `std::hash<T>` (the paper's design). T-lib: the same with `@gtl::hashable` from `support/token_injection.hpp`.
 8. **Fixed costs.** Empty TUs: plain, with all feature flags, with `<meta>`, with the standard headers the
    workloads use, with `support/token_injection.hpp`. For 3c: the native prelude without a call (the compiler
    loads the library at the first `native_call`, not at start-up), with one call into each library, and the

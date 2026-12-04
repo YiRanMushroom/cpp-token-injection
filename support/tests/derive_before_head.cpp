@@ -1,4 +1,4 @@
-// @ti::hashable / @ti::formattable before the template-head of a class template: the decorators run once on the
+// @gtl::hashable / @gtl::formattable before the template-head of a class template: the decorators run once on the
 // template and attach the annotation and the hidden friend to each specialization (needs -fmetaclass).
 
 #include <token_injection.hpp>
@@ -8,13 +8,13 @@
 #include <string>
 #include <unordered_set>
 
-@ti::hashable @ti::formattable template<class T>
+@gtl::hashable @gtl::formattable template<class T>
 struct Box {
     T v;
     bool operator==(const Box &) const = default;
 };
 
-static_assert(ti::has_annotation<Box<char>, ti::hash_tag> && ti::has_annotation<Box<char>, ti::format_tag>);
+static_assert(gtl::has_annotation<Box<char>, gtl::hash_tag> && gtl::has_annotation<Box<char>, gtl::format_tag>);
 
 int main() {
     std::unordered_set<Box<int>> ints{{1}, {2}, {1}};

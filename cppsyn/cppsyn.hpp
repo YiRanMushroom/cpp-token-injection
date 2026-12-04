@@ -1,6 +1,6 @@
 // cppsyn: parsing helpers for token-sequence macros, modelled on Rust's syn. The dual header version: the same
 // parsers run at compile time (consteval macros, over std::meta::token_sequence) and at run time (native
-// functions, over tin token sequences; unit tests, over text lexed by metalib), chosen like metalib
+// functions, over gtl::native token sequences; unit tests, over text lexed by metalib), chosen like metalib
 // (METALIB_RUNTIME / TOKEN_INJECTION_RUNTIME before the include).
 //
 //   METALIB_EVAL metalib::code m(metalib::token_source args) {
@@ -13,7 +13,7 @@
 //     return out;
 //   }
 //
-// The tokens come from a metalib::token_source (a type-erased provider: std::meta::token_sequence, a tin
+// The tokens come from a metalib::token_source (a type-erased provider: std::meta::token_sequence, a gtl::native
 // sequence, or lexed text). Nodes are written to metalib::code with <<; at compile time they also convert to
 // std::meta::token_sequence, so ^^{ f(\(node)) } works there.
 //

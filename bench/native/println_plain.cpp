@@ -25,8 +25,8 @@ bool ident_char(char c) {
 }
 
 struct tok {
-  tin::token t;
-  tin::token_kind kind;
+  gtl::native::token t;
+  gtl::native::token_kind kind;
   std::string_view spelling;  // empty for a bound element
 };
 
@@ -35,16 +35,16 @@ using range = std::pair<std::size_t, std::size_t>;  // [first, last) into the to
 }  // namespace
 
 extern "C" tin_result println_native(const tin_api *api, tin_seq args, tin_seq *result) {
-  return tin::run(api, args, result, [](tin::token_sequence in) {
+  return gtl::native::run(api, args, result, [](gtl::native::token_sequence in) {
     std::size_t n = in.size();
     std::vector<tok> ts;
     ts.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
-      tin::token t = in[i];
+      gtl::native::token t = in[i];
       ts.push_back({t, t.kind(), t.spelling().value_or(std::string_view())});
     }
     auto is_punct = [&](std::size_t i, std::string_view p) {
-      return ts[i].kind == tin::token_kind::punctuator && ts[i].spelling == p;
+      return ts[i].kind == gtl::native::token_kind::punctuator && ts[i].spelling == p;
     };
 
     // Split at the commas outside (), [] and {} (what std::meta::split_commas does).
@@ -52,7 +52,7 @@ extern "C" tin_result println_native(const tin_api *api, tin_seq args, tin_seq *
     int depth = 0;
     std::size_t start = 0;
     for (std::size_t i = 0; i < n; ++i) {
-      if (ts[i].kind != tin::token_kind::punctuator) continue;
+      if (ts[i].kind != gtl::native::token_kind::punctuator) continue;
       std::string_view p = ts[i].spelling;
       if (p == "(" || p == "[" || p == "{") ++depth;
       else if (p == ")" || p == "]" || p == "}") --depth;
@@ -62,19 +62,19 @@ extern "C" tin_result println_native(const tin_api *api, tin_seq args, tin_seq *
       }
     }
     if (n != 0) parts.push_back({start, n});
-    if (parts.empty()) throw tin::exception("println!: expected a format string");
+    if (parts.empty()) throw gtl::native::exception("println!: expected a format string");
 
     // The format string: adjacent narrow string literals, escapes kept as written.
     std::string in_fmt;
     bool literal = parts[0].first < parts[0].second;
     for (std::size_t i = parts[0].first; literal && i < parts[0].second; ++i) {
       std::string_view s = ts[i].spelling;
-      if (ts[i].kind != tin::token_kind::literal || s.size() < 2 || s.front() != '"' || s.back() != '"')
+      if (ts[i].kind != gtl::native::token_kind::literal || s.size() < 2 || s.front() != '"' || s.back() != '"')
         literal = false;
       else
         in_fmt.append(s.substr(1, s.size() - 2));
     }
-    tin::token_sequence out;
+    gtl::native::token_sequence out;
     if (!literal) {
       out += "std::println(";
       out += in;
@@ -88,7 +88,7 @@ extern "C" tin_result println_native(const tin_api *api, tin_seq args, tin_seq *
     std::vector<range> arg_values;
     for (std::size_t k = 1; k < parts.size(); ++k) {
       auto [b, e] = parts[k];
-      if (e - b >= 3 && ts[b].kind == tin::token_kind::identifier && is_punct(b + 1, "=")) {
+      if (e - b >= 3 && ts[b].kind == gtl::native::token_kind::identifier && is_punct(b + 1, "=")) {
         arg_names.push_back(ts[b].spelling);
         arg_values.push_back({b + 2, e});
       } else

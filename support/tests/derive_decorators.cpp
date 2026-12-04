@@ -1,4 +1,4 @@
-// @ti::hashable and @ti::formattable on a class and after the template-head (-fmetaclass).
+// @gtl::hashable and @gtl::formattable on a class and after the template-head (-fmetaclass).
 
 #include <token_injection.hpp>
 
@@ -7,20 +7,20 @@
 #include <string>
 #include <unordered_set>
 
-@ti::hashable @ti::formattable struct P {
+@gtl::hashable @gtl::formattable struct P {
     int x;
     std::string name;
     bool operator==(const P &) const = default;
 };
 
 template<class T>
-@ti::hashable @ti::formattable struct Box {
+@gtl::hashable @gtl::formattable struct Box {
     T v;
     bool operator==(const Box &) const = default;
 };
 
-static_assert(ti::has_annotation<P, ti::hash_tag> && ti::has_annotation<P, ti::format_tag>);
-static_assert(ti::has_annotation<Box<int>, ti::hash_tag>);
+static_assert(gtl::has_annotation<P, gtl::hash_tag> && gtl::has_annotation<P, gtl::format_tag>);
+static_assert(gtl::has_annotation<Box<int>, gtl::hash_tag>);
 
 int main() {
     std::unordered_set<P> set{{1, "a"}, {2, "b"}, {1, "a"}};

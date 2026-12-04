@@ -10,7 +10,7 @@
 // as it is (entity and value tokens stay what they are).
 //
 //   compile time: std::meta::token_sequence (tokenize for text, ^^{\(r)} for an entity)  -> tokens()
-//   run time:     pieces (text, entity, token of the compiler); tokens() makes a tin::token_sequence inside a
+//   run time:     pieces (text, entity, token of the compiler); tokens() makes a gtl::native::token_sequence inside a
 //                 native call, str() writes the text with an entity as \(display string)
 
 #include <charconv>
@@ -123,12 +123,12 @@ namespace metalib::inline core {
         }
 
         /// A sequence of the compiler (inside a native call).
-        tin::token_sequence tokens() {
+        gtl::native::token_sequence tokens() {
             flush();
-            tin::token_sequence out;
+            gtl::native::token_sequence out;
             for (piece const &p: m_pieces) {
-                if (p.entity.id) out += tin::info(p.entity.id);
-                else if (p.native) out += tin::token(p.native);
+                if (p.entity.id) out += gtl::native::info(p.entity.id);
+                else if (p.native) out += gtl::native::token(p.native);
                 else out += p.text;
             }
             return out;
@@ -144,7 +144,7 @@ namespace metalib::inline core {
                     out += meta::display_string_of(p.entity);
                     out += ")";
                 } else if (p.native) {
-                    tin::token t(p.native);
+                    gtl::native::token t(p.native);
                     out += t.spelling().value_or("?");
                     out += ' ';
                 } else {

@@ -65,31 +65,31 @@ Run it:
 - **Tokens.** `metalib::token` is a view of one token (kind, spelling, punctuator, entity, value text, and the
   token itself for diagnostics). `metalib::token_source` owns a `metalib::token_provider` (virtual functions,
   `consteval` / `constexpr`, heap-allocated, cloned on copy) and gives size, token at i and subsequences;
-  providers: `std::meta::token_sequence` (compile time), `tin::token_sequence` (native), text lexed by metalib
+  providers: `std::meta::token_sequence` (compile time), `gtl::native::token_sequence` (native), text lexed by metalib
   (no compiler). `token_source::from_text(text)` uses `std::meta::tokenize`, `seq_append_text` inside a native
   call, or the lexer.
 - **Code.** `metalib::code`: `out << "text"` (joined, lexed when something else follows), `out << handle` (an
   entity token), `out << token` / `token_source` / cppsyn node (tokens as they are), `out << integer`.
-  Result: `tokens()` (`std::meta::token_sequence`, or `tin::token_sequence` inside a native call), `str()` and
+  Result: `tokens()` (`std::meta::token_sequence`, or `gtl::native::token_sequence` inside a native call), `str()` and
   `pieces()` at run time.
 - **Diagnostics.** `metalib::error_at(token, msg)`, `warning_at`, `note_at`: `std::meta::error_at` at compile time,
   `tin_api` `error_at` for a token of the compiler at run time, recorded in `metalib::recorded_diagnostics()`
   otherwise. An error does not stop evaluation; cppsyn reports and then throws.
 - **Adapters.** `metalib::try_from<K>(x)` → `meta_result<K>`, `metalib::from<K>(x)` → `K`, for `meta::info`
   (both modes; at run time also a mock model's handles), `metalib::token` with an entity, and at run time
-  `tin::info`, `tin::typed::handle` (and its kinds), `tin::token`.
-- **Derive-style customization points** (`support/derive.hpp`, compile time): tags `ti::hash_tag`,
-  `ti::format_tag`; `ti::has_annotation<T, Tag>` (a concept over `annotations_of`); generic constrained partial
+  `gtl::native::info`, `gtl::native::typed::handle` (and its kinds), `gtl::native::token`.
+- **Derive-style customization points** (`support/derive.hpp`, compile time): tags `gtl::hash_tag`,
+  `gtl::format_tag`; `gtl::has_annotation<T, Tag>` (a concept over `annotations_of`); generic constrained partial
   specializations `std::hash<T>` and `std::formatter<T>` for annotated classes, which call the hidden friends
-  `hash(const T&)` / `to_string(const T&)` by argument-dependent lookup; and the decorators `@ti::hashable` /
-  `@ti::formattable`, which annotate their class (`std::meta::annotate`) and add those friends, built from the
+  `hash(const T&)` / `to_string(const T&)` by argument-dependent lookup; and the decorators `@gtl::hashable` /
+  `@gtl::formattable`, which annotate their class (`std::meta::annotate`) and add those friends, built from the
   non-static data members (`P{x: 1, name: a}`). The decorators return `std::meta::decorator_result` and work in
   three places:
 
   ```cpp
-  @ti::hashable @ti::formattable struct P { int x; std::string name; };   // a class
-  template <class T> @ti::hashable struct Box { T v; };                  // after the template-head
-  @ti::hashable template <class T> struct Box { T v; };                  // before it
+  @gtl::hashable @gtl::formattable struct P { int x; std::string name; };   // a class
+  template <class T> @gtl::hashable struct Box { T v; };                  // after the template-head
+  @gtl::hashable template <class T> struct Box { T v; };                  // before it
   ```
 
   On a class and after the template-head the decorator runs on a prototype: it returns
@@ -99,7 +99,7 @@ Run it:
   over). Before the template-head it runs once on the template and returns `on_instantiation(...)`, which
   annotates each specialization and adds the friend to it when it is completed. No partial specialization is
   defined per class: the generic bridges select the annotated specializations. The bridges also work with a
-  hand-written `[[=ti::hash_tag{}]]` and friend (test `derive_bridge`); the decorators exist with `-fmetaclass`
+  hand-written `[[=gtl::hash_tag{}]]` and friend (test `derive_bridge`); the decorators exist with `-fmetaclass`
   (tests `derive_decorators`, `derive_before_head`, `-DTOKEN_INJECTION_ANNOTATE=ON`).
 - **Compile time only**: `reflect<^^x>`, registries, `cache`, `extract`, `reflect_constant`/`object`/`function`,
   `define_aggregate`, the evaluation scope, `get_source_location` (see metalib's README for the full list and why).

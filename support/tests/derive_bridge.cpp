@@ -1,5 +1,5 @@
 // The std::hash / std::formatter bridges of token_injection.hpp with the annotation and the hidden friends
-// written by hand (what @ti::hashable / @ti::formattable generate). Works without std::meta::annotate.
+// written by hand (what @gtl::hashable / @gtl::formattable generate). Works without std::meta::annotate.
 
 #include <token_injection.hpp>
 
@@ -8,12 +8,12 @@
 #include <string>
 #include <unordered_set>
 
-struct [[=ti::hash_tag{}, =ti::format_tag{}]] P {
+struct [[=gtl::hash_tag{}, =gtl::format_tag{}]] P {
     int x;
     std::string name;
     bool operator==(const P &) const = default;
     friend std::size_t hash(const P &p) {
-        return ti::detail::hash_combine(ti::detail::hash_value(p.x), ti::detail::hash_value(p.name));
+        return gtl::detail::hash_combine(gtl::detail::hash_value(p.x), gtl::detail::hash_value(p.name));
     }
     friend std::string to_string(const P &p) { return std::format("P{{x: {}, name: {}}}", p.x, p.name); }
 };
@@ -22,9 +22,9 @@ struct Plain {
     int x;
 };
 
-static_assert(ti::has_annotation<P, ti::hash_tag> && ti::has_annotation<P, ti::format_tag>);
-static_assert(!ti::has_annotation<Plain, ti::hash_tag> && !ti::has_annotation<int, ti::hash_tag>
-              && !ti::has_annotation<int *, ti::hash_tag>);
+static_assert(gtl::has_annotation<P, gtl::hash_tag> && gtl::has_annotation<P, gtl::format_tag>);
+static_assert(!gtl::has_annotation<Plain, gtl::hash_tag> && !gtl::has_annotation<int, gtl::hash_tag>
+              && !gtl::has_annotation<int *, gtl::hash_tag>);
 
 int main() {
     std::unordered_set<P> set{{1, "a"}, {2, "b"}, {1, "a"}};

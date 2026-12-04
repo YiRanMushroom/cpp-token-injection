@@ -3,7 +3,7 @@
 > **Two versions.** `cppsyn.cppm` (this README) is the original compile-time module. `cppsyn.hpp` is the dual
 > header that is part of the support library [`support/token_injection.hpp`](../support/README.md): the same
 > parsers over `metalib::token_source` (a type-erased token provider), at compile time on
-> `std::meta::token_sequence` and at run time on `tin` token sequences (native functions) or text lexed by
+> `std::meta::token_sequence` and at run time on `gtl::native` token sequences (native functions) or text lexed by
 > metalib (unit tests); nodes are written to `metalib::code`, and parse errors are reported at the offending
 > token with `metalib::error_at` before they are thrown. Its stream takes the macro's name as a string
 > (`parse_stream(args, "constant")`; a reflection works too at compile time).

@@ -7,7 +7,7 @@
 //   metalib::try_from<K>(x) -> meta_result<K>        metalib::from<K>(x) -> K (unwrap)
 //
 //   both modes:  meta::info (std::meta::info / a run-time handle, e.g. from a mock model)
-//   run time:    tin::info, tin::typed::handle (and its kinds), tin::token and metalib::token (an entity token)
+//   run time:    gtl::native::info, gtl::native::typed::handle (and its kinds), gtl::native::token and metalib::token (an entity token)
 //
 // What has no run-time counterpart (reflect<^^x>, a reflection as a template argument) stays compile time only.
 
@@ -40,18 +40,18 @@ namespace metalib::inline core {
 
 #if !METALIB_CONSTEVAL
     template<details::kind K>
-    meta_result<K> try_from(tin::info r) {
+    meta_result<K> try_from(gtl::native::info r) {
         return try_make_reflection<K>(meta::info{r.handle()});
     }
 
     template<details::kind K>
-    meta_result<K> try_from(tin::typed::handle const &h) {
+    meta_result<K> try_from(gtl::native::typed::handle const &h) {
         return try_make_reflection<K>(meta::info{h.get_info().handle()});
     }
 
     template<details::kind K>
-    meta_result<K> try_from(tin::token t) {
-        tin::info e = t.entity();
+    meta_result<K> try_from(gtl::native::token t) {
+        gtl::native::info e = t.entity();
         if (!e) return meta_result<K>(details::not_an_entity(t.spelling().value_or("")));
         return try_make_reflection<K>(meta::info{e.handle()});
     }

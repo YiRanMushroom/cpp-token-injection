@@ -5,9 +5,9 @@
 #   runtime_test   the same at run time, on a mock model and lexed text (no compiler involved)
 #   up_to_date     token_injection.hpp is what amalgamate.py generates
 #   derive_bridge  std::hash / std::formatter bridges with a hand-written annotation and hidden friends
-#   constexpr_containers  ti::hash_map / ti::map (constexpr_containers.hpp) at compile time and run time
+#   constexpr_containers  gtl::hash_map / gtl::map (constexpr_containers.hpp) at compile time and run time
 # With -DTOKEN_INJECTION_ANNOTATE=ON (std::meta::annotate, branch annotate):
-#   derive_decorators  @ti::hashable / @ti::formattable on a class and after the template-head
+#   derive_decorators  @gtl::hashable / @gtl::formattable on a class and after the template-head
 #   derive_before_head the same before the template-head of a class template
 # With -DTOKEN_INJECTION_STRUCTURED=ON (a compiler with the structured native interface, version 2):
 #   native_app     the same through std::meta::native_call into native_lib

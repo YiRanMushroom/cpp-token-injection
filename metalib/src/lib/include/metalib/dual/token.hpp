@@ -7,7 +7,7 @@
 //   metalib::token_provider the type-erased source of tokens: size, token at i, subsequence
 //   metalib::token_source   an owning handle of a provider (copies clone it): what cppsyn parses
 //
-// Providers: at compile time std::meta::token_sequence; at run time tin::token_sequence (inside a native call) and
+// Providers: at compile time std::meta::token_sequence; at run time gtl::native::token_sequence (inside a native call) and
 // a small lexer over text (the mock, unit tests). token_source::from_text(text) picks the one of the mode.
 //
 // Diagnostics, one name in both modes: error_at(token, msg), warning_at, note_at: std::meta::error_at at compile
@@ -130,7 +130,7 @@ namespace metalib::inline core {
         }
         consteval operator std::meta::token_sequence() const { return sequence(); }
 #else
-        token_source(tin::token_sequence s);
+        token_source(gtl::native::token_sequence s);
 #endif
 
         /// The tokens of the text: std::meta::tokenize at compile time; a sequence of the compiler inside a native
@@ -203,11 +203,11 @@ namespace metalib::inline core {
         /// A range of a sequence of the compiler (inside a native call).
         class native_tokens final : public token_provider {
         public:
-            native_tokens(tin::token_sequence s, std::size_t pos, std::size_t n) : m_s(s), m_pos(pos), m_n(n) {}
+            native_tokens(gtl::native::token_sequence s, std::size_t pos, std::size_t n) : m_s(s), m_pos(pos), m_n(n) {}
             token_provider *clone() const override { return new native_tokens(*this); }
             std::size_t size() const override { return m_n; }
             token at(std::size_t i) const override {
-                tin::token t = m_s[m_pos + i];
+                gtl::native::token t = m_s[m_pos + i];
                 token out;
                 out.kind = token_kind(int(t.kind()));
                 out.native = t.handle();
@@ -222,7 +222,7 @@ namespace metalib::inline core {
             }
 
         private:
-            tin::token_sequence m_s;
+            gtl::native::token_sequence m_s;
             std::size_t m_pos, m_n;
         };
 
@@ -358,12 +358,12 @@ namespace metalib::inline core {
         }
     }
 
-    inline token_source::token_source(tin::token_sequence s)
+    inline token_source::token_source(gtl::native::token_sequence s)
         : m_p(new details::native_tokens(s, 0, s.size())) {}
 
     constexpr token_source token_source::from_text(std::string_view text) {
-        if (tin::detail::current) {
-            tin::token_sequence s;
+        if (gtl::native::detail::current) {
+            gtl::native::token_sequence s;
             s += text;
             return token_source(s);
         }
@@ -390,12 +390,12 @@ namespace metalib::inline core {
 
     namespace details {
         inline void diagnose(severity level, token const &t, std::string_view msg) {
-            if (t.native && tin::detail::current) {
+            if (t.native && gtl::native::detail::current) {
                 std::string const m(msg);
-                tin::token const where(t.native);
-                if (level == severity::error) tin::error_at(where, m);
-                else if (level == severity::warning) tin::warning_at(where, m);
-                else tin::note_at(where, m);
+                gtl::native::token const where(t.native);
+                if (level == severity::error) gtl::native::error_at(where, m);
+                else if (level == severity::warning) gtl::native::warning_at(where, m);
+                else gtl::native::note_at(where, m);
                 return;
             }
             recorded_diagnostics().push_back({level, std::string(msg), t.spelling});
