@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t058 (2026-12-04 03:05 PST)
+
+**Latest verified tag: `ti-t058` = `7e19575b6ff6`** (published, fork token-injection 4aca1ea5dab9; /opt/clang-ti/verified = ti-t058): 1379 pass, 0 fail, 7 unsupported.
+- T4-DEC-DEPTH (header batch: LangOptions.def, Options.td, SemaDecorator.h, DiagnosticTokenInjectionKinds.td): `-finjection-depth=N` (default 256) as GCC; each parse of decorator-generated code (add_members, define_outside, on_finalize additions) goes one level deeper; queued work records its depth; error at the first token of the generating sequence. gcc/decorators/adv-injection-depth{,2}.cpp enabled and pass. The installed GCC binary predates the flag, so the behaviour follows GCC's source and tests.
+- Infra note (w4): private worker builds need CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON like wt-infra (otherwise token-sequence literals do not evaluate), and private lit runs need CLANG_TEST_GCC_TOOLCHAIN.
+
 ### ti-t057 (2026-12-04 02:44 PST)
 
-**Latest verified tag: `ti-t057` = `b9ac04d8d6e7`** (published, fork token-injection bad873c9f065; /opt/clang-ti/verified = ti-t057): 1377 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t057` = `b9ac04d8d6e7`** (published, fork token-injection bad873c9f065; /opt/clang-ti/verified = ti-t057): 1377 pass, 0 fail, 7 unsupported.
 - T2-SPLICEMAC: `[:M:]!(...)` / `![...]` / `!{...}` and receiver forms `e.[:M:]!(...)`, `e->[:M:]!(...)`; the splice must designate a raw-token macro (an expression macro's reflection counts via its impl); no lookup, no overload resolution; deferred in templated functions. Recognized in the one shared name scan of ParseMacroCall.cpp; Sema `ActOnSpliceMacroCall`. GCC macro-call-splice-neg passes; macro-call-splice XFAIL (variable-template case `template<info F> constexpr int vt = [:F:]!(3);` needs T3-DEPMAC: macro calls outside deferred regions); macro-decl-syntax still off (unrelated failures).
 
 ### ti-t055 .. ti-t056 (2026-12-04 02:29 .. 02:32 PST)
