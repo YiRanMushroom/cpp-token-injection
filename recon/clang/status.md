@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 15:42 PST (ti-t089 verified and published).
+Last updated: 2026-12-04 15:48 PST (ti-t090 verified and published; implementation paused by the user).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t090 (2026-12-04 15:44 PST) -- final tag of the wave; implementation paused (user stop)
+
+**Latest verified tag: `ti-t090` = `2cdea8bdb419`** (published; /opt/clang-ti/verified = ti-t090): 1551 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12, landed unverified in 34603d6921af, parked) is filtered from the run.
+- T4-DUMP-CLASS (header batch: TokenInjectionDump.h, TokenInjectionSema.h vtable, EffectJournal.h, TokenInjectionParser.h layout, SemaTokenInjection.h): -fdump-lang-class-final prints every class changed by metaprogramming when complete (parsed, explicit specializations, instantiated), with "added by <who> at <file>:<line>" and content tags, "body set by" / "initializer set by", "base ... added by", annotations. Equal to GCC's reference dumps for dump-class-final and added-hash-dump. Fixes: dumps flush per record (empty file with -disable-free); splices print as `[: r :]`. Differences: members without tokens print in Clang spelling (`long` vs `long int`); no "removed by" (no member removal yet); template-pattern head untested; add_members note locations at the queue_injection call.
+- **Paused (user, 2026-12-04):** "我认为这波结束之后就先准备都停下来，我感觉还是很多都没有说清楚。之后先把每种情况应该的行为详细的例子规定好检查再继续。" No worker is running. Not started, marked so in tk: REF-I2, REF-I3, REF-I4, REF-I5, REF-I6I7, REF-I8, REF-I9, REF-I10, T4-RUNTIME-EOTU, FIX-FINALIZE-TMPL-SDM, T4-REPLACE slices (b)/(c), T4-DISCARD, T2-MANGLE-TARGS, the macro-call hash gap, qualified-name mangling. REF-I12 blocked (fix require-path.cpp). Next phase: written intended behaviour with detailed examples per case, checked by the user before implementation resumes.
+
 ### ti-t089 (2026-12-04 15:39 PST)
 
-**Latest verified tag: `ti-t089` = `f3be18769fa5`** (published; /opt/clang-ti/verified = ti-t089): 1550 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12) still filtered.
+**Verified tag: `ti-t089` = `f3be18769fa5`** (published; /opt/clang-ti/verified = ti-t089): 1550 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12) still filtered.
 - T4-REPLACE slice (a) (header batch: Attr.td TIDiscarded, DiagnosticTokenInjectionKinds.td, SemaDecorator.h, SemaOpenEntity.h, EffectJournal.h, TokenInjectionParser.h; CodeGenModule.cpp): `replace` at namespace scope for classes, functions, variables, aliases, and templates decorated before their template-head. The old name is unbound, its written body/initializer is not parsed and nothing of it is emitted; tokens parse in its place; queued work and the rest of the result land on the new entity, then the decorators that had not run; annotations move (milestones line 314). Enabled gcc/decorators basic-replace, exit-alias-replace, replace-chain, replace-neg, decorator-result-replace, chain-replace; new decorators/replace.cpp.
 - Still errors, user-ruled: different name/kind (lines 491, 595); with add_members/discard/second replace (567); entity declared before (639 a); more than 256 in a row (597). Not implemented yet (GAP): class members incl. static data members (slice b), block scope, per specialization / from hooks (slice c, Part 32), discard() (T4-DISCARD). replace-function and exit-variable-replace stay disabled.
 - GCC defect reported: GCC does not move a replaced entity's annotations (reproducer /opt/clang-ti/scratch/w4/ann.C).

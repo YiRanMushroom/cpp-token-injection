@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 15:39.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 15:45.
 
-Tickets: blocked 2, claimed 5, done 316, dropped 8, open 34, review 1.
+Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
 
 ## Workers
 
@@ -312,7 +312,7 @@ Tickets: blocked 2, claimed 5, done 316, dropped 8, open 34, review 1.
     - T4-DUMP-PRETTY  [done] Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
     - T1-DIAG-AT  [done] std::meta::error_at / warning_at / note_at (token_sequence|token, msg) and note_at(ts) (GCC meta-error-at.C): diagnostic at the first token where it was written, else at the evaluation; -Wmeta-diagnostics. HEADER BATCH: DiagnosticTokenInjectionKinds.td (3 diags + group), BuiltinsTokenInjection.td (comment: token_seq op 14)
     - T4-DUMP-LOG  [done] Expansion log -fdump-lang-injection (GCC format) for macro:raw/receiver, queue_injection, immediate_injection; -fdump-lang-class-final option plumbing. HEADER BATCH: Options.td, LangOptions.h, TokenInjectionSema.h, EffectJournal.h, SemaTokenInjection.h; new AST/TokenInjectionDump
-    - T4-DUMP-CLASS  [claimed @w6] Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
+    - T4-DUMP-CLASS  [review @w6] Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
     - FIX-DISPLAY-FNBODY-TEMPLATE  [done @w1] display_string_of(function_body_of(^^f)) for a function template prints <function-body of f>; print the template header and signature as GCC does (<function-body of template<class T> T f(T)>), MetaNames.cpp FunctionBody case. Clang defect, no divergence row (user 2026-12-04)
     - FIX-TEST-NO-RELEX  [done @w1] Clang tests must not depend on display/print spacing or re-lexing (user 2026-12-02: display_string_of is debugging output, no re-parse guarantee): relax values/digraphs.cpp and any other test checking the re-lex guard spacing (--1, 1.x, [:); the guard itself may stay
     - INFRA-META-BUILTIN-TABLE  [done @w1] One table for the token-injection/meta builtin IDs: the lists are duplicated in isMetaBuiltin, checkMetaTokenInjectionCall, the SemaTokenInjection routing and evaluateMetaTokenInjection (w8 finding); derive all four from one source (e.g. a .def/.td-generated list) so a new builtin is added in one place
@@ -3649,7 +3649,7 @@ Slices: (a) replace of namespace-scope classes, functions, variables and aliases
 
 #### T4-DUMP-CLASS — Final class definitions -fdump-lang-class-final (GCC dump-class-final.C, added-hash-dump.C): members in final order with access labels, written members from their tokens, added ones with // added by <who> at <file>:<line>, removed/body set/initializer set/base added comments, template<> heads
 
-- status: **claimed**, owner w6, branch `w6-dumpclass`
+- status: **review**, owner w6, branch `w6-dumpclass`
 - depends on: T4-ADD, T4-SELF
 - files: `clang/lib/AST/TokenInjectionDump.cpp`, `clang/include/clang/AST/TokenInjectionDump.h`
 - done when: dump-class-final.cpp, added-hash-dump.cpp scans as FileCheck
@@ -3658,6 +3658,7 @@ Slices: (a) replace of namespace-scope classes, functions, variables and aliases
   - 2026-12-04 14:49 w6: w6 2026-12-04: T4-HASH (landed 9b6ccfbceb42) adds TokenInjectionParser::MemberDeclarationScope (ParseAddedMembers.cpp) around every member-declaration and getWrittenTokens(First, Last) (pristine tokens across source and injected layers); the dump can record per-member tokens there. Plan in /opt/clang-ti/scratch/w6/HANDOVER.md (Next: T4-DUMP-CLASS); GCC reference dumps in scratch/w6/hash.
   - 2026-12-04 14:50 w6: claimed
   - 2026-12-04 15:32 w6: w6 2026-12-04: implemented on branch w6-dumpclass (62c3f5aae667 + f65526099038, rebased on w4-replace land), HEADER BATCH (TokenInjectionDump.h, TokenInjectionSema.h vtable, EffectJournal.h, TokenInjectionParser.h layout, SemaTokenInjection.h). Design: TokenInjectionDump keeps per-class member records (MemberDeclarationScope, every member-declaration with the dump on, decorators dropped via DecoratedDeclaration::decoratorsEnd), edits noted by the MetaTokens builtins (set_body, set_initializer, add_base, annotate, remove), origins of injected sequences (noteInjectionBy from evaluateMacroCall / evaluateInject, OriginScope in SemaDecorator runDecorators/runWorkQueue/on_instantiation, agreed with w4), printClass from Sema::CheckCompletedCXXClass. Output equals GCC reference dumps except long vs long int. Differs/missing: removed-by comments (no member removal yet), DeclPrinter for members without tokens, template-pattern head untested. Tests: gcc/decorators/dump-class-final.cpp, gcc/token-injection/added-hash-dump.cpp.
+  - 2026-12-04 15:42 w6: status review: landed 2cdea8bdb419 (62c3f5aae667+f65526099038); built privately on ti/main f3be18769fa5; lit gcc/decorators, gcc/token-injection, TokenInjection/dump: 404 pass, 4 xfail
 
 #### FIX-DISPLAY-FNBODY-TEMPLATE — display_string_of(function_body_of(^^f)) for a function template prints <function-body of f>; print the template header and signature as GCC does (<function-body of template<class T> T f(T)>), MetaNames.cpp FunctionBody case. Clang defect, no divergence row (user 2026-12-04)
 
