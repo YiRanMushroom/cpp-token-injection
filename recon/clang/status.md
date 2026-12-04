@@ -22,8 +22,9 @@ together, one build and test per tag).
 
 Workers are assigned by code area so each worker's context stays homogeneous (user, 2026-12-03:
 "大概就是因为一个agent context最好都是相似的东西，这样成本比较低。不同的worker在不同地方工作"); follow-up
-tickets stay in their area. Budget rule (user via main session): at 75% of the monthly usage limit everything
-stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
+tickets stay in their area. Budget rule (user via main session, 2026-12-04: "到usage90再通知停，最后应该能在92左右"): metric is the
+weekly limit ("Weekly · all models"); heads-up at 85% (no new long tickets), STOP at 90% (land verified work only,
+park the rest as tickets, push, "ALL STOPPED"), settling around 92%.
 
 | Worker | Area | Done | Now | Later in the area |
 |---|---|---|---|---|
