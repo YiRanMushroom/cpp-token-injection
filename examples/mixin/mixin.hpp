@@ -251,10 +251,10 @@ consteval token_sequence member_path(info target, std::string_view path, info& l
       // A member function designated by a splice is called whatever its
       // access, like a spliced data member ([class.access.base]/5).
       if (is_static_member(m))
-        return ^^{ [: \(m) :] };
-      return ^^{ \(expr).[: \(m) :] };
+        return ^^{ \(m) };
+      return ^^{ \(expr).\(m) };
     }
-    expr = is_static_member(m) ? ^^{ [: \(m) :] } : ^^{ \(expr).[: \(m) :] };
+    expr = is_static_member(m) ? ^^{ \(m) } : ^^{ \(expr).\(m) };
     cls = remove_cvref(type_of(m));
   }
   return expr;
@@ -425,7 +425,7 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
       if (!injectable(f) ||
           !extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
         continue;
-      token_sequence call = is_template_handler ? ^^{ this->\id(n)<^^\(f)>(); }
+      token_sequence call = is_template_handler ? ^^{ this->\id(n)<(\(std::meta::reflect_constant(f)))>(); }
                                                 : ^^{ this->\id(n)(); };
       // Workaround: `this->n<^^f>()` for a function template f, written in
       // the (template) wrapper of f, crashes this GCC
@@ -657,7 +657,7 @@ struct with_t {
       args += ^^{ \id(p) };
     list_builder mixin_list(^^{ , });
     for (info m : mixins)
-      mixin_list += is_template(m) ? ^^{ ^^\(m)<\(args)> } : ^^{ ^^\(m) };
+      mixin_list += is_template(m) ? ^^{ ^^\(m)<\(args)> } : ^^{ \(std::meta::reflect_constant(m)) };
 
     return ^^{
       \(head) class \id(identifier_of(alias)) : public \(target) {

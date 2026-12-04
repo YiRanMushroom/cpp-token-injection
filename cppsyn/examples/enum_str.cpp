@@ -78,7 +78,7 @@ consteval auto str_info(seq, seq args) -> seq {
   std::string v = s.value();
   return ^^{
     std::printf("spelling %s | %zu bytes | value [%s] | rebuilt %s\n",
-                \(syn::lit_str::from_value(s.spelling())), \(v.size()),
+                \(syn::lit_str::from_value(s.spelling())), \(std::meta::reflect_constant(v.size())),
                 \(s), \(std::meta::str_lit(std::meta::display_string_of(syn::lit_str::from_value(v).tokens))))
   };
 }

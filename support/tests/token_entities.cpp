@@ -13,7 +13,9 @@ static_assert(metalib::token_source(^^{ \(^^Shape) })[0].entity == ^^Shape);
 static_assert(metalib::from<metalib::class_type>(metalib::token_source(^^{ \(^^Shape) })[0]) == shape);
 static_assert(metalib::try_from<metalib::class_type>(metalib::token_source(^^{ x })[0]).error().message()
               == "token 'x' is not an entity token");
-static_assert(metalib::token_source(^^{ \(42) })[0].value_text == "42");
+// a constant is interpolated as its reflection: an entity token
+static_assert(metalib::token_source(^^{ \(std::meta::reflect_constant(42)) })[0].entity
+              == std::meta::reflect_constant(42));
 
 int main() {
 }

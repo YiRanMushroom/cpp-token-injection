@@ -114,8 +114,9 @@ typedef struct tin_result
 } tin_result;
 
 /* token_kind: the values of std::meta::token_kind.  An entity token
-   (an interpolated reflection, \(^^T)), a value token (\(42)) and other
-   bound elements are TIN_TOKEN_ANNOTATION.  */
+   (an interpolated reflection, \(^^T) or \(reflect_constant(42))), a
+   value token (std::meta::wire_token, or made by the native interface) and
+   other bound elements are TIN_TOKEN_ANNOTATION.  */
 enum
 {
   TIN_TOKEN_IDENTIFIER = 0,
