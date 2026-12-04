@@ -15,6 +15,8 @@ on the GCC side are in this file's git history (before 2026-12-04).
 Upstream ABI differences outside this project's scope (not GCC logic errors; Clang keeps upstream behaviour because changing it would change Clang's existing C++20 ABI):
 - cv-qualification of array elements in template parameter object values: GCC keeps it (`tlA3_KcLS_104E`, and `tl1StlA3_KcLS1_104E` for `struct S{const char a[3];}` as a C++20 class NTTP), Clang drops it (`A3_cLc104E`). Reflections of `reflect_constant_string/array` results inherit this; a reflection-only exception would buy no link compatibility because the reference form above differs anyway (w6, RG-TPO-MANGLE, 2026-12-03).
 
+- `display_string_of(function_body_of(...))` for a member function template of a class template specialization (`C<int>::cm`): Clang prints the instantiated class, `T C<int>::cm(T, int)`; GCC prints the pattern with bindings, `T C<X>::cm(T, X) [with X = int]`. User preference, both acceptable (2026-12-04: "C<int>这个clang的我更喜欢，不过这个有差异不要紧，维持现状"). Test: `clang/test/TokenInjection/gcc/token-reflections/function-body-template.cpp`.
+
 ## Reported GCC defects, pending the GCC fix (delete each entry when GCC is fixed)
 
 Reported to the main session 2026-12-04 (the alias-template and subobject mangling entries on 2026-12-03). Clang implements the correct behaviour; Clang tests
