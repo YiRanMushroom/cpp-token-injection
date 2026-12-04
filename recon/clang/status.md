@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 13:55 PST (ti-t077 verified and published).
+Last updated: 2026-12-04 14:05 PST (ti-t078 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t078 (2026-12-04 14:02 PST)
+
+**Latest verified tag: `ti-t078` = `f7e0d1a58e2b`** (published, fork token-injection fd59a31b61ea; /opt/clang-ti/verified = ti-t078): 1511 pass, 0 fail, 7 unsupported.
+- T4-SPEC-EXPL + on_instantiation (header batch: DiagnosticTokenInjectionKinds.td, SemaDecorator.h): an explicitly specialized member does not run the decorators written on it in the class template (deferred as in GCC KNOWN_ISSUES 520); decorating partial specializations of a decorated template gives GCC's error; on_instantiation hooks run. New tests: decorators/explicit-spec, explicit-spec-member, partial-spec-neg, open-entity-spec, dump-injection-decorator.
+- Decorators on nested classes / member class templates of class templates and decorators in function template bodies stay refused: GCC refuses them too (neg-forms.C); only the wording is aligned.
+
 ### ti-t077 (2026-12-04 13:50 PST)
 
-**Latest verified tag: `ti-t077` = `63560f358408`** (published, fork token-injection 7f7e6b982805; /opt/clang-ti/verified = ti-t077): 1506 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t077` = `63560f358408`** (published, fork token-injection 7f7e6b982805; /opt/clang-ti/verified = ti-t077): 1506 pass, 0 fail, 7 unsupported.
 - T7-X5 (header batch: DiagnosticSemaKinds.td, ExprCXX.h, Stmt.h, SpliceSpecifier.h, Initialization.h, SemaReflection.h): constructor and destructor splices under -fsplice-ctor-dtor. `[:c:](args)` / `[:c:]{args}` go through normal initialization with c as the only candidate (no access check, explicit allowed, `()` value-initializes, as GCC); the construct expression is marked so instantiation keeps the designated constructor; `new [:c:](args)`, `new [:c:][n]`, dependent splices after new (incl. `new [:c:]<T>(args)`); `obj.[:d:]()` rejected without the flag or without `()`. All 15 GCC splice-ctor-dtor tests pass (no XFAIL). Diagnostic wording differs from GCC (narrowing in `[:c:]{...}` is always an error in Clang, as the standard requires; GCC warns for non-constant values). Implementation choices for cases GCC's tests do not cover: `[:copy_ctor:](prvalue)` calls the designated constructor without elision; `[:ctmpl:](args)` gives no missing-`template` warning.
 - User decision (milestones 762f81c): per-instantiation/per-specialization decorators may inject outside their own class (define_outside, queue_injection(ns, ...), default namespace target); timing dependence is IFNDR. Clang keeps accepting and does not add -fdecorator-eager-instantiation; w4 extends acceptance to every form.
 
