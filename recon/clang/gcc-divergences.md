@@ -1,8 +1,24 @@
-# Clang port: where Clang deliberately differs from the GCC fork
+# Clang port: differences from the GCC fork
 
 Rule (user, 2026-12-03): the GCC fork (mainline `token-injection`, /opt/p3294/gcc) is the behavioural reference for
-every observable question (results, accepted programs, order of effects, mangled names). Clang differs only where
-GCC's behaviour is a logic error; each such case is listed here. Diagnostic wording is not compared.
+every observable question (results, accepted programs, order of effects, mangled names). Diagnostic wording is not
+compared.
+
+Rule (user, 2026-12-04): "gcc-divergences.md有这些差异你明显可以确定哪个是错的，比如这个clang显然是有缺陷的，直接通知改就行了".
+This file records only real choices: both behaviours defensible, or a deliberate project decision. A clear Clang
+defect gets a ticket and a fix, never a row. A clear GCC defect is reported to the main session so the GCC side
+fixes it; until then it is listed in the second section, and the entry is deleted once GCC is fixed. Rows resolved
+on the GCC side are in this file's git history (before 2026-12-04).
+
+## Real choices
+
+Upstream ABI differences outside this project's scope (not GCC logic errors; Clang keeps upstream behaviour because changing it would change Clang's existing C++20 ABI):
+- cv-qualification of array elements in template parameter object values: GCC keeps it (`tlA3_KcLS_104E`, and `tl1StlA3_KcLS1_104E` for `struct S{const char a[3];}` as a C++20 class NTTP), Clang drops it (`A3_cLc104E`). Reflections of `reflect_constant_string/array` results inherit this; a reflection-only exception would buy no link compatibility because the reference form above differs anyway (w6, RG-TPO-MANGLE, 2026-12-03).
+
+## Reported GCC defects, pending the GCC fix (delete each entry when GCC is fixed)
+
+Reported to the main session 2026-12-04 (the alias-template and subobject mangling entries on 2026-12-03). Clang implements the correct behaviour; Clang tests
+that expect it differ from the GCC tests until the fix.
 
 | Case | GCC behaviour | Why it is wrong | Clang | Reproducer |
 |---|---|---|---|---|
@@ -17,9 +33,6 @@ GCC's behaviour is a logic error; each such case is listed here. Diagnostic word
 | Member read from a consteval-only temporary: `consteval S mk(){return {^^int,1};} void f(){ int k = mk().i; }` | accepted (folds the member read away) | under [expr.const.const]/3 the temporary is an immediate object that outlives the constant evaluation | rejected | as in the case column |
 | Dependent namespace alias instantiated with a type reflection: `template<info R> void f(){ namespace A = [:R:]; }` with `R = ^^int` | accepted silently | GCC rejects the same alias outside a template; the template case is a missing check | "cannot splice a type reflection as a namespace" | `/opt/clang-ti/scratch/w3/nns/refl-alias.cpp` |
 | `^^A` for a dependent namespace alias inside a template | `^^myns` (the namespace; `is_namespace_alias` false) | for a non-dependent alias both compilers reflect the alias; the dependent case should not differ | the instantiated alias (`is_namespace_alias` true, `dealias == ^^myns`) | `/opt/clang-ti/scratch/w3/nns/refl-alias.cpp` |
-| Default-initialized `std::meta::info` of automatic or dynamic storage (`info l;`, `new info`) | **Resolved on the GCC side** (GCC fork 1bee0a5a67f, 2026-12-03: one default-init rule, also for `info` members of classes and `const info`); was: left uninitialized | [dcl.init.general] says default-initializing a `std::meta::info` object zero-initializes it (the null reflection) | zero-initialized, also for `new info[n]` and `new T` in templates | `/opt/clang-ti/scratch/w3/newinit/n.cpp` |
-| `^^S::R` for an enumerator brought in by `struct S { using enum Color; };` | **Resolved on the GCC side** (GCC fork 1bee0a5a67f, 2026-12-03: rejected, test using_enum1.C); was: accepted, reflects a separate entity (`^^S::R != ^^Color::R`); GCC's own test carries a TODO to reject it | [enum.udecl] makes a using-enum-declaration equivalent to using-declarations, and [expr.reflect] makes reflecting a using-declarator ill-formed | rejected | GCC test expr7 (g++.dg/reflect) |
-| Reference to a C++20 template parameter object in a template argument, also inside `Dm ob ... E` reflection manglings (`template<const C& r> int k(); template<C c> int g(){return k<c>();}`) | **Resolved on the GCC side** (GCC fork 8bd752743db, 2026-12-03, behind ABI version 22, the new default; `-fabi-version=21` keeps the old form): now `L_ZTA...E` as Clang, e.g. `_Z1kIL_ZTAXtl1CLi4EEEEEiv`, `_Z1mILDmobL_ZTAXtl1CLi7EEEEEEiv`, identical to the Clang port; was: writes the object's own symbol as a `<source-name>`: `L_Z15_ZTAXtl1CLi4EEEE` (c++filt: `k<_ZTAXtl1CLi4EEE>`, a variable named `_ZTA...`); upstream GCC, same in plain C++20 | Itanium (cxx-abi #63) makes `TA` a `<special-name>` of `<mangled-name>`, so a reference is `L_ZTA...E`; GCC's form misencodes it, and one object gets two manglings | upstream Clang form `L_ZTAXtl1CLi4EEEE` (reflection mangling already `Dm ob`, test `clang/test/Reflection/define/static-object-mangle.cpp`) | `/opt/clang-ti/scratch/w6/mangle/r.cpp`, `m.cpp` |
 | Reference to a subobject of a template parameter object as a template argument (`template<const int& r> int f(); struct C { int i; }; template<C c> int g() { return f<c.i>(); }`) | writes a member-access expression: `dt L_ZTA...E 1i` | Itanium mangles a pointer or reference to a subobject in a template argument as `so <referent type> <expr> [<offset number>] <union-selector>* [p] E` (cxx-abi #47); `dt` is the form for a dependent `.` expression, not for a resolved argument | upstream Clang form `so Ki L_ZTA...E E` (Itanium); no Clang change; reported to the GCC side (main session, 2026-12-03) | the example in column 1, compiled by both and compared with `nm` |
 | Constant local interpolated with `\(e)` inside a function template, in a consteval block or a lambda without capture-default (`template<class T> void t(){ constexpr T e = 3; consteval { auto q = ^^{ \(e) }; } } template void t<int>();`) | error "'e' is not captured" at instantiation; the identical non-template code is accepted (its constant-operand rule is skipped while processing a template, so the operand stays a by-reference argument of the interpolation helper) | whether a program is accepted must not depend on being inside a template; the operand is used only for its constant value, which is not an odr-use | accepted: the parameters of the `__interp*` helpers in `<meta>` carry an internal attribute, and argument passing marks the operand non-odr-used, at definition and at instantiation alike (FIX-INTERP-ODR-TEMPLATE, ti-t032) | `/opt/clang-ti/scratch/w4/odr/interp-template.cpp` lines 7, 8, 13 |
 | Printing a character literal token with an encoding prefix (`display_string_of` / `__report_tokens` of `^^{ u8'b' L'c' }`) | prints `98`, `99` | `98` lexes as an `int` literal, a different token of a different type, so `tokenize(display_string_of(s)) == s` fails for source tokens | prints `u8'b'`, `L'c'` as written (other literals print in GCC's canonical form, T1-NUMLIT) | `consteval { __report_tokens(^^{ u8'b' L'c' }); }`; `clang/test/TokenInjection/values/numeric-literals.cpp` |
@@ -28,6 +41,3 @@ GCC's behaviour is a logic error; each such case is listed here. Diagnostic word
 | Printing adjacent tokens whose texts re-lex differently: `-` followed by the value token `-1` (`^^{-} + ^^{\(-1)}`) | prints `--1` (lexes as `--` `1`) | printed text must lex back to the same tokens | prints `- -1` (GCC's spacing rule plus a guard that adds a space wherever the texts would lex differently, T1-DIGRAPH) | `clang/test/TokenInjection/values/digraphs.cpp` |
 | Value token `1` followed by `.x` (`^^{\(1)} + ^^{.x}`) | prints `1.x` (one pp-number) | same | prints `1 .x` | same file |
 | `tokenize("[") + tokenize(":")` | prints `[:` (a splice opener with `-freflection`) | same | prints `[ :` | same file |
-
-Upstream ABI differences outside this project's scope (not GCC logic errors; Clang keeps upstream behaviour because changing it would change Clang's existing C++20 ABI):
-- cv-qualification of array elements in template parameter object values: GCC keeps it (`tlA3_KcLS_104E`, and `tl1StlA3_KcLS1_104E` for `struct S{const char a[3];}` as a C++20 class NTTP), Clang drops it (`A3_cLc104E`). Reflections of `reflect_constant_string/array` results inherit this; a reflection-only exception would buy no link compatibility because the reference form above differs anyway (w6, RG-TPO-MANGLE, 2026-12-03).
