@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 ~05:55 UTC (ti-t040 verified and published; t041 building).
+Last updated: 2026-12-04 ~06:20 UTC (ti-t043 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -37,6 +37,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t041 .. ti-t043 (2026-12-03 21:58 .. 22:13 PST)
+
+**Latest verified tag: `ti-t043` = `137444d93e4a`** (published, fork token-injection f75b81767796; /opt/clang-ti/verified = ti-t043): build ok; lit TokenInjection + Reflection + AST/ByteCode + CodeGenCXX/mutable-pointer-to-const-no-fold.cpp: 572 pass, 0 fail, 53 XFAIL, 1 unsupported.
+- t041 (T2-OPER-FORM): 3 operator-splice fails, fixed by w5 (receiver-token end lookup after an expansion that keeps argument locations). t042: 1 fail (a hard-coded line in native/invoke.cpp).
+- Landed: T2-OPER-FORM; FIX-BC-CONSTPTR-FOLD (bytecode interpreter read a mutable `const T*` variable as constant; now the classic evaluator's rule, independent of -ftoken-injection); native invoke fixes (array arguments as prvalue `info[N]{...}`, std::meta::member_offset, vector results as GCC); T7-DECLTOKENS (std::meta::declaration_tokens_of); Windows host build script (clang/utils/token-injection/win/, 40/40 Windows smoke tests).
+- Native example check.sh: 9/11 on t042; remaining: member_offset/vector (fixed in t043, not rerun) and FIX-DISPLAY-QUALIFIED (display_string_of prints the fully qualified name independent of the call site; coordinator decision, w6).
+- Started: T1-INTERP-KINDS (w1) and T1-INTERP-SPLICE (w3), mirroring GCC 70a151375c7.
+- Budget rule: heads-up at 90%, STOP at 93%, done by 95% of the weekly limit.
 
 ### ti-t034 .. ti-t040 (2026-12-03 19:27 .. 21:50 PST): integration tags under the speed-first procedure
 
@@ -519,6 +528,9 @@ edits land at the start of a cycle.
 | 2026-12-03 21:18 | ti-t038 | 76c5f33f21e7 | 2 | build ok; 957 pass, 11 fail, 2 XPASS | not published |
 | 2026-12-03 21:45 | ti-t039 | 53062d938abb | 7 | build ok; 999 pass, 1 fail | not published |
 | 2026-12-03 21:50 | ti-t040 | 6b15052552f7 | 2 | build ok; 1000 pass, 0 fail (TokenInjection, Reflection, Preprocessor, Lexer, CXX/module) | published |
+| 2026-12-03 21:58 | ti-t041 | 2f3e197279f6 | 1 | build ok; 428 pass, 3 fail | not published |
+| 2026-12-03 22:06 | ti-t042 | 2f95372793f6 | 4 | build ok; 570 pass, 1 fail | not published |
+| 2026-12-03 22:13 | ti-t043 | 137444d93e4a | 3 | build ok; 572 pass, 0 fail (TokenInjection, Reflection, AST/ByteCode) | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
