@@ -1500,7 +1500,7 @@ tin_result fn(const tin_api* api, tin_seq args, tin_seq* result);
   check value or the element count does not match and the call fails with a
   message. The macro \code{TIN\_WIRE(T, m1, m2, ...)} writes the members in
   both modes from a header that both sides include, and at compile time
-  \lstinline|tin::wire::make_wire(^^T)| generates the same members from the
+  \lstinline|gtl::native::wire::make_wire(^^T)| generates the same members from the
   reflection.
 \item \textbf{Diagnostics and dependencies.} \code{error\_at},
   \code{warning\_at} and \code{note\_at} report at the user's tokens, as at
