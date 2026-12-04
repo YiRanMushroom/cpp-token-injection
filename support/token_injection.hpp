@@ -1934,11 +1934,7 @@ namespace metalib::inline core {
 #include <vector>
 
 #ifndef METALIB_HAS_META_EXCEPTION
-#if defined(__clang__)
-#define METALIB_HAS_META_EXCEPTION 0
-#else
 #define METALIB_HAS_META_EXCEPTION 1
-#endif
 #endif
 
 namespace metalib::inline core {
