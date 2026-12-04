@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:10.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 03:21.
 
-Tickets: claimed 6, done 209, dropped 7, open 32, review 81.
+Tickets: claimed 5, done 210, dropped 7, open 32, review 81.
 
 ## Workers
 
@@ -13,7 +13,7 @@ Tickets: claimed 6, done 209, dropped 7, open 32, review 81.
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` | FIX-SPLICE-TMPLKW-PERMERROR |
 | w4 | a8b431bc15f13474f | `/opt/clang-ti/wt-w4` | T4-ADD |
 | coordinator | main | `` |  |
-| w5 | a0bed91677c4b21a8 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
+| w5 | ab5543a9ffc717069 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
 | w6 | adc78c24c88417e5f | `/opt/clang-ti/wt-w6` | FIX-DISPLAY-ENUM-CONSTANT |
 | w7 | acb6ee9ab0a1e8344 | `/opt/clang-ti/wt-w7` | FIX-BC-NESTED-AGG-SSO |
 | w8 | ae8fa96a1bc860e94 | `` |  |
@@ -323,7 +323,7 @@ Tickets: claimed 6, done 209, dropped 7, open 32, review 81.
   - FIX-T009-CONSTEVAL  [done @w4] REGRESSION in upstream tests at ti-t009 (passed at t008): AST/ByteCode/new-delete.cpp line 500 and SemaCXX/cxx2a-consteval.cpp lines 387, 672, 1142, 1146: consteval-call errors/notes ('heap-allocated object is not a constant expression', 'call to consteval function ... is not a constant expression', 'subobject not initialized') no longer emitted. Suspect: FIX-T007-NARROW (ComplexRemove::TransformImplicitCastExpr keeping nested ConstantExpr) or FIX-T008-DISPATCH/G5
   - T1-ENTITY  [review @w3] Entity tokens (an interpolated reflection, \(^^x)) designate the entity when injected tokens are parsed: ParseInjected turns each entity token into tok::annot_splice (ActOnSpliceSpecifier on its ConstantExpr), with GCC rules (a type or template name needs no typename/template); ~15 GCC injection tests depend on it (area w3)
   - T2-BRACKETLESS  [review @w5] T2 bracketless calls name! (empty arguments) and token sequence variables name! (splice the value)
-  - T2-FRIENDMAC  [claimed] T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
+  - T2-FRIENDMAC  [done] T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
   - T2-SPLICEMAC  [done] T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
   - T2-TMPLNAME  [done] T2 macro names with template arguments name<args>!(...) and the template-id rule (GCC round 2026-12-01 b item 3)
   - DIAG-ID-LOC  [review] An identifier token made by std::meta::id(...) should carry the location of the user id(...) call (P4380R1 §2.11, GCC: error at the call, e.g. idloc.cpp:3:26), not the interpolation site: Clang prints the expanded-from-here note at \(pN). The builtin runs inside <meta> (tokens.h id -> __token_from_pieces<8>), so the location must be the outermost call frame outside the system header. Diagnostic location only (text output). Repro /opt/clang-ti/scratch/w3/diag/idloc.cpp; test gcc/token-injection/inject-diag-location case 2 (columns unchecked). Owner: token builtins (w1); low priority
@@ -1573,12 +1573,12 @@ c++26-milestone.md R0 acceptance
 - status: **done**
 - files: `clang/lib/Parse/ParseDeclCXX.cpp`
 - done when: annotation-identity.C passes in the gccreflect harness
-  - 2026-12-03 23:14 w6: added
   - 2026-12-04 03:04 ?: status claimed
   - 2026-12-04 03:07 ?: w6: Landed 226ca139e568 (636b7e561a16, branch w6-annotpack); ti-check only, not run. Parser: ParseAnnotationSpecifier takes the optional ... and wraps the argument in ActOnPackExpansion (one attr, PackExpansionExpr arg; non-pack pattern -> err_pack_expansion_without_parameter_packs). Sema: new clang::substCXX26Annotation (SemaMetaImpl.h, def in SemaTemplateInstantiate.cpp) used by instantiateCxx26AnnotationAttr (declarations) and substBaseSpecifierAttrs (base-specifiers); SubstExprs expands the pack. Test Reflection/annotations/annotation-pack.cpp. GCC rel6 ICEs on the base-specifier form struct D : [[=N...]] B (handle_annotation_attribute, cp/tree.cc:6054), and rel6 fails annotation-identity.C line 34 (p1 == annotations_of(^^P<1,1>)[1]); reported to coordinator.
   - 2026-12-04 03:07 ?: status review
   - 2026-12-04 03:10 ?: Verified in ti-t059 226ca139e568 (published 6ba068ee262e).
   - 2026-12-04 03:10 ?: status done
+  - 2026-12-04 03:17 ?: w6: follow-up landed eeb45e2bec33 (test only): Reflection/annotations/annotations-base-pack.cpp ported from GCC 9b4d4d9cb32; passes with ti-t059 (lit RUN form, -verify).
 
 #### R8 — R8 parameters (P3096)
 
@@ -3282,12 +3282,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
   - 2026-12-03 19:37 ?: Also covers gcc/token-injection/template-exit-fwd-in-template (macro call fwd!(u) in a template), per w3 T3-INST-REST.
   - 2026-12-03 23:01 w5: claimed
   - 2026-12-03 23:19 w5: w5: d09bff946a39 deferred regions in blocks (scan at each block statement, InjectedTokensStmt with fixed tokens; HEADER BATCH TokenInjectionParser.h). Open: waiting expression node outside blocks + calls on packs (template-exit-fwd), R2 lookup mark, operator macros on dependent operands (T2-OPER-TMPL). Details /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-03 23:48 w5: w5: landed 71a95ee42db4 (6d4f1d4d4b9e regions, b319098a7370 call.cpp:103 entity-token fix). Related tests: TokenInjection/macros/{region,call-template,call,bracketless,call-tentative,receiver}.cpp, gcc/token-injection/{bracketless-basic,defer-block-1,deferred-region-constructs,macro-exit-defer}.cpp. T3-DEPMAC stays open (outside-block waiting expressions, packs, R2).
   - 2026-12-04 00:22 w5: w5: t049 fixes landed 2ba9f2642fb2 (call.cpp, receiver-in-template, seq-var-neg, parse-cache-args-1, receiver-macros-only)
+  - 2026-12-04 03:20 ?: 2026-12-04: fresh w5 run on part 2 (waiting dependent macro-call node outside function bodies: variable templates, default member initializers); branch w5-depmac2 from 20b353660836.
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3668,12 +3668,15 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T2-FRIENDMAC — T2 C::name!(...) friend macros of a class (GCC round 3), static raw member macros
 
-- status: **claimed**
+- status: **done**
 - depends on: T2-CALL
 - files: `clang/lib/Sema/SemaMacroCall.cpp`
 - done when: GCC friend-macro, friend-macro-neg pass
   - 2026-12-03 14:15 w5: added
   - 2026-12-04 03:07 ?: status claimed
+  - 2026-12-04 03:19 w5: status review: landed 20b353660836 (commit f98c45b72b4f), HEADER BATCH DiagnosticTokenInjectionKinds.td. Private full build (wt-w5/build, base 226ca139e568): friend-macro, friend-macro-neg (enabled), macro-call-splice-neg, receiver-lookup, macros/*, 75 related enabled gcc tests pass. Open: dependent P::m!() outside regions (vt, default member init) = T3-DEPMAC (macro-call-dependent-scope stays disabled); macro-decl-syntax still fails only on ^^first ambiguous.
+  - 2026-12-04 03:21 ?: Verified in ti-t060 20b353660836 (published d5eff19872ef).
+  - 2026-12-04 03:21 ?: status done
 
 #### T2-SPLICEMAC — T2 [:M:]!(...) splice macro calls (Part 25), no overload resolution
 

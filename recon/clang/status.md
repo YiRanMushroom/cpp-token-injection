@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t060 (2026-12-04 03:21 PST)
+
+**Latest verified tag: `ti-t060` = `20b353660836`** (published, fork token-injection d5eff19872ef; /opt/clang-ti/verified = ti-t060): 1383 pass, 0 fail, 7 unsupported.
+- T2-FRIENDMAC (header batch: DiagnosticTokenInjectionKinds.td): `C::name!(...)` calls the friend macros of C and its bases (raw macros with an empty receiver; expression macros selected by the arguments, no ADL); `obj.C::name!(...)` without such a friend is an error; a static member written as a raw macro is an error ("macros are declared at namespace scope", 2026-12-04 decision, current GCC). Lookup in the shared ActOnMacroCall path. GCC friend-macro, friend-macro-neg enabled.
+- R7-ANNOT-PACK follow-up: GCC annotations-base-pack.C (9b4d4d9cb32) ported, passes unchanged.
+- Still off: macro-call-dependent-scope (T3-DEPMAC part 2, in progress), macro-decl-syntax (`^^first` reported ambiguous).
+
 ### ti-t059 (2026-12-04 03:09 PST)
 
-**Latest verified tag: `ti-t059` = `226ca139e568`** (published, fork token-injection 6ba068ee262e; /opt/clang-ti/verified = ti-t059): 1380 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t059` = `226ca139e568`** (published, fork token-injection 6ba068ee262e; /opt/clang-ti/verified = ti-t059): 1380 pass, 0 fail, 7 unsupported.
 - R7-ANNOT-PACK: `[[=N...]]` annotation pack expansion on declarations (P3394), parsed in ParseAnnotationSpecifier; one shared instantiation helper `substCXX26Annotation` for declarations and base-specifiers expands one annotation per element. Test Reflection/annotations/annotation-pack.cpp. GCC rel6 problems reported to the main session (ICE on the base-specifier form; annotation-identity.C line 34 false).
 - INFRA-SNAPSHOT-STALE-TOOLS: ti-verify now builds clang-format with each tag, so the snapshot's clang-format matches its shared libraries.
 
