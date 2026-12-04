@@ -38,9 +38,16 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t073 (2026-12-04 12:50 PST)
+
+**Latest verified tag: `ti-t073` = `1f04393fd743`** (published, fork token-injection 3f9520f1cbf4; /opt/clang-ti/verified = ti-t073): 1461 pass, 0 fail, 7 unsupported.
+- R11-CONSTEVAL-ADDR (user decision 2026-12-04, P4101R1): `constexpr auto b = plus1;` (consteval function, also member pointers and members holding one) is valid with -freflection; b is consteval-only; run-time uses stay errors and nothing reaches codegen (EvaluationResult.cpp). Non-constexpr `auto a = plus1;` now reports "initialized with a consteval-only value but is not declared constexpr". Ported tests updated; new consteval-only/immediate-function-pointer.cpp. GCC gets the same fix from the GCC side.
+- T3-DEPMAC m1: each statement of a deferred region is substituted as soon as it is parsed (region-local receivers whose expansion is a declaration); deferred-region-template enabled.
+- T2-OPER-TMPL part 1 (header batch: SemaTokenInjection.h): operator macros selected with known operands in template code.
+
 ### ti-t072 (2026-12-04 12:41 PST)
 
-**Latest verified tag: `ti-t072` = `4524640d62ba`** (published, fork token-injection 30bf1a009ddf; /opt/clang-ti/verified = ti-t072): lit set now also includes CodeGenCXX/reflection-*.cpp: 1459 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t072` = `4524640d62ba`** (published, fork token-injection 30bf1a009ddf; /opt/clang-ti/verified = ti-t072): lit set now also includes CodeGenCXX/reflection-*.cpp: 1459 pass, 0 fail, 7 unsupported.
 - R11-REST (no header batch): null std::meta::info in CodeGen is an integer of the type's own size (was fixed 64-bit: crash on i686 struct layout); reflections in the unselected branch of if constexpr (and unselected statement-expression branches) are not checked and do not escalate, as GCC; 33 GCC reflect tests ported (Reflection/consteval-only/gcc-*.cpp: bit_cast*, value1-8, cwg3153, consteval-only-*, init1-19) plus discarded-statement.cpp and CodeGenCXX/reflection-null-info-32bit.cpp. Open question to the main session: P4101R1 allows `constexpr auto b = plus1;` (consteval function address); GCC and Clang reject (tests expect rejection). init2:17 has one extra follow-on error vs GCC. Not ported: Revzin cxx26-consteval-variables, libc++ p3603 tests.
 - TST-ENABLE-TI (w5): 12 converted gcc/token-injection tests that already passed enabled.
 

@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 12:41.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 12:50.
 
-Tickets: claimed 8, done 299, dropped 8, open 27.
+Tickets: claimed 8, done 300, dropped 8, open 27.
 
 ## Workers
 
@@ -14,7 +14,7 @@ Tickets: claimed 8, done 299, dropped 8, open 27.
 | w4 | aa6f72848fa208900 | `/opt/clang-ti/wt-w4` | T4-SPEC-CLASS |
 | coordinator | main | `` |  |
 | w5 | a691f279123761f46 | `/opt/clang-ti/wt-w5` | T3-DEPMAC |
-| w6 | a6204354a6cfa4a88 | `/opt/clang-ti/wt-w6` |  |
+| w6 | a95f3300d1b01341f | `/opt/clang-ti/wt-w6` |  |
 | w7 | a0e9c81d9c863ab73 | `/opt/clang-ti/wt-w7` |  |
 | w8 | ae8fa96a1bc860e94 | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
@@ -261,6 +261,7 @@ Tickets: claimed 8, done 299, dropped 8, open 27.
   - RG-INFO-DEFAULT-INIT  [done @w6] Default-initialized std::meta::info is the null reflection everywhere, at the one shared default-init point: info members of classes (S s; new S; S() = default; user ctors not initializing it), const info c; const info a[2]; new const info accepted (standard; GCC fork 1bee0a5a67f)
   - RG-GCC-SYNC  [done @w6] Sync with GCC fork 1bee0a5a67f standard fixes: changed g++.dg/reflect expr7.C, reflect_constant_string1.C, reflect_constant_array1.C, constant_of7.C; new tparm_object1.C, default_init1.C, using_enum1.C: update the out-of-tree GCC-reflect run and any ported copies; rerun the GCC reflect suite
   - FIX-CRASH-WHAT-THIS  [done @w6] CRASH (R10C): hello world with <print> of the GCC fork libstdc++ 17 asserts in codegen: Interp.h This: R->getDecl() == method parent, via Expr::isEvaluatable (EmitReturnStmt, format:4829 basic_format_arg) -> catchException -> diagnoseUncaughtException -> callWhat -> CallVirt -> Call. callWhat passes Pointer(Thrown->B) (the most derived object) to a what() found in a base / overrider of another class; also: speculative evaluations (isEvaluatable, no diagnostics wanted) should not call what() at all. Blocks every run test that uses <print>/<format>. Repro: /opt/clang-ti/verified/bin/clang++ --gcc-toolchain=/opt/p3294/install-rel6/opt/gcc-token-injection -std=c++26 /opt/clang-ti/scratch/w1/run/crash-what/hello-print.cpp -o /tmp/h (t024)
+  - R11-CONSTEVAL-ADDR  [done] User decision 2026-12-04 (P4101R1): constexpr auto b = consteval_fn; is valid (b consteval-only); use outside immediate context stays an error; revert the R11-VAR rejection, update ported tests
 - T  [epic] Token injection features (T1-T4, T6, T7) on T0 + R
   - T1-VALUES  [done] T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
     - T1-HDR  [done @w1] T1 header batch: __builtin_ti_token_seq/_query/_text (op-coded, CustomTypeChecking) in BuiltinsTokenInjection.td; literal, interpolation and token-builtin diagnostics in DiagnosticTokenInjectionKinds.td
@@ -1679,12 +1680,12 @@ c++26-milestone.md R0 acceptance
 - depends on: R11-ESC
 - files: `clang/lib/AST/ByteCode/InterpBuiltinBitCast.cpp`, `clang/lib/CodeGen/CodeGenTypes.cpp`, `clang/test/Reflection/consteval-only`, `clang/lib/AST/ByteCode/Interp.h`, `clang/lib/AST/ByteCode/Compiler.cpp`
 - done when: all P4101R1 examples behave as specified
-  - 2026-12-03 00:42 w3: w3: bit_cast (FIX-CRASH-BITCAST-INFO) commit a1f34864fc16; note text is note_constexpr_bit_cast_unsupported_type (not yet supported) until a header batch adds a P4101 note; tests Reflection/consteval-only/{values,bit-cast}.cpp. Revzin cxx26-consteval-variables*.cpp not ported (mostly explicit consteval variables, C++29, and choices GCC does not share).
   - 2026-12-03 02:44 w3: bit_cast note: header batch 604f58b8a444 (in f1674f997839), note_constexpr_bit_cast_invalid_type + std::meta::info; bit-cast.cpp updated, checked only at the tag build (generated .td)
   - 2026-12-04 12:24 ?: status claimed
   - 2026-12-04 12:38 w6: status review: landed 4524640d62ba (commit 346dbceb5d77, branch w6-r11rest on 4e3d270a0464); no header batch. Built privately; Reflection + CodeGenCXX/reflection-*.cpp lit 177/177 pass. (1) CodeGenTypes: info -> integer of getTypeSize (pointer width), was i64: crashed on i686 (struct layout mismatch); test CodeGenCXX/reflection-null-info-32bit.cpp. (2) discarded ^^x; (discarded-value) was already checked like GCC; found and fixed: leaves inside a discarded statement (if constexpr unselected branch) were diagnosed/escalated, GCC does not (variables there still diagnosed); SemaConstevalOnly.cpp resolveLeaves + LeafFinder getNondiscardedCase; test consteval-only/discarded-statement.cpp. (3) ported to Reflection/consteval-only/gcc-*.cpp: bit_cast, bit_cast2, value1-8 (value6/7 run tests, cxx-stdlib-run), cwg3153, consteval-only-escalated, consteval-only-member-read, init1-19 (33 files). Not ported: cwg3153-2 (already ported as consteval-only/cwg3153.cpp). Differences kept as expectations: value1:25, value2:14, init4:52 constexpr var pointing to an immediate function - P4101 example says OK, GCC xfail (rejects), Clang rejects (R11-VAR choice); init2:17 Clang also reports the call of the invalid consteval f (follow-on). Revzin cxx26-consteval-variables / libc++ p3603 ports not done (see w3 note).
   - 2026-12-04 12:41 ?: Verified in ti-t072 4524640d62ba (published 30bf1a009ddf). Open: P4101R1 consteval-address question (main session); Revzin/libc++ test ports.
   - 2026-12-04 12:41 ?: status done
+  - 2026-12-04 12:47 w6: user decision 2026-12-04: constexpr variables pointing to immediate functions accepted (P4101R1). Landed 53cd5cd8c72c (commit e99ce6379d1c, branch w6-cevaddr): EvaluationResult.cpp permitsImmediateFunctionResult (with -freflection any constant expression; C++26 template args as before); run-time uses rejected by the consteval-only checks; nothing emitted. Tests consteval-only/immediate-function-pointer.cpp (new), gcc-value1/value2/init4 expect acceptance. Built; Reflection + CodeGenCXX/reflection-* 178/178 pass.
 
 #### FIX-IMM-ESCALATE-DEFER — P2564 escalation: generic lambda whose declaration was instantiated in an unevaluated operand (trailing decltype) and later called from an immediate-escalating function: error immediate function operator()<int> used before it is defined (upstream clang-20 too; GCC fork accepts). Blocks metalib: literal.hpp:41 define_static_array(range | views::transform([](auto&&e)->T{...})) with a consteval converting ctor (class_test, kinds_test, ... via libstdc++ invoke/ranges). Repro /opt/clang-ti/scratch/w5/repro/imm4.cpp: struct S { consteval S(int) {} }; template<class F> constexpr auto call(F f) -> decltype(f(0)) { return f(0); } consteval void g() { auto l = [](auto e) -> S { return S(e); }; call(l); }
 
@@ -3054,6 +3055,15 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 10:25 w6: landed 02cf9c633c50 (5474963b31ee)
   - 2026-12-04 12:23 ?: status done
 
+#### R11-CONSTEVAL-ADDR — User decision 2026-12-04 (P4101R1): constexpr auto b = consteval_fn; is valid (b consteval-only); use outside immediate context stays an error; revert the R11-VAR rejection, update ported tests
+
+- status: **done**
+  - 2026-12-04 12:42 ?: added
+  - 2026-12-04 12:42 ?: status claimed
+  - 2026-12-04 12:48 ?: Landed 53cd5cd8c72c (w6).
+  - 2026-12-04 12:50 ?: Verified in ti-t073 (published 3f9520f1cbf4).
+  - 2026-12-04 12:50 ?: status done
+
 ### T — Token injection features (T1-T4, T6, T7) on T0 + R
 
 #### T1-VALUES — T1 token_sequence values: ReflectionKind::TokenSequence, ^^{ } literals (CXXTokenSequenceExpr), interpolation \(e) $name ${e}, token/token_kind, +=, tokenize/id (TokenInjectionSema services)
@@ -3296,6 +3306,8 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 19:38 w5: added
   - 2026-12-03 22:59 w5: w5 2026-12-04: not started; plan in /opt/clang-ti/scratch/w5/HANDOVER.md (dependent call node keeping tokens + template operands; select/expand at instantiation via w3 ParseInjected; substituted operands as parse cache)
   - 2026-12-04 12:32 ?: status claimed
+  - 2026-12-04 12:49 w5: w5: part 1 landed 1f04393fd743 (commit c5f090d85338, HEADER BATCH SemaTokenInjection.h): in template code a type-dependent operator built in an OperatorMacroScope is substituted with known args (selectKnownOperator); the selection is recorded and spliced by the parser. deferred-region-template enabled. Next: option 3 operator marks (InjectedTokensForm::OperatorMark), packs/element tokens.
+  - 2026-12-04 12:50 ?: Part 1 verified in ti-t073 1f04393fd743.
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -3327,12 +3339,12 @@ c++26-milestone.md R0 acceptance
 - status: **claimed**, owner w5, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-04 03:41 ?: w5: part 2 landed 77e62abaaccc (commit 15fd1d9b6d28, HEADER BATCH StmtNodes.td/ASTBitCodes.h/StmtTokenInjection.h/RecursiveASTVisitor.h/SemaTokenInjection.h/TokenInjectionHandler.h/TokenInjectionParser.h): InjectedTokensExpr (owns an InjectedTokensStmt placeholder, form Expression) for dependent macro calls outside regions; parsed at instantiation via ParseInjected(Expression). Tests: gcc/token-injection/macro-call-splice (un-XFAILed), macro-call-dependent-scope (enabled), macros/splice-call. Open: receiver calls outside blocks, packs (template-exit-fwd), T2-OPER-TMPL, R2. Details /opt/clang-ti/scratch/w5/HANDOVER.md
-  - 2026-12-04 03:44 ?: Part 2 (InjectedTokensExpr, waiting calls outside function bodies) verified in ti-t061 77e62abaaccc (published 39c1dbf22e1a). Open: dependent receiver calls outside bodies, packs, T2-OPER-TMPL, R2.
   - 2026-12-04 03:46 ?: w5: part 3 landed 820abd6f6095 (commit add570050a9a): dependent receiver calls (obj.name!/obj.[:F:]! with dependent obj type or splice) outside regions wait as InjectedTokensExpr. Test macros/splice-call.cpp. Packs (template-exit-fwd) not done: pack not visible in regions parsed at instantiation. Left T2-OPER-TMPL, R2.
   - 2026-12-04 03:48 ?: Part 3a verified in ti-t062 820abd6f6095 (published 9863b3bcd200).
   - 2026-12-04 12:31 w5: w5: part 4 landed 4e3d270a0464 (commit 61e5fe32c2bd, HEADER BATCH StmtTokenInjection.h, SemaTokenInjection.h): regions and InjectedTokensExpr are template code parsed at the instantiation (pattern context + pattern names incl. packs), then substituted; calls decided with known args (substituteKnown), else wait; InjectedTokensExpr has operands (packs); getTypeName implicit typename in template code. template-exit-fwd-in-template enabled. Open: statement expansion on region-local (deferred-region-template m1: per-statement substitution), element tokens for pack args (macro-expr-pack-args), operator macros (T2-OPER-TMPL), R2. Details HANDOVER.md.
   - 2026-12-04 12:35 ?: Packs (part 4) verified in ti-t071 4e3d270a0464 (published 8ffbfbfb32f0).
+  - 2026-12-04 12:44 w5: w5: m1 landed ecf771207aad (commit 554a5a796c9b, HEADER BATCH TokenInjectionHandler.h TokenInjectionParser.h SemaTokenInjection.h): statements of a deferred region are substituted one by one as parsed (InjectionContext::OnStatement), so later statements see instantiated region locals. Test macros/region.cpp m1. deferred-region-template waits for e1 (operator macros, T2-OPER-TMPL).
+  - 2026-12-04 12:50 ?: m1 verified in ti-t073. Remaining: R2.
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3622,6 +3634,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - layer: T7
 - depends on: R2A
   - 2026-12-04 12:39 ?: status claimed
+  - 2026-12-04 12:48 w6: w6 WIP (stopped, context long): branch w6-x5 commit 8163c2012df0 (on 4524640d62ba, not landed): the 15 GCC g++.dg/splice-ctor-dtor tests converted to clang/test/Reflection/splice-ctor-dtor/*.cpp (converter /opt/clang-ti/scratch/w6/r11/portx5.py). dtor1.cpp passes already (obj.[:dtor:]() works today); the other 14 are XFAIL with GCC message regexes as provisional expectations (replace by Clang diagnostics, e.g. with port.py from /opt/clang-ti/scratch/w6/r11, once implemented). Flag -fsplice-ctor-dtor exists (LangOpts.SpliceCtorDtor, implies -freflection). Plan (one splice path, SemaSplice.cpp buildSpliceSemantic): (1) ctor/ctor template reflection under the flag -> a placeholder-typed reference (BoundMember-like) that only a call consumes; Sema::BuildCallExpr / ActOnCallExpr (callee = CXXSpliceExpr, no parens: ([:c:])(1) is an error) builds CXXTemporaryObjectExpr with exactly that ctor: overload resolution over the one candidate (deduction for templates, template [:t:]<A>), access unchecked, explicit allowed, implicit/defaulted default ctor value-initializes (T()). Dependent callee: TreeTransform RebuildCallExpr reaches the same code. (2) Parser: [:c:]{...} after a splice primary -> list-initialization with that ctor (initializer_list ctor takes the list; others take elements; narrowing rules; left-to-right); needs a node for the dependent case. (3) new [:c:](args)/{args}/[n] (GCC parses the splice tentatively in the new-type-id position, parser.cc ~25203): allocation of the class, initialization by the spliced ctor; [n] needs a ctor without parameters. (4) Diagnostics (header batch DiagnosticSemaKinds/Meta .td): without flag "cannot use constructor or destructor %0 in a splice expression"; "splice of constructor %0 must be followed by an argument list", "cannot take the address of constructor", "cannot use constructor %0 in a class member access", "splice of destructor %0 must be the member name of a class member access call", "... must be followed by '()'", "%0 is not a member of %1", "must name a constructor without parameters", "needs template arguments". GCC reference: cp/reflect.cc spliced_ctor_p ~11777 and check at ~11924, typeck.cc ~3573, pt.cc ~23128, parser.cc ~25203.
 
 #### T7-M10 — M10 declaration cloning
 
