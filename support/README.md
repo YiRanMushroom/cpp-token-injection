@@ -133,3 +133,11 @@ offending token: `native_app.cpp:24:86: error: constant!: expected identifier, f
 
 Verified with one compiler, mainline `/opt/p3294/build` (gcc branch token-injection dc6917caf7d): all 10 tests
 pass with `-DTOKEN_INJECTION_STRUCTURED=ON -DTOKEN_INJECTION_ANNOTATE=ON`.
+
+## constexpr_containers.hpp
+
+A separate header (not part of token_injection.hpp): `ti::hash_map<K, V, Hash = ti::hash<K>>` (open addressing,
+iteration in insertion order) and `ti::map<K, V, Compare = std::less<K>>` (sorted vector, key order), built only on
+`std::vector`, so they work in consteval code with libstdc++ and libc++ today. The default hash calls
+`k.hash_code()`, else `hash_code(k)` by ADL, else the built-in `ti::hash_code` overloads (integers, enums, strings,
+`std::meta::info`); `ti::hash_combine` combines hashes. Details in the header comment.
