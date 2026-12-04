@@ -38,9 +38,15 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+### ti-t064 .. ti-t065 (2026-12-04 03:55 .. 04:10 PST)
+
+**Latest verified tag: `ti-t065` = `380c30fc69fb`** (published, fork token-injection 514ed341cc0f; /opt/clang-ti/verified = ti-t065): 1390 pass, 0 fail, 7 unsupported. t064 (52684fbafbc3, 1387) published with it.
+- t064: FIX-BC-STMTEXPR-DTOR was already fixed by 3a80fab49da2 (t034); upstream-style test AST/ByteCode/stmt-expr-dtor.cpp (both evaluators). FIX-BC-PRE17-TEMPLATE-ARG investigated: the three filtered tests fail identically on upstream 300a2bcecfda (five separate bytecode-interpreter gaps: past-the-end pointers, temporaries, string-literal subobjects, type_info, __func__); filter kept, ticket open, not scheduled.
+- t065: T4-SELF part 1 (header batch: Attr.td, TokenInjectionSema.h, EffectJournal.h, BuiltinsTokenInjection.td, DiagnosticTokenInjectionKinds.td): `std::meta::remove(annotation)`; a removed annotation is flagged, not erased (annotation reflections are positional); annotations_of, annotate's duplicate check and instantiation skip it; undone if the evaluation fails; not serialized yet (T6-DEC). gcc/decorators remove-annotation-neg, remove-annotation-value (last section waits for T4-SPEC), merge6-remove-annotation enabled. Next: is_open, set_body, member removal, set_initializer (w4 running).
+
 ### ti-t063 (2026-12-04 03:51 PST)
 
-**Latest verified tag: `ti-t063` = `217375e5236e`** (published, fork token-injection f13db6a9b3fe; /opt/clang-ti/verified = ti-t063): 1386 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t063` = `217375e5236e`** (published, fork token-injection f13db6a9b3fe; /opt/clang-ti/verified = ti-t063): 1386 pass, 0 fail, 7 unsupported.
 - FIX-REFL-AMBIG-FIRST: `^^name` of a macro declared with abbreviated parameters (a function template) was reported ambiguous because the lookup result of a lone function template is "overloaded"; reflectMacroName now counts the declarations found. GCC macro-decl-syntax enabled.
 
 ### ti-t062 (2026-12-04 03:48 PST)
