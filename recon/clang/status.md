@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-03 ~15:35 (ti-t031 verified and published).
+Last updated: 2026-12-03 ~16:45 (ti-t032 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -36,6 +36,30 @@ stops (land verified work only, park the rest as tickets, push, "ALL STOPPED").
 
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
+
+### ti-t032 (2026-12-03 16:26)
+
+**Latest verified tag: `ti-t032` = `104391516de9`** (published): build ok, lit 510 pass / 0 fail, unit tests 27,471 / 0,
+metalib 25/25. Stress farm at t031 (6,882 tests, with T2-CALL): stress-only 0, real-mode regressions 0,
+`-fti-splice-stress` 0 diffs, open-read 0 reports.
+- T1-ENTITY (w3): `\(r)` of a reflection is the entity (types as type names, otherwise a splice with
+  `typename`/`template` where GCC adds them); 26 more converted tests pass.
+- T1-MODDECL (w3, header batch Preprocessor.h + .td): module/import declarations in injected tokens are errors (GCC's
+  rules), dropped up to their `;`; inside `^^{...}` start-of-line `import`/`module` are plain words (was: a fatal
+  "file not found"). One shared preparation step for injected tokens (`prepareInjectedTokens`), used by injection
+  and macro splicing.
+- FIX-INTERP-ODR-TEMPLATE (w4, header batch Attr.td): internal parameter attribute on the `__interp*` helpers; a
+  constant operand is non-odr-used at definition and instantiation alike. Divergence row added (GCC rejects the
+  template case only).
+- T2-CALL leftovers (w5): an unterminated macro argument gets the error placeholder; macro evaluation reports its
+  errors once even inside tentative parses.
+- No row for the `id()` error location: GCC follows P4380R1 section 2.11; Clang's location differs (ticket DIAG-ID-LOC).
+- User decisions relayed 2026-12-03/04: T2-HIDE (the `new` hiding marker) and the extended T2-STMTEXPR (block
+  expressions per the paper) go to a new worker w7 (new area: declarations/expressions in Parse/Sema); T2-OPER
+  design change (operator macros declared without `!`, the `macro_expr` annotation form removed; ~50 converted GCC
+  tests that use it are not enabled and get re-converted after GCC's migration commit).
+- t033 cycle: w4 OC-READTRACK-BASES (header batch DeclCXX.h), w5 T2-RECV (header batch TokenInjectionParser.h +
+  builtin), w7 T2-HIDE then T2-STMTEXPR, w2 farm at t032.
 
 ### ti-t030 / ti-t031 (2026-12-03 15:02 / 15:22): macro calls
 
@@ -414,6 +438,7 @@ edits land at the start of a cycle.
 | 2026-12-03 13:49 | ti-t029 | 3efda10f7532 | 4: INJ-SPLICE, T1-INJECT, T7-REC, OC-READTRACK header batch | build ok; lit 417 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 | 2026-12-03 15:02 | ti-t030 | 6d3d6754ae7c | 4: OC-READTRACK behaviour, FIX-ODR-DISCARDED-CAPTURE + FIX-INTERP-ODR-CAPTURE, T1-INJECT tests, T2-CALL | build ok; lit 478 pass, 1 XPASS; unit 27,471 / 0; metalib 25/25 | not published |
 | 2026-12-03 15:22 | ti-t031 | 41e903a820b9 | XFAIL removed (tokenize-no-preprocess) | build ok; lit 479 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
+| 2026-12-03 16:26 | ti-t032 | 104391516de9 | 4: T1-ENTITY, T2-CALL leftovers, FIX-INTERP-ODR-TEMPLATE (Attr.td), T1-MODDECL (Preprocessor.h, .td) | build ok; lit 510 pass, 0 fail; unit 27,471 / 0; metalib 25/25 | published |
 
 ## Published repository (from 2026-12-02 22:30)
 
