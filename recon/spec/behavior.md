@@ -1,4 +1,4 @@
-# Intended behavior, by example (everything except decorators)
+# Intended behavior, by example
 
 Each block is code plus the result it must give. `// OK` = accepted (with the value where it matters),
 `// error` = rejected. `seq` is `std::meta::token_sequence`; `using namespace std::meta;` is assumed.
@@ -532,14 +532,394 @@ void take(int (*)(int)); void g() { take(b); auto p = &b; }   // error, error
 auto bad = plus1;                    // error: only a constexpr variable may hold it
 ```
 
-## Not here
+## 7. Decorators: syntax
 
-`at_runtime` and `on_substitution` belong to the decorator part (`on_substitution` is an operation of a template
-decorator's result, next to `on_instantiation`).
+A decorator is a consteval function taking the reflection of the decorated entity and returning
+`std::meta::decorator_result`, or an object whose `operator()` is such a function.
+
+```cpp
+consteval decorator_result same(info target) { return keep(); }
+template <int N> consteval decorator_result plus(info target);
+struct Maker { int k; consteval decorator_result operator()(info target) const; };
+consteval Maker make(int k) { return Maker{k}; }
+constexpr Maker five{5};
+
+@same int a();                 // OK
+@ns::same int b();             // OK: qualified
+@plus<3> int c();              // OK: template arguments
+@make(4) int d();              // OK: make(4) is evaluated; its result is the decorator
+@five int e();                 // OK: an object
+@Maker{ .k = 6 } int f();      // OK: braced initializer; the constructed object is the decorator
+@(make(2 + 4)) int g();        // OK: any expression in parentheses
+@same @same int h();           // OK: several
+[[nodiscard]] @same int i();   // OK: attributes and decorators may be mixed in any order
+@same [[nodiscard]] int j();   // OK
+template <class T> @same T tf(T);    // after the template-head: runs per specialization (chapter 12)
+@same template <class T> T tg(T);    // before the template-head: runs once, on the template
+
+consteval void v(info) { }
+@v int k();                    // error: a decorator must return decorator_result
+@same int x, y;                // error: one declarator per decorated declaration
+```
+
+What can be decorated: classes (definitions and declarations), enumerations, functions, variables, aliases
+(`using A = T;`, also at block scope), concepts, members of all these kinds, templates of them, explicit
+specializations.
+
+```cpp
+@same using M::f;                    // error: a using-declaration
+@same using namespace N;             // error: a using-directive
+@same template struct X<int>;        // error: an explicit instantiation
+@same static_assert(true);           // error
+```
+
+## 8. Decorators: when they run
+
+`@a @b @c D`: a, b, c run in that order, each on the real entity, and every change is visible to the next.
+A decorator that fails is a hard error; the rest do not run.
+
+| Decorated | Its decorators run | State of the entity then |
+|---|---|---|
+| class definition | at the closing `}` | open: all written members declared, no layout, member function bodies and default member initializers not parsed |
+| function definition | after the declarator, before the body | body not parsed |
+| variable | after the declarator, before the initializer | initializer not parsed; an `auto` type not deduced |
+| member | after its own member-declaration | the class is open |
+| declaration only (`@d struct S;`, `@d int f();`, alias, concept) | after the declaration | |
+
+```cpp
+consteval decorator_result count(info c) {
+  // sees the two written members; size_of(c) would throw: the class is not complete
+  return add_members(^^{ static constexpr int n = \(reflect_constant((int)nonstatic_data_members_of(
+                            \^^(c), access_context::unchecked()).size())); });
+}
+@count struct P { int x, y; int get() { return n; } };   // OK: P::n == 2; bodies are parsed after the decorators
+```
+
+Order for a class `C`: member decorators as each member is parsed -> at `}`: C's decorators, in order -> the work
+queue (chapter 9: `on_class_completing`, `on_derived`) -> C is complete -> C's `on_finalize` -> its members'
+`on_finalize`.
+
+Only an entity's own decorators may change or remove it. Code that works on a class (its decorators, its hooks,
+consteval blocks in it) can only add to it.
+
+## 9. Decorator results
+
+```cpp
+return keep();                               // nothing
+return add_members(^^{ int v; void f(); });  // class definitions only
+return define_outside(^^{ ... });            // declarations after the entity
+return define_outside(^^{ ... }, ^^ns);      // ...in namespace ns
+return on_finalize(^^fn);                    // fn(info) runs when the entity is settled
+return on_definition(^^fn);                  // fn(info) runs when the entity gets its definition
+return on_class_completing(^^fn);            // fn(info class) runs at the class's }, before completion
+return on_derived(^^fn);                     // fn(info derived) runs for every class derived from this one
+return on_instantiation(^^fn);               // class templates (chapter 12)
+return on_substitution(^^fn);                // templates (chapter 12)
+return replace(^^{ ... });   return discard();   // chapter 11
+return add_members(^^{ int v = 7; }).with_next(define_outside(^^{ ... }));   // several, applied in order
+```
+
+Functions run by a result (`fn` above) may return `decorator_result` or `void`.
+
+### add_members
+
+```cpp
+consteval decorator_result am(info) { return add_members(^^{ using T = int; int f() { return 1; } int data; virtual void v(); }); }
+@am struct S {
+  T early;                           // error: T does not exist yet when this line is parsed
+  int body() { return f() + T{}; }   // OK: parsed after the class is complete
+};                                   // the members are added at the end of S; any member kind; decorators on them run
+@am class K { };                     // f, data, v are private (class);  in a struct they are public,
+                                     //   whatever access-specifier the class body ended with
+consteval decorator_result am2(info) { return add_members(^^{ public: int p; private: int q; }); }   // as written
+@am int notclass();                  // error: add_members applies to the definition of a class
+@am struct Fwd;                      // error: not a definition
+```
+
+In a decorator, `queue_injection(cls, ts)` for the decorated class is `add_members(ts)`.
+
+### define_outside
+
+```cpp
+namespace n {
+  consteval decorator_result fac(info c) { return define_outside(^^{ \(c) \(id("make_", identifier_of(c)))(); }); }
+  @fac struct W { };                       // n::make_W is declared right after W
+  struct Outer { @fac struct In { }; };    // n::make_In, after Outer is complete: the namespace of the outermost class
+}
+void f() { @n::fac struct L { }; }         // make_L is declared in this block, after L
+consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^other); }   // other::g
+```
+
+`define_outside` always runs after the entity's `on_finalize`. In a decorator, `queue_injection(ts)` is
+`define_outside(ts)` and `queue_injection(ns, ts)` is `define_outside(ts, ns)`.
+
+### on_finalize, on_definition
+
+```cpp
+consteval void fin(info c) { /* c is complete: size_of(c) works */ }
+consteval decorator_result d(info) { return on_finalize(^^fin); }
+@d struct A { };                 // fin runs right after A is complete
+@d struct B;                     // nothing yet
+struct B { };                    // fin runs here, when B is defined
+@d int v = 1;                    // fin runs after the initializer
+struct M { @d int f() { return 1; } };   // fin runs after M is complete and its bodies are parsed
+
+consteval void def(info f) { /* function_body_of(f) works here */ }
+consteval decorator_result od(info) { return on_definition(^^def); }
+@od int h();                     // nothing yet
+int h() { return 1; }            // def runs after this definition
+```
+
+All `on_finalize` run in the order attached; a class's own before its members'.
+
+### on_class_completing, on_derived
+
+```cpp
+consteval void check(info cls) { /* cls is open: sees all members, may add */ }
+consteval decorator_result m(info) { return on_class_completing(^^check); }
+struct S { @m int a; @m int b; };          // at }: check(^^S) twice, in member order, before S is complete
+
+consteval decorator_result reg(info derived) { return add_members(^^{ static constexpr bool registered = true; }); }
+consteval decorator_result root(info) { return on_derived(^^reg); }
+@root struct Base { };                     // reg does not run on Base itself
+struct D1 : Base { };                      // reg(^^D1) at D1's }
+struct D2 : D1 { };                        // reg(^^D2): indirect too
+struct M2 : D1, Base { };                  // once
+template <class T> struct DT : D1 { };     // once per specialization
+```
+
+The work queue of a class runs in rounds; hooks attached during a round run in the next. More than 256 rounds
+is an error.
+
+## 10. Operations called directly
+
+```cpp
+consteval decorator_result tag(info e) { annotate(e, reflect_constant(7)); return keep(); }   // as if [[=7]] were written
+consteval { annotate(^^SomeOtherClass, reflect_constant(1)); }   // OK: any entity, from any code that may have side effects
+// An equal annotation (same type and value) is not added twice.
+
+consteval decorator_result untag(info e) { remove(annotations_of(e)[0]); return keep(); }   // OK: own annotations only
+consteval { remove(annotations_of(^^Other)[0]); }    // error: only a decorator of the annotated entity
+consteval decorator_result rm(info c) { remove(members_of(c, access_context::unchecked())[0]); return keep(); }
+                                                     // error: remove takes only annotations; use discard / replace
+
+consteval decorator_result base(info c) { add_base(c, ^^Base); return keep(); }   // while c is open
+consteval decorator_result vb(info c) { add_base(c, define_base(^^Base, {.is_virtual = true})); return keep(); }
+consteval { add_base(^^Done, ^^Base); }              // error: Done is complete
+
+consteval decorator_result sb(info f) { set_body(f, ^^{ { return 42; } }); return keep(); }
+@sb int f1() { return 1; }       // OK: f1() == 42; the written body is not parsed
+@sb int f2();                    // OK: f2 is now defined
+int f2() { return 0; }           // error: redefinition (note: body given by set_body)
+struct S { @sb int m(); };       // OK
+consteval { set_body(^^f1, ^^{ { return 0; } }); }   // error: only f1's own decorator, before its body
+auto l = @sb [] { return 1; };   // error: not for lambdas
+
+consteval decorator_result si(info v) { set_initializer(v, ^^{ = 42 }); return keep(); }
+@si int g1 = 1;                  // OK: 42
+@si int g2;                      // OK: 42
+struct T { @si static inline int s; @si int nsdm = 0; };   // OK
+consteval decorator_result da(info f) { set_initializer(parameters_of(f)[0], ^^{ = 5 }); return keep(); }
+@da int h(int x);                // OK: h() == h(5)
+```
+
+Queries: `is_open(r)` (would a change be accepted now), `has_definition(r)`, `is_inline(r)`.
+
+## 11. replace and discard
+
+`replace(tokens)`: the declaration is thrown away and the tokens are parsed in its place.
+
+```cpp
+consteval decorator_result empty(info c) { return replace(^^{ struct \(id(identifier_of(c))) { }; }); }
+@empty struct N { int ignored; void f() { not parsed at all } };   // OK: N is an empty class
+@a @b @c struct D { };   // b returns replace(D'): a already ran, what it queued moves to D'; c runs on D'.
+                         //   Exactly as if the user had written `@c D'`.
+// Annotations of the old entity move to the new one (not duplicated).
+
+consteval decorator_result r1(info) { return replace(^^{ struct Other { }; }); }
+@r1 struct X { };        // error: the tokens must begin with a declaration of the same name and kind
+consteval decorator_result r2(info) { return replace(^^{ struct Y { }; int extra; }); }
+@r2 struct Y { };        // OK: more declarations may follow; they land where define_outside would
+consteval decorator_result r3(info) { return replace(^^{ struct Z { }; }).with_next(add_members(^^{ int v; })); }
+@r3 struct Z { };        // error: not with add_members, discard or a second replace in the same result
+                         //   (define_outside and on_* are fine: they go to the new entity)
+struct Fwd;  @empty struct Fwd { };            // error: only on the first declaration
+struct M { @rs static int f(); };              // a member stays static / non-static
+struct A { @rpriv int m; int after; };         // an access-specifier in the replacing tokens does not leak: after stays public
+consteval { /* someone else's */ }             // replace is only the result of the entity's own decorator
+```
+
+A replacement that replaces again, more than 256 times in a row, is an error.
+
+`discard()`: the entity is processed completely (all decorators, hooks, completion, `on_finalize`), then its
+name is unbound.
+
+```cpp
+consteval decorator_result alias_old(info c) { return define_outside(^^{ using Old = \(c); }).with_next(discard()); }
+@alias_old struct B { int v; };
+struct B : Old { };                 // OK: the name B is free again; Old still names the first class
+struct C { @dis int data; };        // error: not for non-static data members, virtual functions, anonymous unions
+@dis namespace ns { }               // error: not for namespaces (nor specializations)
+struct F;  @dis struct F { };       // error: only on the first declaration
+// A discarded entity stays usable through its reflection; members_of no longer lists it.
+// @dis @rep X: the discard moves to the replacement.
+```
+
+## 12. Decorators and templates
+
+```cpp
+@d template <class T> struct Box { T v; };    // BEFORE the head: d runs once, on the template
+//   add_members adds template code; define_outside runs once; replace replaces the whole template;
+//   on_instantiation(^^fn) / on_substitution(^^fn) attach per-specialization hooks.
+
+template <class T> @d struct Box2 { T v; };   // AFTER the head: d runs on every specialization
+//   when it is instantiated, while it is open (members made, not complete). Same as on_instantiation.
+template <class T> @tag<sizeof(T)> struct Box3 { };     // OK: arguments may use T
+```
+
+Per specialization, everything works as for an ordinary class: `add_members`, `add_base`, `annotate`,
+`define_outside`, `replace`, hooks.
+
+```cpp
+consteval decorator_result hf(info c) { return add_members(^^{ friend std::size_t hash(const \(c)&) { return 0; } }); }
+template <class T> @hf struct H { };
+H<int> h;                                     // hf(^^H<int>) ran when H<int> was instantiated
+
+consteval decorator_result out(info c) { return define_outside(^^{ void reg(\(c)*); }); }
+template <class T> @out struct R { };
+R<int>* p;                                    // nothing: R<int> is not instantiated
+R<int> r;                                     // ::reg(R<int>*) is declared now
+// A program that depends on WHEN that happens is ill-formed, no diagnostic required; no warning.
+
+template <class T> @rep struct V { T v; };    // replace per specialization: OK
+V<void> bad;                                  // error: the template's own class must be valid for these arguments first
+// Names in tokens parsed at instantiation: visible as of the template definition, plus ADL.
+// annotations_of(^^H<int>) instantiates H<int> first, so the annotations its decorators add are seen.
+```
+
+`on_substitution(^^fn)`: fn runs when a specialization is first formed (named or produced by substitution),
+before and without instantiating it. Tentative formation (overload resolution, SFINAE) counts.
+
+```cpp
+consteval void mk_hash(info spec) { /* injects template <> struct std::hash<spec> { ... }; */ }
+consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
+@hashable template <class T> struct Box { T v; };
+Box<long>* p;                         // mk_hash(^^Box<long>) runs here; Box<long> is not instantiated
+std::unordered_set<Box<int>> s;       // mk_hash runs when Box<int> is formed, before std::hash<Box<int>> is looked at
+template <class T> auto h(T t) -> decltype(std::hash<Box<T>>{}(Box<T>{t}));
+void h(...);
+auto x = h(1L);                       // the first h is chosen: the hook ran during the probe
+// In fn: ^^Box<long>, template_of, template_arguments_of, substitute, display_string_of do not instantiate;
+// is_complete_type, annotations_of, members_of, bases_of, size_of do.
+```
+
+Functions, variables, members, nested and local classes:
+
+```cpp
+template <class T> @d T fn(T);        // d runs on each specialization when it is first used, once per TU.
+                                      //   Overload resolution and deduction use the declaration as written.
+                                      //   Only set_body may change a specialization; replace only before the head.
+template <class T> struct E {
+  @d int m();                         // on E<X>::m for each E<X>
+  @d struct In { };                   // on E<X>::In for each E<X>
+};
+template <class T> void g() { @d struct L { }; }   // on the local class of each g<X>
+
+template <> @d struct Box2<char> { }; // an explicit specialization is an independent entity: only ITS decorators
+template <> int E<char>::m();         // same for an explicit specialization of a member
+template <class T> @d struct Box2<T*> { };   // a partial specialization: see "Still to decide"
+```
+
+## 13. Decorator macros
+
+`consteval seq m(seq args, info target)`: called with `@`, `!` optional. The expansion is put back in front of
+the declaration and parsed as if written there.
+
+```cpp
+consteval seq value_is(seq args, info target) { return ^^{ @(make(\(args))) }; }
+consteval seq twice(seq, info) { return ^^{ @same @same }; }
+consteval seq attrs(seq, info) { return ^^{ [[nodiscard]] @same }; }
+consteval seq nothing(seq, info) { return ^^{ }; }
+consteval seq nested(seq args, info) { return ^^{ @value_is{\(args)} }; }
+
+@value_is{3} int a();        // OK: as if `@(make(3)) int a();`
+@value_is(3) int b();        // OK: any bracket kind
+@twice int c();              // OK: no arguments
+@attrs int d();              // OK: attributes too
+@nothing int e();            // OK
+@nested{4} int f();          // OK: macros in the expansion expand again (depth limit 256)
+@value_is!{3} int g();       // OK: ! is optional after @
+consteval seq spec(seq, info) { return ^^{ static constexpr }; }
+@spec int h = 1;             // OK: the expansion may be anything that is valid in front of the declaration
+```
+
+`target` reflects the decorated entity. All decorator macros of one declaration are expanded before its
+metafunction decorators run.
+
+## 14. at_runtime
+
+```cpp
+std::vector<std::string>& registry();
+consteval decorator_result reg(info d) {
+  at_runtime(^^{ registry().push_back(\(str_lit(display_string_of(d)))); });
+  return keep();
+}
+@reg struct Widget { };                           // runs during this TU's dynamic initialization
+consteval { at_runtime(^^{ registry().push_back("block"); }); }   // OK: also from a consteval block or a macro
+constexpr int bad = (at_runtime(^^{ }), 0);       // error: only where side effects are allowed
+
+int n1 = 0, n2 = 0;
+consteval { at_runtime(^^{ ++n1; }, false); at_runtime(^^{ ++n1; }, false); }   // n1 == 1: equal sequence queued once
+consteval { at_runtime(^^{ ++n2; }); at_runtime(^^{ ++n2; }); }                 // n2 == 2
+
+namespace lib { void hook(); consteval decorator_result r(info) { at_runtime(^^{ hook(); }); return keep(); } }
+namespace app { void hook(); @lib::r struct X { }; }    // calls app::hook: names are looked up in the namespace
+                                                        //   of the decorated declaration, at the end of the TU
+void f() { int local = 0; static int counter = 0;
+  consteval { at_runtime(^^{ ++local; }); }             // error: namespace-scope lookup
+  consteval { at_runtime(^^{ ++\(^^counter); }); } }    // OK: a reflection
+
+template <class T> @reg struct Box { };
+Box<int> a; Box<long> b; Box<int> c;                    // twice: once per specialization
+template <class T> void g() { consteval { at_runtime(^^{ ++n1; }); } }
+void h() { g<char>(); }                                 // also when g<char> is instantiated at the end of the TU
+```
+
+No order between entries or against other initializers; each TU runs its own; an escaping exception calls
+`std::terminate`; entries queued by members of a class that is replaced are dropped with it.
+
+## 15. After the class is complete; added members and linkage
+
+```cpp
+consteval void late(info c) { queue_injection(c, ^^{ static int s2; int g() { return 1; } friend bool operator==(const \(c)&, const \(c)&) { return true; } }); }
+consteval decorator_result d(info) { return on_finalize(^^late); }
+@d struct F { int x; };          // OK: only the class's own decorators' on_finalize / on_definition
+                                 //   (and its members' decorators') may add after completion
+```
+
+After completion, allowed: non-virtual member functions and member templates, static member functions, static
+data members, nested types, aliases, enumerators, friends. Errors: non-static data members, base classes,
+virtual functions and overriders, constructors, destructors, assignment operators, and any name the class or
+its bases already have. Code that looked the class up earlier is not revisited.
+
+```cpp
+consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not F's own decorator
+```
+
+Added non-virtual member functions, member templates, hidden friends, static data members and nested types keep
+external linkage; their symbol names carry a hash of the added tokens (`[abi:inj...]`), so two translation units
+adding different content do not clash, and equal content merges. In a named module there is no hash and the
+members belong to the module. Data members, bases, virtual functions and special members are part of the class
+definition and must be the same in every translation unit.
 
 ## Still to decide
 
-1. **`queue_injection` / `immediate_injection` called from inside a macro.** Allowed? If so, where do the tokens
-   go: right after the expansion?
+1. **`queue_injection` / `immediate_injection` called from inside a macro** (not a decorator macro). Allowed? If
+   so, where do the tokens go: right after the expansion?
 2. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
    GCC rejects.
+3. **A partial specialization of a template that has decorators.** `template <class T> @d struct P { };
+   template <class T> struct P<T*> { };` was an error "for now" (Part 31). Proposal: allow it; a partial
+   specialization runs only the decorators written on itself (after its head), never the primary's.
+4. **`on_substitution`**: its injection takes effect at once, in the middle of the declaration that forms the
+   specialization; for `Box<T>` with `T` still a template parameter nothing runs until `T` is known.
