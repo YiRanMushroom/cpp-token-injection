@@ -1584,6 +1584,9 @@ parsed, so it cannot bring in one that would have to run before.
 consteval decorator_result late(info c) {
   return then(^^strip_final);        // ill-formed: strip_final takes the tokens of the declaration
 }
+consteval decorator_result late2(info c) {
+  return replace(^^{ @strip_final struct Z final { }; });   // ill-formed as well (chapter 11)
+}
 ```
 
 When one declaration has several decorators, those that run before parsing all run first, each receiving the
