@@ -1007,25 +1007,64 @@ static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");
 
 ## 5. Modules
 
+### 5.1 What importers see
+
+Everything in this document crosses a module boundary like ordinary C++: what is exported can be used by an
+importer, after the import.
+
+```cpp
+// lib.cppm
+export module lib;
+
+consteval decorator_result with_id(info c) { return add_members(^^{ int id = 0; }); }
+export @with_id struct Widget { };          // Widget is completed here, with the member id
+
+export constexpr seq greeting = ^^{ "hello" };
+export consteval show!(int) = show_int;     // a macro (section 3.8)
+export consteval decorator_result traced(info f);
+
+// user.cpp
+Widget early;                               // error: lib is not imported yet
+import lib;
+Widget w;  int i = w.id;                    // OK: importers see the completed class: added members, bases,
+                                            //   annotations
+const char* g = (consteval { queue_injection(greeting); });   // OK: an exported token sequence
+show!(1);                                   // OK: an exported macro
+@traced void f();                           // OK: an exported decorator
+```
+
+### 5.2 Reflecting a module
+
 ```cpp
 import a.b;
-constexpr auto r = reflect_module!(a.b);     // OK
-constexpr auto q = reflect_module!(x.y);     // error: not imported by this translation unit
-// current_module(): the current module, or the null reflection outside a module unit.
+constexpr auto r = reflect_module!(a.b);     // OK: the reflection of module a.b
+constexpr auto q = reflect_module!(x.y);     // error: x.y is not imported by this translation unit
 
+constexpr auto here = current_module();      // the module this translation unit belongs to;
+                                             //   the null reflection outside a module unit
+```
+
+`reflect_module!` of a header unit is later work.
+
+### 5.3 Exporting from code
+
+`add_module_export(r)` exports an entity of the current module interface, as if it had been declared with
+`export`.
+
+```cpp
 // lib.cppm
 export module lib;
 int internal_fn();
-consteval { add_module_export(^^internal_fn); }     // OK: as if declared `export`; calling it again does nothing
-// plain.cpp
+consteval { add_module_export(^^internal_fn); }     // internal_fn is exported from here on
+consteval { add_module_export(^^internal_fn); }     // OK: nothing more happens
+static_assert(is_exported(^^internal_fn));
+
+// plain.cpp   (not a module)
+int f();
 consteval { add_module_export(^^f); }               // error (exception): not a module interface unit
 ```
 
-Importers see the completed class (added members, bases, annotations); exported macros, token-sequence constants
-and decorators work in importers like any exported entity; a name from an import is visible only after the
-import. `reflect_module!` of a header unit is later work.
-
-### `is_exported`
+### 5.4 `is_exported`
 
 `std::meta::is_exported(r)` says whether the entity `r` reflects is exported.
 
