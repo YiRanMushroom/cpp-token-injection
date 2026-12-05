@@ -523,9 +523,9 @@ The bracket rule of section 2.5 applies. Module and import declarations cannot c
 
 ### 3.2 `@std::meta::macro`
 
-`std::meta::macro` is a metafunction of the library. Written on a consteval function that takes two token
-sequences and returns one, it declares the macro of the same name that accepts every call and is implemented
-by that function:
+`std::meta::macro` is a macro of the library, used after `@` (section 13.3). Written on a consteval function
+that takes two token sequences and returns one, it declares the macro of the same name that accepts every
+call and is implemented by that function:
 
 ```cpp
 @std::meta::macro
@@ -543,7 +543,8 @@ consteval seq plain(seq, seq) { return ^^{ 0 }; }
 int a = plain!(1);                   // error: there is no macro plain
 ```
 
-Its argument says which call forms the macro has:
+Its argument says which call forms the macro has. (Being a macro, it reads `true`, `false` or nothing as
+tokens and expands to a different metafunction for each.)
 
 ```cpp
 @std::meta::macro          consteval seq a(seq, seq);   // a!(x) and r.a!(x)
@@ -587,7 +588,8 @@ auto n4 = p->len!();             // receiver = `p`      (-> is only spelling: th
 auto n5 = len!();                // receiver is empty
 ```
 
-An implementation template gets its template arguments explicitly at the call; nothing is deduced:
+A macro may be a template. Its template arguments are always written at the call; they are never deduced,
+not from the arguments either:
 
 ```cpp
 template <class T>
@@ -596,6 +598,11 @@ consteval seq size_of_type(seq, seq) { return ^^{ sizeof(\(^^T)) }; }
 
 auto s1 = size_of_type<long>!();     // OK
 auto s2 = size_of_type!();           // error: T is not given
+
+template <class T> consteval first!(std::vector<T>) = first_impl;
+std::vector<int> v;
+auto f1 = first<int>!(v);            // OK
+auto f2 = first!(v);                 // error: T is not deduced from v
 ```
 
 A macro can also be named by a reflection: `[: r :]!(args)`.
@@ -878,8 +885,16 @@ unit and in both compilers.
 
 ### 3.8 Modules and the preprocessor
 
-A macro declaration is exported and imported like a function declaration. An importer can call an exported
-macro after the import; a macro that is not exported cannot be called by importers.
+A macro is exported by writing `export` on its declaration; for a template, before the template-head.
+
+```cpp
+export consteval show!(int) = show_int;
+export template <class T> consteval first!(std::vector<T>) = first_impl;
+export @std::meta::macro consteval seq twice(seq, seq args) { return ^^{ (\(args)) * 2 }; }   // function and macro
+```
+
+An importer can call an exported macro after the import; a macro that is not exported cannot be called by
+importers.
 
 The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
 are never preprocessed again.
