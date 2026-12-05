@@ -314,7 +314,8 @@ struct Done { };
 consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a namespace
 ```
 
-(A class as first argument is possible only in the decorators of that class: sections 9.1 and 15.1.)
+(A class as first argument is possible only in the decorators of that class and of its members: sections 9.1
+and 15.1.)
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -492,7 +493,7 @@ consteval twice!(...) = twice_impl;      // no return type, no body
 ```
 
 The implementation is a consteval function that takes two token sequences and returns one. The parameter list
-says which calls the declaration accepts (section 3.4); `...` alone accepts every call.
+says which calls the declaration accepts (section 3.4); `...` alone accepts every call that has no receiver.
 
 Calling the macro with `!` makes the compiler insert the tokens the implementation returns in place of the
 call. Exactly: the call `r.m!(a)`, receiver included, means
@@ -642,9 +643,10 @@ std::vector<int> v;
 auto f1 = first!(v);                 // OK: T = int, deduced from v
 auto f2 = first<int>!(v);            // OK: written
 
+@std::meta::macro                    // before the template-head: it works on the template (12.1)
 template <class T>
-@std::meta::macro
 consteval seq size_of_type(seq, seq) { return ^^{ sizeof(\(^^T)) }; }
+// declares:  template <class T> consteval size_of_type!(...) = size_of_type<T>;
 
 auto s1 = size_of_type<long>!();     // OK
 auto s2 = size_of_type!();           // error: nothing to deduce T from
@@ -896,7 +898,7 @@ dependent type that is not the current instantiation. Such a call has no step 1;
 ```cpp
 template <class T>
 struct Box : Base<T> {
-  @std::meta::macro static consteval seq m(seq, seq);
+  consteval m!(...) = m_impl;          // a member macro
 
   void f(T t) {
     T::name!(t);               // necessarily dependent: T is a dependent type
@@ -1064,7 +1066,7 @@ Arguments and results are copied across. So only arithmetic types and types mark
 Templates work; each specialization that is used is made available on the native side:
 
 ```cpp
-@native_consteval template <class... Args> std::string const_fmt(std::string_view fmt, Args... args);
+@native_consteval template <class... Args> consteval std::string const_fmt(std::string_view fmt, Args... args);
 static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");
 ```
 
@@ -1414,6 +1416,8 @@ consteval decorator_result am2(info) { return add_members(^^{ public: int p; pri
 @am2 class K2 { };                         // p is public, q is private
 ```
 
+Each `add_members` starts again from the access of the class-key.
+
 Only the definition of a class can take members:
 
 ```cpp
@@ -1720,6 +1724,9 @@ everything `a` attached now attached to `D2`:
   and `define_outside` results apply to the new entity;
 - annotations of the old entity are annotations of the new one (an annotation written again in the tokens is
   not doubled).
+
+Decorators written in the replacing tokens on the new declaration run after those: `@c @x D2` if the tokens
+are `@x D2`.
 
 What does not go over: anything that came from the members of the old class. Their decorators' work is
 dropped with them. Members of the new class that are written with decorators run those decorators.
