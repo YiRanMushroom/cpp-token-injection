@@ -203,142 +203,210 @@ uninstantiated templates.
 
 ## 2. Injection
 
-### 2.1 `consteval { }` and `queue_injection(ts)`
+### 2.1 `consteval { }` and `queue_injection(tokens)`
 
-A block runs when the parser reaches it. What it queues is parsed right after the block ends, at the block's
-position, in call order, exactly as if written there.
+A consteval block runs when the parser reaches it. `queue_injection` only records tokens. When the block has
+finished, the recorded tokens are put into the source at the position of the block, in the order of the calls,
+and the parser continues from them as if they had been written there.
 
 ```cpp
 consteval {
   queue_injection(^^{ constexpr int first = 1; });
-  queue_injection(^^{ constexpr int second = first + 1; });   // OK: parsed after first
-  constexpr int r = first;                                    // error: nothing is injected until the block ends
+  queue_injection(^^{ constexpr int second = first + 1; });
 }
-static_assert(second == 2);                                   // OK
-
-struct P { consteval { queue_injection(^^{ int a; void f() { } }); } int b; };   // members a, f, then b
-int g() { int r = 1; consteval { queue_injection(^^{ r = 7; }); } return r; }    // OK: returns 7 (a statement)
-int w() { for (;;) { consteval { queue_injection(^^{ break; }); } } return 0; }  // OK: valid where written
-
-consteval void helper() { queue_injection(^^{ int from_helper; }); }
-consteval { helper(); }                          // OK: through a function the block calls
-constexpr int bad = (helper(), 0);               // error: not inside a consteval block's evaluation
-consteval { queue_injection(^^{ }); }            // OK: nothing injected
-consteval { queue_injection(^^{ consteval { queue_injection(^^{ int inner; }); } int after = inner; }); }
-                                                 // OK: a block inside injected tokens runs when it is reached
-consteval { queue_injection(^^{ int oops }); }   // error, at 'oops' inside the literal, with a note at the block
-consteval { throw 1; }                           // error: not a constant expression; nothing is injected
+// is the same as writing:
+//   constexpr int first = 1;
+//   constexpr int second = first + 1;
+static_assert(second == 2);          // OK
 ```
 
-### 2.2 `queue_injection(ns, ts)`
+Nothing is injected while the block is still running:
 
 ```cpp
-namespace A { } namespace AL = A;
+consteval {
+  queue_injection(^^{ constexpr int q = 1; });
+  constexpr int r = q;               // error: q does not exist yet
+}
+```
+
+The tokens go where the block stands, whatever kind of place that is:
+
+```cpp
+struct P {
+  consteval { queue_injection(^^{ int a; }); }     // a member of P
+  int b;                                           // members in order: a, b
+};
+
+int g() {
+  int r = 1;
+  consteval { queue_injection(^^{ r = 7; }); }     // a statement of g
+  return r;                                        // returns 7
+}
+```
+
+Because the tokens are simply put into the source, they need not be complete; what follows the block continues
+them:
+
+```cpp
+consteval { queue_injection(^^{ int oops }); }     // error: `int oops` is followed by nothing: a ; is missing
+consteval { queue_injection(^^{ int fine }); };    // OK: the same as `int fine ;`
+```
+
+Who may call it: only code that runs as part of a consteval block (the block itself, or functions it calls).
+
+```cpp
+consteval void helper() { queue_injection(^^{ int from_helper; }); }
+consteval { helper(); }                            // OK
+constexpr int bad = (helper(), 0);                 // error: no consteval block is being evaluated
+```
+
+Errors:
+
+```cpp
+consteval { throw 1; }                             // error: an exception escapes the consteval block
+consteval {
+  try { throw 1; } catch (int) { }                 // OK: caught inside the block
+  queue_injection(^^{ int still_injected; });
+}
+consteval { queue_injection(^^{ int x = "no"; }); }   // error, reported at "no" inside the literal,
+                                                      //   with a note pointing at the block
+```
+
+A consteval block inside injected tokens is an ordinary consteval block: it runs when the parser reaches it.
+
+### 2.2 `queue_injection(namespace, tokens)`
+
+The tokens are parsed as declarations in the given namespace instead of at the block. They must be complete
+declarations, and names in them are looked up from that namespace.
+
+```cpp
+namespace A { }
+
 struct Host {
   static constexpr int hm = 1;
-  consteval { queue_injection(^^A, ^^{ struct Made { int f() { return 1; } }; }); }
+
+  consteval { queue_injection(^^A, ^^{ struct Made { int v = 1; }; }); }
   A::Made made;                                    // OK: A::Made exists and is complete here
-  consteval { queue_injection(^^A, ^^{ int k = hm; }); }   // error: parsed in A, where hm is not visible
+
+  consteval { queue_injection(^^A, ^^{ int k = hm; }); }   // error: hm is not visible from namespace A
 };
-int use() { consteval { queue_injection(^^A, ^^{ inline int helper() { return 4; } }); } return A::helper(); } // OK: 4
-consteval { queue_injection(^^::, ^^{ int g1; }); queue_injection(^^std, ^^{ }); queue_injection(^^AL, ^^{ int g2; }); } // OK
-consteval { queue_injection(^^int, ^^{ int x; }); }        // error: not a namespace or a class
 ```
 
-One queue for both forms: everything a block queued is parsed in call order, whatever the target.
-
-### 2.3 `immediate_injection(ts)`
-
-Parsed during the call; the declarations exist when the call returns.
+Any namespace may be the target: the current one, an enclosing one, an unrelated one, the global namespace
+(`^^::`), `std`, or a namespace alias. The first argument must be a namespace:
 
 ```cpp
-struct I1 { consteval {
-  immediate_injection(^^{ int a; });
-  if (nonstatic_data_members_of(^^I1, access_context::unchecked()).size() != 1) throw 1;   // OK: a is there
-  queue_injection(^^{ int c = sizeof(b); });       // OK: parsed at the end of the block, after b
-  immediate_injection(^^{ int b; });
-} };
+consteval { queue_injection(^^int, ^^{ int x; }); }   // error: int is not a namespace
+struct Done { };
+consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: a class is not a target here
+                                                      //   (adding to a class from outside: chapter 9, decorators)
 ```
 
-Allowed wherever `queue_injection(ts)` is.
+Calls of both forms in one block take effect in the order of the calls.
 
-### 2.4 Injecting into a class
+### 2.3 A block inside a class
+
+While a class is being defined, a block in its body may inject any kind of member.
 
 ```cpp
 struct C {
-  T early;                           // error: T is injected later; a member declaration sees only what precedes it
-  int body() { return f() + T{}; }   // OK: bodies, default arguments and default member initializers are
-                                     //   parsed when the class is complete
-  consteval { queue_injection(^^{ using T = int; int f() { return 1; } virtual void v(); int data; C(int); }); }
-  T late;                            // OK      // any member kind may be injected while the class is open
+  T early;                             // error: T is injected further down; a member declaration only sees
+                                       //   what comes before it (the ordinary C++ rule)
+  int body() { return f() + T{}; }     // OK: function bodies are parsed when the class is complete
+
+  consteval { queue_injection(^^{ using T = int;  int f() { return 1; }  int data;  virtual void v(); }); }
+
+  T late;                              // OK
 };
-
-struct Done { int a; int f(); };
-consteval { queue_injection(^^Done, ^^{ void more(); }); }        // error: Done is complete
-consteval { queue_injection(^^Done, ^^{ friend int peek(Done); }); }   // error: also friends, also static members
-consteval { queue_injection(^^{ int Done::f() { return 1; } }); } // OK: defines a declared member; adds nothing
 ```
 
-Access:
+Access is the access in effect where the block stands, as for written members:
 
 ```cpp
-class K1 { public: consteval { queue_injection(^^{ int m; }); } };                // m is public (position)
-class K2 { consteval { queue_injection(^^{ int m; }); } };                        // m is private
-struct K3 { consteval { queue_injection(^^{ private: int h; public: int p; }); } };// h private, p public
-struct K4 { private: int s;
-  consteval { queue_injection(^^{ int get() { return s; } }); } };  // OK: injected code is checked like written code
-struct K5 { private: int s;
-  consteval { queue_injection(^^::, ^^{ int leak(K5 k) { return k.s; } }); } };    // error: s is private there
+class K {
+  consteval { queue_injection(^^{ int a; }); }                  // a is private (class default)
+public:
+  consteval { queue_injection(^^{ int b; }); }                  // b is public
+  consteval { queue_injection(^^{ private: int c; }); }         // c is private
+  int after;                                                    // after is private too: the `private:` from the
+};                                                              //   injected tokens stays in effect. The user's
+                                                                //   responsibility.
 ```
 
-An access-specifier left at the end of injected tokens stays in effect for what follows, hand-written members
-included; that is the user's responsibility:
+Injected code is checked like written code: an injected member function may use the private members of its
+class; tokens injected into a namespace from a class body may not.
+
+### 2.4 A block inside a template
+
+The block runs at each instantiation, never at the template definition, also when it does not depend on a
+template parameter.
 
 ```cpp
-struct K6 { consteval { queue_injection(^^{ private: int h; }); } int after; };   // after is private
-```
-
-(Members added by a decorator's `add_members` follow the class-key instead: `struct` public, `class` private.)
-
-### 2.5 Templates
-
-```cpp
-template <class T> struct P {
-  consteval { queue_injection(^^{ T value; static constexpr int tag = sizeof(T); }); }  // T by name: OK
-  consteval { queue_injection(^^{ static constexpr int same = 1; }); }                  // still per instantiation
-  consteval { queue_injection(^^{ void sort() { value.no_such(); } }); }   // OK until sort() is used
+template <class T>
+struct Box {
+  consteval { queue_injection(^^{ T value; }); }   // T may be used by name
 };
-static_assert(P<char>::tag == 1 && P<double>::tag == sizeof(double));   // OK
-template <class T> struct Never { consteval { queue_injection(^^{ syntax error here }); } };   // OK: never instantiated
+Box<int> b;                    // Box<int> has a member `int value;`
 
-template <class T> struct V { consteval { queue_injection(^^{ int f() { return later(); } }); } };
+template <class T>
+struct Never {
+  consteval { queue_injection(^^{ this is not C++ }); }
+};                             // OK as long as Never is not instantiated
+```
+
+Names in tokens that are parsed at an instantiation are looked up as in any template: what was visible at the
+template definition, plus argument-dependent lookup at the point of instantiation.
+
+```cpp
+template <class T>
+struct V {
+  consteval { queue_injection(^^{ int f() { return later(); } }); }
+};
 int later();
-V<int> v; int r = v.f();   // error: tokens parsed at instantiation see names as of the template definition
-                           //   (plus ADL at the point of instantiation)
-
-template <class T> int fn(T t) { consteval { queue_injection(^^{ t += 1; }); } return t; }   // fn(1) == 2
-template <class T> struct Q<T*> { consteval { /* runs for specializations using this partial specialization */ } };
-template <> struct P<void> { consteval { /* an ordinary class: runs here, once */ } };
-
-template <class T> struct Reg { consteval { queue_injection(^^::, ^^{ void reg(\(^^T)); }); } };
-Reg<int> ri;   // OK: ::reg(int) appears when Reg<int> is instantiated. A program that depends on when that
-               // happens is ill-formed, no diagnostic required; no warning.
+int r = V<int>{}.f();          // error: later() was not declared when V was defined
 ```
 
-An injection that fails at instantiation is a hard error, never a substitution failure.
+Bodies of injected member functions are checked only when the function is used, like members of any class
+template.
 
-### 2.6 What injected tokens may not do
+A block of a class template may inject into a namespace. This happens when the specialization is instantiated;
+a program that depends on when that is, is ill-formed, no diagnostic required (no warning):
 
 ```cpp
-void h() { consteval { queue_injection(^^{ } void other() { }); } }   // error: closes the enclosing function
-struct E { consteval { queue_injection(^^{ }; struct F { }); } };     // error: closes the enclosing class
-consteval { queue_injection(^^{ import std; }); }                     // error: no module or import declarations
-consteval { queue_injection(^^{ export int api(); }); }               // OK in a module interface: exported
-consteval { queue_injection(^^{ int module = 1, import = 2; }); }     // OK: ordinary identifiers
+template <class T>
+struct Reg {
+  consteval { queue_injection(^^::, ^^{ void reg(\(^^T)); }); }
+};
+Reg<int>* p;                   // nothing: Reg<int> is not instantiated
+Reg<int> r;                    // ::reg(int) is declared now
 ```
 
-Injected namespace- and block-scope declarations are ordinary declarations (ODR as written code). Nested injection
-has the depth limit 256 (`-finjection-depth=`).
+A partial specialization's block runs for the specializations made from it; an explicit specialization is an
+ordinary class whose blocks run where it is written. An injection that fails at instantiation is a hard error,
+not a substitution failure.
+
+### 2.5 What injected tokens may not do
+
+They may not end the function, class or namespace that contains the block. (A literal cannot hold a lone `}`
+anyway; `tokenize` can produce one.)
+
+```cpp
+void h() {
+  consteval { queue_injection(tokenize("}")); }    // error: this } would end h
+}
+```
+
+They may not contain module or import declarations:
+
+```cpp
+consteval { queue_injection(^^{ import std; }); }      // error
+consteval { queue_injection(^^{ export int api(); }); }   // OK in a module interface unit: api is exported
+```
+
+Injected declarations are ordinary declarations: the one-definition rule applies as to written code. Injection
+nested more than 256 levels deep (a block in injected tokens that injects a block ...) is an error.
+
+`std::meta::immediate_injection` is not part of the design.
 
 ## 3. Macros
 
