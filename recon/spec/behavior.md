@@ -1094,17 +1094,36 @@ In a translation unit that is not part of a named module it is false for everyth
 
 ## 6. Address of a consteval function in a constexpr variable
 
+Standard C++ does not let the address of a consteval function be stored anywhere. Here a `constexpr` variable
+may hold it. Such a variable exists only at compile time, like a variable of type `std::meta::info`.
+
 ```cpp
 consteval int plus1(int x) { return x + 1; }
 struct O { consteval int f() const { return 7; } };
-constexpr auto b = plus1;            // OK: b is consteval-only
-constexpr auto pm = &O::f;           // OK
-static_assert(b(1) == 2 && (O{}.*pm)() == 7);   // OK
-int m = b(1);                        // OK: 2, as plus1(1) would be
-int k(int i) { return b(i); }        // error: not a constant expression
-auto r = b;                          // error: run-time copy
-void take(int (*)(int)); void g() { take(b); auto p = &b; }   // error, error
+
+constexpr auto b  = plus1;           // OK: a pointer to plus1
+constexpr auto pm = &O::f;           // OK: a pointer to member function
 auto bad = plus1;                    // error: only a constexpr variable may hold it
+```
+
+Calling through it is the same as calling the function: the call must be a constant expression.
+
+```cpp
+static_assert(b(1) == 2);            // OK
+static_assert((O{}.*pm)() == 7);     // OK
+int m = b(1);                        // OK: 2, exactly as `int m = plus1(1);`
+int k(int i) { return b(i); }        // error: i is not a constant, as for plus1(i)
+```
+
+It cannot reach run time in any way:
+
+```cpp
+auto r = b;                          // error: a run-time copy
+void take(int (*)(int));
+void g() {
+  take(b);                           // error: passed to a run-time function
+  auto p = &b;                       // error: its address
+}
 ```
 
 ## 7. Decorators: syntax
