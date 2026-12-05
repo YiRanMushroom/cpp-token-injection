@@ -1170,8 +1170,8 @@ Both decorators are built into the compiler. Together they do the whole translat
 **What each decorator requires.**
 
 - `@native_consteval`: a consteval function or function template, declared without a body. Every parameter
-  type and the return type cross; `void` as return type is fine. The
-  decorator defines the function; a later definition is a redefinition.
+  type and the return type cross; `void` as return type is fine. The decorator defines the function; a later
+  definition is a redefinition.
 - `@native_consteval_implementation`: an ordinary function or function template with a body, with the same
   requirement on its types. The function stays what it is and can be called as usual; the decorator only makes
   it available to calls from the compiler.
@@ -1226,7 +1226,7 @@ function on the other side to look for, and it declares that name as another nam
 ```cpp
 namespace fast {
   @native_consteval_implementation(geo::area)       // this function is known as geo::area;
-  double area_impl(geo::shape s);            //   geo::area(s) is a call of it
+  double area_impl(geo::shape s);                   //   geo::area(s) is a call of it
 }
 namespace app {
   @native_consteval(geo::area)                      // this one too: calling app::a runs fast::area_impl
