@@ -55,8 +55,6 @@ constexpr seq v6 = ^^{ \(id("get_", "x", 1)) };              // OK: == ^^{ get_x
 constexpr seq v7 = ^^{ \(id("1x")) };                        // error: not a valid identifier
 constexpr seq v8 = ^^{ \(tokenize("a + ", 3, "ull")) };      // OK: == ^^{ a + 3ull }; text is lexed once
 constexpr seq v9 = ^^{ \(a, b) };                            // error: one expression; parenthesize a comma
-
-constexpr seq s1 = ^^{ ${n2} $name \$keep };   // ${e} == \(e); $name == \(name); \$keep is the identifier $keep
 ```
 
 A reflection becomes one token that means what `[: r :]` means at that place (no name lookup, no access check):
@@ -75,7 +73,7 @@ consteval { queue_injection(^^{
 }); }
 ```
 
-Packs:
+Packs (P4380R1: `\(e...)` interpolates every element, comma-delimited; `\(e...; sep)` uses `sep`):
 
 ```cpp
 template <class... T> consteval seq list() { return ^^{ f(\(^^T...)) }; }
@@ -85,17 +83,44 @@ static_assert(plus<int, long>() == ^^{ \(^^int) + \(^^long) });        // OK: ex
 static_assert(list<>() == ^^{ f() });                                  // OK: empty pack inserts nothing
 ```
 
-When and where:
+When the operand is looked up and evaluated:
 
 ```cpp
-consteval seq mk(int i) { return ^^{ x\(id("_", i)) }; }   // the operand is looked up HERE, evaluated per call
-template <class T> consteval seq tt() { return ^^{ T \(^^T) }; }
-static_assert(tt<int>() == ^^{ T \(^^int) });   // OK: only operands are substituted; plain token T stays T
+consteval seq mk(int i) { return ^^{ x \(id("_", i)) }; }   // `id` and `i` are looked up here, like any expression
+static_assert(mk(3) == ^^{ x _3 });       // OK: evaluated at each call; two tokens (nothing is pasted to x)
+static_assert(mk(4) == ^^{ x _4 });       // OK
+consteval seq mk2(int i) { return ^^{ \(id("x_", i)) }; }
+static_assert(mk2(3) == ^^{ x_3 });       // OK: one identifier is built with id
 
-// nesting: \( ) belongs to the nearest literal; each ^ after the backslash goes one literal further out
-consteval seq outer(seq v) { return ^^{ ^^{ \(w) \^(v) } }; }
-static_assert(outer(^^{ V }) == ^^{ ^^{ \(w) V } });        // OK: \(w) stays for the inner literal
+template <class T> consteval seq tt() { return ^^{ T \(^^T) }; }
+static_assert(tt<int>() == ^^{ T \(^^int) });   // OK: only operands are substituted; the plain token T stays T
 ```
+
+### 1.3a Nested literals: `\^( )`
+
+A literal inside a literal is only tokens until those tokens are parsed. `\(e)` belongs to the nearest
+enclosing literal. `\^(e)` belongs to the literal one level further out, `\^^(e)` two levels further out.
+
+```cpp
+// make_maker builds the tokens of ANOTHER consteval function, which contains its own literal.
+consteval seq make_maker(seq field) {
+  return ^^{
+    consteval seq getter(seq name) {
+      return ^^{ int \(name)() { return \^(field); } };
+    }           //    ^^^^^^^ filled in LATER, when getter runs      ^^^^^^^^^ filled in NOW, by make_maker
+  };
+}
+static_assert(make_maker(^^{ m_x }) ==
+  ^^{ consteval seq getter(seq name) { return ^^{ int \(name)() { return m_x; } }; } });   // OK
+
+consteval seq three(seq v) { return ^^{ ^^{ ^^{ \(a) \^(b) \^^(v) } } }; }
+static_assert(three(^^{ V }) == ^^{ ^^{ ^^{ \(a) \^(b) V } } });   // OK: only this level's operand is filled in;
+                                                                   //   the others stay, levels unchanged
+constexpr seq bad = ^^{ \^(x) };          // error: there is no literal one level out
+                                          //   (the message says how many levels are needed and how many exist)
+```
+
+Levels are counted where the tokens are finally parsed, not where they were written.
 
 ### 1.4 Names inside a sequence
 
@@ -131,7 +156,6 @@ struct D { int a = 5; D() : a(1) { } void h(); void g() = delete; };
 static_assert(default_initializer_of(^^D::a) == ^^{ 5 });                             // OK
 constexpr auto e1 = function_body_of(^^D::h);        // error (exception): no definition visible
 constexpr auto e2 = function_body_of(^^D::g);        // error (exception): deleted
-// member_initializers_of(function_body_of(ctor)) -> vector<pair<info, seq>>: here { (^^D::a, ^^{ (1) }) }
 
 struct E {
   int f() { return 1; }
@@ -142,6 +166,25 @@ struct E {
 
 template <class T> T twice(T t) { return t + t; }
 static_assert(body_tokens_of(function_body_of(^^twice<int>)) == ^^{ { return t + t; } });  // OK: the pattern as written
+```
+
+Constructor initializers:
+
+```cpp
+struct Base { Base(int); };
+struct W : Base {
+  int a; int b;
+  W(int x) : Base(x), a(x + 1), b{2} { run(); }
+};
+constexpr info ctor = /* the reflection of W::W(int) */;
+constexpr info body = function_body_of(ctor);
+constexpr auto inits = member_initializers_of(body);    // one entry per initializer after the colon, in order
+static_assert(inits.size() == 3);
+static_assert(inits[0].first == ^^Base && inits[0].second == ^^{ (x) });       // Base(x)
+static_assert(inits[1].first == ^^W::a && inits[1].second == ^^{ (x + 1) });   // a(x + 1)
+static_assert(inits[2].first == ^^W::b && inits[2].second == ^^{ {2} });       // b{2}: the brackets are included
+static_assert(body_tokens_of(body) == ^^{ { run(); } });                       // the braces part only
+static_assert(member_initializers_of(function_body_of(^^compute)).empty());    // OK: not a constructor
 ```
 
 Not available: tokens of requires-clauses and noexcept-specifiers; reflecting template parameters; members of
