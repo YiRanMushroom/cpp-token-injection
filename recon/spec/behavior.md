@@ -2,7 +2,6 @@
 
 Each block is code plus the result it must give. `// OK` = accepted (with the value where it matters),
 `// error` = rejected. `seq` is `std::meta::token_sequence`; `using namespace std::meta;` is assumed.
-Points that still need a decision are collected at the end; nothing else here is a question.
 
 Every limit of 256 in this document (nesting of macro expansion and injection, replacements in a row, rounds of
 a class's work queue) is the default; the option `-fexpansion-depth=N` changes it, as `-fconstexpr-depth=N` does
@@ -1865,6 +1864,10 @@ std::unordered_set<Box<int>> s;      // mk_hash(^^Box<int>) runs when Box<int> i
 This is what `on_instantiation` cannot do: by the time `Box<int>` is instantiated, `std::hash<Box<int>>` may
 already have been instantiated from the primary template, and then it can no longer be specialized.
 
+What `fn` injects takes effect at once, also in the middle of the declaration that formed the specialization
+(as in the `std::unordered_set<Box<int>>` line above). While the arguments still contain a template parameter
+(`Box<T>` inside another template) nothing runs; `fn` runs when the arguments are known.
+
 A specialization formed only to try something counts as well:
 
 ```cpp
@@ -2116,8 +2119,3 @@ In a named module there is no hash; the members belong to the module.
 
 Non-static data members, bases, virtual functions and special members are part of the class definition
 itself: they must be the same in every translation unit, as for any class.
-
-## Still to decide
-
-4. **`on_substitution`**: its injection takes effect at once, in the middle of the declaration that forms the
-   specialization; for `Box<T>` with `T` still a template parameter nothing runs until `T` is known.
