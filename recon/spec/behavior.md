@@ -345,6 +345,24 @@ public:
                                                                 //   responsibility.
 ```
 
+`std::meta::current_access()` tells which access is in effect where the block stands, so that injected tokens
+can change it and put it back:
+
+```cpp
+class K2 {
+public:
+  consteval {
+    auto saved = current_access();                   // access_kind::public_
+    queue_injection(^^{ private: int hidden; \(access_specifier(saved)) });
+  }                                                  // injected:  private: int hidden; public:
+  int shown;                                         // public, as written
+};
+
+consteval { auto a = current_access(); }             // error (exception): not in a class body
+```
+
+`access_specifier(kind)` gives the tokens `public:`, `protected:` or `private:`.
+
 Injected code is checked like written code: an injected member function may use the private members of its
 class; tokens injected into a namespace from a class body may not.
 
