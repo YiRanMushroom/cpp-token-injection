@@ -1909,7 +1909,16 @@ template <> @d struct Box2<char> { };        // only d, as on an ordinary class
 template <> int E<char>::m();                // an explicit specialization of a member: the same
 ```
 
-A partial specialization: see "Still to decide".
+Partial specializations and decorators do not go together at all:
+
+```cpp
+template <class T> @d struct P { };
+template <class T> struct P<T*> { };         // error: P has decorators; it cannot be partially specialized
+
+template <class T> struct Q { };
+template <class T> @d struct Q<T*> { };      // error: a partial specialization cannot be decorated
+@d template <class T> struct Q<T**> { };     // error: the same
+```
 
 ## 13. What may follow `@`
 
@@ -2050,8 +2059,5 @@ definition and must be the same in every translation unit.
 
 ## Still to decide
 
-3. **A partial specialization of a template that has decorators.** `template <class T> @d struct P { };
-   template <class T> struct P<T*> { };` was an error "for now" (Part 31). Proposal: allow it; a partial
-   specialization runs only the decorators written on itself (after its head), never the primary's.
 4. **`on_substitution`**: its injection takes effect at once, in the middle of the declaration that forms the
    specialization; for `Box<T>` with `T` still a template parameter nothing runs until `T` is known.
