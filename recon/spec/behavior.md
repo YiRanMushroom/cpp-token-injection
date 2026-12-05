@@ -1137,45 +1137,93 @@ void g() {
 
 ## 7. Decorators: syntax
 
-A decorator is a consteval function with exactly one parameter, returning `std::meta::decorator_result`, or an
-object whose `operator()` is such a function. The parameter is an `info`: the reflection of the decorated
-entity. (A parameter of type token sequence makes it run before the declaration is parsed, and a macro may
-follow `@` too: chapter 13. Chapters 7 to 12 are about the `info` kind.)
+### 7.1 What a decorator is
 
-A decorator takes no further parameters. Arguments are given by evaluating an expression that produces the
-decorator, as `make(4)` below.
+A decorator is written with `@` in front of a declaration. It is a consteval function with exactly one
+parameter that returns `std::meta::decorator_result`. The parameter is an `info`: the reflection of the
+decorated entity.
 
 ```cpp
 consteval decorator_result same(info target) { return keep(); }
-template <int N> consteval decorator_result plus(info target);
-struct Maker { int k; consteval decorator_result operator()(info target) const; };
+
+@same int a();                 // same(^^a) runs when a has been declared
+```
+
+(A parameter of type token sequence makes the decorator run before the declaration is parsed, and a macro may
+follow `@` too: chapter 13. Chapters 7 to 12 are about the `info` kind.)
+
+A function that does not return `decorator_result` is not a decorator:
+
+```cpp
+consteval void v(info) { }
+@v int k();                    // error: a decorator must return decorator_result
+```
+
+### 7.2 Giving arguments
+
+A decorator has no further parameters. Arguments are given by writing an expression whose value is the
+decorator: an object with a suitable `operator()`.
+
+```cpp
+struct Maker {
+  int k;
+  consteval decorator_result operator()(info target) const;
+};
 consteval Maker make(int k) { return Maker{k}; }
 constexpr Maker five{5};
 
-@same int a();                 // OK
-@ns::same int b();             // OK: qualified
-@plus<3> int c();              // OK: template arguments
-@make(4) int d();              // OK: make(4) is evaluated; its result is the decorator
-@five int e();                 // OK: an object
-@Maker{ .k = 6 } int f();      // OK: braced initializer; the constructed object is the decorator
-@(make(2 + 4)) int g();        // OK: any expression in parentheses
-@same @same int h();           // OK: several
-[[nodiscard]] @same int i();   // OK: attributes and decorators may be mixed in any order
-@same [[nodiscard]] int j();   // OK
-template <class T> @same T tf(T);    // after the template-head: runs per specialization (chapter 12)
-@same template <class T> T tg(T);    // before the template-head: runs once, on the template
-
-@same export int m1();         // OK: decorators stand before `export`
-export @same int m2();         // error
-
-consteval void v(info) { }
-@v int k();                    // error: a decorator must return decorator_result
-@same int x, y;                // error: one declarator per decorated declaration
+@make(4) int d();              // make(4) is evaluated; its result is the decorator
+@five int e();                 // an object
+@Maker{ .k = 6 } int f();      // a braced initializer; the constructed object is the decorator
+@(make(2 + 4)) int g();        // any expression, in parentheses
 ```
 
-What can be decorated: classes (definitions and declarations), enumerations, functions, variables, aliases
-(`using A = T;`, also at block scope), concepts, members of all these kinds, templates of them, explicit
-specializations.
+### 7.3 What may be written after `@`
+
+A name, a qualified name, a name with template arguments, a call, a braced initializer; any other expression
+needs parentheses.
+
+```cpp
+template <int N> consteval decorator_result plus(info target);
+
+@same int a();
+@ns::same int b();             // qualified
+@plus<3> int c();              // template arguments
+@(cond ? same : other) int h();   // another expression: parentheses
+```
+
+Several decorators and attributes may be mixed in any order. Decorators stand before `export`.
+
+```cpp
+@same @same int h();
+[[nodiscard]] @same int i();
+@same [[nodiscard]] int j();
+
+@same export int m1();         // OK
+export @same int m2();         // error
+```
+
+One declaration, one declarator:
+
+```cpp
+@same int x, y;                // error
+```
+
+### 7.4 Templates
+
+The position relative to the template-head decides what is decorated.
+
+```cpp
+template <class T> @same T tf(T);    // after the template-head: runs for each specialization (chapter 12)
+@same template <class T> T tg(T);    // before the template-head: runs once, on the template itself
+```
+
+### 7.5 What can be decorated
+
+Classes (definitions and declarations), enumerations, functions, variables, aliases (`using A = T;`, also at
+block scope), concepts; members of all these kinds; templates of them; explicit specializations.
+
+Not:
 
 ```cpp
 @same using M::f;                    // error: a using-declaration
