@@ -424,6 +424,22 @@ consteval { queue_injection(^^{ export int api(); }); }   // OK in a module inte
 Injected declarations are ordinary declarations: the one-definition rule applies as to written code. Injection
 nested more than 256 levels deep (a block in injected tokens that injects a block ...) is an error.
 
+### 2.6 `(consteval { })`: a block anywhere
+
+A consteval block in round brackets may stand at any place in the program, also in the middle of a declaration
+or an expression. It runs when the compiler reaches it. Then the whole construct, brackets included, is
+replaced by the tokens it queued, and reading goes on from the first of them.
+
+```cpp
+int x = 1 + (consteval { queue_injection(^^{ 2 * 3 }); });
+// the compiler reads this as:
+int x = 1 + 2 * 3;
+
+(consteval { queue_injection(^^{ unsigned }); }) long y;      // reads as:  unsigned long y;
+```
+
+The round brackets only mark the construct; they are not an expression. The bracket rule of section 2.5 applies.
+
 `std::meta::immediate_injection` is not part of the design.
 
 ## 3. Macros
@@ -439,13 +455,25 @@ consteval seq twice(seq receiver, seq args) {
 }
 ```
 
-Calling it with `!` makes the compiler insert the returned tokens in place of the call. Nothing else happens.
+Calling it with `!` makes the compiler insert the returned tokens in place of the call. Exactly: the call
+`r.m!(a)`, receiver included, means
+
+```cpp
+(consteval { queue_injection(m(^^{ r }, ^^{ a })); })
+```
+
+(section 2.6). So:
 
 ```cpp
 int x = twice!(3) + 1;
-// the compiler reads this as:
+// means:
+int x = (consteval { queue_injection(twice(^^{ }, ^^{ 3 })); }) + 1;
+// which the compiler reads as:
 int x = (3) * 2 + 1;
 ```
+
+A macro that calls `queue_injection` itself adds to the same block: those tokens are inserted at the call too,
+before the tokens the macro returns.
 
 The inserted tokens are read exactly as if they had been written there: names are looked up at the call, and
 the tokens need not be complete on their own.
@@ -1195,12 +1223,8 @@ definition and must be the same in every translation unit.
 
 ## Still to decide
 
-0. **`(consteval { ... })`: a consteval block that may stand anywhere** (user, considering). A macro call
-   `r.m!(a)` would then be defined as `(consteval { queue_injection(m(^^{ r }, ^^{ a })); })`. Not decided.
 0. **The order of macro selection** (plain macro, expression macros, `...`) and of macro lookup in templates
    is to be defined precisely (user).
-1. **`queue_injection` / `immediate_injection` called from inside a macro** (not a decorator macro). Allowed? If
-   so, where do the tokens go: right after the expansion?
 2. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
    GCC rejects.
 3. **A partial specialization of a template that has decorators.** `template <class T> @d struct P { };
