@@ -910,7 +910,19 @@ that compiles (Linux and Windows hosts).
 
 ### 4.1 Telling the compiler which library
 
-On the command line: `-fnative-macro-lib=./libmacros.so`. Or from the source:
+On the command line, either a library that is already built, or compiled module files from which the compiler
+generates the code itself:
+
+```
+-fnative-macro-lib=./libmacros.so      a built library
+-fnative-module-file=geo.pcm           a compiled module file (may be given several times)
+-fnative-cache-path=dir                where generated code is kept; how is up to the implementation
+```
+
+Compiled module files given this way must be built for the machine that compiles, which need not be the
+machine the program is compiled for. Templates in them are instantiated as they are needed.
+
+A library can also be required from the source:
 
 ```cpp
 consteval { require_native_library("mymacros"); }         // libmymacros.so / mymacros.dll,
@@ -925,8 +937,7 @@ consteval { require_native_library("nope"); }             // error at this call;
 In a module interface the requirement is recorded in the module: every importer loads the library, without any
 option.
 
-`-fnative-source=file.cpp` gives the compiler the source instead: it builds the library itself and caches it.
-An error in that build is an error of the translation unit being compiled.
+An error while generating code from a compiled module file is an error of the translation unit being compiled.
 
 ### 4.2 `native_call`: text in, text out
 
