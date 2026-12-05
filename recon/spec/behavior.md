@@ -1060,7 +1060,33 @@ namespace geo {
 The two are matched by qualified name, overloads by their signature. If the library has the name but not that
 signature, the error lists the signatures it does have.
 
-Arguments and results are copied across. So only arithmetic types and types marked `@wire` are allowed:
+Arguments and results are copied across. What can be copied:
+
+- the basic values the interface carries itself: arithmetic values, strings, and lists of values that can
+  cross (the standard strings and containers are handled this way);
+- a class that says how it becomes such values and back, by providing `to_wire` and `from_wire`.
+
+`@wire` writes these two for a class: it takes the class apart like a structured binding and sends the parts.
+A class that needs something else writes `to_wire` and `from_wire` itself.
+
+```cpp
+namespace geo {
+  @wire struct point { double x, y; };                    // generated: the two doubles
+
+  @wire struct shape {                                    // generated: a string and a list of points
+    std::string name;
+    std::vector<point> pts;
+  };
+}
+```
+
+The native side declares the same class with `@wire_implementation`. The two must be the same entity: the same
+qualified name (either decorator may be given a qualified name to say which), and the same members. A check
+value made from the qualified name and the names and types of the members is compared when a value crosses;
+a difference is an error.
+
+`@native_consteval` and `@native_consteval_implementation` may be given a qualified name in the same way; by
+default each uses the qualified name of the function it stands on.
 
 ```cpp
 @native_consteval consteval void* p(int*);                          // error: a pointer cannot cross
@@ -2037,6 +2063,14 @@ consteval decorator_result entity(seq decl) {
         .with_next(then(^^add_id));  // later, on the parsed class
 }
 @entity struct Player final { };
+```
+
+On a template such a decorator runs once, when the template declaration is read; there are no specializations
+yet. Written before the template-head it receives the tokens with the head, written after it without:
+
+```cpp
+@before template <class T> struct X { };     // decl = `template <class T> struct X { };`
+template <class T> @before struct Y { };     // decl = `struct Y { };`
 ```
 
 The other direction is ill-formed: a decorator with an `info` parameter runs after the declaration has been
