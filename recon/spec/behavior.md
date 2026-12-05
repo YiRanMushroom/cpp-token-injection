@@ -1101,8 +1101,15 @@ namespace geo {
 }
 ```
 
-There is nothing separate for the native side. Both sides see the same class, with the same `@wire` or the same
-specialization, because the native code imports it (4.1).
+The two sides are matched by name: a type on one side corresponds to the type with the same qualified name on
+the other. Usually that is the same class, because the native code imports it (4.1). `@wire` may be given the
+qualified name under which the class is known; without it, that is the class's own name.
+
+```cpp
+namespace app {
+  @wire(geo::point) struct pt { double x, y; };     // known as geo::point: as if  namespace geo { using point = app::pt; }
+}
+```
 
 ### 4.4 `@native_consteval`: a consteval function that runs natively
 
@@ -1125,32 +1132,27 @@ namespace geo {
 }
 ```
 
-**What the two decorators fill in.** `@native_consteval` gives the declaration a body (with `set_body`) that
-packs the arguments, calls across, and unpacks the result. In outline:
+`@native_consteval` and `@native_consteval_implementation` are built into the compiler. Together they do the
+whole translation: at a call the arguments are packed with `wire<P>::to`, the native function unpacks them with
+`wire<P>::from` and runs, its result is packed with `wire<R>::to` and unpacked at the call with `wire<R>::from`.
+The user provides `wire<T>` for the types (4.3) and nothing else; how a call crosses is not open to the user.
+
+**Names.** A function is known under its own qualified name. Either decorator may be given another qualified
+name; it says under which name *this* function is known, not which function on the other side to look for. A
+call runs the native function known under the same name, with the same parameter types.
 
 ```cpp
-consteval double area(const shape& s) {
-  wire_data in  = wire<shape>::to(s);                        // 1. every argument becomes basic data
-  wire_data out = /* call the entry "geo::area(const geo::shape&)" of the native code with `in` */;
-  return wire<double>::from(out);                            // 3. the result comes back as a double
+namespace fast {
+  @native_consteval_implementation(geo::area)       // this function is known as geo::area,
+  double area_impl(const geo::shape& s);            //   as if geo had an alias `area` for it
+}
+namespace app {
+  @native_consteval(geo::area)                      // this one too: calling app::a runs fast::area_impl
+  consteval double a(const geo::shape&);
 }
 ```
 
-`@native_consteval_implementation` leaves the function as it is and adds the entry that is called from the
-compiler. In outline:
-
-```cpp
-// registered under the qualified name and the signature:  "geo::area(const geo::shape&)"
-wire_data entry(const wire_data& in) {
-  shape s = wire<shape>::from(in);                           // 2a. the arguments are rebuilt
-  double r = geo::area(s);                                   // 2b. the real function runs, natively
-  return wire<double>::to(r);                                // 2c. the result becomes basic data
-}
-```
-
-So the two sides are matched by qualified name, overloads by their signature. Either decorator may be given a
-qualified name to say which function it pairs with; by default it is the name of the function it stands on. If
-the native code has the name but not that signature, the error lists the signatures it does have.
+If the native code has the name but not with those parameter types, the error lists the ones it has.
 
 Every parameter type and the return type must cross, and the declaration has no body:
 
@@ -1159,9 +1161,17 @@ Every parameter type and the return type must cross, and the declaration has no 
 @native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
 ```
 
-Templates work; each specialization that is used is made available on the native side:
+**Templates.** The template arguments are passed along. A type argument is looked up by its name in the native
+code and filled in; a value argument is sent like a function argument, so its type must cross. The native
+specialization is instantiated when it is first needed (4.1).
 
 ```cpp
+@native_consteval template <class T, int N> consteval double norm(const vec<T>& v, int k);     // here
+@native_consteval_implementation template <class T, int N> double norm(const vec<T>& v, int k) { ... }   // native
+
+static_assert(norm<double, 3>(v, 2) == 5.0);
+// the native norm<double, 3> is instantiated: `double` is looked up there, 3 is sent over; then (v, 2) is sent
+
 @native_consteval template <class... Args> consteval std::string const_fmt(std::string_view fmt, Args... args);
 static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");
 ```
