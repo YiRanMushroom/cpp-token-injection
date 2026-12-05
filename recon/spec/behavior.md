@@ -73,7 +73,18 @@ consteval { queue_injection(^^{
 }); }
 ```
 
-Packs (P4380R1: `\(e...)` interpolates every element, comma-delimited; `\(e...; sep)` uses `sep`):
+Packs. If `T` is a template parameter pack, `^^T` is an expression that contains an unexpanded pack; expanding
+it (`^^T...`) gives one element per element of `T`, each being `^^` applied to that element: `^^T0, ^^T1, ...`.
+This is ordinary C++ pack expansion ([temp.variadic]) and works wherever a pack expansion is allowed:
+
+```cpp
+template <class... T> constexpr std::array<info, sizeof...(T)> types = { ^^T... };
+static_assert(types<int, long>[0] == ^^int && types<int, long>[1] == ^^long);   // OK
+template <class... T> constexpr info r = ^^T;        // error: unexpanded pack
+```
+
+The inside of `\( )` is one more place where a pack expansion may stand (P4380R1): `\(e...)` interpolates every
+element, with a comma token between them; `\(e...; sep)` puts `sep` between them instead.
 
 ```cpp
 template <class... T> consteval seq list() { return ^^{ f(\(^^T...)) }; }
