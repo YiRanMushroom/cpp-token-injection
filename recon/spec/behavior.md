@@ -524,10 +524,22 @@ void f() {
 }
 ```
 
-If the inserted tokens contain macro calls, those are expanded in turn (at most 256 levels deep). An
-implementation that calls `queue_injection` itself adds to the same block: those tokens are inserted at the
-call too, before the returned ones. An implementation may run more than once for one call; a program must not
-depend on how often it runs.
+If the inserted tokens contain macro calls, those are expanded in turn (at most 256 levels deep).
+
+An implementation that calls `queue_injection` itself adds to the same block, so those tokens are inserted at
+the call too. They come before the returned ones, because the implementation runs before its result is queued:
+
+```cpp
+consteval seq two_parts_impl(seq, seq) {
+  queue_injection(^^{ 1 + });
+  return ^^{ 2 };
+}
+consteval two_parts!(...) = two_parts_impl;
+
+int y = two_parts!();    // reads as:  int y = 1 + 2;
+```
+
+An implementation may run more than once for one call; a program must not depend on how often it runs.
 
 A call may stand anywhere; the only requirement is that the inserted tokens make sense at that place.
 
@@ -576,6 +588,11 @@ tokens and expands to a different metafunction for each.)
 @std::meta::macro          consteval seq a(seq, seq);   // a!(x) and r.a!(x)
 @std::meta::macro(true)    consteval seq b(seq, seq);   // r.b!(x) only
 @std::meta::macro(false)   consteval seq c(seq, seq);   // c!(x) only
+
+// what they declare:
+consteval c!(...) = c;
+consteval b!(this auto&&, ...) = b;                     // a receiver of any type
+// and for a, both
 ```
 
 It may be written on a static member function; the macro then belongs to the class and is named through it.
@@ -614,24 +631,26 @@ auto n4 = p->len!();             // receiver = `p`      (-> is only spelling: th
 auto n5 = len!();                // receiver is empty
 ```
 
-A macro may be a template. Its template arguments are always written at the call; they are never deduced,
-not from the arguments either:
+A macro may be a template. Template arguments are deduced from the argument types as for a function template,
+or written at the call; the implementation is named with them.
 
 ```cpp
+template <class T> consteval seq first_impl(seq, seq a) { return ^^{ static_cast<\(^^T)>((\(a)).front()) }; }
+template <class T> consteval first!(std::vector<T>) = first_impl<T>;
+
+std::vector<int> v;
+auto f1 = first!(v);                 // OK: T = int, deduced from v
+auto f2 = first<int>!(v);            // OK: written
+
 template <class T>
 @std::meta::macro
 consteval seq size_of_type(seq, seq) { return ^^{ sizeof(\(^^T)) }; }
 
 auto s1 = size_of_type<long>!();     // OK
-auto s2 = size_of_type!();           // error: T is not given
-
-template <class T> consteval first!(std::vector<T>) = first_impl;
-std::vector<int> v;
-auto f1 = first<int>!(v);            // OK
-auto f2 = first!(v);                 // error: T is not deduced from v
+auto s2 = size_of_type!();           // error: nothing to deduce T from
 ```
 
-A macro can also be named by a reflection: `[: r :]!(args)`.
+A macro cannot be reflected, and cannot be named by a splice.
 
 ### 3.4 Parameters: which declaration is chosen
 
@@ -708,6 +727,20 @@ consteval amb!(int, ...)       = impl_e;
 amb!(1, 2);                  // error, ambiguous: impl_e is better in position 1, impl_d in position 2
 ```
 
+A receiver counts as one more position, in front of the others, and is ranked the same way:
+
+```cpp
+struct Base { };  struct Derived : Base { };
+consteval tag!(this const Base&)    = tag_base;
+consteval tag!(this const Derived&) = tag_derived;
+consteval tag!(this auto&&, ...)    = tag_any;
+
+Derived d;
+d.tag!();                    // tag_derived: the exact type beats the base, and both beat the template
+```
+
+Two declarations of the same name with the same parameters are an error.
+
 A `@std::meta::macro` function is the declaration `name!(...)`, so it is chosen only when nothing more exact
 accepts:
 
@@ -751,8 +784,18 @@ auto c = s.len!();           // OK now
 The type of the receiver takes part in choosing only through a `this` parameter. `obj.name!()` does not look
 into the class of `obj`.
 
-A macro declaration may be a friend of a class; it is then found through arguments of that class, as a friend
-function is.
+A macro declaration may be a member of a class; it is then named through the class. It may also be a friend
+of a class; it is then found through arguments of that class, as a friend function is.
+
+```cpp
+struct S {
+  consteval make!(int) = make_impl;                // a member:  S::make!(1)
+  friend consteval describe!(const S&) = describe_impl;
+};
+S s;
+auto a = S::make!(1);        // OK
+auto b = describe!(s);       // OK: found through the type of s
+```
 
 ### 3.6 Operator macros
 
@@ -847,15 +890,11 @@ void h2() { k(1); }                                  // note!(...): step 1 accep
 If step 2 would choose different macros at different points of instantiation of the same specialization, the
 program is ill-formed, no diagnostic required.
 
-A macro call is *necessarily dependent* when its macro name is
-
-- a qualified name whose left side denotes a dependent type that is not the current instantiation, or
-- a splice `[: M :]` with a value-dependent `M`.
-
-Such a call has no step 1; only step 2 is done.
+A macro call is *necessarily dependent* when its macro name is a qualified name whose left side denotes a
+dependent type that is not the current instantiation. Such a call has no step 1; only step 2 is done.
 
 ```cpp
-template <class T, std::meta::info M>
+template <class T>
 struct Box : Base<T> {
   @std::meta::macro static consteval seq m(seq, seq);
 
@@ -863,13 +902,11 @@ struct Box : Base<T> {
     T::name!(t);               // necessarily dependent: T is a dependent type
     decltype(t)::name!(t);     // necessarily dependent
     Base<T>::name!(t);         // necessarily dependent: a dependent base, not the current instantiation
-    [: M :]!(t);               // necessarily dependent: M is value-dependent
 
     Box::m!(t);                // not: Box is the current instantiation; m is found now
     name!(t);                  // not: an unqualified name
     t.name!();                 // not: the receiver takes no part in lookup
     name<T>!(t);               // not: name is found now; T is only an argument to put in later
-    [: ^^lib::name :]!(t);     // not: this reflection does not depend on a template parameter
   }
 };
 ```
@@ -915,7 +952,7 @@ A macro is exported by writing `export` on its declaration; for a template, befo
 
 ```cpp
 export consteval show!(int) = show_int;
-export template <class T> consteval first!(std::vector<T>) = first_impl;
+export template <class T> consteval first!(std::vector<T>) = first_impl<T>;
 
 @std::meta::macro                    // a decorator stands before `export`
 export consteval seq twice(seq, seq args) { return ^^{ (\(args)) * 2 }; }
@@ -1070,7 +1107,8 @@ constexpr auto here = current_module();      // the module this translation unit
                                              //   the null reflection outside a module unit
 ```
 
-`reflect_module!` of a header unit is later work.
+A module reflection can be compared, asked for its name, and given to the functions that work on modules
+(such as exporting, 5.3). `reflect_module!` of a header unit is later work.
 
 ### 5.3 Exporting from code
 
@@ -1347,6 +1385,8 @@ return add_members(^^{ int v = 7; }).with_next(define_outside(^^{ int helper(); 
 ```
 
 A function run by a result (`fn` above) takes the `info` of the entity and returns `decorator_result` or `void`.
+A function run by `on_finalize` or `on_definition` works on a settled entity: it may return `keep`,
+`define_outside`, further hooks, and `add_members` within the limits of chapter 15; not `replace` or `discard`.
 
 ### 9.1 `add_members`
 
@@ -1754,8 +1794,8 @@ Replacing in templates: chapter 12.
 
 ### 11.5 `discard()`
 
-The entity is processed completely first (all its decorators, hooks, completion, `on_finalize`). Then its name
-is unbound: lookup no longer finds it.
+The entity is processed completely first (all its decorators, hooks, completion, `on_finalize`). Then it is
+hidden: name lookup no longer finds it. It does not cease to exist.
 
 ```cpp
 consteval decorator_result alias_old(info c) {
@@ -1851,7 +1891,8 @@ written, put its reflection into the tokens with `\( )`.
 ### 12.3 `on_substitution`: when a specialization is first formed
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
-produced by substitution, before it is instantiated and without instantiating it.
+produced by substitution, before it is instantiated and without instantiating it. It is available for every
+kind of template: class, function, variable and alias templates.
 
 ```cpp
 consteval void mk_hash(info spec) {
@@ -1930,7 +1971,8 @@ template <class T> @d struct Q<T*> { };      // error: a partial specialization 
 
 ## 13. What may follow `@`
 
-Three things, told apart by what the name is:
+Three things, told apart by what the name is. A macro of that name is looked for first; only if there is none
+is the name taken as an ordinary expression.
 
 ```cpp
 consteval decorator_result after(info target);     // a metafunction on the parsed declaration
@@ -1946,6 +1988,9 @@ Runs after the declaration has been parsed; chapters 8 to 12.
 
 Runs before the declaration is parsed. Its one parameter receives the tokens of the declaration as written.
 Nothing is parsed or looked up on its behalf.
+
+The tokens are those of the declaration itself, up to its `;` or to the `}` that ends a function body, found
+by pairing brackets. The other decorators and the attributes written on the declaration are not among them.
 
 ```cpp
 consteval decorator_result make_static(seq decl) {
