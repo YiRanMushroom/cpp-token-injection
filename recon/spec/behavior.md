@@ -1104,8 +1104,8 @@ template <> struct wire<geo::point> {
 };
 ```
 
-**`@wire`** is a decorator on a class that writes this specialization. It takes the class apart like a
-structured binding written inside the class (so private members are included): with elements `e0 ... en` of
+**`@wire`** is a decorator on a class that writes this specialization, after the class. It takes the class apart
+like a structured binding, so every member has to be public: with elements `e0 ... en` of
 types `E0 ... En`,
 
 - `to` gives the list `{ wire<E0>::to(e0), ..., wire<En>::to(en) }`;
@@ -1130,7 +1130,8 @@ namespace geo {
 `@wire` on a class for which `wire` is also specialized by hand is an ordinary redefinition error.
 
 **`gtl::implement_wire<T>!()`** is a library macro for a class that cannot be changed (a third-party class). It
-writes the same specialization as `@wire`, from outside the class, so every member has to be public.
+writes the same specialization, at namespace scope. `@wire` on a class is `implement_wire` for that class,
+placed after it.
 
 ```cpp
 gtl::implement_wire<third::vec3>!();      // at namespace scope: defines wire<third::vec3>
@@ -1139,13 +1140,28 @@ gtl::implement_wire<third::secret>!();    // error: member `key` is not public; 
 
 **Names.** The two sides are matched by name: a type on one side corresponds to the type with the same
 qualified name on the other. Usually that is the same class, because both sides import or include it. `@wire`
-may be given a qualified name; it says under which name *this* class is known, and declares that name as an
-alias of the class. Without it, the class is known under its own name.
+and `implement_wire` may be given a qualified name; it says under which name *this* class is known, and
+declares that name as an alias of the class. Without it, the class is known under its own name.
 
 ```cpp
 namespace app {
   @wire(geo::point) struct pt { double x, y; };     // also declares:  namespace geo { using point = app::pt; }
 }
+gtl::implement_wire<third::vec3>!(geo::vec3);       // the same for a class that cannot be changed
+```
+
+**How `@wire` is declared.** What is written after `@` is a library macro `std::meta::wire` (13.3). It exists
+next to the class template `wire<T>`: macros and other names do not hide each other (3.5). A macro, because
+its argument is a name that may not be declared yet, not an expression. It expands to a use of a metafunction,
+which is declared as well and can be used directly, for example to write one's own decorator:
+
+```cpp
+namespace std::meta {
+  consteval decorator_result wire_as(info cls, std::string_view name);     // the metafunction
+  consteval wire!(...) = /* @wire -> the class's own name;  @wire(geo::point) -> "geo::point" */;
+}
+
+consteval decorator_result my_wire(info c) { return std::meta::wire_as(c, "geo::point"); }   // forwarding
 ```
 
 ### 4.3 `@native_consteval`: a consteval function that runs natively
@@ -1169,7 +1185,19 @@ export namespace geo {
 }
 ```
 
-Both decorators are built into the compiler. Together they do the whole translation. The user provides
+Both decorators are declared in `std::meta` in the same way as `@wire`: a macro for what is written after `@`,
+and a metafunction it expands to, which can be used directly.
+
+```cpp
+namespace std::meta {
+  consteval decorator_result native_consteval_as(info f, std::string_view name);
+  consteval decorator_result native_consteval_implementation_as(info f, std::string_view name);
+  consteval native_consteval!(...) = /* ... */;
+  consteval native_consteval_implementation!(...) = /* ... */;
+}
+```
+
+The two metafunctions are implemented by the compiler. Together they do the whole translation. The user provides
 `wire<T>` for the types and nothing else; how a call crosses is not open to the user.
 
 **What each decorator requires.**
