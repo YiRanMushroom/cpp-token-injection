@@ -1615,43 +1615,138 @@ consteval decorator_result da(info f) {
 
 ## 11. replace and discard
 
-`replace(tokens)`: the declaration is thrown away and the tokens are parsed in its place.
+### 11.1 `replace(tokens)`: what happens
+
+The written declaration is thrown away as a whole, and the tokens are parsed in its place: at the same
+position, in the same scope. Parts of the old declaration that had not been parsed yet (function bodies,
+initializers) are never parsed.
 
 ```cpp
-consteval decorator_result empty(info c) { return replace(^^{ struct \(id(identifier_of(c))) { }; }); }
-@empty struct N { int ignored; void f() { not parsed at all } };   // OK: N is an empty class
-@a @b @c struct D { };   // b returns replace(D'): a already ran, what it queued moves to D'; c runs on D'.
-                         //   Exactly as if the user had written `@c D'`.
-// Annotations of the old entity move to the new one (not duplicated).
+consteval decorator_result empty(info c) {
+  return replace(^^{ struct \(id(identifier_of(c))) { }; });
+}
 
+@empty struct N {
+  int ignored;
+  void f() { this is never parsed }
+};
+// N is:  struct N { };
+```
+
+The tokens must begin with a declaration of an entity of the same name and the same kind. Further declarations
+may follow it; they land where `define_outside` would put them (9.2).
+
+```cpp
 consteval decorator_result r1(info) { return replace(^^{ struct Other { }; }); }
-@r1 struct X { };        // error: the tokens must begin with a declaration of the same name and kind
+@r1 struct X { };        // error: the tokens do not declare a class X
+
 consteval decorator_result r2(info) { return replace(^^{ struct Y { }; int extra; }); }
-@r2 struct Y { };        // OK: more declarations may follow; they land where define_outside would
-consteval decorator_result r3(info) { return replace(^^{ struct Z { }; }).with_next(add_members(^^{ int v; })); }
-@r3 struct Z { };        // error: not with add_members, discard or a second replace in the same result
-                         //   (define_outside and on_* are fine: they go to the new entity)
-struct Fwd;  @empty struct Fwd { };            // error: only on the first declaration
-struct M { @rs static int f(); };              // a member stays static / non-static
-struct A { @rpriv int m; int after; };         // an access-specifier in the replacing tokens does not leak: after stays public
-consteval { /* someone else's */ }             // replace is only the result of the entity's own decorator
+@r2 struct Y { };        // OK: Y is replaced; `int extra;` is declared after it
 ```
 
-A replacement that replaces again, more than 256 times in a row, is an error.
+### 11.2 What goes over to the new entity
 
-`discard()`: the entity is processed completely (all decorators, hooks, completion, `on_finalize`), then its
-name is unbound.
+`@a @b @c D`, where `b` returns `replace(D2)`, behaves exactly as if the user had written `@c D2`, with
+everything `a` attached now attached to `D2`:
+
+- decorators written after the replacing one (`c`) run on the new entity;
+- hooks attached before the replacement (`on_finalize`, `on_definition`, `on_class_completing`, `on_derived`)
+  and `define_outside` results apply to the new entity;
+- annotations of the old entity are annotations of the new one (an annotation written again in the tokens is
+  not doubled).
+
+What does not go over: anything that came from the members of the old class. Their decorators' work is
+dropped with them. Members of the new class that are written with decorators run those decorators.
 
 ```cpp
-consteval decorator_result alias_old(info c) { return define_outside(^^{ using Old = \(c); }).with_next(discard()); }
-@alias_old struct B { int v; };
-struct B : Old { };                 // OK: the name B is free again; Old still names the first class
-struct C { @dis int data; };        // error: not for non-static data members, virtual functions, anonymous unions
-@dis namespace ns { }               // error: not for namespaces (nor specializations)
-struct F;  @dis struct F { };       // error: only on the first declaration
-// A discarded entity stays usable through its reflection; members_of no longer lists it.
-// @dis @rep X: the discard moves to the replacement.
+consteval decorator_result note(info c) { annotate(c, reflect_constant(1)); return on_finalize(^^log_it); }
+
+@note @empty @count struct D { int a, b; };
+// note:   D gets the annotation 1 and a finalize hook
+// empty:  D is replaced by  struct D { };   the annotation and the hook go over
+// count:  runs on the new D and sees no data members
+// at the end log_it runs once, on the new D
 ```
+
+### 11.3 Who may replace, and when
+
+Only an entity's own decorator, by returning `replace`. No other code can replace an entity.
+
+Only at the first declaration of the entity:
+
+```cpp
+struct Fwd;
+@empty struct Fwd { };               // error: Fwd has been declared before
+```
+
+Not after the entity has been found by name lookup anywhere (written name, `^^name`, splice, unevaluated
+operand, or a lookup during constant evaluation). Lookups inside the declaration itself, and reflections
+obtained without lookup (the `info` a decorator receives, `members_of`), do not count. The general rule behind
+this: if something in the program depends on a definition that a metafunction later changes, so that it would
+mean something else when looked at again, the program is ill-formed, no diagnostic required.
+
+In one result, `replace` cannot be joined with `add_members`, `discard` or a second `replace`; with
+`define_outside` and the `on_...` hooks it can, and they apply to the new entity.
+
+```cpp
+consteval decorator_result r3(info) {
+  return replace(^^{ struct Z { }; }).with_next(add_members(^^{ int v; }));
+}
+@r3 struct Z { };                    // error: write the member into the replacing tokens instead
+```
+
+### 11.4 What the replacing tokens may not change
+
+```cpp
+struct M { @rs static int f(); };    // the replacement must be a static member too
+struct A {
+  @rpriv int m;                      // rpriv replaces m with  `private: int m;`
+  int after;                         // still public: an access-specifier in the tokens does not leak out
+};
+```
+
+The declaration that replaces the entity may not carry a decorator with a token sequence parameter: the
+replacement comes from a decorator that runs after parsing, and it cannot bring in one that would have to
+run before (13.2).
+
+```cpp
+consteval decorator_result late2(info c) {
+  return replace(^^{ @strip_final struct Z final { }; });      // ill-formed
+}
+```
+
+A replacement that is replaced again, more than 256 times in a row, is an error.
+
+Replacing in templates: chapter 12.
+
+### 11.5 `discard()`
+
+The entity is processed completely first (all its decorators, hooks, completion, `on_finalize`). Then its name
+is unbound: lookup no longer finds it.
+
+```cpp
+consteval decorator_result alias_old(info c) {
+  return define_outside(^^{ using Old = \(c); }).with_next(discard());
+}
+
+@alias_old struct B { int v; };
+struct B : Old { };                  // OK: the name B is free again; Old still names the first class
+```
+
+A discarded entity stays usable through its reflection (as in `Old` above); `members_of` no longer lists it.
+
+Like `replace`: only as the result of the entity's own decorator, only at the first declaration, and not
+after the entity has been found by lookup.
+
+It is not available where taking the entity away would change the class or leave a hole:
+
+```cpp
+struct C { @dis int data; };         // error: a non-static data member (also: virtual functions,
+                                     //   anonymous unions)
+@dis namespace ns { }                // error: a namespace (also: specializations)
+```
+
+`@dis @rep X`: `dis` returns `discard()` and `rep` then replaces `X`: the discard applies to the replacement.
 
 ## 12. Decorators and templates
 
