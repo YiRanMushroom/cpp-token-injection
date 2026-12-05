@@ -135,9 +135,10 @@ constexpr auto e2 = function_body_of(^^D::g);        // error (exception): delet
 
 struct E {
   int f() { return 1; }
-  consteval { auto b = function_body_of(^^E::f); }   // error (exception): an in-class body is visible only
-};                                                   //   from the end of the class
-consteval { auto b = function_body_of(^^E::f); }     // OK
+  consteval { auto b = function_body_of(^^E::f); }   // OK: visible as soon as the member has been written,
+  consteval { auto c = function_body_of(^^E::g); }   //   also before the class is complete
+  int g() { return 2; }                              // error (exception) on the line above: g is not declared yet
+};
 
 template <class T> T twice(T t) { return t + t; }
 static_assert(body_tokens_of(function_body_of(^^twice<int>)) == ^^{ { return t + t; } });  // OK: the pattern as written
@@ -234,6 +235,13 @@ struct K4 { private: int s;
   consteval { queue_injection(^^{ int get() { return s; } }); } };  // OK: injected code is checked like written code
 struct K5 { private: int s;
   consteval { queue_injection(^^::, ^^{ int leak(K5 k) { return k.s; } }); } };    // error: s is private there
+```
+
+An access-specifier left at the end of injected tokens stays in effect for what follows, hand-written members
+included; that is the user's responsibility:
+
+```cpp
+struct K6 { consteval { queue_injection(^^{ private: int h; }); } int after; };   // after is private
 ```
 
 (Members added by a decorator's `add_members` follow the class-key instead: `struct` public, `class` private.)
@@ -334,6 +342,13 @@ void f() { decl!(k); k++; }                         // OK: statement position; k
 decl!(g);                                           // OK: declaration position (namespace scope)
 struct T { decl!(m) };                              // OK: member-declaration position
 [[= twice!(1)]] int ann;                            // OK: inside an annotation
+// a macro call may stand anywhere; its expansion must fit there
+consteval seq ty(seq, seq) { return ^^{ int }; }
+ty!() v1 = 0;                                       // OK: a type
+std::vector<ty!()> v2;                              // OK: a template argument
+struct D1 : base_of!(D1) { };                       // OK: a base class
+enum En { enumerators!(a, b, c) };                  // OK: enumerators
+void fp(ty!() x, twice!(1) * 0 + ty!() y);          // OK wherever the resulting tokens are valid
 consteval seq ob(seq, seq) { return ^^{ { }; }  consteval seq cb(seq, seq) { return ^^{ } }; }
 void b1() { ob!() int z = 0; cb!() }                // OK: unbalanced braces may pair up inside one body
 void b2() { cb!() void other() { }                  // error: an expansion cannot close the function
@@ -482,36 +497,7 @@ static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");   // OK (Clang: instantiat
 `-fnative-source=file.cpp` makes the compiler build and cache the library itself; a native build error is an
 error of the translation unit. Native code runs on the host; Linux and Windows hosts only.
 
-## 5. `at_runtime`
-
-```cpp
-std::vector<std::string>& registry();
-consteval { at_runtime(^^{ registry().push_back("block"); }); }   // OK: runs during this TU's dynamic initialization
-int n1 = 0, n2 = 0;
-consteval { at_runtime(^^{ ++n1; }, false); at_runtime(^^{ ++n1; }, false); }   // n1 == 1: equal sequence queued once
-consteval { at_runtime(^^{ ++n2; }); at_runtime(^^{ ++n2; }); }                 // n2 == 2
-constexpr int bad = (at_runtime(^^{ }), 0);       // error: only where side effects are allowed (consteval block,
-                                                  //   decorator or hook, macro expansion)
-consteval { at_runtime(^^{ later_fn(); }); }
-void later_fn();                                  // OK: names are looked up at the end of the translation unit
-
-void f() { int local = 0; static int counter = 0;
-  consteval { at_runtime(^^{ ++local; }); }                // error: looked up at namespace scope
-  consteval { at_runtime(^^{ ++\(^^counter); }); } }       // OK: a reflection
-struct S { static int hits; consteval { at_runtime(^^{ ++S::hits; }); } };   // OK (plain `hits` would not be found)
-
-template <class T> struct Box { consteval { at_runtime(^^{ ++n1; }); } };
-Box<int> a; Box<long> b; Box<int> c;              // queued twice: once per specialization
-template <class T> void g() { consteval { at_runtime(^^{ ++n1; }); } }
-void h() { g<char>(); }                           // queued also when g<char> is instantiated at the end of the TU
-```
-
-Lookup namespace: for a consteval block, the namespace enclosing the block; for a decorator, the namespace of the
-decorated declaration; for a macro, the namespace of the expansion site. No order is guaranteed between entries or
-against other initializers. Each translation unit runs its own entries. An escaping exception calls
-`std::terminate`.
-
-## 6. Modules
+## 5. Modules
 
 ```cpp
 import a.b;
@@ -531,7 +517,7 @@ Importers see the completed class (added members, bases, annotations); exported 
 and decorators work in importers like any exported entity; a name from an import is visible only after the
 import. `reflect_module!` of a header unit is later work.
 
-## 7. Address of a consteval function in a constexpr variable
+## 6. Address of a consteval function in a constexpr variable
 
 ```cpp
 consteval int plus1(int x) { return x + 1; }
@@ -546,38 +532,14 @@ void take(int (*)(int)); void g() { take(b); auto p = &b; }   // error, error
 auto bad = plus1;                    // error: only a constexpr variable may hold it
 ```
 
-## 8. `on_substitution` (new, nothing implemented)
+## Not here
 
-Runs when a specialization is first formed (named, or produced by substitution), before and without instantiating
-it. Specializations formed only tentatively (overload resolution, SFINAE) count.
-
-```cpp
-template <class T> struct Box { T v; };     // with an on_substitution hook that injects
-                                            //   template <> struct std::hash<Box<T>> { ... };
-Box<long>* p;                               // the hook runs here for Box<long>; Box<long> is not instantiated
-std::unordered_set<Box<int>> s;             // the hook runs when Box<int> is formed, i.e. before
-                                            //   std::hash<Box<int>> is looked at: the injected hash is used
-template <class T> auto h(T t) -> decltype(std::hash<Box<T>>{}(Box<T>{t}));
-void h(...);
-auto x = h(1L);                             // the first overload is chosen: the hook ran during the probe
-```
-
-In the hook: `^^Box<long>`, `template_of`, `template_arguments_of`, `substitute`, `display_string_of` do not
-instantiate; `is_complete_type`, `annotations_of`, `members_of`, `bases_of`, `size_of` do.
+`at_runtime` and `on_substitution` belong to the decorator part (`on_substitution` is an operation of a template
+decorator's result, next to `on_instantiation`).
 
 ## Still to decide
 
-1. **Access-specifier left at the end of injected tokens.** `struct A { consteval { queue_injection(^^{ private:
-   int h; }); } int after; };`: is `after` private (today: yes, the specifier carries over) or public (as for
-   `replace`, where it does not leak)?
-2. **`queue_injection` / `immediate_injection` called from inside a macro.** Allowed? If so, where do the tokens
+1. **`queue_injection` / `immediate_injection` called from inside a macro.** Allowed? If so, where do the tokens
    go: right after the expansion?
-3. **A macro call where a type, base class, template argument or enumerator is expected** (`m!() x;` works as a
-   declaration; `std::vector<m!()> v;`, `struct D : m!() { };` are not specified).
-4. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
+2. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
    GCC rejects.
-5. **GCC's explicit-instantiation path for `@native_consteval` templates**: remove it (templates are Clang-only),
-   or keep it?
-6. **`on_substitution`**: how it is attached (a decorator result like `on_instantiation`?); that its injection
-   takes effect at once, in the middle of the current declaration; what happens for `Box<T>` with `T` still a
-   template parameter (proposal: nothing until `T` is known).
