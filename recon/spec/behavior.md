@@ -137,11 +137,20 @@ Levels are counted where the tokens are finally parsed, not where they were writ
 
 ```cpp
 int x = 1;
-constexpr seq use_x = ^^{ x };                     // x is NOT looked up here
-namespace other { int x = 2; int y = use_x!; }     // OK: 2: plain names are looked up where the tokens are parsed
-constexpr seq use_gx = ^^{ \(^^::x) };
-namespace other { int z = use_gx!; }               // OK: 1: a reflection keeps its entity (no hygiene otherwise)
+constexpr seq use_x = ^^{ x };             // x is NOT looked up here: a plain name is only a token
+
+namespace other {
+  int x = 2;
+  int y = (consteval { queue_injection(use_x); });      // 2: the name is looked up where the tokens are read
+}
+
+constexpr seq use_gx = ^^{ \(^^::x) };     // a reflection, not a name
+namespace other {
+  int z = (consteval { queue_injection(use_gx); });     // 1: a reflection keeps its entity
+}
 ```
+
+There is no hygiene beyond this: every plain name means whatever it means where the tokens end up.
 
 ### 1.5 Helpers
 
