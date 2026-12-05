@@ -265,6 +265,7 @@ consteval { queue_injection(^^{ int fine }); };    // OK: the same as `int fine 
 ```
 
 Who may call it: only code that runs as part of a consteval block (the block itself, or functions it calls).
+(In a decorator the call has another meaning: sections 9.1 and 9.2.)
 
 ```cpp
 consteval void helper() { queue_injection(^^{ int from_helper; }); }
@@ -312,6 +313,8 @@ consteval { queue_injection(^^int, ^^{ int x; }); }   // error: int is not a nam
 struct Done { };
 consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a namespace
 ```
+
+(A class as first argument is possible only in the decorators of that class: sections 9.1 and 15.1.)
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -469,6 +472,8 @@ int x = 1 + 2 * 3;
 ```
 
 The round brackets only mark the construct; they are not an expression. The bracket rule of section 2.5 applies.
+A block that queues nothing is replaced by nothing. In a template the block runs at each instantiation, like
+any block (2.4), and what follows it waits as after a macro call (3.7).
 
 `std::meta::immediate_injection` is not part of the design.
 
