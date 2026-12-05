@@ -1038,8 +1038,8 @@ template <> struct wire<geo::point> {
 ```
 
 **The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions. `T` is
-always a type without reference and without top-level `const` or `volatile`. Pointer types and reference types
-never cross.
+always a type without reference and without top-level `const` or `volatile`. Pointer types never cross.
+`wire` and `wire_data` are in `std::meta`.
 
 **What the library defines.** `wire<T>` for:
 
@@ -1180,16 +1180,20 @@ Both decorators are built into the compiler. Together they do the whole translat
 @native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
 ```
 
-Values are copied and nothing comes back through a parameter. A parameter `T`, `const T&` or `T&&` receives a
-copy; a parameter `T&`, or a reference as return type, is an error.
+Values are copied. A parameter `T`, `const T&` or `T&&` receives a copy and nothing comes back. A parameter `T&`
+receives a copy too, and when the native function has returned, the compiler writes its value back: the native
+side sends it with `wire<T>::to`, and the argument is assigned `wire<T>::from` of it, before the call gives its
+result. A reference as return type is an error.
 
 ```cpp
-@native_consteval consteval void fill(std::vector<int>& out);       // error: a reference to non-const
-@native_consteval consteval std::vector<int> filled();              // OK: return the value
+@native_consteval consteval void fill(std::vector<int>& out);       // OK
+consteval int n() { std::vector<int> v; fill(v); return v.size(); } // v holds what the native fill put in out
+@native_consteval consteval int& first(std::vector<int>&);          // error: returns a reference
 ```
 
 **Member functions** may be decorated, static and non-static. For a non-static member function the object is
-sent like a first argument, so the class must cross, and the function is `const` for the reason above.
+sent like a first argument, so the class must cross; if the function is not `const`, the object is written
+back like a `T&` parameter.
 
 ```cpp
 @wire struct shape {
@@ -1197,7 +1201,7 @@ sent like a first argument, so the class must cross, and the function is `const`
   std::vector<point> pts;
   @native_consteval consteval double area() const;          // the object is copied over
   @native_consteval static consteval shape unit();
-  @native_consteval consteval void grow(double);            // error: not const; the change could not come back
+  @native_consteval consteval void grow(double);            // the object is copied over and written back
 };
 // native:
 //   @native_consteval_implementation double shape::area() const { ... }
