@@ -387,14 +387,33 @@ not a substitution failure.
 
 ### 2.5 What injected tokens may not do
 
-They may not end the function, class or namespace that contains the block. (A literal cannot hold a lone `}`
-anyway; `tokenize` can produce one.)
+**The bracket rule** (the same for tokens from consteval blocks and from macros). Take any pair of brackets
+written in the source: `( )`, `[ ]` or `{ }`. The closing bracket that matches the opening one must be the same
+whether the tokens introduced between them by consteval blocks and macros are counted or left out. Otherwise
+the program is ill-formed (no diagnostic required; a compiler reports the cases it detects).
+
+Put differently: a bracket introduced by a block or a macro may only pair with another introduced bracket
+inside the same source brackets. It may never pair with a bracket written in the source. So introduced tokens
+cannot change where a function, class, namespace, block or parenthesised expression ends.
 
 ```cpp
-void h() {
-  consteval { queue_injection(tokenize("}")); }    // error: this } would end h
+void ok() {
+  consteval { queue_injection(tokenize("{")); }    // opens a block
+  int z = 0;
+  consteval { queue_injection(tokenize("}")); }    // closes it: the two introduced braces pair with each other
+}                                                  // OK: ok() still ends here, as written
+
+void bad1() {
+  consteval { queue_injection(tokenize("}")); }    // ill-formed: this } pairs with the { of bad1,
+}                                                  //   so bad1 would end before the } written here
+
+void bad2() {
+  consteval { queue_injection(tokenize("{")); }    // ill-formed: the next } in the source closes the
+  }                                                //   introduced {, and bad2 would end one } later
 }
 ```
+
+(A literal `^^{ }` cannot hold an unpaired brace; `tokenize` can produce one.)
 
 They may not contain module or import declarations:
 
