@@ -1044,6 +1044,7 @@ always a type without reference and without top-level `const` or `volatile`. Poi
 **What the library defines.** `wire<T>` for:
 
 - the arithmetic types (`bool`, the character types, the integer types, the floating-point types);
+- the enumeration types, sent as the value of the underlying type;
 - `std::string` and `std::string_view`;
 - the standard containers, `std::pair`, `std::tuple`, `std::optional`, when their element types cross;
 - `std::expected<T, E>` when `T` and `E` cross.
