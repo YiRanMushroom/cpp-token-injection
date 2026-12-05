@@ -1034,22 +1034,58 @@ constexpr auto e1 = native_call(^^make_getters, ^^{ a } + ^^{ b });   // error: 
 If no library is loaded, or the library has no such function, that is an error at the call. The function is
 called once for each evaluation; results are not remembered.
 
-### 4.3 `@native_consteval`: a consteval function that runs natively
+### 4.3 `wire<T>`: which types can cross
 
-The function is declared without a body. Calling it at compile time runs the function of the same name in the
-library.
+Values are copied between the compiler and the native code. The interface itself carries only basic data:
+arithmetic values, strings, and lists of these (nested as needed). Whether a type `T` can cross is decided by
+one template:
+
+```cpp
+template <class T> struct wire;          // not defined: T cannot cross
+
+template <> struct wire<geo::point> {
+  static constexpr wire_data  to(const geo::point& p);      // T -> basic data
+  static constexpr geo::point from(const wire_data& d);     // basic data -> T
+};
+```
+
+A type crosses exactly when `wire<T>` is defined. The library defines it for the arithmetic types, the standard
+strings and the standard containers of types that cross. For other types the user specializes it.
+
+`@wire` is a decorator that writes the specialization: it takes the class apart like a structured binding and
+sends the parts.
 
 ```cpp
 namespace geo {
-  @wire struct shape { std::string name; std::vector<point> pts; };
+  @wire struct point { double x, y; };          // defines wire<point>: two doubles
 
+  @wire struct shape {                          // defines wire<shape>: a string and a list of points
+    std::string name;
+    std::vector<point> pts;
+  };
+
+  @wire template <class T> struct tagged { T value; int tag; };
+  // nothing yet; wire<tagged<int>> is defined when tagged<int> is first formed (on_substitution, 12.3)
+}
+```
+
+There is nothing separate for the native side. Both sides see the same class, with the same `@wire` or the same
+specialization, because the native code imports it (4.1).
+
+### 4.4 `@native_consteval`: a consteval function that runs natively
+
+The function is declared without a body. Calling it at compile time runs the function of the same name in the
+native code.
+
+```cpp
+namespace geo {
   @native_consteval consteval double area(const shape&);
 }
 
 static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 ```
 
-In the library:
+In the native code:
 
 ```cpp
 namespace geo {
@@ -1057,39 +1093,37 @@ namespace geo {
 }
 ```
 
-The two are matched by qualified name, overloads by their signature. If the library has the name but not that
-signature, the error lists the signatures it does have.
-
-Arguments and results are copied across. What can be copied:
-
-- the basic values the interface carries itself: arithmetic values, strings, and lists of values that can
-  cross (the standard strings and containers are handled this way);
-- a class that says how it becomes such values and back, by providing `to_wire` and `from_wire`.
-
-`@wire` writes these two for a class: it takes the class apart like a structured binding and sends the parts.
-A class that needs something else writes `to_wire` and `from_wire` itself.
+**What the two decorators fill in.** `@native_consteval` gives the declaration a body (with `set_body`) that
+packs the arguments, calls across, and unpacks the result. In outline:
 
 ```cpp
-namespace geo {
-  @wire struct point { double x, y; };                    // generated: the two doubles
-
-  @wire struct shape {                                    // generated: a string and a list of points
-    std::string name;
-    std::vector<point> pts;
-  };
+consteval double area(const shape& s) {
+  wire_data in  = wire<shape>::to(s);                        // 1. every argument becomes basic data
+  wire_data out = /* call the entry "geo::area(const geo::shape&)" of the native code with `in` */;
+  return wire<double>::from(out);                            // 3. the result comes back as a double
 }
 ```
 
-The native side declares the same class with `@wire_implementation`. The two must be the same entity: the same
-qualified name (either decorator may be given a qualified name to say which), and the same members. A check
-value made from the qualified name and the names and types of the members is compared when a value crosses;
-a difference is an error.
-
-`@native_consteval` and `@native_consteval_implementation` may be given a qualified name in the same way; by
-default each uses the qualified name of the function it stands on.
+`@native_consteval_implementation` leaves the function as it is and adds the entry that is called from the
+compiler. In outline:
 
 ```cpp
-@native_consteval consteval void* p(int*);                          // error: a pointer cannot cross
+// registered under the qualified name and the signature:  "geo::area(const geo::shape&)"
+wire_data entry(const wire_data& in) {
+  shape s = wire<shape>::from(in);                           // 2a. the arguments are rebuilt
+  double r = geo::area(s);                                   // 2b. the real function runs, natively
+  return wire<double>::to(r);                                // 2c. the result becomes basic data
+}
+```
+
+So the two sides are matched by qualified name, overloads by their signature. Either decorator may be given a
+qualified name to say which function it pairs with; by default it is the name of the function it stands on. If
+the native code has the name but not that signature, the error lists the signatures it does have.
+
+Every parameter type and the return type must cross, and the declaration has no body:
+
+```cpp
+@native_consteval consteval void* p(int*);                          // error: wire<int*> is not defined
 @native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
 ```
 
