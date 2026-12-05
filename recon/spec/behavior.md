@@ -667,10 +667,12 @@ auto h1 = half!(8);                  // half_int<int>: both accept, the constrai
 auto h2 = half!(1.5);                // half_any<double>: the constraint of the first is not satisfied
 ```
 
-A macro template may be specialized explicitly, with all arguments given. It cannot be partially specialized.
+A macro template may be specialized explicitly, written like an explicit specialization of a function template
+(the arguments may be left out where they can be deduced). It cannot be partially specialized.
 
 ```cpp
 template <> consteval first<bool>!(std::vector<bool>) = first_bool;     // OK: used for first!(vb), T = bool
+template <> consteval first!(std::vector<char>) = first_char;         // OK: T = char, deduced
 template <class T> consteval first<T*>!(std::vector<T*>) = first_ptr<T>;   // error: a partial specialization
 ```
 
