@@ -446,40 +446,42 @@ The round brackets only mark the construct; they are not an expression. The brac
 
 ### 3.1 What a macro is
 
-A macro is a consteval function that takes two token sequences and returns one. It is a namespace-scope
-function or a static member function:
+A macro declaration gives a name, a parameter list and an implementation:
 
 ```cpp
-consteval seq twice(seq receiver, seq args) {
+consteval seq twice_impl(seq receiver, seq args) {
   return ^^{ (\(args)) * 2 };
 }
+
+consteval twice!(...) = twice_impl;      // no return type, no body
 ```
 
-Calling it with `!` makes the compiler insert the returned tokens in place of the call. Exactly: the call
-`r.m!(a)`, receiver included, means
+The implementation is a consteval function that takes two token sequences and returns one. The parameter list
+says which calls the declaration accepts (section 3.4); `...` alone accepts every call.
+
+Calling the macro with `!` makes the compiler insert the tokens the implementation returns in place of the
+call. Exactly: the call `r.m!(a)`, receiver included, means
 
 ```cpp
-(consteval { queue_injection(m(^^{ r }, ^^{ a })); })
+(consteval { queue_injection(impl(^^{ r }, ^^{ a })); })
 ```
 
-(section 2.6). So:
+(section 2.6), where `impl` is the implementation of the chosen declaration. So:
 
 ```cpp
 int x = twice!(3) + 1;
 // means:
-int x = (consteval { queue_injection(twice(^^{ }, ^^{ 3 })); }) + 1;
+int x = (consteval { queue_injection(twice_impl(^^{ }, ^^{ 3 })); }) + 1;
 // which the compiler reads as:
 int x = (3) * 2 + 1;
 ```
-
-A macro that calls `queue_injection` itself adds to the same block: those tokens are inserted at the call too,
-before the tokens the macro returns.
 
 The inserted tokens are read exactly as if they had been written there: names are looked up at the call, and
 the tokens need not be complete on their own.
 
 ```cpp
-consteval seq begin_decl(seq, seq name) { return ^^{ int \(name) = }; }
+consteval seq begin_decl_impl(seq, seq name) { return ^^{ int \(name) = }; }
+consteval begin_decl!(...) = begin_decl_impl;
 
 void f() {
   begin_decl!(k) 5;        // reads as:  int k = 5;
@@ -487,32 +489,70 @@ void f() {
 }
 ```
 
-If the inserted tokens contain macro calls, those are expanded in turn (at most 256 levels deep).
+If the inserted tokens contain macro calls, those are expanded in turn (at most 256 levels deep). An
+implementation that calls `queue_injection` itself adds to the same block: those tokens are inserted at the
+call too, before the returned ones. An implementation may run more than once for one call; a program must not
+depend on how often it runs.
 
-What is not a macro:
+A call may stand anywhere; the only requirement is that the inserted tokens make sense at that place.
 
 ```cpp
-seq plain(seq, seq);                 // not consteval
-int a = plain!(1);                   // error: plain is not a macro
+consteval seq int_type_impl(seq, seq) { return ^^{ int }; }
+consteval int_type!(...) = int_type_impl;
+consteval seq field_impl(seq, seq name) { return ^^{ int \(name) = 0; }; }
+consteval field!(...) = field_impl;
 
+int_type!() v1 = 0;                  // as a type
+std::vector<int_type!()> v2;         // as a template argument
+struct T { field!(m) };              // as a member declaration
+field!(g)                            // as a declaration at namespace scope
+void f() { field!(k) k = twice!(k); }   // as a statement, and inside an expression
+[[= twice!(1)]] int annotated;       // inside an annotation
+```
+
+The bracket rule of section 2.5 applies. Module and import declarations cannot come from a macro.
+
+### 3.2 `@std::meta::macro`
+
+`std::meta::macro` is a metafunction of the library. Written on a consteval function that takes two token
+sequences and returns one, it declares the macro of the same name that accepts every call and is implemented
+by that function:
+
+```cpp
+@std::meta::macro
+consteval seq twice(seq receiver, seq args) { return ^^{ (\(args)) * 2 }; }
+
+// the same as:
+consteval seq twice(seq receiver, seq args) { return ^^{ (\(args)) * 2 }; }
+consteval twice!(...) = twice;
+```
+
+Without it the function is only a function:
+
+```cpp
+consteval seq plain(seq, seq) { return ^^{ 0 }; }
+int a = plain!(1);                   // error: there is no macro plain
+```
+
+Its argument says which call forms the macro has:
+
+```cpp
+@std::meta::macro          consteval seq a(seq, seq);   // a!(x) and r.a!(x)
+@std::meta::macro(true)    consteval seq b(seq, seq);   // r.b!(x) only
+@std::meta::macro(false)   consteval seq c(seq, seq);   // c!(x) only
+```
+
+It may be written on a static member function; the macro then belongs to the class and is named through it.
+A non-static member function cannot be an implementation.
+
+```cpp
 struct M {
-  static consteval seq m(seq, seq);  // a static member function is a macro like any other
-  consteval seq n(seq, seq);         // a non-static one is not
+  @std::meta::macro static consteval seq m(seq, seq);
 };
-int b = M::m!(1);                    // OK: named by its qualified name
-int e = M::n!(1);                    // error: n is not a macro
-
-int c = twice(3);                    // error: without ! this is an ordinary call, and twice does not take an int
+int b = M::m!(1);                    // OK
 ```
 
-A `constexpr` variable holding a token sequence can be inserted the same way:
-
-```cpp
-constexpr seq two = ^^{ 1 + 1 };
-int d = two! * 3;                    // reads as:  int d = 1 + 1 * 3;   (4, not 6)
-```
-
-### 3.2 What the macro receives
+### 3.3 What the implementation receives
 
 `args` is everything between the brackets of the call, exactly as written: not split at commas, not parsed, not
 evaluated. Round, square and curly brackets are interchangeable.
@@ -527,6 +567,7 @@ show!(a, b; int c)     // args = `a, b; int c`   (it need not be C++; brackets i
 `receiver` is the expression written before `.` or `->`; it is empty when there is none.
 
 ```cpp
+@std::meta::macro
 consteval seq len(seq receiver, seq) { return ^^{ (\(receiver)).size() }; }
 
 std::string s;
@@ -537,10 +578,11 @@ auto n4 = p->len!();             // receiver = `p`      (-> is only spelling: th
 auto n5 = len!();                // receiver is empty
 ```
 
-A macro template gets its template arguments explicitly; nothing is deduced:
+An implementation template gets its template arguments explicitly at the call; nothing is deduced:
 
 ```cpp
 template <class T>
+@std::meta::macro
 consteval seq size_of_type(seq, seq) { return ^^{ sizeof(\(^^T)) }; }
 
 auto s1 = size_of_type<long>!();     // OK
@@ -549,81 +591,31 @@ auto s2 = size_of_type!();           // error: T is not given
 
 A macro can also be named by a reflection: `[: r :]!(args)`.
 
-### 3.3 How the macro is found
+### 3.4 Parameters: which declaration is chosen
 
-By its name, with ordinary name lookup at the call. Only macros are considered, so a variable or an ordinary
-function with the same name does not get in the way. The type of the receiver plays no part:
-
-```cpp
-namespace lib { consteval seq len(seq r, seq) { return ^^{ (\(r)).size() }; } }
-
-std::string s;
-auto a = s.len!();           // error: no macro named len is visible here
-auto b = s.lib::len!();      // OK: qualified name
-using lib::len;
-auto c = s.len!();           // OK now
-```
-
-A class does not change this: `obj.name!()` never looks into the class of `obj`.
-
-```cpp
-struct S {
-  static consteval seq describe(seq r, seq) { return ^^{ (\(r)).name }; }
-  const char* name;
-};
-
-S obj{"x"};
-auto d = obj.describe!();        // error: no macro named describe is visible here
-auto e = obj.S::describe!();     // OK: qualified name
-```
-
-### 3.4 Where a call may stand
-
-Anywhere. The only requirement is that the inserted tokens make sense at that place.
-
-```cpp
-consteval seq int_type(seq, seq) { return ^^{ int }; }
-consteval seq field(seq, seq name) { return ^^{ int \(name) = 0; }; }
-
-int_type!() v1 = 0;                  // as a type
-std::vector<int_type!()> v2;         // as a template argument
-struct T { field!(m) };              // as a member declaration
-field!(g)                            // as a declaration at namespace scope
-void f() { field!(k) k = twice!(k); }   // as a statement, and inside an expression
-[[= twice!(1)]] int annotated;       // inside an annotation
-```
-
-The bracket rule of section 2.5 applies to inserted tokens. Module and import declarations cannot come from a
-macro.
-
-A macro may run more than once for one call; a program must not depend on how often it runs.
-
-### 3.5 Expression macros: choosing by argument types
-
-An expression macro declaration says "for arguments of these types, use this implementation":
+Declarations of one name overload each other. Parameters say for which argument types a declaration is meant:
 
 ```cpp
 consteval seq show_int(seq, seq a)    { return ^^{ print_int(\(a)) }; }
 consteval seq show_double(seq, seq a) { return ^^{ print_double(\(a)) }; }
 
-consteval show!(int)    = show_int;       // no return type, no body
+consteval show!(int)    = show_int;
 consteval show!(double) = show_double;
-```
 
-At a call, the compiler parses the arguments as expressions only to find their types, picks a declaration by
-ordinary overload resolution (ADL and templates included), and then runs the chosen implementation with the
-arguments as tokens, exactly like any macro. Nothing is evaluated or converted.
-
-```cpp
 show!(1);        // show_int;    reads as  print_int(1)
 show!(1.5);      // show_double; reads as  print_double(1.5)
 show!("text");   // error: no show! accepts a string
+```
 
+The arguments are parsed as expressions only to find their types. Nothing is evaluated or converted; the
+implementation receives the tokens as written.
+
+```cpp
 consteval pass!(long) = show_int;
 pass!(1);        // OK: int -> long is accepted for choosing; the tokens `1` are inserted unchanged
 ```
 
-A first parameter marked `this` makes it a receiver macro, callable only as `obj.name!(...)`:
+A first parameter marked `this` declares the receiver form, callable only as `obj.name!(...)`:
 
 ```cpp
 struct Ann { int v; };
@@ -635,8 +627,8 @@ int x1 = an.value!();    // OK: reads as (an).v
 int x2 = value!(an);     // error: declared for the receiver form only
 ```
 
-The last parameter may be `...`. The parameters before it are matched as usual; after them the call either
-ends, or continues with a comma and then anything at all, which is not parsed (it need not be expressions).
+The last parameter may be `...`. After the parameters before it the call either ends, or continues with a
+comma and then anything at all, which is not parsed.
 
 ```cpp
 consteval seq log_impl(seq, seq a) { return ^^{ do_log(\(a)) }; }
@@ -648,9 +640,17 @@ log!(1, for x in xs);        // OK: the rest is not looked at
 log!("a", 2);                // error: the first argument is not an int
 ```
 
-The implementation still receives all the tokens between the brackets. When several declarations accept a
-call, one that matches more arguments before its `...` is better, and one without `...` is better than any
-with it:
+**Choosing.** A declaration with N parameters before `...` accepts a call when the first N comma-separated
+arguments are expressions convertible to the parameter types, and there are exactly N arguments (no `...`) or
+at least N (with `...`). Among the accepting declarations the best is found as for functions with a trailing
+`...`:
+
+- position by position, conversions are ranked as in overload resolution; a position that falls into `...` is
+  worse than any parameter;
+- a declaration is better than another when it is not worse in any position and better in at least one;
+- when all positions are equal, the declaration without `...` is better (added to the function rules, so that
+  a catch-all never collides with an exact declaration);
+- otherwise the call is ambiguous: an error.
 
 ```cpp
 consteval pick!(int, ...)      = impl_a;
@@ -658,29 +658,63 @@ consteval pick!(int, int, ...) = impl_b;
 consteval pick!(int, int)      = impl_c;
 
 pick!(1, x y z);             // impl_a: only it accepts
-pick!(1, 2, x y z);          // impl_b: matches two arguments before ...
-pick!(1, 2);                 // impl_c: matches everything
+pick!(1, 2, x y z);          // impl_b: position 2 is a parameter there, `...` in impl_a
+pick!(1, 2);                 // impl_c: equal to impl_b in every position, and has no `...`
+
+consteval amb!(long, int, ...) = impl_d;
+consteval amb!(int, ...)       = impl_e;
+amb!(1, 2);                  // error, ambiguous: impl_e is better in position 1, impl_d in position 2
 ```
 
-A plain macro and expression macros may share a name. Expression macros are tried first; the plain macro is
-used when none accepts the call:
+A `@std::meta::macro` function is the declaration `name!(...)`, so it is chosen only when nothing more exact
+accepts:
 
 ```cpp
-consteval seq dual(seq, seq)      { return ^^{ 10 }; }
-consteval seq dual_impl(seq, seq) { return ^^{ 20 }; }
+@std::meta::macro consteval seq dual(seq, seq) { return ^^{ 10 }; }
+consteval seq dual_impl(seq, seq)              { return ^^{ 20 }; }
 consteval dual!(int) = dual_impl;
 
-int d1 = dual!(1);       // 20: an expression, and dual!(int) accepts it
-int d2 = dual!(int);     // 10: `int` is not an expression
+int d1 = dual!(1);       // 20: dual!(int) is more exact
+int d2 = dual!(int);     // 10: `int` is not an expression; only dual!(...) accepts
 ```
 
-An expression macro may be declared as a friend of a class. It is then found through arguments of that class,
-as a friend function is.
+### 3.5 How the macro is found
+
+Lookup of `name!` finds macro declarations only. A variable or function called `name` is not a candidate: it
+neither hides a macro nor is hidden by one. Among macro declarations the ordinary rules hold: an inner scope
+hides outer ones, a qualified name looks in the named scope, and argument-dependent lookup adds the macros
+declared in the namespaces of the argument types.
+
+```cpp
+namespace lib {
+  struct Pt { int x; };
+  consteval seq show_pt(seq, seq a) { return ^^{ print_int((\(a)).x) }; }
+  consteval show!(Pt) = show_pt;
+
+  @std::meta::macro consteval seq len(seq r, seq) { return ^^{ (\(r)).size() }; }
+}
+
+lib::Pt p{1};
+show!(p);                    // OK: found through the type of p
+int show = 0;                // does not get in the way
+show!(p);                    // still OK
+
+std::string s;
+auto a = s.len!();           // error: no macro len is visible here
+auto b = s.lib::len!();      // OK: qualified name
+using lib::len;
+auto c = s.len!();           // OK now
+```
+
+The type of the receiver takes part in choosing only through a `this` parameter. `obj.name!()` does not look
+into the class of `obj`.
+
+A macro declaration may be a friend of a class; it is then found through arguments of that class, as a friend
+function is.
 
 ### 3.6 Operator macros
 
-The same, for operators; the call is the ordinary operator expression, without `!`. The rules are those of
-operator overloading: the same operators, the same operand requirements, never for built-in types alone.
+A macro declaration may name an operator instead. The call is the ordinary operator expression, without `!`.
 
 ```cpp
 struct W { int v; };
@@ -689,15 +723,19 @@ consteval operator+(W, W) = add_w;
 
 W w1{1}, w2{2};
 W w3 = w1 + w2;          // left = `w1`, right = `w2`;  reads as  W{ (w1).v + (w2).v }
-int i = 1 + 2;           // never a macro: an operand of class or enumeration type is required
+int i = 1 + 2;           // never a macro
 ```
+
+The rules are those of operator overloading: the same operators, the same operand requirements, never for
+built-in types alone. Operator macros are tried before operator functions: if a macro accepts the operands it
+is used; otherwise the expression means what it means without macros.
 
 Because the operands arrive as tokens and nothing is evaluated first, `&&` and `||` macros can short-circuit.
 Operators in the inserted tokens can select operator macros again. In a fold expression each step selects
 separately.
 
 Available for unary and binary operators, compound assignment, `[]`, postfix `++`/`--`, the comma and `()`;
-not for `->` and `->*`. The operands must be expressions; free syntax needs a `!` macro.
+not for `->` and `->*`.
 
 `...` is allowed only for `[]` and `()`, where a closing bracket says where the operands end:
 
@@ -708,14 +746,14 @@ W w4 = w1[from 1 to 3];      // left = `w1`, right = `from 1 to 3`
 
 ### 3.7 Macros in templates
 
-Every macro call in a template waits until the template is instantiated, whether or not it depends on a
-template parameter.
+Every macro call in a template waits until the template is instantiated.
 
 In a function body, the statement that contains the call waits, and so does everything after it up to the `}`
 of the innermost block around it. That part is read only at instantiation.
 
 ```cpp
 struct Pt { int v; };
+@std::meta::macro
 consteval seq decl_from(seq r, seq name) { return ^^{ int \(name) = (\(r)).v; }; }
 
 template <class T>
@@ -727,43 +765,57 @@ int g(T t) {
 int r = g(Pt{4});          // 5
 ```
 
-The macro itself is looked up at the template definition first. Only if no macro of that name is found there,
-it is looked up again at the instantiation, by ordinary lookup from there.
+**Finding the macro** takes two steps.
+
+Step 1: the declarations visible where the template is defined. Arguments that do not depend on a template
+parameter take part as usual, argument-dependent lookup included; an argument that does depend on one is
+taken to fit any parameter. At the instantiation the best of these declarations is chosen with the actual
+types. If one accepts, it is used and step 2 does not happen. If the choice is ambiguous, that is an error.
+
+Step 2, only when step 1 has no declaration that accepts the call: lookup is done again from the
+instantiation, by the ordinary rules of section 3.5.
 
 ```cpp
+consteval show!(int) = show_int;         // before the template
+
 template <class T>
-int w(T t) { return later_macro!(t); }      // no later_macro yet
-consteval seq later_macro(seq, seq) { return ^^{ 0 }; }
-int r2 = w(1);                              // OK: found at the instantiation
+void dump(T t) { show!(t); }
+
+struct Pt2 { int x; };
+consteval show!(Pt2) = show_pt2;         // after the template
+
+void h() {
+  dump(1);          // step 1: show!(int) accepts
+  dump(Pt2{2});     // step 1: show!(int) does not accept a Pt2.  step 2: show!(Pt2)
+}
 ```
 
-Names in the waiting part are looked up as in any template: what was visible at the template definition, plus
-argument-dependent lookup at the instantiation.
+Step 1 wins even when step 2 would find something more exact:
 
 ```cpp
-int pick(long) { return 1; }
-consteval seq call_pick(seq, seq a) { return ^^{ pick(\(a)) }; }
+@std::meta::macro consteval seq note(seq, seq);      // note!(...), before the template
 
 template <class T>
-int u(T) { return call_pick!(1); }
+void k(T t) { note!(t); }
 
-int pick(int) { return 2; }      // declared after the template
-int r1 = u(0);                   // 1: pick(int) was not visible when u was defined
+consteval note!(int) = note_int;                     // after the template
+void h2() { k(1); }                                  // note!(...): step 1 accepted
 ```
 
-A template that is never instantiated is never read in its waiting parts, so errors there are not reported.
+If step 2 would choose different macros at different points of instantiation of the same specialization, the
+program is ill-formed, no diagnostic required.
 
 A macro call is *necessarily dependent* when its macro name is
 
 - a qualified name whose left side denotes a dependent type that is not the current instantiation, or
 - a splice `[: M :]` with a value-dependent `M`.
 
-Such a name is not looked up at the template definition at all; it is looked up at the instantiation only.
+Such a call has no step 1; only step 2 is done.
 
 ```cpp
 template <class T, std::meta::info M>
 struct Box : Base<T> {
-  static consteval seq m(seq, seq);
+  @std::meta::macro static consteval seq m(seq, seq);
 
   void f(T t) {
     T::name!(t);               // necessarily dependent: T is a dependent type
@@ -780,9 +832,36 @@ struct Box : Base<T> {
 };
 ```
 
-Which macro is chosen among those found (section 3.5) is always decided at the instantiation, with the actual
-types.
+**Operators** in a template go through four steps, stopping at the first that gives a result: operator macros
+visible at the definition; operator functions visible at the definition (and the built-in meaning); operator
+macros found from the instantiation; operator functions found from the instantiation.
 
+```cpp
+struct W { int v; };
+consteval operator+(W, W) = add_w;       // before the template
+
+template <class T>
+T sum(T a, T b) { return a + b; }
+
+sum(W{1}, W{2});     // the macro
+sum(1, 2);           // the macro does not accept int: the built-in +
+```
+
+**Names in the inserted tokens** are looked up as in any template: what was visible at the template
+definition, plus argument-dependent lookup at the instantiation.
+
+```cpp
+int pick_fn(long) { return 1; }
+@std::meta::macro consteval seq call_pick(seq, seq a) { return ^^{ pick_fn(\(a)) }; }
+
+template <class T>
+int u(T) { return call_pick!(1); }
+
+int pick_fn(int) { return 2; }   // declared after the template
+int r1 = u(0);                   // 1: pick_fn(int) was not visible when u was defined
+```
+
+A template that is never instantiated is never read in its waiting parts, so errors there are not reported.
 Generic lambdas and members of class templates are template code too.
 
 A waiting call in a function signature is part of the mangled name as written, the same in every translation
@@ -790,8 +869,8 @@ unit and in both compilers.
 
 ### 3.8 Modules and the preprocessor
 
-A macro is a function: it is exported and imported like one. An importer can call an exported macro after the
-import; a macro that is not exported cannot be called by importers.
+A macro declaration is exported and imported like a function declaration. An importer can call an exported
+macro after the import; a macro that is not exported cannot be called by importers.
 
 The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
 are never preprocessed again.
@@ -1250,8 +1329,6 @@ definition and must be the same in every translation unit.
 
 ## Still to decide
 
-0. **The order of macro selection** (plain macro, expression macros, `...`) and of macro lookup in templates
-   is to be defined precisely (user).
 2. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
    GCC rejects.
 3. **A partial specialization of a template that has decorators.** `template <class T> @d struct P { };
