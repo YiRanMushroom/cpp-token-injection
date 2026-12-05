@@ -1115,6 +1115,15 @@ int m = b(1);                        // OK: 2, exactly as `int m = plus1(1);`
 int k(int i) { return b(i); }        // error: i is not a constant, as for plus1(i)
 ```
 
+It may be a template argument: that is a constant-evaluated context.
+
+```cpp
+template <auto F>
+int call() { return F(1); }
+
+int v = call<b>();                   // OK: 2;  F(1) is plus1(1)
+```
+
 It cannot reach run time in any way:
 
 ```cpp
@@ -1562,8 +1571,6 @@ definition and must be the same in every translation unit.
 
 ## Still to decide
 
-2. **`constexpr auto b = plus1; template <auto F> int call() { return F(1); }  call<b>();`** Clang accepts,
-   GCC rejects.
 3. **A partial specialization of a template that has decorators.** `template <class T> @d struct P { };
    template <class T> struct P<T*> { };` was an error "for now" (Part 31). Proposal: allow it; a partial
    specialization runs only the decorators written on itself (after its head), never the primary's.
