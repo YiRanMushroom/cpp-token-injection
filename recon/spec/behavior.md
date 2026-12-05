@@ -2003,59 +2003,119 @@ Macros are expanded first, so whatever they return is in place before any metafu
 
 ## 14. at_runtime
 
+`at_runtime(tokens)` queues statements that run when the program starts, during the dynamic initialization of
+the translation unit that queued them.
+
 ```cpp
 std::vector<std::string>& registry();
+
 consteval decorator_result reg(info d) {
   at_runtime(^^{ registry().push_back(\(str_lit(display_string_of(d)))); });
   return keep();
 }
-@reg struct Widget { };                           // runs during this TU's dynamic initialization
-consteval { at_runtime(^^{ registry().push_back("block"); }); }   // OK: also from a consteval block or a macro
-constexpr int bad = (at_runtime(^^{ }), 0);       // error: only where side effects are allowed
 
-int n1 = 0, n2 = 0;
-consteval { at_runtime(^^{ ++n1; }, false); at_runtime(^^{ ++n1; }, false); }   // n1 == 1: equal sequence queued once
-consteval { at_runtime(^^{ ++n2; }); at_runtime(^^{ ++n2; }); }                 // n2 == 2
-
-namespace lib { void hook(); consteval decorator_result r(info) { at_runtime(^^{ hook(); }); return keep(); } }
-namespace app { void hook(); @lib::r struct X { }; }    // calls app::hook: names are looked up in the namespace
-                                                        //   of the decorated declaration, at the end of the TU
-void f() { int local = 0; static int counter = 0;
-  consteval { at_runtime(^^{ ++local; }); }             // error: namespace-scope lookup
-  consteval { at_runtime(^^{ ++\(^^counter); }); } }    // OK: a reflection
-
-template <class T> @reg struct Box { };
-Box<int> a; Box<long> b; Box<int> c;                    // twice: once per specialization
-template <class T> void g() { consteval { at_runtime(^^{ ++n1; }); } }
-void h() { g<char>(); }                                 // also when g<char> is instantiated at the end of the TU
+@reg struct Widget { };              // at program start:  registry().push_back("Widget");
 ```
 
-No order between entries or against other initializers; each TU runs its own; an escaping exception calls
-`std::terminate`; entries queued by members of a class that is replaced are dropped with it.
+It may be called wherever compile-time code may have side effects: in a decorator, a consteval block, a macro.
+
+```cpp
+consteval { at_runtime(^^{ registry().push_back("block"); }); }   // OK
+constexpr int bad = (at_runtime(^^{ }), 0);                        // error: no side effects allowed here
+```
+
+Each call queues one entry. With `false` as second argument, a sequence equal to one already queued is not
+queued again:
+
+```cpp
+int n1 = 0, n2 = 0;
+consteval { at_runtime(^^{ ++n2; });        at_runtime(^^{ ++n2; }); }          // n2 == 2
+consteval { at_runtime(^^{ ++n1; }, false); at_runtime(^^{ ++n1; }, false); }   // n1 == 1
+```
+
+**Names** in the tokens are looked up at the end of the translation unit, in the namespace of the declaration
+the call belongs to (the decorated declaration, or the one containing the block). Not where the decorator was
+written, and not inside a function:
+
+```cpp
+namespace lib {
+  void hook();
+  consteval decorator_result r(info) { at_runtime(^^{ hook(); }); return keep(); }
+}
+namespace app {
+  void hook();
+  @lib::r struct X { };              // calls app::hook
+}
+
+void f() {
+  int local = 0;
+  static int counter = 0;
+  consteval { at_runtime(^^{ ++local; }); }             // error: local is not visible from namespace scope
+  consteval { at_runtime(^^{ ++\(^^counter); }); }      // OK: a reflection needs no lookup
+}
+```
+
+**Templates**: once for each specialization that runs the call.
+
+```cpp
+template <class T> @reg struct Box { };
+Box<int> a;  Box<long> b;  Box<int> c;       // two entries: Box<int> and Box<long>
+
+template <class T> void g() { consteval { at_runtime(^^{ ++n1; }); } }
+void h() { g<char>(); }                      // one entry, also when g<char> is instantiated at the end
+                                             //   of the translation unit
+```
+
+- There is no order between entries, nor between them and other initializers.
+- Each translation unit runs its own entries.
+- An exception that leaves an entry calls `std::terminate`.
+- Entries queued by members of a class that is then replaced are dropped with it.
 
 ## 15. After the class is complete; added members and linkage
 
+### 15.1 Adding after completion
+
+A complete class can still get members, but only from its own side: the `on_finalize` and `on_definition`
+functions of the class's decorators and of its members' decorators.
+
 ```cpp
-consteval void late(info c) { queue_injection(c, ^^{ static int s2; int g() { return 1; } friend bool operator==(const \(c)&, const \(c)&) { return true; } }); }
+consteval void late(info c) {
+  queue_injection(c, ^^{
+    static int s2;
+    int g() { return 1; }
+    friend bool operator==(const \(c)&, const \(c)&) { return true; }
+  });
+}
 consteval decorator_result d(info) { return on_finalize(^^late); }
-@d struct F { int x; };          // OK: only the class's own decorators' on_finalize / on_definition
-                                 //   (and its members' decorators') may add after completion
+
+@d struct F { int x; };              // OK: F gets s2, g and operator==
+
+consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not from F's own decorators
 ```
 
-After completion, allowed: non-virtual member functions and member templates, static member functions, static
-data members, nested types, aliases, enumerators, friends. Errors: non-static data members, base classes,
-virtual functions and overriders, constructors, destructors, assignment operators, and any name the class or
-its bases already have. Code that looked the class up earlier is not revisited.
+Only what leaves the layout and the existing meaning of the class alone:
 
-```cpp
-consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not F's own decorator
-```
+| Allowed | Not allowed |
+|---|---|
+| non-virtual member functions and member templates | non-static data members |
+| static member functions and static data members | base classes |
+| nested types, aliases, enumerators | virtual functions and overriders |
+| friends | constructors, destructors, assignment operators |
+| | any name the class or its bases already have |
 
-Added non-virtual member functions, member templates, hidden friends, static data members and nested types keep
-external linkage; their symbol names carry a hash of the added tokens (`[abi:inj...]`), so two translation units
-adding different content do not clash, and equal content merges. In a named module there is no hash and the
-members belong to the module. Data members, bases, virtual functions and special members are part of the class
-definition and must be the same in every translation unit.
+Code that looked into the class earlier is not looked at again.
+
+### 15.2 Linkage of added members
+
+Added non-virtual member functions, member templates, hidden friends, static data members and nested types
+have external linkage. Two translation units may add different things to the same class, so the symbol names
+of added members carry a hash of the added tokens (`[abi:inj...]`): different content does not clash, equal
+content merges.
+
+In a named module there is no hash; the members belong to the module.
+
+Non-static data members, bases, virtual functions and special members are part of the class definition
+itself: they must be the same in every translation unit, as for any class.
 
 ## Still to decide
 
