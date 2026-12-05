@@ -1254,11 +1254,24 @@ template <> int E<char>::m();         // same for an explicit specialization of 
 template <class T> @d struct Box2<T*> { };   // a partial specialization: see "Still to decide"
 ```
 
-## 13. Decorators that run before parsing
+## 13. What may follow `@`
 
-A decorator whose first parameter is a token sequence runs before the declaration is parsed. It receives the
-tokens of the declaration as written, and returns a `decorator_result` like every decorator. Nothing is parsed
-or looked up on its behalf.
+Three things, told apart by what the name is:
+
+```cpp
+consteval decorator_result after(info target);     // a metafunction on the parsed declaration
+consteval decorator_result before(seq decl);       // a metafunction on the tokens, before parsing
+@std::meta::macro consteval seq m(seq, seq args);  // a macro
+```
+
+### 13.1 A metafunction with an `info` parameter
+
+Runs after the declaration has been parsed; chapters 8 to 12.
+
+### 13.2 A metafunction with a token sequence parameter
+
+Runs before the declaration is parsed. Its one parameter receives the tokens of the declaration as written.
+Nothing is parsed or looked up on its behalf.
 
 ```cpp
 consteval decorator_result make_static(seq decl) {
@@ -1271,23 +1284,13 @@ struct S {
 };
 ```
 
-Arguments are passed as for any decorator, after the first parameter:
-
-```cpp
-consteval decorator_result value_is(seq decl, int n) {
-  return then(make(n));              // the declaration is parsed unchanged; then make(n) runs on it
-}
-@value_is(3) int a();                // the same as:  @(make(3)) int a();
-```
-
 What the results mean at this time:
 
 - `keep()`: the tokens are parsed as they are.
 - `replace(tokens)`: these tokens are parsed instead. Decorators in them are handled as usual.
 - `discard()`: nothing is parsed.
-- `then(d)`, where `d` is anything that may follow `@` (a decorator value such as `make(3)`, or `^^f`): it
-  If its first parameter is a token sequence it runs at once, on the tokens as they are now; if it is an
-  `info`, it runs after the declaration has been parsed, like a written decorator.
+- `then(^^f)`: `f` runs next. If its parameter is a token sequence it runs at once, on the tokens as they are
+  now; if it is an `info`, it runs after the declaration has been parsed, like a written decorator.
 - every other result (`add_members`, `define_outside`, the `on_...` hooks) is applied to the entity once the
   declaration has been parsed.
 
@@ -1305,7 +1308,20 @@ consteval decorator_result entity(seq decl) {
 When one declaration has several decorators, those that run before parsing all run first, each receiving the
 tokens the previous one left; then the declaration is parsed; then the others run.
 
-The former decorator macro `consteval seq m(seq args, info target)` no longer exists.
+### 13.3 A macro
+
+An ordinary macro (chapter 3), nothing else: `@m{args}` is the macro call `m!{args}` written at that place,
+and the `!` may be left out after `@`. The tokens it returns stand in front of the declaration.
+
+```cpp
+@std::meta::macro
+consteval seq value_is(seq, seq args) { return ^^{ @(make(\(args))) }; }
+
+@value_is{3} int a();        // reads as:  @(make(3)) int a();
+@value_is!{3} int b();       // the same
+```
+
+Macros are expanded first, so whatever they return is in place before any metafunction runs.
 
 ## 14. at_runtime
 
