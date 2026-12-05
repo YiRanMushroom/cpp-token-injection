@@ -766,4 +766,7 @@ The user asked for work to continue until about 90% weekly usage, then a wrap-up
   - In a template, step T1 (candidates from the template definition): ADL is done for the arguments that are not dependent; a dependent argument is treated as binding to `auto`/a template and the search goes on (原话："T1如果存在参数不是依赖的，就ADL查找，到某个地方如果一个参数是依赖的，那个参数被认为可以绑定到auto或者说模板上，之后继续往后找"). An ambiguity in T1 is an error, no fallback to T2 (原话："这个同意").
   - Step T2 (lookup from the instantiation): if ADL selects different macros at different points of instantiation, the program is ill-formed, no diagnostic required (原话："如果按照ADL选到不同的宏，就是IFNDR").
   - `@std::meta::macro` takes an `is_receiver` argument, true or false; without it the macro has both forms (原话："@std::meta::macro(is_receiver = true/false) 不写就是两个都有").
+  - `@std::meta::macro(true)` / `@std::meta::macro(false)` is the spelling of the receiver argument (原话："直接(true/false)就行").
+  - Operator macros in a template, order (user): macro lookup at the definition; if none, first-phase function lookup; if none, second-phase macro lookup; then second-phase function lookup (原话："先匹配宏…具体来说是T1宏查找，没有进行第一阶段函数查找，没有进行第二阶段宏查找，然后是第二阶段函数查找").
+  - T1 is final when it finds something: no T2 afterwards (原话："如果你在T1的时候如果已经找到了就已经结束了，没有T2了"). Open: what "found" means when the only candidates match through a dependent argument and the actual type later rejects them.
 
