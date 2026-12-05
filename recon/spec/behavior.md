@@ -1017,7 +1017,7 @@ importer, after the import.
 export module lib;
 
 consteval decorator_result with_id(info c) { return add_members(^^{ int id = 0; }); }
-export @with_id struct Widget { };          // Widget is completed here, with the member id
+@with_id export struct Widget { };          // Widget is completed here, with the member id
 
 export constexpr seq greeting = ^^{ "hello" };
 export consteval show!(int) = show_int;     // a macro (section 3.8)
