@@ -753,8 +753,35 @@ int r1 = u(0);                   // 1: pick(int) was not visible when u was defi
 
 A template that is never instantiated is never read in its waiting parts, so errors there are not reported.
 
-Calls whose macro depends on a template parameter work and wait like the others: `name<T>!(x)`,
-`[: M :]!(x)` with a dependent `M`, `T::name!(x)`.
+A macro call is *necessarily dependent* when its macro name is
+
+- a qualified name whose left side denotes a dependent type that is not the current instantiation, or
+- a splice `[: M :]` with a value-dependent `M`.
+
+Such a name is not looked up at the template definition at all; it is looked up at the instantiation only.
+
+```cpp
+template <class T, std::meta::info M>
+struct Box : Base<T> {
+  static consteval seq m(seq, seq);
+
+  void f(T t) {
+    T::name!(t);               // necessarily dependent: T is a dependent type
+    decltype(t)::name!(t);     // necessarily dependent
+    Base<T>::name!(t);         // necessarily dependent: a dependent base, not the current instantiation
+    [: M :]!(t);               // necessarily dependent: M is value-dependent
+
+    Box::m!(t);                // not: Box is the current instantiation; m is found now
+    name!(t);                  // not: an unqualified name
+    t.name!();                 // not: the receiver takes no part in lookup
+    name<T>!(t);               // not: name is found now; T is only an argument to put in later
+    [: ^^lib::name :]!(t);     // not: this reflection does not depend on a template parameter
+  }
+};
+```
+
+Which macro is chosen among those found (section 3.5) is always decided at the instantiation, with the actual
+types.
 
 Generic lambdas and members of class templates are template code too.
 
