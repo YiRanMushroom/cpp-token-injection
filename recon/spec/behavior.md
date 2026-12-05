@@ -1557,6 +1557,10 @@ consteval decorator_result named(info c) { add_base(c, ^^Named); return keep(); 
 };                                   //   when Named::T is found
 ```
 
+A class like `F`, in which a name means one thing where it was parsed and another in the completed class, is
+ill-formed, no diagnostic required. This is the rule C++ already has for names used in a class
+([class.member.lookup]); adding a base is one more way to break it.
+
 A member that should mean something else has to be replaced (chapter 11).
 
 ### 10.4 `set_body`
