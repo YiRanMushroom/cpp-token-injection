@@ -1254,31 +1254,57 @@ template <> int E<char>::m();         // same for an explicit specialization of 
 template <class T> @d struct Box2<T*> { };   // a partial specialization: see "Still to decide"
 ```
 
-## 13. Decorator macros
+## 13. Decorators that run before parsing
 
-`consteval seq m(seq args, info target)`: called with `@`, `!` optional. The expansion is put back in front of
-the declaration and parsed as if written there.
+A decorator whose first parameter is a token sequence runs before the declaration is parsed. It receives the
+tokens of the declaration as written, and returns a `decorator_result` like every decorator. Nothing is parsed
+or looked up on its behalf.
 
 ```cpp
-consteval seq value_is(seq args, info target) { return ^^{ @(make(\(args))) }; }
-consteval seq twice(seq, info) { return ^^{ @same @same }; }
-consteval seq attrs(seq, info) { return ^^{ [[nodiscard]] @same }; }
-consteval seq nothing(seq, info) { return ^^{ }; }
-consteval seq nested(seq args, info) { return ^^{ @value_is{\(args)} }; }
+consteval decorator_result make_static(seq decl) {
+  // decl is `int counter = 0;` : tokens, not yet a declaration
+  return replace(^^{ static \(decl) });
+}
 
-@value_is{3} int a();        // OK: as if `@(make(3)) int a();`
-@value_is(3) int b();        // OK: any bracket kind
-@twice int c();              // OK: no arguments
-@attrs int d();              // OK: attributes too
-@nothing int e();            // OK
-@nested{4} int f();          // OK: macros in the expansion expand again (depth limit 256)
-@value_is!{3} int g();       // OK: ! is optional after @
-consteval seq spec(seq, info) { return ^^{ static constexpr }; }
-@spec int h = 1;             // OK: the expansion may be anything that is valid in front of the declaration
+struct S {
+  @make_static int counter = 0;      // the compiler parses:  static int counter = 0;
+};
 ```
 
-`target` reflects the decorated entity. All decorator macros of one declaration are expanded before its
-metafunction decorators run.
+Arguments are passed as for any decorator, after the first parameter:
+
+```cpp
+consteval decorator_result value_is(seq decl, int n) {
+  return replace(^^{ @(make(\(reflect_constant(n)))) \(decl) });
+}
+@value_is(3) int a();                // the compiler parses:  @(make(3)) int a();
+```
+
+What the results mean at this time:
+
+- `keep()`: the tokens are parsed as they are.
+- `replace(tokens)`: these tokens are parsed instead. Decorators in them are handled as usual.
+- `discard()`: nothing is parsed.
+- `then(^^f)`: `f` runs next. If its first parameter is a token sequence it runs at once, on the tokens as
+  they are now; if it is an `info`, it runs after the declaration has been parsed, like a written decorator.
+- every other result (`add_members`, `define_outside`, the `on_...` hooks) is applied to the entity once the
+  declaration has been parsed.
+
+```cpp
+consteval decorator_result strip_final(seq decl);      // works on tokens
+consteval decorator_result add_id(info c) { return add_members(^^{ int id = 0; }); }
+
+consteval decorator_result entity(seq decl) {
+  return then(^^strip_final)         // now, still before parsing
+        .with_next(then(^^add_id));  // later, on the parsed class
+}
+@entity struct Player final { };
+```
+
+When one declaration has several decorators, those that run before parsing all run first, each receiving the
+tokens the previous one left; then the declaration is parsed; then the others run.
+
+The former decorator macro `consteval seq m(seq args, info target)` no longer exists.
 
 ## 14. at_runtime
 
