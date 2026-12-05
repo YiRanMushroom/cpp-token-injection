@@ -4,6 +4,10 @@ Each block is code plus the result it must give. `// OK` = accepted (with the va
 `// error` = rejected. `seq` is `std::meta::token_sequence`; `using namespace std::meta;` is assumed.
 Points that still need a decision are collected at the end; nothing else here is a question.
 
+Every limit of 256 in this document (nesting of macro expansion and injection, replacements in a row, rounds of
+a class's work queue) is the default; the option `-fexpansion-depth=N` changes it, as `-fconstexpr-depth=N` does
+for constant evaluation.
+
 ## 1. Token sequences
 
 ### 1.1 The literal
@@ -1695,19 +1699,26 @@ consteval decorator_result r3(info) {
 @r3 struct Z { };                    // error: write the member into the replacing tokens instead
 ```
 
-### 11.4 What the replacing tokens may not change
+### 11.4 What the replacing tokens may contain
+
+They are parsed like tokens written at that place. In particular a member may change from static to
+non-static or back, and an access-specifier in the tokens stays in effect for the members after it, exactly as
+for injected tokens (2.3); that is the user's responsibility.
 
 ```cpp
-struct M { @rs static int f(); };    // the replacement must be a static member too
+struct M {
+  @rs static int f();                // rs replaces it with  `int f();` : f is a non-static member now
+};
+
 struct A {
   @rpriv int m;                      // rpriv replaces m with  `private: int m;`
-  int after;                         // still public: an access-specifier in the tokens does not leak out
+  int after;                         // private too: the `private:` stays in effect
 };
 ```
 
-The declaration that replaces the entity may not carry a decorator with a token sequence parameter: the
-replacement comes from a decorator that runs after parsing, and it cannot bring in one that would have to
-run before (13.2).
+One thing they may not do: the declaration that replaces the entity may not carry a decorator with a token
+sequence parameter. The replacement comes from a decorator that runs after parsing, and it cannot bring in
+one that would have to run before (13.2).
 
 ```cpp
 consteval decorator_result late2(info c) {
