@@ -739,9 +739,15 @@ consteval tag!(this const Base&)    = tag_base;
 consteval tag!(this const Derived&) = tag_derived;
 consteval tag!(this auto&&, ...)    = tag_any;
 
+const Derived cd;
+cd.tag!();                   // tag_derived: it and the template both bind exactly, and the non-template wins;
+                             //   tag_base needs a conversion to the base
 Derived d;
-d.tag!();                    // tag_derived: the exact type beats the base, and both beat the template
+d.tag!();                    // tag_any: `auto&&` becomes Derived&, which binds better than const Derived&
 ```
+
+`const` and references count exactly as they do for functions, so a `this auto&&` declaration takes a
+non-const receiver from a `this const T&` one. To prefer the typed one, declare it for `T&` as well.
 
 Two declarations of the same name with the same parameters are an error.
 
