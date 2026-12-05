@@ -2027,8 +2027,8 @@ consteval { at_runtime(^^{ registry().push_back("block"); }); }   // OK
 constexpr int bad = (at_runtime(^^{ }), 0);                        // error: no side effects allowed here
 ```
 
-Each call queues one entry. With `false` as second argument, a sequence equal to one already queued is not
-queued again:
+Each call queues one entry. The second parameter, `allow_duplicates`, is true by default; with `false`, a
+sequence equal to one already queued is not queued again:
 
 ```cpp
 int n1 = 0, n2 = 0;
