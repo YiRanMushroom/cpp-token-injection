@@ -82,7 +82,7 @@ This is ordinary C++ pack expansion ([temp.variadic]) and works wherever a pack 
 
 ```cpp
 template <class... T> constexpr std::array<info, sizeof...(T)> types = { ^^T... };
-static_assert(types<int, long>[0] == ^^int && types<int, long>[1] == ^^long);   // OK
+static_assert(types<int, long>[0] == (^^int) && types<int, long>[1] == ^^long);   // OK (`^^int &&` alone would read as the type int&&)
 template <class... T> constexpr info r = ^^T;        // error: unexpanded pack
 ```
 
@@ -201,11 +201,13 @@ struct W : Base {
 };
 constexpr info ctor = /* the reflection of W::W(int) */;
 constexpr info body = function_body_of(ctor);
-constexpr auto inits = member_initializers_of(body);    // one entry per initializer after the colon, in order
-static_assert(inits.size() == 3);
-static_assert(inits[0].first == ^^Base && inits[0].second == ^^{ (x) });       // Base(x)
-static_assert(inits[1].first == ^^W::a && inits[1].second == ^^{ (x + 1) });   // a(x + 1)
-static_assert(inits[2].first == ^^W::b && inits[2].second == ^^{ {2} });       // b{2}: the brackets are included
+consteval {
+  auto inits = member_initializers_of(body);    // a std::vector: one entry per initializer after the colon, in order
+  // inits.size() == 3
+  // inits[0] is { ^^Base, ^^{ (x) } }           Base(x)
+  // inits[1] is { ^^W::a, ^^{ (x + 1) } }       a(x + 1)
+  // inits[2] is { ^^W::b, ^^{ {2} } }           b{2}: the brackets are included
+}
 static_assert(body_tokens_of(body) == ^^{ { run(); } });                       // the braces part only
 static_assert(member_initializers_of(function_body_of(^^compute)).empty());    // OK: not a constructor
 ```
