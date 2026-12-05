@@ -890,7 +890,10 @@ A macro is exported by writing `export` on its declaration; for a template, befo
 ```cpp
 export consteval show!(int) = show_int;
 export template <class T> consteval first!(std::vector<T>) = first_impl;
-export @std::meta::macro consteval seq twice(seq, seq args) { return ^^{ (\(args)) * 2 }; }   // function and macro
+
+@std::meta::macro                    // a decorator stands before `export`
+export consteval seq twice(seq, seq args) { return ^^{ (\(args)) * 2 }; }
+// the macro twice!(...) is exported too: std::meta::macro asks is_exported (chapter 5)
 ```
 
 An importer can call an exported macro after the import; a macro that is not exported cannot be called by
@@ -956,6 +959,34 @@ Importers see the completed class (added members, bases, annotations); exported 
 and decorators work in importers like any exported entity; a name from an import is visible only after the
 import. `reflect_module!` of a header unit is later work.
 
+### `is_exported`
+
+`std::meta::is_exported(r)` says whether the entity `r` reflects is exported.
+
+```cpp
+export module m;
+export import other;                 // other exports  int from_other();
+
+export int a();
+export { int b(); }
+int c();
+namespace { int d(); }
+export struct S { void f(); };
+namespace ns { }
+
+static_assert( is_exported(^^a));
+static_assert( is_exported(^^b));            // inside export { }
+static_assert(!is_exported(^^c));            // could have been exported, is not
+static_assert(!is_exported(^^d));            // export cannot be written here: false
+static_assert( is_exported(^^S));
+static_assert(!is_exported(^^S::f));         // a member cannot be written with export: false
+static_assert( is_exported(^^from_other));   // comes through `export import`
+constexpr bool e1 = is_exported(^^ns);       // error (exception): a namespace or namespace alias
+constexpr bool e2 = is_exported(^^{ a });    // error (exception): not a reflection of an entity
+```
+
+In a translation unit that is not part of a named module it is false for everything declared there.
+
 ## 6. Address of a consteval function in a constexpr variable
 
 ```cpp
@@ -1000,6 +1031,9 @@ constexpr Maker five{5};
 @same [[nodiscard]] int j();   // OK
 template <class T> @same T tf(T);    // after the template-head: runs per specialization (chapter 12)
 @same template <class T> T tg(T);    // before the template-head: runs once, on the template
+
+@same export int m1();         // OK: decorators stand before `export`
+export @same int m2();         // error
 
 consteval void v(info) { }
 @v int k();                    // error: a decorator must return decorator_result
