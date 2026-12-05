@@ -654,6 +654,26 @@ auto s1 = size_of_type<long>!();     // OK
 auto s2 = size_of_type!();           // error: nothing to deduce T from
 ```
 
+A requires-clause may follow the template-head. A declaration whose constraint is not satisfied is not a
+candidate; among candidates the more constrained one wins, as for function templates.
+
+```cpp
+template <class T> requires std::integral<T>
+consteval half!(T) = half_int<T>;
+template <class T>
+consteval half!(T) = half_any<T>;
+
+auto h1 = half!(8);                  // half_int<int>: both accept, the constrained one wins
+auto h2 = half!(1.5);                // half_any<double>: the constraint of the first is not satisfied
+```
+
+A macro template may be specialized explicitly, with all arguments given. It cannot be partially specialized.
+
+```cpp
+template <> consteval first<bool>!(std::vector<bool>) = first_bool;     // OK: used for first!(vb), T = bool
+template <class T> consteval first<T*>!(std::vector<T*>) = first_ptr<T>;   // error: a partial specialization
+```
+
 A macro cannot be reflected, and cannot be named by a splice.
 
 ### 3.4 Parameters: which declaration is chosen
