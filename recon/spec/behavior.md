@@ -1234,34 +1234,68 @@ Not:
 
 ## 8. Decorators: when they run
 
-`@a @b @c D`: a, b, c run in that order, each on the real entity, and every change is visible to the next.
+### 8.1 Several decorators
+
+`@a @b @c D`: `a`, `b`, `c` run in that order. Each works on the real entity, so each sees what the ones
+before it did.
+
+```cpp
+consteval decorator_result add_x(info c) { return add_members(^^{ int x; }); }
+consteval decorator_result count(info c) {
+  int n = nonstatic_data_members_of(c, access_context::unchecked()).size();
+  return add_members(^^{ static constexpr int n = \(reflect_constant(n)); });
+}
+
+@add_x @count struct A { };          // A::n == 1: count sees the x that add_x added
+@count @add_x struct B { };          // B::n == 0: count ran first
+```
+
+A decorator that fails is a hard error; the ones after it do not run.
+
 Before any of them: macros after `@` are expanded, then the decorators with a token sequence parameter run,
 then the declaration is parsed (chapter 13).
-A decorator that fails is a hard error; the rest do not run.
+
+### 8.2 At which moment
+
+The decorators of a declaration run as early as the entity exists, before the parts that are parsed later:
 
 | Decorated | Its decorators run | State of the entity then |
 |---|---|---|
-| class definition | at the closing `}` | open: all written members declared, no layout, member function bodies and default member initializers not parsed |
+| class definition | at the closing `}` | open: all written members are declared; no layout yet; member function bodies and default member initializers not parsed |
 | function definition | after the declarator, before the body | body not parsed |
 | variable | after the declarator, before the initializer | initializer not parsed; an `auto` type not deduced |
 | member | after its own member-declaration | the class is open |
 | declaration only (`@d struct S;`, `@d int f();`, alias, concept) | after the declaration | |
 
+For a class this means a decorator sees the written members, may add more, and the function bodies are parsed
+only afterwards, so they can use what was added:
+
 ```cpp
-consteval decorator_result count(info c) {
-  // sees the two written members; size_of(c) would throw: the class is not complete
-  return add_members(^^{ static constexpr int n = \(reflect_constant((int)nonstatic_data_members_of(
-                            \^^(c), access_context::unchecked()).size())); });
+@count struct P {
+  int x, y;
+  int get() { return n; }            // OK: the body is parsed after the decorators; P::n == 2
+};
+
+consteval decorator_result too_early(info c) {
+  auto s = size_of(c);               // error (exception): the class is not complete yet
+  return keep();
 }
-@count struct P { int x, y; int get() { return n; } };   // OK: P::n == 2; bodies are parsed after the decorators
 ```
 
-Order for a class `C`: member decorators as each member is parsed -> at `}`: C's decorators, in order -> the work
-queue (chapter 9: `on_class_completing`, `on_derived`) -> C is complete -> C's `on_finalize` -> its members'
-`on_finalize`.
+### 8.3 The order for a class
 
-Only an entity's own decorators may change or remove it. Code that works on a class (its decorators, its hooks,
-consteval blocks in it) can only add to it.
+For a class `C`:
+
+1. each member's decorators, as the member is parsed;
+2. at `}`: `C`'s own decorators, in order;
+3. the work queue (`on_class_completing`, `on_derived`: chapter 9);
+4. `C` is complete;
+5. `C`'s `on_finalize`, then its members' `on_finalize`.
+
+### 8.4 Who may change what
+
+Only an entity's own decorators may change or remove it. Other code that works on a class (the decorators of
+its members, hooks, consteval blocks in it) can only add to it.
 
 ## 9. Decorator results
 
