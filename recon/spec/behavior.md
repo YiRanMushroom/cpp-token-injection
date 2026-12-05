@@ -1045,9 +1045,12 @@ always a type without reference and without top-level `const` or `volatile`. Poi
 
 - the arithmetic types (`bool`, the character types, the integer types, the floating-point types);
 - the enumeration types, sent as the value of the underlying type;
-- `std::string` and `std::string_view`;
+- `std::string`;
 - the standard containers, `std::pair`, `std::tuple`, `std::optional`, when their element types cross;
 - `std::expected<T, E>` when `T` and `E` cross.
+
+Views do not cross: `std::string_view`, `std::span` and the like hold a pointer. A string is sent as a
+`std::string`.
 
 For every other type the user defines it: by hand, with `@wire` on the class, or with `implement_wire<T>!()`
 for a class that cannot be changed.
@@ -1169,10 +1172,10 @@ Both decorators are built into the compiler. Together they do the whole translat
 
 **What each decorator requires.**
 
-- `@native_consteval`: a consteval function or function template, declared without a body. Every parameter
+- `@native_consteval`: a consteval function or function template at namespace scope, declared without a body. Every parameter
   type and the return type cross; `void` as return type is fine. The decorator defines the function; a later
   definition is a redefinition.
-- `@native_consteval_implementation`: an ordinary function or function template with a body, with the same
+- `@native_consteval_implementation`: an ordinary function or function template at namespace scope with a body, with the same
   requirement on its types. The function stays what it is and can be called as usual; the decorator only makes
   it available to calls from the compiler.
 
@@ -1190,20 +1193,14 @@ type (`const T&` included) and a pointer anywhere are errors. References are not
 @native_consteval consteval std::vector<int> filled();              // OK
 ```
 
-**Member functions** may be decorated. A static member function is like any function. A non-static member
-function has to name its object as an explicit object parameter passed by value; the class must cross.
+Only functions and function templates at namespace scope, for now. Member functions are not supported, static
+ones included.
 
 ```cpp
-@wire struct shape {
-  std::string name;
-  std::vector<point> pts;
-  @native_consteval consteval double area(this shape self);          // OK: the object is copied over
-  @native_consteval static consteval shape unit();                   // OK
-  @native_consteval consteval double area2() const;                  // error: the object would be a reference
-  @native_consteval consteval double area3(this const shape& self);  // error: the same
+struct shape {
+  @native_consteval consteval double area(this shape self);          // error: a member function
 };
-// native:
-//   @native_consteval_implementation double shape::area(this shape self) { ... }
+@native_consteval consteval double area(shape);                      // write it like this
 ```
 
 **What a call does.** For `geo::area(tri)`:
@@ -1246,7 +1243,7 @@ parameters and parameter types. Its specialization is instantiated when it is fi
 static_assert(norm<double, 3>(v, 2) == 5.0);
 // the native norm<double, 3> is instantiated: `double` is looked up there, 3 is sent over; then (v, 2) is sent
 
-@native_consteval template <class... Args> consteval std::string const_fmt(std::string_view fmt, Args... args);
+@native_consteval template <class... Args> consteval std::string const_fmt(std::string fmt, Args... args);
 static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");      // the native const_fmt<int, double>
 ```
 
@@ -1266,7 +1263,7 @@ native function crosses only if its type does; then it is thrown at the call, as
 name. Otherwise the call is an error of the compiler, which no handler can catch.
 
 ```cpp
-@native_consteval consteval std::expected<double, std::string> parse(std::string_view);   // the usual way
+@native_consteval consteval std::expected<double, std::string> parse(std::string);   // the usual way
 
 @wire struct bad_input { std::string what; };
 // native:  throw bad_input{"..."};          -> thrown at the call as bad_input, can be caught there
