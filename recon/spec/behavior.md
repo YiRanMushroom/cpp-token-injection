@@ -101,9 +101,9 @@ static_assert(outer(^^{ V }) == ^^{ ^^{ \(w) V } });        // OK: \(w) stays fo
 
 ```cpp
 int x = 1;
-consteval seq use_x() { return ^^{ x }; }          // x is NOT looked up here
+constexpr seq use_x = ^^{ x };                     // x is NOT looked up here
 namespace other { int x = 2; int y = use_x!; }     // OK: 2: plain names are looked up where the tokens are parsed
-consteval seq use_gx() { return ^^{ \(^^::x) }; }
+constexpr seq use_gx = ^^{ \(^^::x) };
 namespace other { int z = use_gx!; }               // OK: 1: a reflection keeps its entity (no hygiene otherwise)
 ```
 
