@@ -974,24 +974,40 @@ are never preprocessed again.
 ## 4. Native compile-time code
 
 Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
-compiled code in a shared library, which the compiler loads and calls while it compiles. It runs on the machine
-that compiles (Linux and Windows hosts).
+compiled code, which the compiler loads and calls while it compiles. It runs on the machine that compiles
+(Linux and Windows hosts).
+
+The whole feature is three things:
+
+- options that tell the compiler where the native code is (4.1);
+- `wire<T>`, which says how a value of type `T` is copied across (4.2);
+- two built-in decorators: `@native_consteval` on a declaration in the program, and
+  `@native_consteval_implementation` on the function in the native code (4.3).
 
 ### 4.1 Telling the compiler where the native code is
 
 Only on the command line; nothing in the source can load native code.
 
 ```
--fnative-macro-lib=./libmacros.so      a built library
--fnative-module-file=geo.pcm           a compiled module file (may be given several times)
+-fnative-module-file=geo.pcm           a compiled module file of the native code (may be given several times)
+-fnative-macro-lib=./libgeo.so         the built code of those modules (may be given several times)
 -fnative-cache-path=dir                where generated code is kept; how is up to the implementation
 ```
 
-Giving compiled module files means: the compiler generates a translation unit that imports all of them, and
-the native code is what that translation unit provides. Templates are instantiated there as they are needed.
+What the compiler does with them:
 
-The module files must be built for the machine that compiles, which need not be the machine the program is
-compiled for. An error while generating code from them is an error of the translation unit being compiled.
+1. It generates one translation unit that imports every module file given. The native code is what is visible
+   there. So a native function, and every type named in a call, is found in that translation unit by its
+   qualified name under the ordinary rules; in particular it has to be exported from its module.
+2. The code generated from that translation unit is linked with the libraries given, and loaded. This happens
+   at most once in a compilation, the first time a native function is called.
+3. A specialization of a template is instantiated in that translation unit the first time it is needed (4.3).
+   What is generated for it is kept in the cache directory and used again by later compilations.
+
+An error while generating code from the module files is an error of the translation unit being compiled.
+
+The module files and libraries must be built for the machine that compiles, which need not be the machine the
+program is compiled for.
 
 A module whose exported compile-time functions need native code does not carry it along: whoever imports the
 module passes the same options.
@@ -1009,29 +1025,36 @@ target_native_libraries(app PRIVATE geo_native)     # app is compiled with geo_n
 
 ### 4.2 `wire<T>`: which types can cross
 
-Values are copied between the compiler and the native code. The interface itself carries only basic data:
-arithmetic values, strings, and lists of these (nested as needed). Whether a type `T` can cross is decided by
-one template:
+Values are copied between the compiler and the native code. What goes over is always a `wire_data`: one
+arithmetic value, one string, or a list of `wire_data`. Whether a type `T` can cross is decided by one template:
 
 ```cpp
 template <class T> struct wire;          // not defined: T cannot cross
 
 template <> struct wire<geo::point> {
-  static constexpr wire_data  to(const geo::point& p);      // T -> basic data
-  static constexpr geo::point from(const wire_data& d);     // basic data -> T
+  static constexpr wire_data  to(const geo::point& p);      // T -> wire_data
+  static constexpr geo::point from(const wire_data& d);     // wire_data -> T
 };
 ```
 
-A type crosses exactly when `wire<T>` is defined. The library defines it for the arithmetic types, the standard
-strings, the standard containers of types that cross, and `std::expected<T, E>` when `T` and `E` cross. For other
-types the user specializes it.
+**The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions. `T` is
+always a type without reference and without top-level `const` or `volatile`.
 
-Types that exist only at compile time cannot cross, for now: `std::meta::info`, token sequences, and classes
-that hold them. So a native function receives no reflection and no tokens; text goes over as a string.
+**What the library defines.** `wire<T>` for:
 
-`std::meta::wire_data` is an opaque type. A value of it holds one arithmetic value, one string, or a list of
-`wire_data`. Unlike `info` it is an ordinary type: the native code uses it at run time. Its size and alignment
-are those of `void*`.
+- the arithmetic types (`bool`, the character types, the integer types, the floating-point types);
+- `std::string` and `std::string_view`;
+- the standard containers, `std::pair`, `std::tuple`, `std::optional`, when their element types cross;
+- `std::expected<T, E>` when `T` and `E` cross.
+
+For every other type the user defines it, by hand or with `@wire`.
+
+**Types that exist only at compile time** do not cross, for now: `std::meta::info`, token sequences, and classes
+that hold them. The native code has no such types. So a native function receives no reflection and no tokens;
+text goes over as a string.
+
+**`std::meta::wire_data`.** An opaque type. Unlike `info` it is an ordinary type: the native code uses it at run
+time. Its size and alignment are those of `void*`.
 
 ```cpp
 namespace std::meta {
@@ -1041,14 +1064,26 @@ namespace std::meta {
     constexpr wire_data(std::string_view s);               // one string
     static constexpr wire_data list(std::span<const wire_data>);   // a list
 
-    template <class T> constexpr T as() const;             // the value or the string; throws if it holds another kind
+    template <class T> constexpr T as() const;             // T arithmetic or std::string
     constexpr std::size_t size() const;                    // length of the list
     constexpr wire_data operator[](std::size_t) const;     // an element of the list
   };
 }
 ```
 
-A specialization written by hand uses these:
+- Copying a `wire_data` copies all of it.
+- `as<T>()` for an arithmetic `T` gives the value if `T` can represent it exactly, whatever arithmetic type it
+  was made from. This matters when the two machines differ: a `long` that does not fit the other side's `long`
+  is an error, not a wrong value.
+- A wrong use throws `std::meta::bad_wire`: `as<T>()` on a list, on a string for an arithmetic `T`, on a value
+  `T` cannot represent; `size()` or `[]` on something that is not a list; an index out of range.
+- A `wire_data` holds allocated memory, so it lives only inside one evaluation:
+
+```cpp
+constexpr wire_data d = wire<int>::to(1);   // error: the allocation outlives the evaluation
+```
+
+**A specialization written by hand:**
 
 ```cpp
 template <> struct wire<geo::point> {
@@ -1061,8 +1096,12 @@ template <> struct wire<geo::point> {
 };
 ```
 
-`@wire` is a decorator that writes the specialization: it takes the class apart like a structured binding and
-sends the parts.
+**`@wire`** is a decorator on a class that writes this specialization. It takes the class apart like a
+structured binding written inside the class (so private members are included): with elements `e0 ... en` of
+types `E0 ... En`,
+
+- `to` gives the list `{ wire<E0>::to(e0), ..., wire<En>::to(en) }`;
+- `from` gives `T{ wire<E0>::from(d[0]), ..., wire<En>::from(d[n]) }`.
 
 ```cpp
 namespace geo {
@@ -1073,25 +1112,30 @@ namespace geo {
     std::vector<point> pts;
   };
 
+  @wire struct handle { void* p; };             // error: wire<void*> is not defined (element p)
+
   @wire template <class T> struct tagged { T value; int tag; };
   // nothing yet; wire<tagged<int>> is defined when tagged<int> is first formed (on_substitution, 12.3)
 }
 ```
 
-The two sides are matched by name: a type on one side corresponds to the type with the same qualified name on
-the other. Usually that is the same class, because the native code imports it (4.1). `@wire` may be given the
-qualified name under which the class is known; without it, that is the class's own name.
+`@wire` on a class for which `wire` is also specialized by hand is an ordinary redefinition error.
+
+**Names.** The two sides are matched by name: a type on one side corresponds to the type with the same
+qualified name on the other. Usually that is the same class, because both sides import or include it. `@wire`
+may be given a qualified name; it says under which name *this* class is known, and declares that name as an
+alias of the class. Without it, the class is known under its own name.
 
 ```cpp
 namespace app {
-  @wire(geo::point) struct pt { double x, y; };     // known as geo::point: as if  namespace geo { using point = app::pt; }
+  @wire(geo::point) struct pt { double x, y; };     // also declares:  namespace geo { using point = app::pt; }
 }
 ```
 
 ### 4.3 `@native_consteval`: a consteval function that runs natively
 
-The function is declared without a body. Calling it at compile time runs the function of the same name in the
-native code.
+In the program, the function is declared without a body. Calling it at compile time runs the function of the
+same name in the native code.
 
 ```cpp
 namespace geo {
@@ -1104,24 +1148,49 @@ static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 In the native code:
 
 ```cpp
-namespace geo {
+export namespace geo {
   @native_consteval_implementation double area(const shape& s) { /* ordinary code */ }
 }
 ```
 
-`@native_consteval` and `@native_consteval_implementation` are built into the compiler. Together they do the
-whole translation: at a call the arguments are packed with `wire<P>::to`, the native function unpacks them with
-`wire<P>::from` and runs, its result is packed with `wire<R>::to` and unpacked at the call with `wire<R>::from`.
-The user provides `wire<T>` for the types (4.2) and nothing else; how a call crosses is not open to the user.
+Both decorators are built into the compiler. Together they do the whole translation. The user provides
+`wire<T>` for the types and nothing else; how a call crosses is not open to the user.
 
-**Names.** A function is known under its own qualified name. Either decorator may be given another qualified
-name; it says under which name *this* function is known, not which function on the other side to look for. A
-call runs the native function known under the same name, with the same parameter types.
+**What each decorator requires.**
+
+- `@native_consteval`: a consteval function or function template, declared without a body. Every parameter
+  type and the return type cross (after removing the reference and `const`); `void` as return type is fine. The
+  decorator defines the function; a later definition is a redefinition.
+- `@native_consteval_implementation`: an ordinary function or function template with a body, with the same
+  requirement on its types. The function stays what it is and can be called as usual; the decorator only makes
+  it available to calls from the compiler.
+
+```cpp
+@native_consteval consteval void* p(int*);                          // error: wire<int*> is not defined
+@native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+```
+
+**What a call does.** For `geo::area(tri)`:
+
+1. In the compiler, every argument is turned into a `wire_data` with `wire<P>::to`.
+2. The native function is looked for (see *Matching* below). Native code is loaded if it is not yet.
+3. In the native code, every argument is rebuilt with `wire<P>::from`, the function runs, and its result is
+   turned into a `wire_data` with `wire<R>::to`.
+4. In the compiler, the result is rebuilt with `wire<R>::from` and is the value of the call.
+
+Every evaluation of a call runs the native function again; results are not remembered.
+
+**Matching.** A function is known under its own qualified name. A call runs the native function that is known
+under the same name and has the same parameter types and return type, the types being compared by the names
+they are known under (4.2).
+
+Either decorator may be given a qualified name. It says under which name *this* function is known, not which
+function on the other side to look for, and it declares that name as another name for the function.
 
 ```cpp
 namespace fast {
-  @native_consteval_implementation(geo::area)       // this function is known as geo::area,
-  double area_impl(const geo::shape& s);            //   as if geo had an alias `area` for it
+  @native_consteval_implementation(geo::area)       // this function is known as geo::area;
+  double area_impl(const geo::shape& s);            //   geo::area(s) is a call of it
 }
 namespace app {
   @native_consteval(geo::area)                      // this one too: calling app::a runs fast::area_impl
@@ -1129,18 +1198,36 @@ namespace app {
 }
 ```
 
-If the native code has the name but not with those parameter types, the error lists the ones it has.
-
-Every parameter type and the return type must cross, and the declaration has no body:
+**Templates.** The template arguments are passed along, all of them, the deduced ones too. A type argument is
+looked up by its name in the native code and filled in; a value argument is sent like a function argument, so
+its type must cross. The native template is the one known under the same name with the same template
+parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
-@native_consteval consteval void* p(int*);                          // error: wire<int*> is not defined
-@native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+@native_consteval template <class T, int N> consteval double norm(const vec<T>& v, int k);     // the program
+@native_consteval_implementation template <class T, int N> double norm(const vec<T>& v, int k) { ... }   // native
+
+static_assert(norm<double, 3>(v, 2) == 5.0);
+// the native norm<double, 3> is instantiated: `double` is looked up there, 3 is sent over; then (v, 2) is sent
+
+@native_consteval template <class... Args> consteval std::string const_fmt(std::string_view fmt, Args... args);
+static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");      // the native const_fmt<int, double>
 ```
 
-**Errors.** A native function that can fail returns `std::expected`. An exception that leaves a native function
-crosses only if its type does; then it is thrown at the call. Otherwise the call is an error of the compiler,
-which no handler can catch.
+**Errors at a call.** Each is an error at the call that is being evaluated:
+
+| situation | error |
+|---|---|
+| no native code was given on the command line | says so, names the function |
+| the native code has no function known under the name | says so |
+| it has the name, but not with these parameter types and return type | lists the ones it has |
+| a type argument of a template has no type of that name in the native code | names the type |
+| instantiating the native specialization fails | the errors of that instantiation |
+| `std::meta::bad_wire` leaves `to` or `from` on either side | names the type whose `wire` threw |
+
+**Failing on purpose.** A native function that can fail returns `std::expected`. An exception that leaves a
+native function crosses only if its type does; then it is thrown at the call, as the type known under the same
+name. Otherwise the call is an error of the compiler, which no handler can catch.
 
 ```cpp
 @native_consteval consteval std::expected<double, std::string> parse(std::string_view);   // the usual way
@@ -1148,21 +1235,6 @@ which no handler can catch.
 @wire struct bad_input { std::string what; };
 // native:  throw bad_input{"..."};          -> thrown at the call as bad_input, can be caught there
 // native:  throw std::runtime_error("..."); -> error: an exception that cannot cross left the native function
-```
-
-**Templates.** The template arguments are passed along. A type argument is looked up by its name in the native
-code and filled in; a value argument is sent like a function argument, so its type must cross. The native
-specialization is instantiated when it is first needed (4.1).
-
-```cpp
-@native_consteval template <class T, int N> consteval double norm(const vec<T>& v, int k);     // here
-@native_consteval_implementation template <class T, int N> double norm(const vec<T>& v, int k) { ... }   // native
-
-static_assert(norm<double, 3>(v, 2) == 5.0);
-// the native norm<double, 3> is instantiated: `double` is looked up there, 3 is sent over; then (v, 2) is sent
-
-@native_consteval template <class... Args> consteval std::string const_fmt(std::string_view fmt, Args... args);
-static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");
 ```
 
 ## 5. Modules
