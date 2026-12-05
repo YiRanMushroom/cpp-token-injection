@@ -958,8 +958,13 @@ auto bad = plus1;                    // error: only a constexpr variable may hol
 
 ## 7. Decorators: syntax
 
-A decorator is a consteval function taking the reflection of the decorated entity and returning
-`std::meta::decorator_result`, or an object whose `operator()` is such a function.
+A decorator is a consteval function with exactly one parameter, returning `std::meta::decorator_result`, or an
+object whose `operator()` is such a function. The parameter is an `info`: the reflection of the decorated
+entity. (A parameter of type token sequence makes it run before the declaration is parsed, and a macro may
+follow `@` too: chapter 13. Chapters 7 to 12 are about the `info` kind.)
+
+A decorator takes no further parameters. Arguments are given by evaluating an expression that produces the
+decorator, as `make(4)` below.
 
 ```cpp
 consteval decorator_result same(info target) { return keep(); }
@@ -1000,6 +1005,8 @@ specializations.
 ## 8. Decorators: when they run
 
 `@a @b @c D`: a, b, c run in that order, each on the real entity, and every change is visible to the next.
+Before any of them: macros after `@` are expanded, then the decorators with a token sequence parameter run,
+then the declaration is parsed (chapter 13).
 A decorator that fails is a hard error; the rest do not run.
 
 | Decorated | Its decorators run | State of the entity then |
@@ -1040,6 +1047,7 @@ return on_derived(^^fn);                     // fn(info derived) runs for every 
 return on_instantiation(^^fn);               // class templates (chapter 12)
 return on_substitution(^^fn);                // templates (chapter 12)
 return replace(^^{ ... });   return discard();   // chapter 11
+return then(d);                              // d runs next, as if `@(d)` had been written after this decorator
 return add_members(^^{ int v = 7; }).with_next(define_outside(^^{ ... }));   // several, applied in order
 ```
 
