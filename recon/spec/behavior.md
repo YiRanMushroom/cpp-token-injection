@@ -1299,93 +1299,168 @@ its members, hooks, consteval blocks in it) can only add to it.
 
 ## 9. Decorator results
 
+What a decorator returns says what is to be done to the entity.
+
+| Result | Meaning |
+|---|---|
+| `keep()` | nothing |
+| `add_members(tokens)` | add members to the class (9.1) |
+| `define_outside(tokens)`, `define_outside(tokens, ^^ns)` | declare something after the entity (9.2) |
+| `on_finalize(^^fn)` | run `fn` when the entity is settled (9.3) |
+| `on_definition(^^fn)` | run `fn` when the entity gets its definition (9.3) |
+| `on_class_completing(^^fn)` | run `fn` at the `}` of the class, before it is complete (9.4) |
+| `on_derived(^^fn)` | run `fn` for every class derived from this one (9.4) |
+| `on_instantiation(^^fn)`, `on_substitution(^^fn)` | templates (chapter 12) |
+| `replace(tokens)`, `discard()` | chapter 11 |
+| `then(d)` | `d` runs next, as if `@(d)` had been written after this decorator |
+
+Several results are joined with `.with_next`; they are applied in the order written:
+
 ```cpp
-return keep();                               // nothing
-return add_members(^^{ int v; void f(); });  // class definitions only
-return define_outside(^^{ ... });            // declarations after the entity
-return define_outside(^^{ ... }, ^^ns);      // ...in namespace ns
-return on_finalize(^^fn);                    // fn(info) runs when the entity is settled
-return on_definition(^^fn);                  // fn(info) runs when the entity gets its definition
-return on_class_completing(^^fn);            // fn(info class) runs at the class's }, before completion
-return on_derived(^^fn);                     // fn(info derived) runs for every class derived from this one
-return on_instantiation(^^fn);               // class templates (chapter 12)
-return on_substitution(^^fn);                // templates (chapter 12)
-return replace(^^{ ... });   return discard();   // chapter 11
-return then(d);                              // d runs next, as if `@(d)` had been written after this decorator
-return add_members(^^{ int v = 7; }).with_next(define_outside(^^{ ... }));   // several, applied in order
+return add_members(^^{ int v = 7; }).with_next(define_outside(^^{ int helper(); }));
 ```
 
-Functions run by a result (`fn` above) may return `decorator_result` or `void`.
+A function run by a result (`fn` above) takes the `info` of the entity and returns `decorator_result` or `void`.
 
-### add_members
+### 9.1 `add_members`
+
+The tokens are parsed as members at the end of the class. Any kind of member; decorators written on them run.
 
 ```cpp
-consteval decorator_result am(info) { return add_members(^^{ using T = int; int f() { return 1; } int data; virtual void v(); }); }
+consteval decorator_result am(info) {
+  return add_members(^^{ using T = int;  int f() { return 1; }  int data;  virtual void v(); });
+}
+
 @am struct S {
   T early;                           // error: T does not exist yet when this line is parsed
-  int body() { return f() + T{}; }   // OK: parsed after the class is complete
-};                                   // the members are added at the end of S; any member kind; decorators on them run
-@am class K { };                     // f, data, v are private (class);  in a struct they are public,
-                                     //   whatever access-specifier the class body ended with
-consteval decorator_result am2(info) { return add_members(^^{ public: int p; private: int q; }); }   // as written
-@am int notclass();                  // error: add_members applies to the definition of a class
+  int body() { return f() + T{}; }   // OK: bodies are parsed after the class is complete
+};
+```
+
+The access of added members follows the class-key, not what the class body ended with: public in a `struct`,
+private in a `class`. Access-specifiers inside the tokens apply as written.
+
+```cpp
+@am struct A { private: int hidden; };     // f, data, v are public
+@am class  K { public:  int shown;  };     // f, data, v are private
+
+consteval decorator_result am2(info) { return add_members(^^{ public: int p; private: int q; }); }
+@am2 class K2 { };                         // p is public, q is private
+```
+
+Only the definition of a class can take members:
+
+```cpp
+@am int notclass();                  // error: not a class
 @am struct Fwd;                      // error: not a definition
 ```
 
-In a decorator, `queue_injection(cls, ts)` for the decorated class is `add_members(ts)`.
+In a decorator, `queue_injection(cls, tokens)` for the decorated class means `add_members(tokens)`.
 
-### define_outside
+### 9.2 `define_outside`
+
+The tokens are parsed as declarations after the entity, in the scope the entity was declared in.
 
 ```cpp
 namespace n {
-  consteval decorator_result fac(info c) { return define_outside(^^{ \(c) \(id("make_", identifier_of(c)))(); }); }
-  @fac struct W { };                       // n::make_W is declared right after W
-  struct Outer { @fac struct In { }; };    // n::make_In, after Outer is complete: the namespace of the outermost class
+  consteval decorator_result fac(info c) {
+    return define_outside(^^{ \(c) \(id("make_", identifier_of(c)))(); });
+  }
+
+  @fac struct W { };                 // right after W:  W make_W();   in namespace n
 }
-void f() { @n::fac struct L { }; }         // make_L is declared in this block, after L
+
+void f() {
+  @n::fac struct L { };              // right after L:  L make_L();   in this block
+}
+```
+
+For a class nested in a class, "after" would be inside the outer class. The declarations go to the namespace
+of the outermost class instead, after that class is complete:
+
+```cpp
+namespace n {
+  struct Outer {
+    @fac struct In { };
+  };                                 // here:  Outer::In make_In();   in namespace n, not in Outer
+}
+```
+
+A second argument names the namespace:
+
+```cpp
 consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^other); }   // other::g
 ```
 
-`define_outside` always runs after the entity's `on_finalize`. In a decorator, `queue_injection(ts)` is
-`define_outside(ts)` and `queue_injection(ns, ts)` is `define_outside(ts, ns)`.
+`define_outside` always takes effect after the entity's `on_finalize`. In a decorator, `queue_injection(tokens)`
+means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
 
-### on_finalize, on_definition
+### 9.3 `on_finalize`, `on_definition`
+
+`on_finalize(^^fn)`: `fn` runs when nothing more will change about the entity.
 
 ```cpp
-consteval void fin(info c) { /* c is complete: size_of(c) works */ }
+consteval void fin(info c) { /* c is settled: for a class, size_of(c) works */ }
 consteval decorator_result d(info) { return on_finalize(^^fin); }
-@d struct A { };                 // fin runs right after A is complete
-@d struct B;                     // nothing yet
-struct B { };                    // fin runs here, when B is defined
-@d int v = 1;                    // fin runs after the initializer
-struct M { @d int f() { return 1; } };   // fin runs after M is complete and its bodies are parsed
 
+@d struct A { };                 // fin runs right after A is complete
+
+@d struct B;                     // nothing yet: B has no definition
+struct B { };                    // fin runs here
+
+@d int v = 1;                    // fin runs after the initializer
+
+struct M {
+  @d int f() { return 1; }       // fin runs after M is complete and its function bodies are parsed
+};
+```
+
+All `on_finalize` run in the order in which they were attached; a class's own run before its members'.
+
+`on_definition(^^fn)`: `fn` runs when the entity gets its definition, which may be later than the decorated
+declaration.
+
+```cpp
 consteval void def(info f) { /* function_body_of(f) works here */ }
 consteval decorator_result od(info) { return on_definition(^^def); }
+
 @od int h();                     // nothing yet
 int h() { return 1; }            // def runs after this definition
 ```
 
-All `on_finalize` run in the order attached; a class's own before its members'.
+### 9.4 `on_class_completing`, `on_derived`
 
-### on_class_completing, on_derived
+`on_class_completing(^^fn)`, returned by the decorator of a member: `fn` runs on the class, at its `}`, while
+the class is still open. It sees all members and may add more.
 
 ```cpp
-consteval void check(info cls) { /* cls is open: sees all members, may add */ }
+consteval void check(info cls) { /* cls is open */ }
 consteval decorator_result m(info) { return on_class_completing(^^check); }
-struct S { @m int a; @m int b; };          // at }: check(^^S) twice, in member order, before S is complete
 
-consteval decorator_result reg(info derived) { return add_members(^^{ static constexpr bool registered = true; }); }
-consteval decorator_result root(info) { return on_derived(^^reg); }
-@root struct Base { };                     // reg does not run on Base itself
-struct D1 : Base { };                      // reg(^^D1) at D1's }
-struct D2 : D1 { };                        // reg(^^D2): indirect too
-struct M2 : D1, Base { };                  // once
-template <class T> struct DT : D1 { };     // once per specialization
+struct S {
+  @m int a;
+  @m int b;
+};                               // at this }: check(^^S) twice, in member order; then S is completed
 ```
 
-The work queue of a class runs in rounds; hooks attached during a round run in the next. More than 256 rounds
-is an error.
+`on_derived(^^fn)`, returned by the decorator of a class: `fn` runs as a decorator on every class derived
+from it.
+
+```cpp
+consteval decorator_result reg(info derived) {
+  return add_members(^^{ static constexpr bool registered = true; });
+}
+consteval decorator_result root(info) { return on_derived(^^reg); }
+
+@root struct Base { };                     // reg does not run on Base itself
+struct D1 : Base { };                      // reg(^^D1) at the } of D1
+struct D2 : D1 { };                        // reg(^^D2): indirectly derived counts
+struct M2 : D1, Base { };                  // once, although Base is reached twice
+template <class T> struct DT : D1 { };     // once for each specialization
+```
+
+Both go through the work queue of the class, which runs in rounds: a hook attached during one round runs in
+the next. More than 256 rounds is an error.
 
 ## 10. Operations called directly
 
