@@ -1007,34 +1007,7 @@ add_native_library(geo_native FILES geo.cppm)       # built for the host; the us
 target_native_libraries(app PRIVATE geo_native)     # app is compiled with geo_native as its native code
 ```
 
-### 4.2 `native_call`: text in, text out
-
-The simplest interface. The native function receives source text and returns text.
-
-```cpp
-extern "C" std::meta::native_result make_getters(const char* text);   // lives in the library
-
-struct P {
-  int x, y;
-  consteval { queue_injection(native_call(^^make_getters, ^^{ x y })); }
-};
-```
-
-`native_call(^^make_getters, ^^{ x y })` passes the text `x y` to `make_getters`. The function returns a pair:
-
-- `{true, text}`: `native_call` returns the tokens of `text`;
-- `{false, message}`: `native_call` throws `std::meta::exception` with that message, which can be caught.
-
-The argument must be one stretch of source, because it is handed over as text:
-
-```cpp
-constexpr auto e1 = native_call(^^make_getters, ^^{ a } + ^^{ b });   // error: an assembled sequence
-```
-
-If no library is loaded, or the library has no such function, that is an error at the call. The function is
-called once for each evaluation; results are not remembered.
-
-### 4.3 `wire<T>`: which types can cross
+### 4.2 `wire<T>`: which types can cross
 
 Values are copied between the compiler and the native code. The interface itself carries only basic data:
 arithmetic values, strings, and lists of these (nested as needed). Whether a type `T` can cross is decided by
@@ -1050,7 +1023,11 @@ template <> struct wire<geo::point> {
 ```
 
 A type crosses exactly when `wire<T>` is defined. The library defines it for the arithmetic types, the standard
-strings and the standard containers of types that cross. For other types the user specializes it.
+strings, the standard containers of types that cross, and `std::expected<T, E>` when `T` and `E` cross. For other
+types the user specializes it.
+
+Types that exist only at compile time cannot cross, for now: `std::meta::info`, token sequences, and classes
+that hold them. So a native function receives no reflection and no tokens; text goes over as a string.
 
 `std::meta::wire_data` is an opaque type. A value of it holds one arithmetic value, one string, or a list of
 `wire_data`. Unlike `info` it is an ordinary type: the native code uses it at run time. Its size and alignment
@@ -1111,7 +1088,7 @@ namespace app {
 }
 ```
 
-### 4.4 `@native_consteval`: a consteval function that runs natively
+### 4.3 `@native_consteval`: a consteval function that runs natively
 
 The function is declared without a body. Calling it at compile time runs the function of the same name in the
 native code.
@@ -1135,7 +1112,7 @@ namespace geo {
 `@native_consteval` and `@native_consteval_implementation` are built into the compiler. Together they do the
 whole translation: at a call the arguments are packed with `wire<P>::to`, the native function unpacks them with
 `wire<P>::from` and runs, its result is packed with `wire<R>::to` and unpacked at the call with `wire<R>::from`.
-The user provides `wire<T>` for the types (4.3) and nothing else; how a call crosses is not open to the user.
+The user provides `wire<T>` for the types (4.2) and nothing else; how a call crosses is not open to the user.
 
 **Names.** A function is known under its own qualified name. Either decorator may be given another qualified
 name; it says under which name *this* function is known, not which function on the other side to look for. A
@@ -1159,6 +1136,18 @@ Every parameter type and the return type must cross, and the declaration has no 
 ```cpp
 @native_consteval consteval void* p(int*);                          // error: wire<int*> is not defined
 @native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+```
+
+**Errors.** A native function that can fail returns `std::expected`. An exception that leaves a native function
+crosses only if its type does; then it is thrown at the call. Otherwise the call is an error of the compiler,
+which no handler can catch.
+
+```cpp
+@native_consteval consteval std::expected<double, std::string> parse(std::string_view);   // the usual way
+
+@wire struct bad_input { std::string what; };
+// native:  throw bad_input{"..."};          -> thrown at the call as bad_input, can be caught there
+// native:  throw std::runtime_error("..."); -> error: an exception that cannot cross left the native function
 ```
 
 **Templates.** The template arguments are passed along. A type argument is looked up by its name in the native
