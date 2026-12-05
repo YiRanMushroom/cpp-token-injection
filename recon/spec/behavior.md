@@ -1038,7 +1038,8 @@ template <> struct wire<geo::point> {
 ```
 
 **The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions. `T` is
-always a type without reference and without top-level `const` or `volatile`.
+always a type without reference and without top-level `const` or `volatile`. Pointer types and reference types
+never cross.
 
 **What the library defines.** `wire<T>` for:
 
@@ -1047,7 +1048,8 @@ always a type without reference and without top-level `const` or `volatile`.
 - the standard containers, `std::pair`, `std::tuple`, `std::optional`, when their element types cross;
 - `std::expected<T, E>` when `T` and `E` cross.
 
-For every other type the user defines it, by hand or with `@wire`.
+For every other type the user defines it: by hand, with `@wire` on the class, or with `implement_wire<T>!()`
+for a class that cannot be changed.
 
 **Types that exist only at compile time** do not cross, for now: `std::meta::info`, token sequences, and classes
 that hold them. The native code has no such types. So a native function receives no reflection and no tokens;
@@ -1121,6 +1123,14 @@ namespace geo {
 
 `@wire` on a class for which `wire` is also specialized by hand is an ordinary redefinition error.
 
+**`gtl::implement_wire<T>!()`** is a library macro for a class that cannot be changed (a third-party class). It
+writes the same specialization as `@wire`, from outside the class, so every member has to be public.
+
+```cpp
+gtl::implement_wire<third::vec3>!();      // at namespace scope: defines wire<third::vec3>
+gtl::implement_wire<third::secret>!();    // error: member `key` is not public; write wire<third::secret> by hand
+```
+
 **Names.** The two sides are matched by name: a type on one side corresponds to the type with the same
 qualified name on the other. Usually that is the same class, because both sides import or include it. `@wire`
 may be given a qualified name; it says under which name *this* class is known, and declares that name as an
@@ -1166,8 +1176,31 @@ Both decorators are built into the compiler. Together they do the whole translat
   it available to calls from the compiler.
 
 ```cpp
-@native_consteval consteval void* p(int*);                          // error: wire<int*> is not defined
+@native_consteval consteval void* p(int*);                          // error: pointers do not cross
 @native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+```
+
+Values are copied and nothing comes back through a parameter. A parameter `T`, `const T&` or `T&&` receives a
+copy; a parameter `T&`, or a reference as return type, is an error.
+
+```cpp
+@native_consteval consteval void fill(std::vector<int>& out);       // error: a reference to non-const
+@native_consteval consteval std::vector<int> filled();              // OK: return the value
+```
+
+**Member functions** may be decorated, static and non-static. For a non-static member function the object is
+sent like a first argument, so the class must cross, and the function is `const` for the reason above.
+
+```cpp
+@wire struct shape {
+  std::string name;
+  std::vector<point> pts;
+  @native_consteval consteval double area() const;          // the object is copied over
+  @native_consteval static consteval shape unit();
+  @native_consteval consteval void grow(double);            // error: not const; the change could not come back
+};
+// native:
+//   @native_consteval_implementation double shape::area() const { ... }
 ```
 
 **What a call does.** For `geo::area(tri)`:
