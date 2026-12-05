@@ -1533,6 +1533,32 @@ struct Done { };
 consteval { add_base(^^Done, ^^Base); }      // error: Done is complete
 ```
 
+Any code that works on the class while it is open may add a base, not only the class's own decorators:
+
+```cpp
+consteval decorator_result needs_base(info member) {
+  add_base(parent_of(member), ^^Base);       // OK: called by the decorator of a member
+  return keep();
+}
+struct E { @needs_base int x; };             // E derives from Base
+```
+
+Adding a base does not change members that have already been parsed. What their declarations meant when they
+were parsed is what they mean:
+
+```cpp
+using T = int;
+struct Named { using T = long; };
+consteval decorator_result named(info c) { add_base(c, ^^Named); return keep(); }
+
+@named struct F {
+  T x;                           // int: parsed before Named became a base, and it stays int
+  int size() { return sizeof(T); }   // sizeof(long): bodies are parsed after the class is complete,
+};                                   //   when Named::T is found
+```
+
+A member that should mean something else has to be replaced (chapter 11).
+
 ### 10.4 `set_body`
 
 Gives a function its body. Only the function's own decorator may do this, and only before a body has been
