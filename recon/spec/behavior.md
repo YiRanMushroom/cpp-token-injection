@@ -904,40 +904,96 @@ are never preprocessed again.
 
 ## 4. Native compile-time code
 
+Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
+compiled code in a shared library, which the compiler loads and calls while it compiles. It runs on the machine
+that compiles (Linux and Windows hosts).
+
+### 4.1 Telling the compiler which library
+
+On the command line: `-fnative-macro-lib=./libmacros.so`. Or from the source:
+
 ```cpp
-// text interface; compiled with -fnative-macro-lib=./libmacros.so
-extern "C" std::meta::native_result make_getters(const char* text);
-struct P { int x, y;
-  consteval { queue_injection(native_call(^^make_getters, ^^{ x y })); } };   // OK: the returned text is lexed and injected
-constexpr auto e1 = native_call(^^make_getters, ^^{ a } + ^^{ b });   // error: the argument must be one stretch of source
-// {true, text} -> tokens of text;  {false, msg} -> std::meta::exception(msg), catchable.
-// No library loaded, or symbol missing: error at the call. Each evaluation calls once; results are not cached.
-
-consteval { require_native_library("mymacros"); }         // OK: libmymacros.so / mymacros.dll in -fnative-macro-path dirs
-consteval { require_native_library("/opt/x/libm.so"); }   // OK: absolute path, used as given
-consteval { require_native_library("lib/libm.so"); }      // OK: like #include "...": the current file's directory,
-                                                          //   then the -fnative-macro-path directories
-consteval { require_native_library("nope"); }             // error at the call, listing the directories searched
-// In a module interface the requirement is recorded; every importer loads the library, with no option needed.
-
-// native_consteval: the function runs natively at compile time
-namespace geo {
-  @wire struct shape { std::string name; std::vector<point> pts; };   // crosses the boundary by value
-  @native_consteval consteval double area(const shape&);              // OK: no body here
-  @native_consteval consteval double bad(const shape&) { return 0; }  // error: has a body
-  @native_consteval consteval void* p(int*);                          // error: only arithmetic and wire types
-}
-static_assert(geo::area(tri) == 6.0);                                 // OK: runs the native geo::area
-// native side:  namespace geo { @native_consteval_implementation double area(const shape& s) { ... } }
-// Matched by qualified name; overloads by signature; a missing signature is an error listing those provided.
-
-@native_consteval template <class... Args> std::string const_fmt(std::string_view fmt, Args... args);
-static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");   // OK (Clang: instantiated natively on demand; packs work)
-                                                        // GCC: templates not supported
+consteval { require_native_library("mymacros"); }         // libmymacros.so / mymacros.dll,
+                                                          //   searched in the -fnative-macro-path directories
+consteval { require_native_library("/opt/x/libm.so"); }   // an absolute path is used as given
+consteval { require_native_library("lib/libm.so"); }      // a relative path, like #include "...": the directory
+                                                          //   of the current file first, then -fnative-macro-path
+consteval { require_native_library("nope"); }             // error at this call; the message lists the
+                                                          //   directories that were searched
 ```
 
-`-fnative-source=file.cpp` makes the compiler build and cache the library itself; a native build error is an
-error of the translation unit. Native code runs on the host; Linux and Windows hosts only.
+In a module interface the requirement is recorded in the module: every importer loads the library, without any
+option.
+
+`-fnative-source=file.cpp` gives the compiler the source instead: it builds the library itself and caches it.
+An error in that build is an error of the translation unit being compiled.
+
+### 4.2 `native_call`: text in, text out
+
+The simplest interface. The native function receives source text and returns text.
+
+```cpp
+extern "C" std::meta::native_result make_getters(const char* text);   // lives in the library
+
+struct P {
+  int x, y;
+  consteval { queue_injection(native_call(^^make_getters, ^^{ x y })); }
+};
+```
+
+`native_call(^^make_getters, ^^{ x y })` passes the text `x y` to `make_getters`. The function returns a pair:
+
+- `{true, text}`: `native_call` returns the tokens of `text`;
+- `{false, message}`: `native_call` throws `std::meta::exception` with that message, which can be caught.
+
+The argument must be one stretch of source, because it is handed over as text:
+
+```cpp
+constexpr auto e1 = native_call(^^make_getters, ^^{ a } + ^^{ b });   // error: an assembled sequence
+```
+
+If no library is loaded, or the library has no such function, that is an error at the call. The function is
+called once for each evaluation; results are not remembered.
+
+### 4.3 `@native_consteval`: a consteval function that runs natively
+
+The function is declared without a body. Calling it at compile time runs the function of the same name in the
+library.
+
+```cpp
+namespace geo {
+  @wire struct shape { std::string name; std::vector<point> pts; };
+
+  @native_consteval consteval double area(const shape&);
+}
+
+static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
+```
+
+In the library:
+
+```cpp
+namespace geo {
+  @native_consteval_implementation double area(const shape& s) { /* ordinary code */ }
+}
+```
+
+The two are matched by qualified name, overloads by their signature. If the library has the name but not that
+signature, the error lists the signatures it does have.
+
+Arguments and results are copied across. So only arithmetic types and types marked `@wire` are allowed:
+
+```cpp
+@native_consteval consteval void* p(int*);                          // error: a pointer cannot cross
+@native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+```
+
+Templates work; each specialization that is used is made available on the native side:
+
+```cpp
+@native_consteval template <class... Args> std::string const_fmt(std::string_view fmt, Args... args);
+static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");
+```
 
 ## 5. Modules
 
