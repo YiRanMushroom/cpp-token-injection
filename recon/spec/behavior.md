@@ -1052,6 +1052,38 @@ template <> struct wire<geo::point> {
 A type crosses exactly when `wire<T>` is defined. The library defines it for the arithmetic types, the standard
 strings and the standard containers of types that cross. For other types the user specializes it.
 
+`std::meta::wire_data` is an opaque type. A value of it holds one arithmetic value, one string, or a list of
+`wire_data`. Unlike `info` it is an ordinary type: the native code uses it at run time. Its size and alignment
+are those of `void*`.
+
+```cpp
+namespace std::meta {
+  class wire_data {                                        // sizeof(wire_data) == sizeof(void*)
+  public:
+    constexpr wire_data(arithmetic auto v);                // one arithmetic value
+    constexpr wire_data(std::string_view s);               // one string
+    static constexpr wire_data list(std::span<const wire_data>);   // a list
+
+    template <class T> constexpr T as() const;             // the value or the string; throws if it holds another kind
+    constexpr std::size_t size() const;                    // length of the list
+    constexpr wire_data operator[](std::size_t) const;     // an element of the list
+  };
+}
+```
+
+A specialization written by hand uses these:
+
+```cpp
+template <> struct wire<geo::point> {
+  static constexpr wire_data to(const geo::point& p) {
+    return wire_data::list({ wire<double>::to(p.x), wire<double>::to(p.y) });
+  }
+  static constexpr geo::point from(const wire_data& d) {
+    return { wire<double>::from(d[0]), wire<double>::from(d[1]) };
+  }
+};
+```
+
 `@wire` is a decorator that writes the specialization: it takes the class apart like a structured binding and
 sends the parts.
 
