@@ -1779,68 +1779,137 @@ struct C { @dis int data; };         // error: a non-static data member (also: v
 
 ## 12. Decorators and templates
 
-```cpp
-@d template <class T> struct Box { T v; };    // BEFORE the head: d runs once, on the template
-//   add_members adds template code; define_outside runs once; replace replaces the whole template;
-//   on_instantiation(^^fn) / on_substitution(^^fn) attach per-specialization hooks.
+### 12.1 Before or after the template-head
 
-template <class T> @d struct Box2 { T v; };   // AFTER the head: d runs on every specialization
-//   when it is instantiated, while it is open (members made, not complete). Same as on_instantiation.
-template <class T> @tag<sizeof(T)> struct Box3 { };     // OK: arguments may use T
+```cpp
+@d template <class T> struct Box { T v; };    // before: d runs once, on the template
+template <class T> @d struct Box2 { T v; };   // after:  d runs on every specialization
 ```
 
-Per specialization, everything works as for an ordinary class: `add_members`, `add_base`, `annotate`,
-`define_outside`, `replace`, hooks.
+**Before the head**, the decorator receives the reflection of the template. Its results work on the template:
+
+- `add_members(tokens)` adds template code to the class template;
+- `define_outside(tokens)` takes effect once, after the template;
+- `replace(tokens)` replaces the whole template declaration;
+- `on_instantiation(^^fn)` and `on_substitution(^^fn)` attach a function that runs for each specialization
+  (12.2, 12.3).
+
+**After the head**, the decorator runs for each specialization, when it is instantiated; it receives the
+reflection of that specialization. Its arguments may use the template parameters:
 
 ```cpp
-consteval decorator_result hf(info c) { return add_members(^^{ friend std::size_t hash(const \(c)&) { return 0; } }); }
-template <class T> @hf struct H { };
-H<int> h;                                     // hf(^^H<int>) ran when H<int> was instantiated
+template <class T> @tag<sizeof(T)> struct Box3 { };
+```
 
+### 12.2 Running for each specialization of a class template
+
+A decorator after the head, and a function attached with `on_instantiation`, are the same thing: they run when
+a specialization is instantiated, while it is open (its members are made, it is not complete). Everything
+works as for an ordinary class: `add_members`, `add_base`, `annotate`, `define_outside`, `replace`, hooks.
+
+```cpp
+consteval decorator_result hf(info c) {
+  return add_members(^^{ friend std::size_t hash(const \(c)&) { return 0; } });
+}
+template <class T> @hf struct H { };
+
+H<int> h;                            // hf(^^H<int>) ran when H<int> was instantiated
+```
+
+Nothing happens for a specialization that is not instantiated:
+
+```cpp
 consteval decorator_result out(info c) { return define_outside(^^{ void reg(\(c)*); }); }
 template <class T> @out struct R { };
-R<int>* p;                                    // nothing: R<int> is not instantiated
-R<int> r;                                     // ::reg(R<int>*) is declared now
-// A program that depends on WHEN that happens is ill-formed, no diagnostic required; no warning.
 
-template <class T> @rep struct V { T v; };    // replace per specialization: OK
-V<void> bad;                                  // error: the template's own class must be valid for these arguments first
-// Names in tokens parsed at instantiation: visible as of the template definition, plus ADL.
-// annotations_of(^^H<int>) instantiates H<int> first, so the annotations its decorators add are seen.
+R<int>* p;                           // nothing: R<int> is not instantiated
+R<int> r;                            // ::reg(R<int>*) is declared now
 ```
 
-`on_substitution(^^fn)`: fn runs when a specialization is first formed (named or produced by substitution),
-before and without instantiating it. Tentative formation (overload resolution, SFINAE) counts.
+A program that depends on when that is, is ill-formed, no diagnostic required.
+
+A query that needs the finished class instantiates it first, so what the decorators add is seen:
+`annotations_of(^^H<int>)` instantiates `H<int>`.
+
+`replace` for a specialization replaces that specialization only. The class the template itself gives for
+these arguments must be valid first:
 
 ```cpp
-consteval void mk_hash(info spec) { /* injects template <> struct std::hash<spec> { ... }; */ }
+template <class T> @rep struct V { T v; };
+V<int> ok;                           // replaced
+V<void> bad;                         // error: `void v;` is invalid before rep gets to run
+```
+
+Names in tokens parsed at an instantiation are looked up as in any template: what was visible at the template
+definition, plus argument-dependent lookup. To use something that is visible only where the decorator is
+written, put its reflection into the tokens with `\( )`.
+
+### 12.3 `on_substitution`: when a specialization is first formed
+
+`on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
+produced by substitution, before it is instantiated and without instantiating it.
+
+```cpp
+consteval void mk_hash(info spec) {
+  // injects:  template <> struct std::hash<spec> { ... };
+}
 consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
+
 @hashable template <class T> struct Box { T v; };
-Box<long>* p;                         // mk_hash(^^Box<long>) runs here; Box<long> is not instantiated
-std::unordered_set<Box<int>> s;       // mk_hash runs when Box<int> is formed, before std::hash<Box<int>> is looked at
+
+Box<long>* p;                        // mk_hash(^^Box<long>) runs here; Box<long> is not instantiated
+std::unordered_set<Box<int>> s;      // mk_hash(^^Box<int>) runs when Box<int> is formed,
+                                     //   before std::hash<Box<int>> is looked at
+```
+
+This is what `on_instantiation` cannot do: by the time `Box<int>` is instantiated, `std::hash<Box<int>>` may
+already have been instantiated from the primary template, and then it can no longer be specialized.
+
+A specialization formed only to try something counts as well:
+
+```cpp
 template <class T> auto h(T t) -> decltype(std::hash<Box<T>>{}(Box<T>{t}));
 void h(...);
-auto x = h(1L);                       // the first h is chosen: the hook ran during the probe
-// In fn: ^^Box<long>, template_of, template_arguments_of, substitute, display_string_of do not instantiate;
-// is_complete_type, annotations_of, members_of, bases_of, size_of do.
+auto x = h(1L);                      // the first h is chosen: the hook ran while the candidate was examined
 ```
 
-Functions, variables, members, nested and local classes:
+In `fn`, these do not instantiate the specialization: `^^Box<long>`, `template_of`, `template_arguments_of`,
+`substitute`, `display_string_of`. These do: `is_complete_type`, `annotations_of`, `members_of`, `bases_of`,
+`size_of`.
+
+### 12.4 Other templates and members of templates
 
 ```cpp
-template <class T> @d T fn(T);        // d runs on each specialization when it is first used, once per TU.
-                                      //   Overload resolution and deduction use the declaration as written.
-                                      //   Only set_body may change a specialization; replace only before the head.
-template <class T> struct E {
-  @d int m();                         // on E<X>::m for each E<X>
-  @d struct In { };                   // on E<X>::In for each E<X>
-};
-template <class T> void g() { @d struct L { }; }   // on the local class of each g<X>
-
-template <> @d struct Box2<char> { }; // an explicit specialization is an independent entity: only ITS decorators
-template <> int E<char>::m();         // same for an explicit specialization of a member
-template <class T> @d struct Box2<T*> { };   // a partial specialization: see "Still to decide"
+template <class T> @d T fn(T);       // d runs on each specialization of fn when it is first used
 ```
+
+For a function template, overload resolution and deduction use the declaration as written; the decorator runs
+afterwards, once for each specialization in a translation unit. It may give the specialization a body with
+`set_body`, but not replace it; the function template can be replaced only by a decorator before the head.
+
+Members, nested classes and local classes are decorated for each specialization they belong to:
+
+```cpp
+template <class T> struct E {
+  @d int m();                        // d runs on E<X>::m, for each E<X>
+  @d struct In { };                  // d runs on E<X>::In, for each E<X>
+};
+template <class T> void g() {
+  @d struct L { };                   // d runs on the local class of each g<X>
+}
+```
+
+### 12.5 Specializations written by the user
+
+An explicit specialization is an entity of its own. It runs only the decorators written on it, none of the
+template's.
+
+```cpp
+template <> @d struct Box2<char> { };        // only d, as on an ordinary class
+template <> int E<char>::m();                // an explicit specialization of a member: the same
+```
+
+A partial specialization: see "Still to decide".
 
 ## 13. What may follow `@`
 
