@@ -1577,6 +1577,15 @@ consteval decorator_result entity(seq decl) {
 @entity struct Player final { };
 ```
 
+The other direction is ill-formed: a decorator with an `info` parameter runs after the declaration has been
+parsed, so it cannot bring in one that would have to run before.
+
+```cpp
+consteval decorator_result late(info c) {
+  return then(^^strip_final);        // ill-formed: strip_final takes the tokens of the declaration
+}
+```
+
 When one declaration has several decorators, those that run before parsing all run first, each receiving the
 tokens the previous one left; then the declaration is parsed; then the others run.
 
