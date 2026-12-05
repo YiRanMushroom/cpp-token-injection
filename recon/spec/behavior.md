@@ -908,10 +908,9 @@ Compile-time code normally runs in the compiler's constant evaluator. Native com
 compiled code in a shared library, which the compiler loads and calls while it compiles. It runs on the machine
 that compiles (Linux and Windows hosts).
 
-### 4.1 Telling the compiler which library
+### 4.1 Telling the compiler where the native code is
 
-On the command line, either a library that is already built, or compiled module files from which the compiler
-generates the code itself:
+Only on the command line; nothing in the source can load native code.
 
 ```
 -fnative-macro-lib=./libmacros.so      a built library
@@ -919,25 +918,14 @@ generates the code itself:
 -fnative-cache-path=dir                where generated code is kept; how is up to the implementation
 ```
 
-Compiled module files given this way must be built for the machine that compiles, which need not be the
-machine the program is compiled for. Templates in them are instantiated as they are needed.
+Giving compiled module files means: the compiler generates a translation unit that imports all of them, and
+the native code is what that translation unit provides. Templates are instantiated there as they are needed.
 
-A library can also be required from the source:
+The module files must be built for the machine that compiles, which need not be the machine the program is
+compiled for. An error while generating code from them is an error of the translation unit being compiled.
 
-```cpp
-consteval { require_native_library("mymacros"); }         // libmymacros.so / mymacros.dll,
-                                                          //   searched in the -fnative-macro-path directories
-consteval { require_native_library("/opt/x/libm.so"); }   // an absolute path is used as given
-consteval { require_native_library("lib/libm.so"); }      // a relative path, like #include "...": the directory
-                                                          //   of the current file first, then -fnative-macro-path
-consteval { require_native_library("nope"); }             // error at this call; the message lists the
-                                                          //   directories that were searched
-```
-
-In a module interface the requirement is recorded in the module: every importer loads the library, without any
-option.
-
-An error while generating code from a compiled module file is an error of the translation unit being compiled.
+A module whose exported compile-time functions need native code does not carry it along: whoever imports the
+module passes the same options.
 
 ### 4.2 `native_call`: text in, text out
 
