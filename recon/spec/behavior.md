@@ -1149,7 +1149,7 @@ same name in the native code.
 
 ```cpp
 namespace geo {
-  @native_consteval consteval double area(const shape&);
+  @native_consteval consteval double area(shape);
 }
 
 static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
@@ -1159,7 +1159,7 @@ In the native code:
 
 ```cpp
 export namespace geo {
-  @native_consteval_implementation double area(const shape& s) { /* ordinary code */ }
+  @native_consteval_implementation double area(shape s) { /* ordinary code */ }
 }
 ```
 
@@ -1169,7 +1169,7 @@ Both decorators are built into the compiler. Together they do the whole translat
 **What each decorator requires.**
 
 - `@native_consteval`: a consteval function or function template, declared without a body. Every parameter
-  type and the return type cross (after removing the reference and `const`); `void` as return type is fine. The
+  type and the return type cross; `void` as return type is fine. The
   decorator defines the function; a later definition is a redefinition.
 - `@native_consteval_implementation`: an ordinary function or function template with a body, with the same
   requirement on its types. The function stays what it is and can be called as usual; the decorator only makes
@@ -1177,35 +1177,32 @@ Both decorators are built into the compiler. Together they do the whole translat
 
 ```cpp
 @native_consteval consteval void* p(int*);                          // error: pointers do not cross
-@native_consteval consteval double bad(const shape&) { return 0; }  // error: it has a body
+@native_consteval consteval double bad(shape) { return 0; }         // error: it has a body
 ```
 
-Values are copied. A parameter `T`, `const T&` or `T&&` receives a copy and nothing comes back. A parameter `T&`
-receives a copy too, and when the native function has returned, the compiler writes its value back: the native
-side sends it with `wire<T>::to`, and the argument is assigned `wire<T>::from` of it, before the call gives its
-result. A reference as return type is an error, `const T&` included, and so is a pointer anywhere.
+Values are copied, so every parameter is passed by value. A parameter of reference type, a reference as return
+type (`const T&` included) and a pointer anywhere are errors. References are not supported for now.
 
 ```cpp
-@native_consteval consteval void fill(std::vector<int>& out);       // OK
-consteval int n() { std::vector<int> v; fill(v); return v.size(); } // v holds what the native fill put in out
-@native_consteval consteval int& first(std::vector<int>&);          // error: returns a reference
-@native_consteval consteval const shape& biggest(const std::vector<shape>&);   // error: the same
+@native_consteval consteval double len(const shape&);               // error: a reference parameter
+@native_consteval consteval int& first(std::vector<int>);           // error: returns a reference
+@native_consteval consteval std::vector<int> filled();              // OK
 ```
 
-**Member functions** may be decorated, static and non-static. For a non-static member function the object is
-sent like a first argument, so the class must cross; if the function is not `const`, the object is written
-back like a `T&` parameter.
+**Member functions** may be decorated. A static member function is like any function. A non-static member
+function has to name its object as an explicit object parameter passed by value; the class must cross.
 
 ```cpp
 @wire struct shape {
   std::string name;
   std::vector<point> pts;
-  @native_consteval consteval double area() const;          // the object is copied over
-  @native_consteval static consteval shape unit();
-  @native_consteval consteval void grow(double);            // the object is copied over and written back
+  @native_consteval consteval double area(this shape self);          // OK: the object is copied over
+  @native_consteval static consteval shape unit();                   // OK
+  @native_consteval consteval double area2() const;                  // error: the object would be a reference
+  @native_consteval consteval double area3(this const shape& self);  // error: the same
 };
 // native:
-//   @native_consteval_implementation double shape::area() const { ... }
+//   @native_consteval_implementation double shape::area(this shape self) { ... }
 ```
 
 **What a call does.** For `geo::area(tri)`:
@@ -1228,11 +1225,11 @@ function on the other side to look for, and it declares that name as another nam
 ```cpp
 namespace fast {
   @native_consteval_implementation(geo::area)       // this function is known as geo::area;
-  double area_impl(const geo::shape& s);            //   geo::area(s) is a call of it
+  double area_impl(geo::shape s);            //   geo::area(s) is a call of it
 }
 namespace app {
   @native_consteval(geo::area)                      // this one too: calling app::a runs fast::area_impl
-  consteval double a(const geo::shape&);
+  consteval double a(geo::shape);
 }
 ```
 
@@ -1242,8 +1239,8 @@ its type must cross. The native template is the one known under the same name wi
 parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
-@native_consteval template <class T, int N> consteval double norm(const vec<T>& v, int k);     // the program
-@native_consteval_implementation template <class T, int N> double norm(const vec<T>& v, int k) { ... }   // native
+@native_consteval template <class T, int N> consteval double norm(vec<T> v, int k);     // the program
+@native_consteval_implementation template <class T, int N> double norm(vec<T> v, int k) { ... }   // native
 
 static_assert(norm<double, 3>(v, 2) == 5.0);
 // the native norm<double, 3> is instantiated: `double` is looked up there, 3 is sent over; then (v, 2) is sent
