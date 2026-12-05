@@ -1464,37 +1464,124 @@ the next. More than 256 rounds is an error.
 
 ## 10. Operations called directly
 
+These are functions a decorator calls in its body. They take effect at once, not through the returned result.
+
+### 10.1 `annotate`
+
+Adds an annotation, as if `[[= value]]` had been written on the entity.
+
 ```cpp
-consteval decorator_result tag(info e) { annotate(e, reflect_constant(7)); return keep(); }   // as if [[=7]] were written
-consteval { annotate(^^SomeOtherClass, reflect_constant(1)); }   // OK: any entity, from any code that may have side effects
-// An equal annotation (same type and value) is not added twice.
-
-consteval decorator_result untag(info e) { remove(annotations_of(e)[0]); return keep(); }   // OK: own annotations only
-consteval { remove(annotations_of(^^Other)[0]); }    // error: only a decorator of the annotated entity
-consteval decorator_result rm(info c) { remove(members_of(c, access_context::unchecked())[0]); return keep(); }
-                                                     // error: remove takes only annotations; use discard / replace
-
-consteval decorator_result base(info c) { add_base(c, ^^Base); return keep(); }   // while c is open
-consteval decorator_result vb(info c) { add_base(c, define_base(^^Base, {.is_virtual = true})); return keep(); }
-consteval { add_base(^^Done, ^^Base); }              // error: Done is complete
-
-consteval decorator_result sb(info f) { set_body(f, ^^{ { return 42; } }); return keep(); }
-@sb int f1() { return 1; }       // OK: f1() == 42; the written body is not parsed
-@sb int f2();                    // OK: f2 is now defined
-int f2() { return 0; }           // error: redefinition (note: body given by set_body)
-struct S { @sb int m(); };       // OK
-consteval { set_body(^^f1, ^^{ { return 0; } }); }   // error: only f1's own decorator, before its body
-auto l = @sb [] { return 1; };   // error: not for lambdas
-
-consteval decorator_result si(info v) { set_initializer(v, ^^{ = 42 }); return keep(); }
-@si int g1 = 1;                  // OK: 42
-@si int g2;                      // OK: 42
-struct T { @si static inline int s; @si int nsdm = 0; };   // OK
-consteval decorator_result da(info f) { set_initializer(parameters_of(f)[0], ^^{ = 5 }); return keep(); }
-@da int h(int x);                // OK: h() == h(5)
+consteval decorator_result tag(info e) {
+  annotate(e, reflect_constant(7));          // as if [[=7]] were written on e
+  return keep();
+}
+@tag int a();
 ```
 
-Queries: `is_open(r)` (would a change be accepted now), `has_definition(r)`, `is_inline(r)`.
+It is not limited to decorators or to the decorated entity: any code that may have side effects can annotate
+any entity.
+
+```cpp
+struct SomeOtherClass { };
+consteval { annotate(^^SomeOtherClass, reflect_constant(1)); }   // OK
+```
+
+An annotation equal to one already there (same type and value) is not added a second time.
+
+### 10.2 `remove`
+
+Removes an annotation. Only a decorator of the annotated entity may do this.
+
+```cpp
+consteval decorator_result untag(info e) {
+  remove(annotations_of(e)[0]);              // OK: e is the decorated entity
+  return keep();
+}
+
+struct Other { };
+consteval { remove(annotations_of(^^Other)[0]); }    // error: not a decorator of Other
+```
+
+It removes annotations only. Members are not removed this way:
+
+```cpp
+consteval decorator_result rm(info c) {
+  remove(members_of(c, access_context::unchecked())[0]);   // error: not an annotation;
+  return keep();                                           //   to take things away use replace or discard
+}
+```
+
+### 10.3 `add_base`
+
+Adds a base class, while the class is still open.
+
+```cpp
+struct Base { };
+
+consteval decorator_result base(info c) {
+  add_base(c, ^^Base);                       // as if `: Base` (or `, Base`) had been written
+  return keep();
+}
+@base struct D { };
+
+consteval decorator_result vbase(info c) {
+  add_base(c, define_base(^^Base, {.is_virtual = true}));   // define_base gives the details of the base
+  return keep();
+}
+
+struct Done { };
+consteval { add_base(^^Done, ^^Base); }      // error: Done is complete
+```
+
+### 10.4 `set_body`
+
+Gives a function its body. Only the function's own decorator may do this, and only before a body has been
+parsed.
+
+```cpp
+consteval decorator_result sb(info f) {
+  set_body(f, ^^{ { return 42; } });
+  return keep();
+}
+
+@sb int f1() { return 1; }       // f1() == 42: the written body is never parsed
+@sb int f2();                    // f2 is defined now
+int f2() { return 0; }           // error: redefinition (a note says the body was given by set_body)
+struct S { @sb int m(); };       // OK: member functions too
+
+consteval { set_body(^^f1, ^^{ { return 0; } }); }   // error: not f1's decorator
+auto l = @sb [] { return 1; };   // error: not for lambdas
+```
+
+### 10.5 `set_initializer`
+
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced.
+
+```cpp
+consteval decorator_result si(info v) {
+  set_initializer(v, ^^{ = 42 });
+  return keep();
+}
+
+@si int g1 = 1;                  // 42
+@si int g2;                      // 42
+struct T {
+  @si static inline int s;       // 42
+  @si int nsdm = 0;              // the default member initializer is 42
+};
+
+consteval decorator_result da(info f) {
+  set_initializer(parameters_of(f)[0], ^^{ = 5 });
+  return keep();
+}
+@da int h(int x);                // h() is h(5)
+```
+
+### 10.6 Queries
+
+- `is_open(r)`: would a change to `r` be accepted now;
+- `has_definition(r)`;
+- `is_inline(r)`.
 
 ## 11. replace and discard
 
