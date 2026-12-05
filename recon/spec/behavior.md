@@ -927,6 +927,17 @@ compiled for. An error while generating code from them is an error of the transl
 A module whose exported compile-time functions need native code does not carry it along: whoever imports the
 module passes the same options.
 
+**Build systems.** The native code is a library of its own: a target in the build, for which the user says
+how it is compiled, like for any library. Its compiled module files and its binary must have the ABI of the
+machine that compiles (the host), whatever the program itself is compiled for. The project provides the CMake
+support for this: one command to declare such a library, one to make a target use it (which builds the
+library first and passes the options above).
+
+```cmake
+add_native_library(geo_native FILES geo.cppm)       # built for the host; the usual target_* commands apply
+target_native_libraries(app PRIVATE geo_native)     # app is compiled with geo_native as its native code
+```
+
 ### 4.2 `native_call`: text in, text out
 
 The simplest interface. The native function receives source text and returns text.
