@@ -1183,12 +1183,13 @@ Both decorators are built into the compiler. Together they do the whole translat
 Values are copied. A parameter `T`, `const T&` or `T&&` receives a copy and nothing comes back. A parameter `T&`
 receives a copy too, and when the native function has returned, the compiler writes its value back: the native
 side sends it with `wire<T>::to`, and the argument is assigned `wire<T>::from` of it, before the call gives its
-result. A reference as return type is an error.
+result. A reference as return type is an error, `const T&` included, and so is a pointer anywhere.
 
 ```cpp
 @native_consteval consteval void fill(std::vector<int>& out);       // OK
 consteval int n() { std::vector<int> v; fill(v); return v.size(); } // v holds what the native fill put in out
 @native_consteval consteval int& first(std::vector<int>&);          // error: returns a reference
+@native_consteval consteval const shape& biggest(const std::vector<shape>&);   // error: the same
 ```
 
 **Member functions** may be decorated, static and non-static. For a non-static member function the object is
