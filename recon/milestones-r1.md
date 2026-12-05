@@ -788,5 +788,9 @@ The user asked for work to continue until about 90% weekly usage, then a wrap-up
   - Macros cannot be reflected or spliced back (原话："干脆先放弃这个，不能够反射和插回宏"). `[: r :]!(args)` is removed.
   - Macro templates deduce like function templates (原话："模板那个干脆改成可以像是函数匹配那样"); reverses the same day's "never deduce". The receiver catch-all is `this auto&&` (原话："应该定义第一个类型是auto或者是auto的限定形式").
   - After `@`, a macro is matched first, then a function (原话："应该优先匹配宏，之后才是尝试匹配函数").
-  - A module reflection: usable for things like exporting; otherwise little (原话："relfect module可以比如export这个啊，好像其他确实没有什么功能").
+  - A module reflection: usable for things like exporting; otherwise little (原话："relfect module可以比如export这个啊，好像其他确实没有什么功能").- **After the full reread (user, 2026-12-05)**:
+  - The restriction "after completion, no name the class or its bases already have" is removed (原话："15.1的删掉这个限制"); it had no ruling behind it.
+  - `on_substitution`: what the function injects goes to the template's namespace unless one is given, at once (原话："对的，应该这"). Unary operator macros: the operand is the first parameter (原话："可以").
+  - Lambdas are not decorated for now: decorating a lambda would be decorating a value; no clear benefit seen (原话："修饰这个lambda相当于修饰一个值…对于现在我看不到实现这个明显的收益，所以就先不支持").
+  - Anything that could be ambiguous, such as `@d struct { } a;`, is ill-formed: apart from the allowed cases everything is ill-formed unless it can be told apart clearly (原话："如果是可能出现歧义的@struct {} a;这种，是illformed，大概就是除了我们说的允许的情况，都是illformed，除非可以明确区分开").
 

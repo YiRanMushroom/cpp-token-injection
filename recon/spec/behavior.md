@@ -824,6 +824,10 @@ separately.
 Available for unary and binary operators, compound assignment, `[]`, postfix `++`/`--`, the comma and `()`;
 not for `->` and `->*`.
 
+What the two parameters of the implementation receive: for a binary operator the left and the right operand;
+for `[]` and `()` the object and what stands between the brackets; for a unary operator, prefix or postfix,
+the operand and nothing.
+
 `...` is allowed only for `[]` and `()`, where a closing bracket says where the operands end:
 
 ```cpp
@@ -1289,9 +1293,13 @@ template <class T> @same T tf(T);    // after the template-head: runs for each s
 Classes (definitions and declarations), enumerations, functions, variables, aliases (`using A = T;`, also at
 block scope), concepts; members of all these kinds; templates of them; explicit specializations.
 
-Not:
+Everything else is ill-formed. In particular a decorator stands on a declaration, never on an expression, and
+never where it would not be clear what is decorated:
 
 ```cpp
+auto l = @same [] { return 1; };     // error: a lambda is an expression
+@same struct { } a;                  // error: the class or the variable?
+@same struct S2 { } s2;              // error: the same
 @same using M::f;                    // error: a using-declaration
 @same using namespace N;             // error: a using-directive
 @same template struct X<int>;        // error: an explicit instantiation
@@ -1650,7 +1658,6 @@ int f2() { return 0; }           // error: redefinition (a note says the body wa
 struct S { @sb int m(); };       // OK: member functions too
 
 consteval { set_body(^^f1, ^^{ { return 0; } }); }   // error: not f1's decorator
-auto l = @sb [] { return 1; };   // error: not for lambdas
 ```
 
 ### 10.5 `set_initializer`
@@ -1917,7 +1924,8 @@ std::unordered_set<Box<int>> s;      // mk_hash(^^Box<int>) runs when Box<int> i
 This is what `on_instantiation` cannot do: by the time `Box<int>` is instantiated, `std::hash<Box<int>>` may
 already have been instantiated from the primary template, and then it can no longer be specialized.
 
-What `fn` injects takes effect at once, also in the middle of the declaration that formed the specialization
+What `fn` injects goes to the namespace of the template, unless a namespace is given (as `std` here), and takes
+effect at once, also in the middle of the declaration that formed the specialization
 (as in the `std::unordered_set<Box<int>>` line above). While the arguments still contain a template parameter
 (`Box<T>` inside another template) nothing runs; `fn` runs when the arguments are known.
 
@@ -2161,9 +2169,9 @@ Only what leaves the layout and the existing meaning of the class alone:
 | static member functions and static data members | base classes |
 | nested types, aliases, enumerators | virtual functions and overriders |
 | friends | constructors, destructors, assignment operators |
-| | any name the class or its bases already have |
 
-Code that looked into the class earlier is not looked at again.
+A name the class already has may be added again, for instance as another overload. Code that looked into the
+class earlier is not looked at again; what it found stays what it found, and that is the user's responsibility.
 
 ### 15.2 Linkage of added members
 
