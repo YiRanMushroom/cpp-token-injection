@@ -1275,9 +1275,9 @@ Arguments are passed as for any decorator, after the first parameter:
 
 ```cpp
 consteval decorator_result value_is(seq decl, int n) {
-  return replace(^^{ @(make(\(reflect_constant(n)))) \(decl) });
+  return then(make(n));              // the declaration is parsed unchanged; then make(n) runs on it
 }
-@value_is(3) int a();                // the compiler parses:  @(make(3)) int a();
+@value_is(3) int a();                // the same as:  @(make(3)) int a();
 ```
 
 What the results mean at this time:
@@ -1285,8 +1285,9 @@ What the results mean at this time:
 - `keep()`: the tokens are parsed as they are.
 - `replace(tokens)`: these tokens are parsed instead. Decorators in them are handled as usual.
 - `discard()`: nothing is parsed.
-- `then(^^f)`: `f` runs next. If its first parameter is a token sequence it runs at once, on the tokens as
-  they are now; if it is an `info`, it runs after the declaration has been parsed, like a written decorator.
+- `then(d)`, where `d` is anything that may follow `@` (a decorator value such as `make(3)`, or `^^f`): it
+  If its first parameter is a token sequence it runs at once, on the tokens as they are now; if it is an
+  `info`, it runs after the declaration has been parsed, like a written decorator.
 - every other result (`add_members`, `define_outside`, the `on_...` hooks) is applied to the entity once the
   declaration has been parsed.
 
