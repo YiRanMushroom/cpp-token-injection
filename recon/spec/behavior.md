@@ -921,8 +921,13 @@ template <class T> struct S {
   static typ!(T) x;          // from here ...
   field!(T)                  // (a whole declaration, or the beginning of the next one: known at instantiation)
   int z;                     // ... to the closing brace waits
+  int f();
 };
+template <class T> int S<T>::f() { return 1; }     // error: S has no member f here; define it in the class
 ```
+
+A member declared in the waiting part cannot be defined outside the class: where that definition is written,
+the member is not known.
 
 A call that is in a template but in neither a function body nor a class body (in the declaration of a
 function, alias or variable template itself) is expanded at the definition when that can be done: a macro works
@@ -2190,7 +2195,16 @@ everything `a` attached now attached to `D2`:
 - hooks attached before the replacement (`on_finalize`, `on_definition`, `on_class_completing`, `on_derived`)
   and `define_outside` results apply to the new entity;
 - annotations of the old entity are annotations of the new one (an annotation written again in the tokens is
-  not doubled).
+  not doubled);
+- members and bases that decorators before the replacement added (`add_members`, `add_base`) are added to the
+  new class.
+
+```cpp
+consteval decorator_result am(info)  { return add_members(^^{ static constexpr int added = 1; }); }
+consteval decorator_result rep(info) { return replace(^^{ struct Q1 { }; }); }
+@am @rep struct Q1 { };
+static_assert(Q1::added == 1);       // what am added went over
+```
 
 Decorators written in the replacing tokens on the new declaration run after those: `@c @x D2` if the tokens
 are `@x D2`.
@@ -2520,7 +2534,9 @@ template <class T> @before struct Y { };     // decl = `struct Y { };`
 
 The other direction works too: a decorator with an `info` parameter may bring in one that takes the tokens.
 By the queue of 8.1 that one runs next. The declaration has been parsed by then, so it receives the tokens of
-the declaration as they stand, and what it returns acts on the entity that exists:
+the declaration as it is now: what was written, with what decorators before it have added or replaced. This
+does not depend on how the declaration was written; a declaration without any decorator has its tokens too
+(15.3). What it returns acts on the entity that exists:
 
 - `keep()`: nothing changes;
 - `replace(tokens)` and `discard()` are those of chapter 11, with the conditions of chapter 11. They are allowed
@@ -2532,6 +2548,11 @@ consteval decorator_result late(info c) {
   return then(^^strip_final);        // OK: strip_final runs next, on the tokens of the declaration;
 }                                    //   its replace(...) replaces the entity as in chapter 11
 @late struct Player final { };
+
+consteval decorator_result am(info) { return add_members(^^{ static constexpr int added = 1; }); }
+consteval decorator_result see(seq d);          // d = `struct Q2 { static constexpr int added = 1; };`
+consteval decorator_result late2(info) { return then(^^see); }
+@am @late2 struct Q2 { };
 ```
 
 When one declaration has several decorators, those that take the tokens all run first, each receiving the
@@ -2692,6 +2713,13 @@ any entity that can be decorated, and several may be applied to the same entity,
 Inside `fn`, and for everything its result does, the entity counts as complete. So only what leaves the layout
 and the existing meaning alone is possible, the "Allowed" column of 15.1; `replace` and `discard` are errors.
 A hook for a moment that has passed, such as `on_class_completing`, runs at once (8.1), under the same limit.
+A token decorator brought in with `then` receives the tokens of the declaration as it is now (13.2):
+
+```cpp
+consteval decorator_result see(seq d);                   // d = `struct F { int x; };`
+consteval decorator_result th(info) { return then(^^see); }
+consteval { queue_meta_function(^^third::F, ^^th); }
+```
 
 ```cpp
 consteval decorator_result grow(info) { return add_members(^^{ int extra; }); }

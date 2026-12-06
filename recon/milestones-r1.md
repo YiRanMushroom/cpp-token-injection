@@ -913,3 +913,10 @@ owner: (4) queue_meta_function on a class still open: applied, under the 15.1 li
 queue_meta_function adds template code within 15.1, earlier specializations included ("应该补充，也要执行");
 (7) the layout limit is only queue_meta_function's; on_instantiation attached by the template's own
 decorators has none. Questions 1, 2, 3, 6 went to the user.
+
+### 2026-12-06: combination-test questions 1, 2, 3, 6
+
+Proposed: a token decorator that arrives late gets the declaration as it is now (with added members; also
+for a declaration written without decorators), and members added before a replace go over to the new class.
+User: "1对的，是现在定义". Out-of-line definition of a member declared in the waiting part of a class
+template body: user: "我认为应该报错。" Spec: 11.2, 13.2, 15.3, 3.7.
