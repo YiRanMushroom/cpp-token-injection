@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 20:24 PST (ti-t104 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 20:31 PST (ti-t105 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t105 (2026-12-05 20:27 PST)
+
+**Latest verified tag: `ti-t105` = `9ed6c5351505`** (published, fork 1839bd1bae6e; /opt/clang-ti/verified = ti-t105): 1511 pass, 0 fail, 7 unsupported.
+- Land 9ed6c5351505 (clang-fe): spec ch.11, replace's first declaration is spliced into the parser stream in place (members, block scope); later declarations become define_outside; decorator order per 11.2; old members' work dropped; static and non-static members count as one kind; discard() with the 11.5 restrictions. New test spec/decorators-replace.cpp; gcc/decorators/replace-chain.cpp order updated. Not a header batch.
+
 ### ti-t104 (2026-12-05 20:19 PST)
 
-**Latest verified tag: `ti-t104` = `0dcd130c4c85`** (published, fork c2e53efe0eed; /opt/clang-ti/verified = ti-t104): 1510 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t104` = `0dcd130c4c85`** (published, fork c2e53efe0eed; /opt/clang-ti/verified = ti-t104): 1510 pass, 0 fail, 7 unsupported.
 - Land 0dcd130c4c85 (clang-fe): spec ch.8-10 decorators: then() of a token decorator from an info decorator runs on the declaration's tokens (13.2; err_ti_then_tokens_late removed); on_definition; on_finalize on a declaration-only class waits for the definition; add_members starts from the class-key's access; remove() only in a decorator of the annotated entity; decorators run on a class with erroneous members; ParseExternalDeclaration flushes the final queue. New tests spec/decorators-results.cpp, spec/decorators-operations.cpp. TokenInjectionSema.h changed (no lib/Headers change).
 
 ### ti-t103 (2026-12-05 19:55 PST)
