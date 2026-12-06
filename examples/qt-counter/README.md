@@ -8,7 +8,38 @@ It is compiled by the token-injection Clang for `x86_64-pc-windows-msvc` (Micros
 and linked against Qt's official MSVC binaries.
 
 - `moc/`: stage A, with Qt's own moc (`moc.exe` from the Qt kit).
-- `decorators/`: stage B, no moc: the meta-object comes from decorators (`@qt::object`, ...).
+- `decorators/`: stage B, no moc: the meta-object comes from decorators (`@qt::object`, ...), with the
+  library `include/qt_meta.hpp`.
+
+## Stage B: `qt_meta.hpp`
+
+```cpp
+@qt::object
+class Counter : public QObject {
+public:
+  explicit Counter(QObject *parent = nullptr);
+  @qt::property int m_value = 0;        // value() / setValue(int) / valueChanged(int)
+  @qt::property(limit) int m_max = 10;  // an explicit name: limit() / setLimit(int) / limitChanged(int)
+  @qt::slot void increment() { setValue(value() + 1); if (value() == limit()) overflowed(); }
+  @qt::signal void overflowed();        // the decorator gives the signal its body
+};
+```
+
+- `@qt::signal`, `@qt::slot`: mark the member function (an annotation). `@qt::signal` also gives the signal
+  its body (`set_body`), which calls `QMetaObject::activate` with the signal's index; that index is computed
+  by a consteval call when the body is parsed, once the class is complete. The parameters of a signal must
+  be named.
+- `@qt::property`, `@qt::property(name)`: a macro (the call needs no brackets after `@`) that stands for a
+  decorator marking the data member. The default name drops a leading `m_`.
+- `@qt::object`: at the closing brace of the class it adds what `Q_OBJECT` declares (`staticMetaObject`,
+  `metaObject()`, `qt_metacast()`, `qt_metacall()`, `qt_static_metacall()`, the meta-object data templates),
+  and for each property a getter, a setter and the notify signal. When the class is complete (`on_finalize`)
+  it defines all of them after the class (`define_outside`), as moc would: the meta-object data is built
+  with Qt's `QtMocHelpers` exactly as moc 6.12 does, from the class's members found by reflection
+  (signals first, then slots, then the properties, each with its types and names).
+
+Nothing in the library is specific to `Counter`. The generated definitions are `inline`; a class using it
+in several translation units has not been tried.
 
 ## Requirements
 
