@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 12:05 PST (ti-t136 verified and published).
+Last updated: 2026-12-06 12:16 PST (ti-t137 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t137 (2026-12-06 12:14 PST)
+
+**Latest verified tag: `ti-t137` = `37751a885074`** (published; /opt/clang-ti/verified = ti-t137): 2781 pass, 0 fail, 26 unsupported.
+- Land 37751a885074 (clang-native): native code for the MSVC ABI also with /MDd (the generated entry uses the DLL runtime recorded in the module files; /MT gives err_native_msvc_runtime_mixed); the entry exports __tin_native_free so the result buffer is freed by the CRT that allocated it. Header batch (DiagnosticTokenInjectionKinds.td, NativeBuildCache.h, SemaNative.h, cxx/__meta/native.h). No new tests; Windows checks by clang-native (msvc-abi.cpp with /MD and /MDd, exceptions.cpp with /MDd). Same exclusions as ti-t136.
+
 ### ti-t136 (2026-12-06 11:59 PST)
 
-**Latest verified tag: `ti-t136` = `33d02324e612`** (published; /opt/clang-ti/verified = ti-t136): 2781 pass, 0 fail, 26 unsupported. From this tag on the tag runs include clang/test/PCH and clang/test/Modules.
+**Verified tag: `ti-t136` = `33d02324e612`** (published; /opt/clang-ti/verified = ti-t136): 2781 pass, 0 fail, 26 unsupported. From this tag on the tag runs include clang/test/PCH and clang/test/Modules.
 - Land 33d02324e612 (clang-native): N1, native code for the MSVC ABI (target from the native module files); MS ABI exception copy constructors stored in module/PCH files (new record EXCEPTION_COPY_CONSTRUCTORS, upstream-fixes.md entry 2); bytecode: unresolved exception specification from a module file no longer asserts (fix to cherry-picked PR 189410, entry 10). Header batch (ASTContext.h, ASTBitCodes.h, ASTReader.h, ByteCode/Function.h, PreprocessorOptions.h, DiagnosticTokenInjectionKinds.td, NativeBuildCache.h, SemaNative.h, cxx/__meta/native.h). New tests TokenInjection/msvc/exception-copy-ctor.cpp, AST/ByteCode/unresolved-exception-spec-module.cppm, TokenInjection/native/msvc-abi.cpp (UNSUPPORTED until M6 defines msvc-native; run by hand on Windows). Windows: call.cpp, exceptions.cpp, msvc-abi.cpp pass with MSVC-ABI native code (clang-native's run on its package).
 - Excluded for this run only, fork defects assigned to clang-fe (pass on the upstream base): PCH/delayed-pch-instantiate.cpp, pch-instantiate-templates.cpp, pch-instantiate-templates-forward-decl.cpp, Modules/load-module-with-errors.m. PCH/cxx-constexpr.cpp fails upstream too (known-fail-filter.txt).
 
