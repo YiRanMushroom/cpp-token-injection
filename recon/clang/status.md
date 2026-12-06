@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 21:48 PST (ti-t114 verified and published).
+Last updated: 2026-12-05 22:08 PST (ti-t116 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,19 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t116 (2026-12-05 22:04 PST)
+
+**Latest verified tag: `ti-t116` = `bad263cbbd70`** (published; /opt/clang-ti/verified = ti-t116): 1514 pass, 0 fail, 7 unsupported.
+- Land bad263cbbd70 (clang-native): spec 3.5/3.6 rulings (spec df6aa17, 5cc45d0): macros in a class are static-like (no implicit object unless a `this` parameter); an operator macro in a class must be a friend (err_ti_operator_macro_member); the raw-bracket member lookup of 64735c72e9c7 removed. DiagnosticTokenInjectionKinds.td changed. spec/macro-operator-member.cpp rewritten; gcc/token-injection/macro-expr-operator-decl.cpp member operator macros made friends.
+
+### ti-t115 (2026-12-05 22:00 PST)
+
+**Verified tag: `ti-t115` = `187e33621906`** (published with ti-t116): 1514 pass, 0 fail, 7 unsupported.
+- Land 187e33621906 (clang-fe): closes the not-implemented gaps of decorators and macros in templates (replace in specializations, class head, declaration positions). Header batch (TokenInjectionHandler.h, TokenInjectionParser.h, SemaDecorator.h, .td). spec/decorators-templates, decorators-queue, decorators-tokens, macros-templates updated.
+
 ### ti-t114 (2026-12-05 21:44 PST)
 
-**Latest verified tag: `ti-t114` = `64735c72e9c7`** (published; /opt/clang-ti/verified = ti-t114): 1514 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t114` = `64735c72e9c7`** (published; /opt/clang-ti/verified = ti-t114): 1514 pass, 0 fail, 7 unsupported.
 - Land 64735c72e9c7 (clang-native): spec 3.6 raw-bracket operator macros ([] and () with ...) found as members; an ambiguous choice is diagnosed. Header batch (SemaTokenInjection.h). New test spec/macro-operator-member.cpp.
 
 ### ti-t113 (2026-12-05 21:36 PST)
