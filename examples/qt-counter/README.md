@@ -60,3 +60,29 @@ The self-test uses the offscreen platform plugin and clicks the button three tim
 
 To see the window, run `build\<stage>\counter.exe` without `--selftest`, with the same `PATH` and
 `QT_PLUGIN_PATH`.
+
+## Editing with clangd (VS Code, CLion)
+
+The package's `bin\clangd.exe` understands token injection (stock clangd and the IDEs' bundled ones do not).
+
+1. Write `compile_commands.json` next to `build.ps1`, with the flags of the build (both stages):
+
+       powershell -File build.ps1 -Clang <package>\bin -Qt D:\Qt\6.12.1\msvc2022_64 -CompileCommands
+
+   It holds absolute paths of this machine and is not committed.
+2. **VS Code**: install the extension "clangd" (`llvm-vs-code-extensions.vscode-clangd`), open the folder
+   `examples\qt-counter`, and set in the workspace settings:
+
+       "clangd.path": "<package>\\bin\\clangd.exe",
+       "C_Cpp.intelliSenseEngine": "disabled"
+
+   The second line turns off the Microsoft C++ extension's IntelliSense if that extension is installed.
+3. **CLion**: open `compile_commands.json` as a project (File > Open). CLion runs its own bundled clangd. Where
+   your version lets you choose the clangd binary (Settings > Languages & Frameworks > C/C++ > Clangd), point it
+   at the package's `clangd.exe`. This has not been tried here.
+
+What to expect: hover and go-to-definition work on members added by decorators, on decorator names (`@qt::slot`)
+and on macro names (`@qt::property`). Calls of native compile-time code (chapter 4) are not run in the
+editor yet. clangd's `--native-calls=helper|in-process|never` chooses how; the default `helper` behaves like
+`never` until the helper process exists. When they are not run, one information note says so and errors that
+depend on their results are left out.

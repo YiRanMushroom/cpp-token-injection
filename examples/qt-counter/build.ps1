@@ -8,7 +8,10 @@ param(
   [Parameter(Mandatory = $true)][string]$Clang,
   [string]$Qt = 'D:\Qt\6.12.1\msvc2022_64',
   [ValidateSet('moc', 'decorators')][string]$Stage = 'moc',
-  [string]$Out = "$PSScriptRoot\build"
+  [string]$Out = "$PSScriptRoot\build",
+  # Only write compile_commands.json next to this script (for clangd in an
+  # editor), with the flags of the build; nothing is built.
+  [switch]$CompileCommands
 )
 $ErrorActionPreference = 'Stop'
 $Src = Join-Path $PSScriptRoot $Stage
@@ -28,6 +31,28 @@ if ($Stage -eq 'moc') {
   $Sources += "$Bld\moc_counter.cpp"
 } else {
   $Flags += @('-freflection', '-ftoken-injection', '-fdecorators')
+}
+if ($CompileCommands) {
+  # One entry per source of both stages (the headers are found through them).
+  $Entries = foreach ($S in 'moc', 'decorators') {
+    $StageFlags = $Flags | Where-Object { $_ -notlike "-I$Src" -and
+      $_ -notin @('-freflection', '-ftoken-injection', '-fdecorators') }
+    $StageFlags += "-I$PSScriptRoot\$S"
+    if ($S -eq 'decorators') {
+      $StageFlags += @('-freflection', '-ftoken-injection', '-fdecorators')
+    }
+    foreach ($F in Get-ChildItem "$PSScriptRoot\$S\*.cpp") {
+      [ordered]@{
+        directory = $PSScriptRoot
+        file      = $F.FullName
+        arguments = @("$Clang\clang++.exe") + $StageFlags + @('-c', $F.FullName)
+      }
+    }
+  }
+  $Json = ConvertTo-Json -InputObject @($Entries) -Depth 4
+  [IO.File]::WriteAllText("$PSScriptRoot\compile_commands.json", $Json)
+  Write-Output "wrote $PSScriptRoot\compile_commands.json"
+  exit 0
 }
 & "$Clang\clang++.exe" @Flags @Sources -o "$Bld\counter.exe" `
   "-L$Qt\lib" -lQt6Widgets -lQt6Gui -lQt6Core
