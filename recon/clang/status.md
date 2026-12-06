@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 19:00 PST (ti-t097 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 19:12 PST (ti-t098 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t098 (2026-12-05 19:08 PST)
+
+**Latest verified tag: `ti-t098` = `443d34a9940e`** (published, fork e4c85af29823; /opt/clang-ti/verified = ti-t098): 1506 pass, 0 fail, 7 unsupported.
+- Land 443d34a9940e (clang-fe): spec 13.2, decorators that take a token sequence run on the declaration's tokens before parsing; std::meta::then. Header batch (SemaDecorator.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td, __meta/decorators.h). New test spec/decorators-tokens.cpp.
+
 ### ti-t097 (2026-12-05 18:54 PST)
 
-**Latest verified tag: `ti-t097` = `3208252bd637`** (published, fork 48be242d3252; /opt/clang-ti/verified = ti-t097): 1505 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t097` = `3208252bd637`** (published, fork 48be242d3252; /opt/clang-ti/verified = ti-t097): 1505 pass, 0 fail, 7 unsupported.
 - Land 3208252bd637 (clang-fe): SemaDecorator::applyMetaFunction, the entry point for the clang-native session's spec 15.3 (queue_meta_function). Header batch (SemaDecorator.h); no caller yet, no test changes.
 
 ### ti-t096 (2026-12-05 18:48 PST)
