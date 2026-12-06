@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 14:00 PST (ti-t140 verified and published; CXX/SemaCXX classified).
+Last updated: 2026-12-06 14:20 PST (ti-t141 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t141 (2026-12-06 14:12 PST)
+
+**Latest verified tag: `ti-t141` = `cfe8defdad11`** (published; /opt/clang-ti/verified = ti-t141): 5187 pass, 0 fail, 39 unsupported; first tag run with clang/test/CXX and clang/test/SemaCXX (exclusions: only known-fail-filter.txt). MSVC-triple run 653 pass, 0 fail. ClangdTests 1512 of 1512.
+- Land cfe8defdad11 (clang-fe, land 32): with -ftoken-reflections, AST files keep the token reflections of their declarations (PCH, clangd preamble, modules; new record TOKEN_REFLECTIONS = 83); the end-of-TU at_runtime loop runs only under -ftoken-injection (fixes SemaCXX/destructor.cpp test6); CXX/drs/cwg7xx.cpp cwg712 FIXME expectations removed, status 24, cxx_dr_status.html updated (upstream-fixes.md entry 9). Header batch (TokenRecorder.h, ASTBitCodes.h, ASTReader.h). New tests infra/pch-token-reflections.cpp, infra/module-token-reflections.cpp.
+- Windows package with clangd measured at ti-t140 (local, not committed to build-win.sh; clang-native lands the two-line change): zip 282.3 -> 309.9 MB (+27.6 MB), unpacked 423.0 -> 497.2 MB (+74.2 MB = clangd.exe), +786 s at 12 jobs (~6,930 CPU-s for clang-tools-extra). Linux: generative-cpp's clang-linux.Dockerfile has CLANG_TOOLS_EXTRA=0|1 already, but its components lack clang-native-helper (needed for -fnative-calls=isolated since ti-t140).
+
 ### ti-t140 (2026-12-06 13:30 PST)
 
-**Latest verified tag: `ti-t140` = `d3601e7765b1`** (published; /opt/clang-ti/verified = ti-t140): 2792 pass, 0 fail, 26 unsupported. MSVC-triple run 651 pass, 0 fail.
+**Verified tag: `ti-t140` = `d3601e7765b1`** (published; /opt/clang-ti/verified = ti-t140): 2792 pass, 0 fail, 26 unsupported. MSVC-triple run 651 pass, 0 fail.
 - Land d3601e7765b1 (clang-native): -fnative-calls=isolated: native calls run in the new tool clang-native-helper (links LLVMSupport only; in CLANG_TEST_DEPS and in the Windows package; Linux packages and clangd installs need it next to clang/clangd). New test native/isolated.cpp; native/calls-none.cpp loses its isolated RUN line. Windows workflow now workflow_dispatch only. Header batch (NativeHelper.h, NativeHelperProtocol.h, SemaNative.h, DiagnosticTokenInjectionKinds.td). ti-verify builds clang-native-helper.
 - CXX/SemaCXX classification (main session's rule): of the 30 tests in clang-fe's list, 26 fail identically on the upstream base with -fexperimental-new-constant-interpreter (upstream interpreter differences, excluded by name in known-fail-filter.txt; 8 of them are wrong behaviour, upstream-fixes.md entry 14); CXX/drs/cwg7xx.cpp (the fork's CWG712 fix removes errors the test marks FIXME: the test needs updating) and SemaCXX/destructor.cpp (instantiation note at a different line) pass upstream: clang-fe; constexpr-printing.cpp passes on the fork. Full CXX+SemaCXX on ti-t140 with the exclusions: 2391 pass, only those 2 fail. From ti-t141 the tag runs include clang/test/CXX and clang/test/SemaCXX.
 

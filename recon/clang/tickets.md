@@ -1,6 +1,6 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-06 13:38.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-06 14:17.
 
 Tickets: blocked 1, claimed 10, done 326, dropped 11, open 34, review 2.
 

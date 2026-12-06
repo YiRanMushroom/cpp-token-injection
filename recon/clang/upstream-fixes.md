@@ -123,7 +123,8 @@ says so, the classic evaluator was seen to behave correctly. Entries 3-7 have a 
 - **Fix.** `Sema::CheckDiscardedValueOperand` (Sema.h, SemaExpr.cpp, SemaExprCXX.cpp); CodeGen `CGExpr.cpp`
   emits a `NOUR_Discarded` reference like a `NOUR_Constant` one. Not a bytecode fix.
 - **Commit.** a7aada61c927 (tag ti-t030). **Test.** `CXX/basic/basic.def.odr/p5-discarded.cpp`,
-  `CodeGenCXX/lambda-discarded-constant.cpp`.
+  `CodeGenCXX/lambda-discarded-constant.cpp`; `CXX/drs/cwg7xx.cpp` (the cwg712 FIXME expectations removed, status
+  "24", row in `cxx_dr_status.html` updated; cfe8defdad11).
 
 ### 10. Fixes to the cherry-picked upstream PR llvm/llvm-project#189410 (bytecode exceptions)
 
