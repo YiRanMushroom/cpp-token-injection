@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 02:00 PST (ti-t132 verified and published; overnight: Qt counter for the msvc target).
+Last updated: 2026-12-06 02:23 PST (ti-t133 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t133 (2026-12-06 02:19 PST)
+
+**Latest verified tag: `ti-t133` = `3084d2fe090c`** (published; /opt/clang-ti/verified = ti-t133): 1528 pass, 0 fail, 7 unsupported.
+- Land 3084d2fe090c (clang-fe, land 28): token-sequence reflections serialized in APValue (PCH/preamble); literal tokens of macros from a PCH get their spelling; LexTokensInString hides its tokens from token watchers; clangd accepts a note without a main diagnostic; assertion fixes (anonymous union rejected from a complete class; replaced static member with an initializer). Header batch (PropertiesBase.td, ASTRecordReader.h, ASTRecordWriter.h); clang-tools-extra/clangd/Diagnostics.cpp not covered by the tag build. New tests infra/pch-token-sequences.cpp, decorators/crash-regressions.cpp.
+
 ### ti-t132 (2026-12-06 01:55 PST)
 
-**Latest verified tag: `ti-t132` = `fc8c8b16285e`** (published; /opt/clang-ti/verified = ti-t132): 1526 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t132` = `fc8c8b16285e`** (published; /opt/clang-ti/verified = ti-t132): 1526 pass, 0 fail, 7 unsupported.
 - Land fc8c8b16285e (clang-native): MSVC target M1-M5: MicrosoftMangle for std::meta::info, reflection template arguments and added-member tags; <meta> SAL-name renames and std::meta::__location for the MS STL; ItaniumMangle no longer asserts on a nullptr_t reflection value; the Windows package keeps clang-cl.exe and lld-link.exe and writes bin/x86_64-pc-windows-msvc.cfg and bin/clang-cl.cfg (--rtlib=platform). Header batch (cxx/__meta define.h, exception.h, names.h, native.h, types.h, wire.h). New test TokenInjection/msvc/mangle.cpp.
 
 ### ti-t131 (2026-12-06 00:48 PST)
