@@ -848,3 +848,9 @@ User: "1是不允许 2你理解是对的 3应该是未指定，但是应该至�
    specialization of the class (7.5, chapter 12).
 3. `std::source_location::current()` in injected tokens: the call is valid and gives a value; which
    location is unspecified (end of chapter 2).
+
+### 2026-12-05: macro calls in a class template body (3.7)
+
+Question from clang-fe. Answered by the specification owner as the direct counterpart of the function-body
+rule already in 3.7: the member-declaration containing the call waits, and everything after it up to the
+closing brace of the class; same for `(consteval { })`. Reported to the user.

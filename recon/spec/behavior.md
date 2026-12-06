@@ -909,6 +909,20 @@ int g(T t) {
 int r = g(Pt{4});          // 5
 ```
 
+In a class body it is the same: the member-declaration that contains the call waits, and so does everything
+after it up to the `}` of the class. That part is read only when the class is instantiated. The same holds for
+a `(consteval { })` block (chapter 2) in a template. Until then the class counts as having members that are
+not known yet, as a class with a dependent base does.
+
+```cpp
+template <class T> struct S {
+  int a;                     // ordinary template code, checked now
+  static typ!(T) x;          // from here ...
+  field!(T)                  // (a whole declaration, or the beginning of the next one: known at instantiation)
+  int z;                     // ... to the closing brace waits
+};
+```
+
 **Finding the macro** takes two steps.
 
 Step 1: the declarations visible where the template is defined. Arguments that do not depend on a template
