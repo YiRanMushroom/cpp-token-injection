@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 19:33 PST (ti-t100 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 19:38 PST (ti-t101 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t101 (2026-12-05 19:33 PST)
+
+**Latest verified tag: `ti-t101` = `96119e9ea007`** (published, fork 3fd23e46a1f1; /opt/clang-ti/verified = ti-t101): 1508 pass, 0 fail, 7 unsupported.
+- Land 96119e9ea007 (clang-fe): spec ch.1, str_lit takes L/u/U strings; the $name / ${e} / \$ interpolator forms are removed; \(a, b) is an error; a wrong interpolator level skips its operand. Header batch (DiagnosticTokenInjectionKinds.td, __meta/tokens.h). New test spec/tokseq.cpp; six gcc/token-injection $-form tests deleted; several values/ and gcc/token-injection tests edited.
+
 ### ti-t100 (2026-12-05 19:28 PST)
 
-**Latest verified tag: `ti-t100` = `6ad46a32a986`** (published, fork 8b8d25910f8e; /opt/clang-ti/verified = ti-t100): 1513 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t100` = `6ad46a32a986`** (published, fork 8b8d25910f8e; /opt/clang-ti/verified = ti-t100): 1513 pass, 0 fail, 7 unsupported.
 - Land 6ad46a32a986 (clang-native): spec ch.5 modules (module reflections, add_module_export, is_exported), ch.14 at_runtime, ch.15 after-complete and 15.3 queue_meta_function, ch.4 library macros (wire!, native_consteval!, native_consteval_implementation!, gtl::implement_wire). Header batch (Reflection.h, TokenInjectionSema.h, EffectJournal.h, BuiltinsTokenInjection.td, PropertiesBase.td, TokenInjectionParser.h; new lib/AST/Meta/MetaModules.cpp, cxx/__meta/modules.h, gtl/wire). meta::throwsMetaException now covers every meta builtin. New tests spec/{modules,at-runtime,after-complete,queue-meta-function}.cpp, spec/after-complete-module.cppm, native/macros.cpp; gcc/decorators/adv-finalize-names.cpp now expects no diagnostics (spec 15.1).
 - Chapter 4 is now complete; the generative-cpp version bump deferred since ti-t091 can be done.
 
