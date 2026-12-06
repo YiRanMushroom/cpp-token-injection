@@ -1371,8 +1371,22 @@ constexpr auto here = current_module();      // the module this translation unit
                                              //   the null reflection outside a module unit
 ```
 
-A module reflection can be compared, asked for its name, and given to the functions that work on modules
-(such as exporting, 5.3). `reflect_module!` of a header unit is later work.
+A module reflection can be compared, asked for its name, and given to `add_module_export` (5.3). The name is
+what `display_string_of` gives; `identifier_of` throws, since a module name is not an identifier.
+
+```cpp
+static_assert(display_string_of(r) == "a.b");
+```
+
+A partition is a unit of its own: in it, `current_module()` reflects the partition, and the name is the
+partition's.
+
+```cpp
+export module a:p;
+static_assert(display_string_of(current_module()) == "a:p");
+```
+
+ `reflect_module!` of a header unit is later work.
 
 ### 5.3 Exporting from code
 
@@ -2510,5 +2524,13 @@ consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
 
 consteval { queue_meta_function(^^third::Box, ^^hashable); }
 std::unordered_set<third::Box<int>> s;                   // OK: mk_hash(^^third::Box<int>) ran
+```
+
+Specializations that were formed before the call are not left out: when the block ends, the attached function
+runs once for each of them, and from then on for new ones as usual.
+
+```cpp
+third::Box<long> early;                                  // formed before anything was attached
+consteval { queue_meta_function(^^third::Box, ^^hashable); }     // mk_hash(^^third::Box<long>) runs here
 ```
 
