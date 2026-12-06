@@ -1182,6 +1182,15 @@ namespace app {
 gtl::implement_wire<third::vec3>!(geo::vec3);       // the same for a class that cannot be changed
 ```
 
+On a class template the name declares an alias template with the same template parameters, once, at the
+decorated declaration. Each specialization is then known under that name with its arguments.
+
+```cpp
+@wire(geo::tagged) template <class T> struct tagged { T value; int tag; };
+// also declares:  namespace geo { template <class T> using tagged = ::tagged<T>; }
+// tagged<int> is known as geo::tagged<int>
+```
+
 **How `@wire` is declared.** What is written after `@` is a library macro `std::meta::wire` (13.3). It exists
 next to the class template `wire<T>`: macros and other names do not hide each other (3.5). A macro, because
 its argument is a name that may not be declared yet, not an expression. It expands to a use of a metafunction,

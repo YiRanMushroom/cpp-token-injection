@@ -819,3 +819,9 @@ The user asked for work to continue until about 90% weekly usage, then a wrap-up
 - **The queue, general form (user, 2026-12-05)**: the reading above confirmed (原话："是的，按照这样处理"), and stated generally: 原话："大概理解为我们有一个优先队列，期中有很多节点。我们按照队列应用直到下一个时间点，如果后面的加上了前面时间点需要的事件，就在eval这个完之后先处理之前的". Written into 8.1. Claude's consequence, reported: in 15.3 a hook for a passed moment (`on_class_completing` via `queue_meta_function`) runs at once instead of being an error.
 - **Late application is the author's responsibility (user, 2026-12-05)**: 原话："对的，相当于我们不禁止时间错乱，只禁止当前时间点不允许的事情。是meta function实现者的责任考虑到这个function可能在不同时间被应用".
 - **`\id(...)` and `\tokens(...)` removed (user, 2026-12-05)**: the two interpolator forms the Clang port still accepted beside `\(e)` are removed (原话："可以直接删掉").
+
+### 2026-12-05: `@wire(name)` on a class template (4.2)
+
+Question from clang-native. Answered by the specification owner as the direct generalization of the ruled
+naming scheme (no user ruling needed): the name declares an alias template with the same template
+parameters, once; each specialization is known as `name<args>`. Reported to the user.
