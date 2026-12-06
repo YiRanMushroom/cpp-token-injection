@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 00:42 PST (ti-t130 verified and published).
+Last updated: 2026-12-06 00:52 PST (ti-t131 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t131 (2026-12-06 00:48 PST)
+
+**Latest verified tag: `ti-t131` = `86fc51ad18cb`** (published; /opt/clang-ti/verified = ti-t131): 1525 pass, 0 fail, 7 unsupported.
+- Land 86fc51ad18cb (clang-fe, land 27): spec a0a4684 (11.2 nothing added before a replace is carried over, reverting b195062's carry-over; 13.2 a late token decorator sees bases added earlier). Header batch (SemaDecorator.h). gcc/decorators/replace-chain.cpp, decorator-result-replace.cpp, chain-replace.cpp restored to their pre-t130 content; spec/combo-queue-class.cpp cases 16-18 updated.
+
 ### ti-t130 (2026-12-06 00:38 PST)
 
-**Latest verified tag: `ti-t130` = `a4f2aad16253`** (published; /opt/clang-ti/verified = ti-t130): 1525 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t130` = `a4f2aad16253`** (published; /opt/clang-ti/verified = ti-t130): 1525 pass, 0 fail, 7 unsupported.
 - Land a4f2aad16253 (clang-fe, land 26): spec b195062 (11.2 members and bases added before a replace go over to the new class; 13.2 a late token decorator sees the current tokens; 15.3 tokens of undecorated entities). Header batch (SemaDecorator.h). Updated: spec/decorators-queue.cpp, gcc/decorators/replace-chain.cpp, decorator-result-replace.cpp, chain-replace.cpp (A and E now duplicate-member errors); extended spec/combo-queue-class, combo-queue-meta, combo-class-wait.
 
 ### ti-t129 (2026-12-06 00:27 PST)
