@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 21:00 PST (ti-t106 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 21:15 PST (ti-t108 verified and published; generative-cpp bumped to ti-t106).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,23 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t108 (2026-12-05 21:11 PST)
+
+**Latest verified tag: `ti-t108` = `9a6f55e4b960`** (published, fork 6842e8333f08; /opt/clang-ti/verified = ti-t108): 1513 pass, 0 fail, 7 unsupported.
+- Land 9a6f55e4b960 (clang-fe): removes 5 deleted tests from clang/utils/token-injection/win/smoke-tests.txt (smoke-win.ps1 stops at a missing file).
+
+### ti-t107 (2026-12-05 21:07 PST)
+
+**Verified tag: `ti-t107` = `79ddd7e88ff3`** (published with ti-t108): 1513 pass, 0 fail, 7 unsupported.
+- Land 79ddd7e88ff3 (clang-fe): spec 8.1 queue, entries for a moment that has passed run at once. SemaDecorator.h, DiagnosticTokenInjectionKinds.td changed. New test spec/decorators-queue.cpp; on_finalize result wording updated in gcc/decorators tests.
+
+### generative-cpp (2026-12-05 21:03 PST)
+
+- `versions.env` CLANG_REF ti-t069 -> ti-t106 (commit d1ee86a), CI run 47611164311. Checked first: generative-cpp uses only reflection in its smoke test; on the fork, build-win.sh and the header install lists reference nothing the native removal deleted.
+
 ### ti-t106 (2026-12-05 20:56 PST)
 
-**Latest verified tag: `ti-t106` = `6ce9db7d8f45`** (published, fork 93048d477862; /opt/clang-ti/verified = ti-t106): 1512 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t106` = `6ce9db7d8f45`** (published, fork 93048d477862; /opt/clang-ti/verified = ti-t106): 1512 pass, 0 fail, 7 unsupported.
 - Land 6ce9db7d8f45 (clang-fe): spec ch.12 decorators and templates (on_substitution; nested classes of templates decorated; 12.5 wording; member replace in templates). Header batch (__meta/decorators.h). New test spec/decorators-templates.cpp; decorators/errors.cpp, gcc/decorators/partial-spec-neg.cpp, replace-neg.cpp updated.
 
 ### ti-t105 (2026-12-05 20:27 PST)
