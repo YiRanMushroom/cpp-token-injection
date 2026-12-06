@@ -933,7 +933,11 @@ evaluation uses something that depends on one. Then:
 - where an expression stands (the operand of `decltype`, an initializer, a default argument, a
   requires-clause, `noexcept( )`), the call waits as any dependent expression does, and is expanded when the
   template arguments are known;
-- anywhere else the tokens are needed to have a declaration at all, and it is an error.
+- anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition,
+  from the declarations visible there, without the types that are not known: an argument that depends on a
+  template parameter is plain tokens and is accepted only by a `...` parameter. Arguments that do not depend
+  on one take part as usual. If no declaration accepts the call, that is an error. A necessarily dependent
+  call (below) in such a place is ill-formed.
 
 The same holds for a `(consteval { })` block.
 
@@ -946,7 +950,11 @@ consteval pick!(int)  = pick_int;
 consteval pick!(long) = pick_long;
 template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
 template <class T> constexpr int vt = T::twice!(5);    // OK: the same (necessarily dependent)
-template <class T> pick!(T{}) h(T);                // error: the return type itself; which pick depends on T
+template <class T> pick!(T{}) h(T);                // error: the return type itself, and no pick takes plain tokens
+
+consteval pick!(...) = pick_any;
+template <class T> pick!(T{}) k(T);                // OK: pick_any, chosen here; never pick_int or pick_long
+template <class T> T::make!() m(T);                // ill-formed: necessarily dependent, and it cannot wait
 ```
 
 **Finding the macro** takes two steps.

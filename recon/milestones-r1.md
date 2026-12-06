@@ -895,3 +895,12 @@ it cannot be done" ("展开不了才报错"); a dependent call at an expression 
 expression, so it is not an error. Spec corrected by the specification owner: error only for a dependent call
 that forms part of the declaration itself. Reported to the user. Also fixed: 2.6 last paragraph, 12.4 example
 (`identifier_of(template_of(v))`).
+
+### 2026-12-06: dependent macro call that forms part of a template declaration (3.7)
+
+User: "我认为可以接受这个限制…是否有可能规定这种情况查找只能在定义处按照...规则查找？…如果一个依赖模板实参的地方，
+不带入无法确定声明实体类型，采用宏，这个时候进行的决议就是按照普通宏。如果这个地方是强制依赖的，则程序是illformed"
+Recorded: in such a place the macro is chosen at the definition; a dependent argument is plain tokens and is
+accepted only by a `...` parameter; no accepting declaration is an error; a necessarily dependent call there
+is ill-formed. (Reading of "按照...规则" as "only `...` parameters accept" is the specification owner's;
+reported to the user for correction.)
