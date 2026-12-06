@@ -825,3 +825,9 @@ The user asked for work to continue until about 90% weekly usage, then a wrap-up
 Question from clang-native. Answered by the specification owner as the direct generalization of the ruled
 naming scheme (no user ruling needed): the name declares an alias template with the same template
 parameters, once; each specialization is known as `name<args>`. Reported to the user.
+
+### 2026-12-05: decorators on friend declarations (7.5)
+
+Question from clang-fe. Proposed: `@d friend` function definition and declaration allowed (decorator
+receives the namespace-scope function); `@d friend class X;` is `@d class X;`; `@d friend X;` (no class-key)
+is an error because it declares nothing. User: "这样可以。"

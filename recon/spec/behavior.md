@@ -1592,6 +1592,20 @@ template <class T> @same T tf(T);    // after the template-head: runs for each s
 Classes (definitions and declarations), enumerations, functions, variables, aliases (`using A = T;`, also at
 block scope), concepts; members of all these kinds; templates of them; explicit specializations.
 
+A friend declaration that declares a function or a class may be decorated. The decorator receives the entity
+the friend declaration declares: the namespace-scope function, or the class. On a function it runs when a
+member function's decorator would; `@d friend class X;` is `@d class X;` at that place.
+
+```cpp
+struct HF {
+  int v;
+  @same friend constexpr int twice(HF h) { return 2 * h.v; }   // receives ^^twice
+  @same friend int other(HF);                                  // receives ^^other
+  @same friend class X;                                        // as  @same class X;
+  @same friend Y;                                              // error: declares nothing, it names a type
+};
+```
+
 Everything else is ill-formed. In particular a decorator stands on a declaration, never on an expression, and
 never where it would not be clear what is decorated:
 
