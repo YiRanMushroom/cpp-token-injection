@@ -138,12 +138,40 @@ to the PR's review.
   Microsoft STL). Now an unresolved specification may throw (`interp::Function::mayThrow`). Test
   `AST/ByteCode/unresolved-exception-spec-module.cppm`.
 
+- a0562a9465b8 (landed by 138ceddb421a): an uncaught exception is reported with the call stack of the throw: the "in call to" notes of
+  the frames the exception left, captured when it was thrown (`ThrowValue::CallStack`, `State::captureCallStack`),
+  as other evaluation failures have. Tests: the `AST/ByteCode/exceptions*.cpp` expectations,
+  `TokenInjection/spec/exception-chain.cpp`.
+
 - 60f29280bc04 (tag ti-t049): a by-value class parameter is registered in the call scope only after its
   initializer, so an exception while building the argument does not destroy a parameter never constructed.
   Test `AST/ByteCode/exceptions-call-args.cpp`.
 - 00ff6b5026af (tag ti-t015): an exception is attributed to the frame it propagates through, so a destructor
   that calls a function while a frame unwinds does not report "uncaught exception in noexcept function".
   Test `AST/ByteCode/exceptions-unwind-calls.cpp`.
+
+### 12. Bytecode: the value of a primitive array has no array filler
+
+- **Upstream behavior.** `Pointer::toRValue` (`clang/lib/AST/ByteCode/Pointer.cpp`) turns an array into an
+  `APValue` with every element explicit. The classic evaluator keeps the elements not written as the array
+  filler.
+- **How it shows.** clangd hover on `{1}` initializing `int a[10]` shows `{1, 0, ...}` instead of `{1}`
+  (ClangdTests `Hover.Structured`); `-ast-dump` shows ten elements instead of one and a filler. Upstream meets
+  it only with `-fexperimental-new-constant-interpreter`.
+- **Fix.** Trailing zeros of a primitive array become the filler.
+- **Commit.** a0562a9465b8 (landed by 138ceddb421a). **Test.** `AST/ByteCode/array-filler-value.cpp` (both evaluators), ClangdTests
+  `Hover.Structured`.
+
+### 13. Bytecode: casting the address of a declaration to a pointer to an incomplete class is not evaluated
+
+- **Upstream behavior.** `PtrPtrCast` (`clang/lib/AST/ByteCode/Interp.cpp`) fails for an opaque pointer when the
+  target pointee has no layout, even at offset 0, where no layout is needed.
+- **How it shows.** `struct Foo; int bar; auto baz = (Foo *)&bar;`: clangd hover has no value; the ClangdTests
+  `Hover.ForwardStructNoCrash` dereferences the missing value and aborts the whole test binary. The classic
+  evaluator gives `&bar`.
+- **Fix.** At offset 0 the pointer keeps its type; any other offset still fails (`AST/ByteCode/const-eval.c`
+  line 195 stays an error).
+- **Commit.** a0562a9465b8 (landed by 138ceddb421a). **Test.** ClangdTests `Hover.ForwardStructNoCrash`.
 
 ## Found, not fixed
 

@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 12:40 PST (ti-t138 verified and published).
+Last updated: 2026-12-06 13:30 PST (ti-t139 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t139 (2026-12-06 13:00 PST)
+
+**Latest verified tag: `ti-t139` = `138ceddb421a`** (published; /opt/clang-ti/verified = ti-t139): 2791 pass, 0 fail, 26 unsupported, with no fork-defect exclusions left (only known-fail-filter.txt). MSVC-triple run 650 pass, 0 fail. ClangdTests 1512 of 1512 (clangd rebuilt incrementally, 22 min after the header batch).
+- Land 138ceddb421a (clang-fe, land 31): -fnative-calls=in-process|isolated|none (clangd --native-calls default isolated); bytecode: uncaught exception reported with the call stack of the throw (upstream-fixes.md entry 10); a PCH no longer runs the end-of-TU instantiations of spec 14 (fixes PCH/delayed-pch-instantiate, pch-instantiate-templates, pch-instantiate-templates-forward-decl); bytecode array values keep trailing zeros as the filler (entry 12, ClangdTests Hover.Structured); a cast of an address to a pointer to an incomplete class at offset 0 evaluates (entry 13, Hover.ForwardStructNoCrash). Header batch (Options.td, DiagnosticTokenInjectionKinds.td, PreprocessorOptions.h, SemaNative.h, SemaTokenInjection.h, ByteCode headers).
+- Modules/load-module-with-errors.m was a stale c-index-test in the verifier build, not a defect: ti-verify now also builds c-index-test and libclang (and clang-native-helper from ti-t140 on).
+
 ### ti-t138 (2026-12-06 12:36 PST)
 
-**Latest verified tag: `ti-t138` = `8d7879cdd49c`** (published; /opt/clang-ti/verified = ti-t138): 2781 pass, 0 fail, 26 unsupported. Second run with `--param clang_cc1_triple=x86_64-pc-windows-msvc` over TokenInjection and Reflection: 647 pass, 0 fail, 1 unsupported (run at every tag from now on).
+**Verified tag: `ti-t138` = `8d7879cdd49c`** (published; /opt/clang-ti/verified = ti-t138): 2781 pass, 0 fail, 26 unsupported. Second run with `--param clang_cc1_triple=x86_64-pc-windows-msvc` over TokenInjection and Reflection: 647 pass, 0 fail, 1 unsupported (run at every tag from now on).
 - Land 8d7879cdd49c (clang-native): MSVC target M6/M7: lit `--param clang_cc1_triple=` and feature `msvc-native` (Windows with vswhere.exe); four Reflection tests pinned to x86_64-unknown-linux-gnu (target-dependent expectations); native/msvc-abi.cpp in win/smoke-tests.txt (smoke-win native/ 12/12 on clang-native's package); new workflow .github/workflows/token-injection-windows.yml (smoke-win on windows-latest; manual dispatch, the release trigger does not fire in the fork since releases are made in generative-cpp); clang/docs/TokenInjection.rst: native compile-time code and the MSVC target. Not a header batch.
 
 ### ti-t137 (2026-12-06 12:14 PST)
