@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 22:22 PST (ti-t118 verified and published).
+Last updated: 2026-12-05 22:44 PST (ti-t120 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,19 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t120 (2026-12-05 22:40 PST)
+
+**Latest verified tag: `ti-t120` = `f3b42bb7457e`** (published; /opt/clang-ti/verified = ti-t120): 1517 pass, 0 fail, 7 unsupported.
+- Land f3b42bb7457e (clang-fe): spec 12.4 (spec a00be50), replace on a specialization of a variable template; the decorators after the head run when the specialization is formed (CheckVarTemplateId); the replacing tokens give its type, constexpr/inline and initializer. Header batch (SemaDecorator.h, TokenInjectionHandler.h, TokenInjectionParser.h). spec/decorators-templates.cpp gains cases.
+
+### ti-t119 (2026-12-05 22:37 PST)
+
+**Verified tag: `ti-t119` = `4b451f8c01b7`** (published with ti-t120): 1517 pass, 0 fail, 7 unsupported.
+- Land 4b451f8c01b7 (clang-native): std::meta::translate_wire (spec 4.2). Header batch (SemaNative.h, __meta/wire.h, __meta/native.h). New test native/translate-wire.cpp.
+
 ### ti-t118 (2026-12-05 22:19 PST)
 
-**Latest verified tag: `ti-t118` = `bad017d0d507`** (published; /opt/clang-ti/verified = ti-t118): 1516 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t118` = `bad017d0d507`** (published; /opt/clang-ti/verified = ti-t118): 1516 pass, 0 fail, 7 unsupported.
 - Land bad017d0d507 (clang-fe): spec 3.7 (spec b74f07f), in a class template a member-declaration with a macro call or a (consteval{}) block waits for instantiation with the rest of the class body; until then the class has unknown members, like one with a dependent base. Header batch (TokenInjectionParser.h, SemaTokenInjection.h). New test spec/macros-class-template-wait.cpp.
 
 ### ti-t117 (2026-12-05 22:12 PST)
