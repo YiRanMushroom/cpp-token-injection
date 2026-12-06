@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 19:12 PST (ti-t098 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 19:22 PST (ti-t099 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t099 (2026-12-05 19:18 PST)
+
+**Latest verified tag: `ti-t099` = `ac4d193e9836`** (published, fork 9fff9b91cb4c; /opt/clang-ti/verified = ti-t099): 1507 pass, 0 fail, 7 unsupported.
+- Land ac4d193e9836 (clang-fe): spec 3.6, operator[] / operator() macros declared with `...` take the tokens between the brackets; operator-> / ->* macros are errors. Header batch (TokenInjectionParser.h, SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td). New test spec/macro-operator.cpp.
+
 ### ti-t098 (2026-12-05 19:08 PST)
 
-**Latest verified tag: `ti-t098` = `443d34a9940e`** (published, fork e4c85af29823; /opt/clang-ti/verified = ti-t098): 1506 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t098` = `443d34a9940e`** (published, fork e4c85af29823; /opt/clang-ti/verified = ti-t098): 1506 pass, 0 fail, 7 unsupported.
 - Land 443d34a9940e (clang-fe): spec 13.2, decorators that take a token sequence run on the declaration's tokens before parsing; std::meta::then. Header batch (SemaDecorator.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td, __meta/decorators.h). New test spec/decorators-tokens.cpp.
 
 ### ti-t097 (2026-12-05 18:54 PST)
