@@ -57,7 +57,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 **Verified tag: `ti-t127` = `76b5423152aa`** (published; /opt/clang-ti/verified = ti-t127): 1519 pass, 0 fail, 7 unsupported.
 - Land 76b5423152aa (clang-native): CrashRecoveryContext under mingw no longer treats libunwind's C++ SEH exception 0x20474343 as a crash (its vectored handler ran before the generated DLL's catch). _WIN32 non-MSVC code only.
 - Windows package rebuilt from ti-t127 (/opt/clang-ti/win/clang-token-injection-76b5423152aa-x86_64-w64-mingw32-ucrt.zip); smoke-win.ps1 on Windows 11: 44/44 pass, including all 11 native tests.
-- generative-cpp CLANG_REF ti-t106 -> ti-t127 (commit eab348c), CI run 47624429201.
+- generative-cpp CLANG_REF ti-t106 -> ti-t127 (commit eab348c), CI run 47624429201: success (all four builds and the release).
 
 ### ti-t126 (2026-12-05 23:32 PST)
 
