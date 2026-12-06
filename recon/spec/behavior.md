@@ -1834,7 +1834,16 @@ For a class `C`:
 ### 8.4 Who may change what
 
 Only an entity's own decorators may change or remove it. Other code that works on a class (the decorators of
-its members, hooks, consteval blocks in it) can only add to it.
+its members, hooks, consteval blocks in it) can only add to it. A member's decorator adds to its class with
+`queue_injection(parent_of(m), tokens)`:
+
+```cpp
+consteval decorator_result acc(info m) {
+  queue_injection(parent_of(m), ^^{ int get() const { return \(id(identifier_of(m))); } });
+  return keep();
+}
+struct G { @acc int v = 4; };        // G::get() is added
+```
 
 ## 9. Decorator results
 
@@ -1937,6 +1946,13 @@ consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^ot
 
 `define_outside` always takes effect after the entity's `on_finalize`. In a decorator, `queue_injection(tokens)`
 means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
+
+In these tokens the class of an out-of-class definition may be given by its reflection:
+
+```cpp
+consteval decorator_result outf(info c) { return define_outside(^^{ int \(c)::f() { return 5; } }); }
+struct D { @outf_decl int f(); };    // with c = ^^D:  int D::f() { return 5; }
+```
 
 ### 9.3 `on_finalize`, `on_definition`
 
@@ -2123,6 +2139,18 @@ int f2() { return 0; }           // error: redefinition (a note says the body wa
 struct S { @sb int m(); };       // OK: member functions too
 
 consteval { set_body(^^f1, ^^{ { return 0; } }); }   // error: not f1's decorator
+```
+
+The body refers to a parameter by its name, or by its reflection put into the tokens with `\( )`. The second
+works for a parameter that has no name:
+
+```cpp
+consteval decorator_result fwd(info f) {
+  info p = parameters_of(f)[0];
+  set_body(f, ^^{ { return \(p) + 1; } });
+  return keep();
+}
+@fwd int inc(int);               // inc(2) == 3: the body uses the unnamed parameter
 ```
 
 ### 10.5 `set_initializer`
@@ -2566,7 +2594,8 @@ tokens the previous one left; then the declaration is parsed; then the others ru
 ### 13.3 A macro
 
 An ordinary macro (chapter 3), nothing else: `@m{args}` is the macro call `m!{args}` written at that place,
-and the `!` may be left out after `@`. The tokens it returns stand in front of the declaration.
+and the `!` may be left out after `@`. `@m` with no brackets is `m!()`, the call with no arguments. The tokens
+it returns stand in front of the declaration.
 
 ```cpp
 @std::meta::macro

@@ -940,3 +940,12 @@ Recorded: the mode is selectable among A, B and C; the default is B (helper proc
 Proposed: the helper process for native calls (clangd mode B) is one mechanism for the compiler and clangd,
 selected by an option; data goes over a pipe as the serialized bytes that already cross the C entry point, no
 shared memory; the compiler defaults to in-process, clangd to the helper process. User: "我认为可以".
+
+### 2026-12-06: four gaps found writing the moc-less Qt library
+
+From clang-fe (qt_meta.hpp). User: "1可以的2set body那个不能应参数都反射写进去吗3允许的4允许的".
+1. `@m` with no brackets is `m!()` (13.3). 2. In `set_body` tokens a parameter may be referred to by its
+reflection with `\( )`, which works for unnamed parameters (10.4); to be verified/implemented. 3. A member's
+decorator may add to its class with `queue_injection(parent_of(m), tokens)` (8.4). 4. In `define_outside`
+tokens the class of an out-of-class definition may be given by its reflection (9.2).
+Also the user accepted item "1" of the overnight summary's proposals as noted there.
