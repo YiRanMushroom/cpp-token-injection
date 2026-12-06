@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 23:20 PST (ti-t123 verified and published; Windows smoke 42/44).
+Last updated: 2026-12-05 23:20 PST (ti-t124 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t124 (2026-12-05 23:16 PST)
+
+**Latest verified tag: `ti-t124` = `c14edbc297df`** (published; /opt/clang-ti/verified = ti-t124): 1519 pass, 0 fail, 7 unsupported.
+- Land c14edbc297df (clang-fe): spec 3.7 (spec 21b7af3), a dependent macro call that forms part of a template declaration outside an expression is an error (ParseMacroCall.cpp). spec/macros-templates.cpp gains cases.
+
 ### ti-t123 (2026-12-05 23:08 PST)
 
-**Latest verified tag: `ti-t123` = `b84c3e390e71`** (published; /opt/clang-ti/verified = ti-t123): 1519 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t123` = `b84c3e390e71`** (published; /opt/clang-ti/verified = ti-t123): 1519 pass, 0 fail, 7 unsupported.
 - Land b84c3e390e71 (clang-native): native split-file tests link their DLL with %clangxx; templates.cpp uses 7LL (long is 4 bytes on Windows); smoke-win.ps1 computes its default -List in the body (Windows PowerShell 5.1 leaves $PSScriptRoot empty in param defaults). Tests and script only.
 - Windows package (build-win.sh, pinned llvm-mingw 20261202) built from ti-t122: /opt/clang-ti/win/clang-token-injection-98b62323ad2a-x86_64-w64-mingw32-ucrt.zip (203 MB, 5 min incremental). Smoke run on Windows 11: ti-t122 tests 41/44; ti-t123 tests (same compiler) 42/44. Open: native/call.cpp and native/exceptions.cpp crash clang.exe because a C++ exception thrown in the user DLL is not caught in the generated __tin_native_entry and unwinds into clang.exe (code 0x20474343); sent to clang-native. Logs: /opt/clang-ti/scratch/coord/smoke-win-t122.log, smoke-win-t123.log.
 
