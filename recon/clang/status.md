@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 14:20 PST (ti-t141 verified and published).
+Last updated: 2026-12-06 14:30 PST (ti-t142 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t142 (2026-12-06 14:22 PST)
+
+**Latest verified tag: `ti-t142` = `4399c64245e2`** (published; /opt/clang-ti/verified = ti-t142): 5187 pass, 0 fail, 39 unsupported. MSVC-triple run 653 pass, 0 fail.
+- Land 4399c64245e2 (clang-fe, land 33): precompiling a named module with a global module fragment under -ftoken-reflections no longer asserts in ASTWriter::wasDeclEmitted (parts of declarations not written are skipped). ASTWriter.cpp and module-token-reflections.cpp only; not a header batch.
+
 ### ti-t141 (2026-12-06 14:12 PST)
 
-**Latest verified tag: `ti-t141` = `cfe8defdad11`** (published; /opt/clang-ti/verified = ti-t141): 5187 pass, 0 fail, 39 unsupported; first tag run with clang/test/CXX and clang/test/SemaCXX (exclusions: only known-fail-filter.txt). MSVC-triple run 653 pass, 0 fail. ClangdTests 1512 of 1512.
+**Verified tag: `ti-t141` = `cfe8defdad11`** (published; /opt/clang-ti/verified = ti-t141): 5187 pass, 0 fail, 39 unsupported; first tag run with clang/test/CXX and clang/test/SemaCXX (exclusions: only known-fail-filter.txt). MSVC-triple run 653 pass, 0 fail. ClangdTests 1512 of 1512.
 - Land cfe8defdad11 (clang-fe, land 32): with -ftoken-reflections, AST files keep the token reflections of their declarations (PCH, clangd preamble, modules; new record TOKEN_REFLECTIONS = 83); the end-of-TU at_runtime loop runs only under -ftoken-injection (fixes SemaCXX/destructor.cpp test6); CXX/drs/cwg7xx.cpp cwg712 FIXME expectations removed, status 24, cxx_dr_status.html updated (upstream-fixes.md entry 9). Header batch (TokenRecorder.h, ASTBitCodes.h, ASTReader.h). New tests infra/pch-token-reflections.cpp, infra/module-token-reflections.cpp.
 - Windows package with clangd measured at ti-t140 (local, not committed to build-win.sh; clang-native lands the two-line change): zip 282.3 -> 309.9 MB (+27.6 MB), unpacked 423.0 -> 497.2 MB (+74.2 MB = clangd.exe), +786 s at 12 jobs (~6,930 CPU-s for clang-tools-extra). Linux: generative-cpp's clang-linux.Dockerfile has CLANG_TOOLS_EXTRA=0|1 already, but its components lack clang-native-helper (needed for -fnative-calls=isolated since ti-t140).
 
