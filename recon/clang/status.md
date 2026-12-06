@@ -84,7 +84,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 ### generative-cpp (2026-12-05 21:03 PST)
 
-- `versions.env` CLANG_REF ti-t069 -> ti-t106 (commit d1ee86a), CI run 47611164311. Checked first: generative-cpp uses only reflection in its smoke test; on the fork, build-win.sh and the header install lists reference nothing the native removal deleted.
+- `versions.env` CLANG_REF ti-t069 -> ti-t106 (commit d1ee86a), CI run 47611164311: success (all four builds and the release). Checked first: generative-cpp uses only reflection in its smoke test; on the fork, build-win.sh and the header install lists reference nothing the native removal deleted.
 
 ### ti-t106 (2026-12-05 20:56 PST)
 
