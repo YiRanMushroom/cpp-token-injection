@@ -174,6 +174,33 @@ to the PR's review.
   line 195 stays an error).
 - **Commit.** a0562a9465b8 (landed by 138ceddb421a). **Test.** ClangdTests `Hover.ForwardStructNoCrash`.
 
+### 15. clangd: completion aborts on a commented declaration of a module clangd built
+
+- **Upstream behavior.** `getDeclComment` (`clang-tools-extra/clangd/CodeCompletionStrings.cpp`, both branches)
+  asserts that a completion comment never comes from a loaded AST file, assuming the only AST file is the
+  preamble, which clangd writes without comments. A module that clangd builds with
+  `--experimental-modules-support` keeps the comments of its declarations.
+- **How it shows.** `export module q; export { // Writes things.` + `int written_fn(int); }`, and in an
+  importer complete `wri`: clangd (assertion build) aborts in `getDeclComment`. Release builds are not affected:
+  the comment is read from the module's source, as hover already does.
+- **Fix.** The assertion goes; the comment is formatted as any other.
+- **Commit.** efe3b54d1e56 (ti/main efe3b54d1e56). **Test.** Measured with clangd over LSP (modules support, module
+  with a commented declaration); no ClangdTests test, since the modules-support tests need a module scanner
+  setup.
+
+### 16. clangd: a diagnostic note inside a macro expansion has no file name
+
+- **Upstream behavior.** `StoreDiags` (`clang-tools-extra/clangd/Diagnostics.cpp`, FillDiagBase) takes a
+  diagnostic's or note's file from `SM.getFileID(Info.getLocation())`. For a location in a macro expansion that is
+  the expansion's entry, which has no file, while the line and column come from the file location
+  (`diagnosticRange` uses `getFileLoc`).
+- **How it shows.** Header `#define DECL(n) int n(int);` `DECL(foo_fn)`, main file `int x = foo_f(1);`: the
+  diagnostic's text says `:2:6: note: 'foo_fn' declared here`, without the header's name. In the fork it shows for
+  every declaration made by a macro call or injection.
+- **Fix.** The file comes from `SM.getFileLoc(Info.getLocation())`, the location the range is taken from.
+- **Commit.** 24c86679b2d9 (ti/main 70a030b7bcf8). **Test.** Measured over LSP (the macro case above, before and
+  after); ClangdTests unchanged (1507 pass).
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)

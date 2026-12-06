@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 14:30 PST (ti-t142 verified and published).
+Last updated: 2026-12-06 15:30 PST (ti-t143 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,17 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t143 (2026-12-06 15:23 PST)
+
+**Latest verified tag: `ti-t143` = `70a030b7bcf8`** (published; /opt/clang-ti/verified = ti-t143): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass, 0 fail. ClangdTests 1512 of 1512.
+- Land 7830004a2d15 (clang-native): -fnative-calls=isolated without clang-native-helper next to the program is an error (clangd needs cc1 -fnative-helper-optional, to be added by clang-fe); build-win.sh builds clang-tools-extra and packages clangd.exe. New test native/helper-missing.cpp. Header batch (PreprocessorOptions.h, Options.td, diagnostics, NativeHelper.h, SemaNative.h).
+- Land efe3b54d1e56 (clang-fe, land 34): define_outside in an `export { }` or braced extern block declares there (spec 9.2); clangd go-to/index/workspace symbols place injected declarations at the macro call, consteval block or decorated declaration; clangd getDeclComment assertion removed (upstream-fixes.md entry 15). New tests decorators/outside-export.cpp, infra/code-completion.cpp.
+- Land 70a030b7bcf8 (clang-fe, land 35): clangd: a diagnostic note in a macro expansion names its file (upstream-fixes.md entry 16).
+- clangd package cost (measured): Windows +27.6 MB zip (+74.2 MB unpacked); Linux at generative-cpp's options +80.3 MB tar.xz (+385 MB unpacked, clangd with line tables, unstripped), +1300 s on a 1662 s cold build at 28 jobs. Main session's decision: clangd on both platforms, clang-native-helper in the Linux package, clangd stripped of debug info on Linux, clang unchanged; CLANG_REF = ti-t143.
+
 ### ti-t142 (2026-12-06 14:22 PST)
 
-**Latest verified tag: `ti-t142` = `4399c64245e2`** (published; /opt/clang-ti/verified = ti-t142): 5187 pass, 0 fail, 39 unsupported. MSVC-triple run 653 pass, 0 fail.
+**Verified tag: `ti-t142` = `4399c64245e2`** (published; /opt/clang-ti/verified = ti-t142): 5187 pass, 0 fail, 39 unsupported. MSVC-triple run 653 pass, 0 fail.
 - Land 4399c64245e2 (clang-fe, land 33): precompiling a named module with a global module fragment under -ftoken-reflections no longer asserts in ASTWriter::wasDeclEmitted (parts of declarations not written are skipped). ASTWriter.cpp and module-token-reflections.cpp only; not a header batch.
 
 ### ti-t141 (2026-12-06 14:12 PST)
