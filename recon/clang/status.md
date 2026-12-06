@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 02:45 PST (ti-t134 verified and published).
+Last updated: 2026-12-06 11:20 PST (ti-t135 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,16 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t135 (2026-12-06 11:12 PST)
+
+**Latest verified tag: `ti-t135` = `8bf30f0e7cab`** (published; /opt/clang-ti/verified = ti-t135): 1826 pass, 0 fail, 11 unsupported (clang/test/PCH added to the test list for this land).
+- Land 8bf30f0e7cab (clang-fe, land 30): bytecode: a static data member named through an object whose value a PCH holds now evaluates (the std::format C++26 false error in clangd, also with plain -include-pch; upstream-fixes.md entry 8); clangd: hover and go-to on decorator names and macro-call names. Header batch (SemaTokenInjection.h). New test TokenInjection/infra/pch-static-member.cpp.
+- Already failing before this land (also on ti-t134, filtered for this run): PCH/cxx-constexpr.cpp, delayed-pch-instantiate.cpp, pch-instantiate-templates.cpp, pch-instantiate-templates-forward-decl.cpp.
+- The verifier tree (wt-infra) now also checks out clang-tools-extra and configures it, so clangd and ClangdTests can be built there.
+
 ### ti-t134 (2026-12-06 02:43 PST)
 
-**Latest verified tag: `ti-t134` = `1a0da469eca6`** (published; /opt/clang-ti/verified = ti-t134): 1531 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t134` = `1a0da469eca6`** (published; /opt/clang-ti/verified = ti-t134): 1531 pass, 0 fail, 7 unsupported.
 - Land 1a0da469eca6 (clang-fe, land 29): spec 7695e38: splicing a parameter reflection inside a body of that parameter's function names the parameter (10.4), also an unnamed one; lambdas may capture an unnamed parameter. lib/Sema only (SemaSplice.cpp, SemaExpr.cpp). New test TokenInjection/spec/rulings-7695e38.cpp; SemaCXX/lambda-expressions.cpp and cxx1z-decomposition.cpp added to the tag test list.
 
 ### Qt counter, MSVC target (2026-12-06)

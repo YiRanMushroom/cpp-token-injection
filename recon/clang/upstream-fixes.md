@@ -5,11 +5,11 @@ proposed upstream independently. Kept so that they are easy to find when merging
 
 Each entry: what is wrong upstream, how it shows, the fork commit, the test, the state.
 
-This list was started on 2026-12-06 from the reports of that week and is not complete. To complete it, go
-through `git log 300a2bcecfda..ti/main` for commits that touch files outside the token-injection code without
-depending on it (`llvm/lib/Support`, `clang/lib/Serialization`, `clang/lib/AST/*Mangle*`, `ExprConstant.cpp`,
-`clang-tools-extra/clangd`), and add what is missing. Whoever fixes such a defect adds the entry in the same
-change.
+This list was started on 2026-12-06 from the reports of that week and completed the same day by going through
+`git log 300a2bcecfda..ti/main` for commits that touch `llvm/lib`, `clang/lib/Serialization`,
+`clang/lib/AST/*Mangle*`, `ExprConstant.cpp`, `clang/lib/AST/ByteCode`, `clang/lib/CodeGen`, `clang/lib/Lex`,
+`clang/lib/Frontend`, the driver and `clang-tools-extra` without depending on token injection or reflection.
+Whoever fixes such a defect adds the entry in the same change.
 
 ## Fixed in the fork
 
@@ -24,7 +24,7 @@ change.
   so it does not meet the problem.
 - **Fix.** `llvm/lib/Support/CrashRecoveryContext.cpp`: return `EXCEPTION_CONTINUE_SEARCH` for these codes.
   An exception nobody catches still reaches the unhandled-exception filter.
-- **Commit.** 76b5423152aa (tag ti-t127). Ten lines; independent of token injection.
+- **Commit.** 299c29c51f8c (landed by 76b5423152aa, tag ti-t127). Ten lines; independent of token injection.
 - **Test.** Through the native-call tests on Windows (`native/call.cpp`, `native/exceptions.cpp`); no
   stand-alone LLVM unit test yet. An upstream patch would need one.
 
@@ -41,14 +41,101 @@ change.
   lit runs and the Windows rerun are outstanding.
 - **Test.** A module + PCH lit test (in that commit). Independent of token injection.
 
+Entries 3-8 are bytecode-interpreter defects. Upstream, the bytecode interpreter runs only with
+`-fexperimental-new-constant-interpreter`; the fork evaluates with it, so it met them first. Where the commit
+says so, the classic evaluator was seen to behave correctly. Entries 3-7 have a stand-alone test under
+`clang/test/AST/ByteCode/` that uses neither token injection nor reflection.
+
+### 3. Bytecode: a mutable pointer to const is read as a constant (miscompile)
+
+- **Upstream behavior.** `CheckConstant` lets any variable of pointer-to-const type be read in a constant
+  evaluation, although only the pointer itself being constant makes it usable.
+- **How it shows.** A mutable `const int *p = nullptr;` (global, static or thread_local) is folded to its
+  initializer: `if (!p)` becomes `if (true)` in CodeGen, even at -O0.
+- **Fix.** `clang/lib/AST/ByteCode/Interp.cpp`: drop the pointer case; keep the reference case, as
+  `VarDecl::mightBeUsableInConstantExpressions`.
+- **Commit.** 0c3071160543 (tag ti-t042). **Test.** `AST/ByteCode/mutable-pointer-to-const.cpp`,
+  `mutable-pointer-to-const-no-fold.cpp`.
+
+### 4. Bytecode: re-creating a trivially destructible object over live storage asserts
+
+- **Upstream behavior.** `Init`/`InitPop`/`InitElem`/`InitElemPop` placement-new the value over the storage
+  even when it still holds a live value; a `Pointer` is then constructed over itself.
+- **How it shows.** Assertion `!hasPointer(P)` in `Block::addPointer` (libstdc++ `views::cache_latest`,
+  `std::construct_at` after `__non_propagating_cache::_M_reset`).
+- **Fix.** `clang/lib/AST/ByteCode/Interp.h`: one helper `initPrimitive` assigns over initialized storage.
+- **Commit.** 6b7b837a6e71 (tag ti-t020). **Test.** `AST/ByteCode/reinit-pointer.cpp`.
+
+### 5. Bytecode: an object under construction limits the dynamic type of unrelated objects
+
+- **Upstream behavior.** `getDynamicDecl` applies the innermost object under construction to every virtual
+  call, also on an unrelated object.
+- **How it shows.** Wrong dispatch, and the assertion `depth(TypePtr) >= depth(InitPtr)`, for a virtual call on
+  another object from a base-subobject constructor or a default member initializer.
+- **Fix.** `clang/lib/AST/ByteCode/Interp.cpp`: only the innermost construction of the same object counts, as
+  `dynamic_cast` already does.
+- **Commit.** 3bfbc8721204 (tag ti-t017). **Test.** `AST/ByteCode/virtual-call-construction.cpp`.
+
+### 6. Bytecode: temporaries of a not-evaluated operand of `&&`, `||` and `?:` are destroyed
+
+- **Upstream behavior.** Temporaries of the right operand of `&&`/`||` are destroyed even when the operand was
+  not evaluated; the arms of `?:` are only right when the temporary is registered in the scope current at the
+  operator.
+- **How it shows.** Destructors run on objects never constructed; the evaluation fails or gives wrong values.
+- **Fix.** `clang/lib/AST/ByteCode/Compiler.cpp`/`.h`: `ConditionalEvaluationScope` and
+  `VariableScope::addForScopeKind`.
+- **Commit.** 9fbaa04136ac (tag ti-t015). **Test.** `AST/ByteCode/conditional-temporaries.cpp`.
+
+### 7. Bytecode: an aggregate member is not alive while its own initializers run
+
+- **Upstream behavior.** A member initialized from a nested init list starts its lifetime only at the end of
+  the aggregate initialization (`FinishInit`).
+- **How it shows.** Placement new into one of its subobjects (`std::construct_at` into the SSO buffer of a
+  `std::string` member, e.g. `shape s{"box", {7, "seven"}}`) fails with "construction of subobject of object
+  outside its lifetime".
+- **Fix.** `clang/lib/AST/ByteCode/Interp.h`: start the lifetime at `StartInit`.
+- **Commit.** a74f45fcffc0 (tag ti-t049). **Test.** `AST/ByteCode/nested-aggregate-lifetime.cpp`.
+- Not the same as entry 11, which is in the classic evaluator.
+
+### 8. Bytecode: a static data member named through an object, whose value is in a PCH, does not evaluate
+
+- **Upstream behavior.** In `clang/lib/AST/ByteCode/Compiler.cpp` a static data member named through an object
+  (`s.npos`) is not evaluated when its initializer comes from an AST file.
+- **How it shows.** With plain `-include-pch`, and in clangd (its preamble is a PCH): `std::format` in C++26 mode
+  gives a false error. This was "found, not fixed" item 3 of the first version of this list.
+- **Fix.** Four lines in `Compiler.cpp`.
+- **Commit.** 41a06e29b4b4 (landed by 8bf30f0e7cab, tag ti-t135). **Test.**
+  `TokenInjection/infra/pch-static-member.cpp`. It lives under TokenInjection but uses no token injection; an
+  upstream patch would move it to `PCH/`.
+
+### 9. A constant variable named by a discarded-value expression is treated as odr-used
+
+- **Upstream behavior.** [basic.def.odr]p5 (CWG712): a variable named by a discarded-value expression without
+  lvalue-to-rvalue conversion is not odr-used. Clang treats `r;`, `(void)r;`, `(r, 0);`, `s.m;` as odr-uses.
+  `rebuildPotentialResultsAsNonOdrUsed` already had an unused `NOUR_Discarded` case.
+- **How it shows.** A constexpr local named that way in a lambda without capture-default, or in a consteval
+  block, is rejected ("cannot be implicitly captured"). GCC accepts (g++.dg/reflect/expr10.C).
+- **Fix.** `Sema::CheckDiscardedValueOperand` (Sema.h, SemaExpr.cpp, SemaExprCXX.cpp); CodeGen `CGExpr.cpp`
+  emits a `NOUR_Discarded` reference like a `NOUR_Constant` one. Not a bytecode fix.
+- **Commit.** a7aada61c927 (tag ti-t030). **Test.** `CXX/basic/basic.def.odr/p5-discarded.cpp`,
+  `CodeGenCXX/lambda-discarded-constant.cpp`.
+
+### 10. Fixes to the cherry-picked upstream PR llvm/llvm-project#189410 (bytecode exceptions)
+
+The fork cherry-picked the open upstream PR #189410 (compile-time exceptions in the bytecode interpreter;
+976d6e69f9b5, 3b73e4b93094, f7faa372ae76). These two fixes are to that PR's code, not to trunk; they belong
+to the PR's review.
+
+- 60f29280bc04 (tag ti-t049): a by-value class parameter is registered in the call scope only after its
+  initializer, so an exception while building the argument does not destroy a parameter never constructed.
+  Test `AST/ByteCode/exceptions-call-args.cpp`.
+- 00ff6b5026af (tag ti-t015): an exception is attributed to the frame it propagates through, so a destructor
+  that calls a function while a frame unwinds does not report "uncaught exception in noexcept function".
+  Test `AST/ByteCode/exceptions-unwind-calls.cpp`.
+
 ## Found, not fixed
 
-### 3. `std::format` in C++26 mode with the headers in a clangd preamble
-
-- Reproduces with plain `-std=c++26`, no token-injection option. Seen in the clangd corpus run (2026-12-06).
-  Cause not found yet. Owner: clang-fe.
-
-### 4. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
+### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
 
 - `constexpr std::expected<int, std::string> e(std::unexpect, "x");` is rejected: "construction of subobject of
   object outside its lifetime". GCC accepts; clang-20 rejects the reduced case too (a class with an anonymous
@@ -59,6 +146,8 @@ change.
 
 ## Not upstream defects (listed to avoid confusion)
 
+- `return` out of a statement expression in the bytecode interpreter (2ed87fa23de5): only under
+  `-ftoken-injection`; upstream's diagnostic is kept.
 - Mangling of `std::meta::info`, reflection template arguments and the injected-member tag in
   `MicrosoftMangle.cpp`; `reflect_constant(nullptr)` in `ItaniumMangle.cpp`: these belong to reflection and
   token injection, not to upstream Clang.
