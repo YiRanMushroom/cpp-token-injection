@@ -184,6 +184,27 @@ to the PR's review.
 - Not investigated further by the user's decision (2026-12-06: releases and use are with libc++). Which side is
   right by the standard was not established.
 
+### 14. Bytecode interpreter: wrong results in upstream Clang's own constant-evaluation tests
+
+- **Upstream behavior.** With `-fexperimental-new-constant-interpreter`, upstream Clang at 300a2bcecfda fails
+  these tests in a way that is wrong behaviour, not just different notes (checked 2026-12-06; the fork, which
+  evaluates with the interpreter by default, fails them identically):
+  - `SemaCXX/builtin-constant-p.cpp`: wrong values (`mutate1() == 10` and `mutate6(true) == 10` evaluate to
+    21; `__builtin_constant_p(ptr_to_int(&x))` is true); a valid destructor call is rejected (line 150).
+  - `SemaCXX/constant-expression-cxx11.cpp`: rejects valid code (lines 733, 1575 mutable member copy, 2146
+    union member call) and accepts invalid code (line 1420 real component past the end, 2644).
+  - `SemaCXX/constant-expression-cxx14.cpp`: wrong value, `static_assert(!f())` fails (line 1017).
+  - `SemaCXX/constant-expression-cxx2a.cpp`: accepts invalid `constinit` initializations that change the active
+    union member (lines 1393, 1407, 1409).
+  - `CXX/expr/expr.const/p2-0x.cpp`: wrong value, `&a[2][0] == &a[1][3]` is false (line 224).
+  - `CXX/drs/cwg28xx.cpp`: accepts an invalid `static_assert` in C++11-23 (line 77).
+  - `SemaCXX/builtin-object-size-cxx14.cpp`: rejects valid `__builtin_object_size` uses (lines 110, 115).
+  - `SemaCXX/constexpr-vectors-access-elements.cpp`: rejects a valid vector element access (lines 62-64) and
+    accepts invalid ones (lines 40, 69).
+- The other 18 tests that fail with the interpreter differ only in notes, step counts or the "never produces a
+  constant expression" warning; they are listed in `/opt/clang-ti/scratch/coord/INTEGRATION.md` and excluded
+  from the fork's tag runs by name. Not investigated further; owner: none yet.
+
 ## Not upstream defects (listed to avoid confusion)
 
 - `return` out of a statement expression in the bytecode interpreter (2ed87fa23de5): only under

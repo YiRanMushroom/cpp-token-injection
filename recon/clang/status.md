@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 13:30 PST (ti-t139 verified and published).
+Last updated: 2026-12-06 14:00 PST (ti-t140 verified and published; CXX/SemaCXX classified).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t140 (2026-12-06 13:30 PST)
+
+**Latest verified tag: `ti-t140` = `d3601e7765b1`** (published; /opt/clang-ti/verified = ti-t140): 2792 pass, 0 fail, 26 unsupported. MSVC-triple run 651 pass, 0 fail.
+- Land d3601e7765b1 (clang-native): -fnative-calls=isolated: native calls run in the new tool clang-native-helper (links LLVMSupport only; in CLANG_TEST_DEPS and in the Windows package; Linux packages and clangd installs need it next to clang/clangd). New test native/isolated.cpp; native/calls-none.cpp loses its isolated RUN line. Windows workflow now workflow_dispatch only. Header batch (NativeHelper.h, NativeHelperProtocol.h, SemaNative.h, DiagnosticTokenInjectionKinds.td). ti-verify builds clang-native-helper.
+- CXX/SemaCXX classification (main session's rule): of the 30 tests in clang-fe's list, 26 fail identically on the upstream base with -fexperimental-new-constant-interpreter (upstream interpreter differences, excluded by name in known-fail-filter.txt; 8 of them are wrong behaviour, upstream-fixes.md entry 14); CXX/drs/cwg7xx.cpp (the fork's CWG712 fix removes errors the test marks FIXME: the test needs updating) and SemaCXX/destructor.cpp (instantiation note at a different line) pass upstream: clang-fe; constexpr-printing.cpp passes on the fork. Full CXX+SemaCXX on ti-t140 with the exclusions: 2391 pass, only those 2 fail. From ti-t141 the tag runs include clang/test/CXX and clang/test/SemaCXX.
+
 ### ti-t139 (2026-12-06 13:00 PST)
 
-**Latest verified tag: `ti-t139` = `138ceddb421a`** (published; /opt/clang-ti/verified = ti-t139): 2791 pass, 0 fail, 26 unsupported, with no fork-defect exclusions left (only known-fail-filter.txt). MSVC-triple run 650 pass, 0 fail. ClangdTests 1512 of 1512 (clangd rebuilt incrementally, 22 min after the header batch).
+**Verified tag: `ti-t139` = `138ceddb421a`** (published; /opt/clang-ti/verified = ti-t139): 2791 pass, 0 fail, 26 unsupported, with no fork-defect exclusions left (only known-fail-filter.txt). MSVC-triple run 650 pass, 0 fail. ClangdTests 1512 of 1512 (clangd rebuilt incrementally, 22 min after the header batch).
 - Land 138ceddb421a (clang-fe, land 31): -fnative-calls=in-process|isolated|none (clangd --native-calls default isolated); bytecode: uncaught exception reported with the call stack of the throw (upstream-fixes.md entry 10); a PCH no longer runs the end-of-TU instantiations of spec 14 (fixes PCH/delayed-pch-instantiate, pch-instantiate-templates, pch-instantiate-templates-forward-decl); bytecode array values keep trailing zeros as the filler (entry 12, ClangdTests Hover.Structured); a cast of an address to a pointer to an incomplete class at offset 0 evaluates (entry 13, Hover.ForwardStructNoCrash). Header batch (Options.td, DiagnosticTokenInjectionKinds.td, PreprocessorOptions.h, SemaNative.h, SemaTokenInjection.h, ByteCode headers).
 - Modules/load-module-with-errors.m was a stale c-index-test in the verifier build, not a defect: ti-verify now also builds c-index-test and libclang (and clang-native-helper from ti-t140 on).
 
