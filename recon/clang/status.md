@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 00:20 PST (ti-t128 verified and published).
+Last updated: 2026-12-06 00:31 PST (ti-t129 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t129 (2026-12-06 00:27 PST)
+
+**Latest verified tag: `ti-t129` = `61053566c732`** (published; /opt/clang-ti/verified = ti-t129): 1525 pass, 0 fail, 7 unsupported.
+- Land 61053566c732 (clang-fe, land 25): spec 15.3 (spec fc6ab33), queue_meta_function on a class that is still open applies under the 15.1 limits; add_members on a class template adds template code, also to specializations instantiated before (err_ti_limited_class_addition). Header batch (SemaDecorator.h, SemaOpenEntity.h, DiagnosticTokenInjectionKinds.td). spec/combo-queue-meta.cpp cases 20, 21.
+
 ### ti-t128 (2026-12-06 00:16 PST)
 
-**Latest verified tag: `ti-t128` = `ab0b98e33f93`** (published; /opt/clang-ti/verified = ti-t128): 1525 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t128` = `ab0b98e33f93`** (published; /opt/clang-ti/verified = ti-t128): 1525 pass, 0 fail, 7 unsupported.
 - Land ab0b98e33f93 (clang-fe, land 24): combination tests and fixes (spec 8.1/12/13.2/15.3/3.7): on_instantiation functions run like decorators after the head (then/replace, void return); queue_meta_function attaching on_instantiation / on_derived also runs for earlier specializations and derived classes within the 15.1 limits; macro calls and (consteval{}) in base-specifiers. SemaDecorator.h and TokenInjectionParser.h changed. New tests spec/combo-queue-{class,entities,templates,meta}.cpp, spec/combo-class-wait.cpp, spec/combo-template-decl.cpp.
 
 ### ti-t127 (2026-12-05 23:36 PST)
