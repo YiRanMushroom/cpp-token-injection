@@ -2320,11 +2320,11 @@ by pairing brackets. The other decorators and the attributes written on the decl
 ```cpp
 consteval decorator_result make_static(seq decl) {
   // decl is `int counter = 0;` : tokens, not yet a declaration
-  return replace(^^{ static \(decl) });
+  return replace(^^{ static inline \(decl) });
 }
 
 struct S {
-  @make_static int counter = 0;      // the compiler parses:  static int counter = 0;
+  @make_static int counter = 0;      // the compiler parses:  static inline int counter = 0;
 };
 ```
 
