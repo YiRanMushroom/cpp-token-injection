@@ -1616,8 +1616,21 @@ consteval decorator_result count(info c) {
 
 A decorator that fails is a hard error; the ones after it do not run.
 
-Before any of them: macros after `@` are expanded, then the decorators with a token sequence parameter run,
-then the declaration is parsed (chapter 13).
+**The queue.** All the decorators of one declaration wait in one queue, and the one that is first in this
+order always runs next:
+
+1. macros after `@` (they are expanded);
+2. decorators with a token sequence parameter (13.2);
+3. decorators with an `info` parameter;
+
+and within one kind, the order in which they are written. A decorator brought in by `then(d)` takes the place
+right after the one that brought it in. The queue is looked at again after every step, so when a decorator
+brings in one of an earlier kind, that one runs before everything that was still waiting:
+
+```cpp
+@a @b struct S { };          // a, b take `info`;  a returns then(^^t), and t takes a token sequence
+// order:  a,  t (of an earlier kind than b, so it goes first),  b
+```
 
 ### 8.2 At which moment
 
@@ -2082,13 +2095,12 @@ struct A {
 };
 ```
 
-One thing they may not do: the declaration that replaces the entity may not carry a decorator with a token
-sequence parameter. The replacement comes from a decorator that runs after parsing, and it cannot bring in
-one that would have to run before (13.2).
+Decorators written in the replacing tokens are handled as usual, those with a token sequence parameter too:
+they run on the replacing declaration before it is parsed.
 
 ```cpp
 consteval decorator_result late2(info c) {
-  return replace(^^{ @strip_final struct Z final { }; });      // ill-formed
+  return replace(^^{ @strip_final struct Z final { }; });      // OK: strip_final gets `struct Z final { };`
 }
 ```
 
@@ -2337,20 +2349,24 @@ yet. Written before the template-head it receives the tokens with the head, writ
 template <class T> @before struct Y { };     // decl = `struct Y { };`
 ```
 
-The other direction is ill-formed: a decorator with an `info` parameter runs after the declaration has been
-parsed, so it cannot bring in one that would have to run before.
+The other direction works too: a decorator with an `info` parameter may bring in one that takes the tokens.
+By the queue of 8.1 that one runs next. The declaration has been parsed by then, so it receives the tokens of
+the declaration as they stand, and what it returns acts on the entity that exists:
+
+- `keep()`: nothing changes;
+- `replace(tokens)` and `discard()` are those of chapter 11, with the conditions of chapter 11. They are allowed
+  exactly when an `info` decorator at that point could do the same; nothing else is forbidden.
+- the other results apply to the entity as for any decorator.
 
 ```cpp
 consteval decorator_result late(info c) {
-  return then(^^strip_final);        // ill-formed: strip_final takes the tokens of the declaration
-}
-consteval decorator_result late2(info c) {
-  return replace(^^{ @strip_final struct Z final { }; });   // ill-formed as well (chapter 11)
-}
+  return then(^^strip_final);        // OK: strip_final runs next, on the tokens of the declaration;
+}                                    //   its replace(...) replaces the entity as in chapter 11
+@late struct Player final { };
 ```
 
-When one declaration has several decorators, those that run before parsing all run first, each receiving the
-tokens the previous one left; then the declaration is parsed; then the others run.
+When one declaration has several decorators, those that take the tokens all run first, each receiving the
+tokens the previous one left; then the declaration is parsed; then the others run (8.1).
 
 ### 13.3 A macro
 
