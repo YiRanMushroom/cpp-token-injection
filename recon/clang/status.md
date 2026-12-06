@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 22:44 PST (ti-t120 verified and published).
+Last updated: 2026-12-05 22:50 PST (ti-t121 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t121 (2026-12-05 22:47 PST)
+
+**Latest verified tag: `ti-t121` = `2f37b5ee1b74`** (published; /opt/clang-ti/verified = ti-t121): 1517 pass, 0 fail, 7 unsupported.
+- Land 2f37b5ee1b74 (clang-fe): spec 3.7 (spec 8951956), macro calls and (consteval{}) blocks in a template declaration outside function and class bodies run at the definition; two diagnostics no longer say "not implemented" (DiagnosticTokenInjectionKinds.td). spec/macros-templates.cpp gains cases.
+
 ### ti-t120 (2026-12-05 22:40 PST)
 
-**Latest verified tag: `ti-t120` = `f3b42bb7457e`** (published; /opt/clang-ti/verified = ti-t120): 1517 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t120` = `f3b42bb7457e`** (published; /opt/clang-ti/verified = ti-t120): 1517 pass, 0 fail, 7 unsupported.
 - Land f3b42bb7457e (clang-fe): spec 12.4 (spec a00be50), replace on a specialization of a variable template; the decorators after the head run when the specialization is formed (CheckVarTemplateId); the replacing tokens give its type, constexpr/inline and initializer. Header batch (SemaDecorator.h, TokenInjectionHandler.h, TokenInjectionParser.h). spec/decorators-templates.cpp gains cases.
 
 ### ti-t119 (2026-12-05 22:37 PST)
