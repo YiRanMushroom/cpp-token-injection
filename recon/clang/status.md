@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 23:50 PST (ti-t127 verified; Windows smoke 44/44; generative-cpp CI for ti-t127 running).
+Last updated: 2026-12-06 00:20 PST (ti-t128 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t128 (2026-12-06 00:16 PST)
+
+**Latest verified tag: `ti-t128` = `ab0b98e33f93`** (published; /opt/clang-ti/verified = ti-t128): 1525 pass, 0 fail, 7 unsupported.
+- Land ab0b98e33f93 (clang-fe, land 24): combination tests and fixes (spec 8.1/12/13.2/15.3/3.7): on_instantiation functions run like decorators after the head (then/replace, void return); queue_meta_function attaching on_instantiation / on_derived also runs for earlier specializations and derived classes within the 15.1 limits; macro calls and (consteval{}) in base-specifiers. SemaDecorator.h and TokenInjectionParser.h changed. New tests spec/combo-queue-{class,entities,templates,meta}.cpp, spec/combo-class-wait.cpp, spec/combo-template-decl.cpp.
+
 ### ti-t127 (2026-12-05 23:36 PST)
 
-**Latest verified tag: `ti-t127` = `76b5423152aa`** (published; /opt/clang-ti/verified = ti-t127): 1519 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t127` = `76b5423152aa`** (published; /opt/clang-ti/verified = ti-t127): 1519 pass, 0 fail, 7 unsupported.
 - Land 76b5423152aa (clang-native): CrashRecoveryContext under mingw no longer treats libunwind's C++ SEH exception 0x20474343 as a crash (its vectored handler ran before the generated DLL's catch). _WIN32 non-MSVC code only.
 - Windows package rebuilt from ti-t127 (/opt/clang-ti/win/clang-token-injection-76b5423152aa-x86_64-w64-mingw32-ucrt.zip); smoke-win.ps1 on Windows 11: 44/44 pass, including all 11 native tests.
 - generative-cpp CLANG_REF ti-t106 -> ti-t127 (commit eab348c), CI run 47624429201.
