@@ -1104,7 +1104,8 @@ template <> struct wire<geo::point> {
 };
 ```
 
-**The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions. `T` is
+**The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions (a type
+with only `to` can be sent in one direction, see `translate_wire` below). `T` is
 always a type without reference and without top-level `const` or `volatile`. Pointer types never cross.
 `wire` and `wire_data` are in `std::meta`.
 
@@ -1116,8 +1117,8 @@ always a type without reference and without top-level `const` or `volatile`. Poi
 - the standard containers, `std::pair`, `std::tuple`, `std::optional`, when their element types cross;
 - `std::expected<T, E>` when `T` and `E` cross.
 
-Views do not cross: `std::string_view`, `std::span` and the like hold a pointer. A string is sent as a
-`std::string`.
+A view (`std::string_view`, `std::span` and the like) holds a pointer and cannot be read back on the other
+side. It can be sent as an argument through `translate_wire` (below), and never returned.
 
 For every other type the user defines it: by hand, with `@wire` on the class, or with `implement_wire<T>!()`
 for a class that cannot be changed.
@@ -1223,6 +1224,56 @@ decorated declaration. Each specialization is then known under that name with it
 // also declares:  namespace geo { template <class T> using tagged = ::tagged<T>; }
 // tagged<int> is known as geo::tagged<int>
 ```
+
+**`translate_wire<T>`: a type that is read as another type.** Some types can be written to a `wire_data` but
+not read back as themselves in the native code: a view would point at nothing, and a consteval-only type does
+not exist there. For such a type, `wire<T>` has only `to`, and `translate_wire<T>` names the type the native
+code gets instead.
+
+```cpp
+namespace std::meta {
+  template <class T> struct translate_wire;             // not defined: T is not translated
+
+  template <> struct wire<std::string_view> {           // only `to`: written as a string is written
+    static constexpr wire_data to(std::string_view s) { return wire_data(s); }
+  };
+  template <> struct translate_wire<std::string_view> { using type = std::string; };
+}
+```
+
+When a `T` is to be sent to the native code and cannot be read there (`wire<T>` has no `from`), the compiler
+looks for `translate_wire<T>::type`. If it is found, the native code has `type` wherever the call has `T`:
+
+- a parameter of type `T` is a parameter of type `type` in the native function, and functions are matched (4.3)
+  with the name of `type` in that place;
+- a template type argument `T` is passed as `type`;
+- the value is written with `wire<T>::to` and read with `wire<type>::from`. That the two agree is the
+  responsibility of whoever writes `wire<T>::to`.
+
+If it is not found, `T` cannot cross. A result goes the other way and is read with `wire<T>::from`, so a type
+without `from` cannot be a return type.
+
+```cpp
+// compiler side
+@native_consteval consteval int count(std::string_view s);
+@native_consteval template <class T> consteval int text_size(T t);
+
+// native side
+@native_consteval_implementation int count(std::string s);
+@native_consteval_implementation template <class T> int text_size(T t) { return int(t.size()); }
+
+static_assert(count("abc") == 3);
+static_assert(text_size(std::string_view("ab")) == 2);     // the native code instantiates text_size<std::string>
+@native_consteval consteval std::string_view name();       // error: std::string_view cannot be returned
+```
+
+The library defines this for `std::string_view` (read as `std::string`) and `std::span<T>` (read as
+`std::vector<T>`).
+
+Which `translate_wire<T>` is used is decided where the compiler forms the native call: for a call in a
+template, at the instantiation. A specialization exported by any of the module files given with
+`-fnative-module-file=` is visible there as well. If two different ones can be found for the same `T`, the
+program is ill-formed.
 
 **How `@wire` is declared.** What is written after `@` is a library macro `std::meta::wire` (13.3). It exists
 next to the class template `wire<T>`: macros and other names do not hide each other (3.5). A macro, because

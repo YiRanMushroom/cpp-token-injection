@@ -861,3 +861,22 @@ Question from clang-fe. User asked whether there is a reason beyond overload res
 不考虑改变重载决议吧"); there is none for variables: a specialization is named with its arguments, nothing is
 chosen from the declaration as written. Ruling: allowed, per specialization, when it is first formed, before
 anything sees its type. User: "我认为应该这样". Function template specializations stay not replaceable.
+
+### 2026-12-05: `std::meta::translate_wire<T>` (4.2); future work noted
+
+User: "我认为可以定义一个模板类叫做translate wire里面有一个叫做type，大概就是如果编译器要给一个T但是T没有wire，
+就尝试使用translate_wire::type的类型。我认为这可能是最后一块拼图了。" Clarified: "这个就是给编译器一个提示，相当于我在
+target中吧info wire进去，但是native中info不能wire出来，编译器就查找info可以translate成什么，找到了如果是模板就填这个
+类型而不是info，然后内建的调用也是直接从wire中获取这个类型…像是string view我们就可以写的时候按照string写，读的时候
+translate成string". Visibility: "要看编译器尝试重载决议的点，对于模板来说就是实例化处可见，对于一般实体，应该也是只要有
+任何一个module导出这个就可见。如果是冲突的，程序显然illformed".
+
+Recorded in 4.2: no value conversion; written with `wire<T>::to`, read with `wire<type>::from`; the native
+side has `type` in place of `T` (parameters, matching, template type arguments). Views may now be sent as
+arguments (library: string_view -> string, span<T> -> vector<T>), never returned. This replaces "views never
+cross".
+
+Future work (user, same message; not to be implemented now):
+- consteval-only types (`info`, token sequences) crossing to native code through `translate_wire<info>` and
+  a built-in compiler handle that native code can query;
+- macros obtaining the context of the place of expansion.
