@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 18:30 PST (ti-t095 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 18:55 PST (ti-t096 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t096 (2026-12-05 18:48 PST)
+
+**Latest verified tag: `ti-t096` = `d4ba1849c862`** (published, fork a41ad8818020; /opt/clang-ti/verified = ti-t096): 1505 pass, 0 fail, 7 unsupported.
+- Land d4ba1849c862 (clang-fe): spec 3.2 `std::meta::macro`, 13.3 macros after `@`, 7.3 decorators before `export`, 2.2 member decorators inject into the open class. Header batch (TokenInjectionParser.h, SemaDecorator.h, SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td, BuiltinsTokenInjection.td, __meta/decorators.h). New tests spec/macro-decorator.cpp, spec/decorators-syntax.cpp, spec/macro-modules.cpp; deleted the (seq, info) decorator-macro tests (gcc/decorators/decorator-macro*, neg-decorator-macro); decorators are on whenever token injection is.
+- With 3.2/13.3 landed, the clang-native session's SPEC-NAT-WIREDEC (wire!, native_consteval!) is unblocked.
+
 ### ti-t095 (2026-12-05 18:24 PST)
 
-**Latest verified tag: `ti-t095` = `25169bbee510`** (published, fork dfb1ecf6bd9b; /opt/clang-ti/verified = ti-t095): 1508 pass, 0 fail, 7 unsupported. Known-fail filter is back to the two upstream bytecode tests (macros/splice-call.cpp deleted).
+**Verified tag: `ti-t095` = `25169bbee510`** (published, fork dfb1ecf6bd9b; /opt/clang-ti/verified = ti-t095): 1508 pass, 0 fail, 7 unsupported. Known-fail filter is back to the two upstream bytecode tests (macros/splice-call.cpp deleted).
 - Land 25169bbee510 (clang-fe session, spec-fe): spec ch.3 macro model: `consteval name!(params) = impl;`, selection by overload resolution, two-step lookup in templates; old raw macros, splice macro calls and -fmacro-lookup removed; ~169 macro tests converted; parse-cache-args-1.cpp deleted. Header batch (LangOptions, Options.td, SemaTokenInjection.h, TokenInjectionParser.h, DiagnosticTokenInjectionKinds.td). Pass count fell from 1520 to 1508 because tests of removed features were deleted.
 - This unblocks the clang-native session's SPEC-NAT-WIREDEC (library macros wire!/native_consteval!), which still also needs @macro lookup (13.3).
 
