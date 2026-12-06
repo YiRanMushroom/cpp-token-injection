@@ -928,3 +928,9 @@ declare them twice (clang-fe: gcc/decorators/chain-replace.cpp, `@add_extra @con
 应该只有一个地方出现。我同意你说的这个token不重复加进去". Rule now: added members and bases are part of the
 declaration as it is now, in one place only; the new class has exactly what the replacing tokens say. Bases
 added with add_base are shown in the tokens a late token decorator receives.
+
+### 2026-12-06: native calls in clangd
+
+clang-fe's clangd report offered: (A) run in the clangd process, (B) run in a helper process, (C) never run
+(degraded, an info note), (D) C by default with opt-in. User: "应该是可以选择B或AC。默认是B。"
+Recorded: the mode is selectable among A, B and C; the default is B (helper process).
