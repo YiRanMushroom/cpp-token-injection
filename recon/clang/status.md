@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 18:55 PST (ti-t096 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 19:00 PST (ti-t097 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t097 (2026-12-05 18:54 PST)
+
+**Latest verified tag: `ti-t097` = `3208252bd637`** (published, fork 48be242d3252; /opt/clang-ti/verified = ti-t097): 1505 pass, 0 fail, 7 unsupported.
+- Land 3208252bd637 (clang-fe): SemaDecorator::applyMetaFunction, the entry point for the clang-native session's spec 15.3 (queue_meta_function). Header batch (SemaDecorator.h); no caller yet, no test changes.
+
 ### ti-t096 (2026-12-05 18:48 PST)
 
-**Latest verified tag: `ti-t096` = `d4ba1849c862`** (published, fork a41ad8818020; /opt/clang-ti/verified = ti-t096): 1505 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t096` = `d4ba1849c862`** (published, fork a41ad8818020; /opt/clang-ti/verified = ti-t096): 1505 pass, 0 fail, 7 unsupported.
 - Land d4ba1849c862 (clang-fe): spec 3.2 `std::meta::macro`, 13.3 macros after `@`, 7.3 decorators before `export`, 2.2 member decorators inject into the open class. Header batch (TokenInjectionParser.h, SemaDecorator.h, SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td, BuiltinsTokenInjection.td, __meta/decorators.h). New tests spec/macro-decorator.cpp, spec/decorators-syntax.cpp, spec/macro-modules.cpp; deleted the (seq, info) decorator-macro tests (gcc/decorators/decorator-macro*, neg-decorator-macro); decorators are on whenever token injection is.
 - With 3.2/13.3 landed, the clang-native session's SPEC-NAT-WIREDEC (wire!, native_consteval!) is unblocked.
 
