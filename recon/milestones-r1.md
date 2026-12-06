@@ -854,3 +854,10 @@ User: "1是不允许 2你理解是对的 3应该是未指定，但是应该至�
 Question from clang-fe. Answered by the specification owner as the direct counterpart of the function-body
 rule already in 3.7: the member-declaration containing the call waits, and everything after it up to the
 closing brace of the class; same for `(consteval { })`. Reported to the user.
+
+### 2026-12-05: replace on a specialization of a variable template (12.4)
+
+Question from clang-fe. User asked whether there is a reason beyond overload resolution ("函数当时不替换是为了
+不考虑改变重载决议吧"); there is none for variables: a specialization is named with its arguments, nothing is
+chosen from the declaration as written. Ruling: allowed, per specialization, when it is first formed, before
+anything sees its type. User: "我认为应该这样". Function template specializations stay not replaceable.

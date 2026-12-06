@@ -2325,6 +2325,18 @@ For a function template, overload resolution and deduction use the declaration a
 afterwards, once for each specialization in a translation unit. It may give the specialization a body with
 `set_body`, but not replace it; the function template can be replaced only by a decorator before the head.
 
+For a variable template the decorator runs when a specialization is first formed, before anything sees its
+type. Nothing has been chosen from the declaration as written, so the specialization may be replaced, as a
+specialization of a class template may. The replacing tokens declare a variable of the same name (11.4).
+
+```cpp
+consteval decorator_result rv(info v) { return replace(^^{ long \(id(identifier_of(v))) = 7; }); }
+template <class T> @rv T var = T();
+
+decltype(var<int>) a = 0;            // long: rv ran when var<int> was formed
+int x = var<int>;                    // 7
+```
+
 Members, nested classes and local classes are decorated for each specialization they belong to:
 
 ```cpp
