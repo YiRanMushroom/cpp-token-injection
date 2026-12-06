@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 21:25 PST (ti-t110 verified and published).
+Last updated: 2026-12-05 21:31 PST (ti-t111 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t111 (2026-12-05 21:28 PST)
+
+**Latest verified tag: `ti-t111` = `5e086d7b2808`** (published; /opt/clang-ti/verified = ti-t111): 1512 pass, 0 fail, 7 unsupported.
+- Land 5e086d7b2808 (clang-fe): a class injected while a decorated declaration was being parsed no longer takes that declaration's decorators (reported by clang-native). ParseTokenInjection.cpp only; spec/decorators-templates.cpp gains a case.
+
 ### ti-t110 (2026-12-05 21:20 PST)
 
-**Latest verified tag: `ti-t110` = `1a08040b0563`** (published; /opt/clang-ti/verified = ti-t110): 1512 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t110` = `1a08040b0563`** (published; /opt/clang-ti/verified = ti-t110): 1512 pass, 0 fail, 7 unsupported.
 - Land 1a08040b0563 (clang-native): @wire on class templates (spec 4.2, on_substitution; @wire(name) declares an alias template via __builtin_ti_native op 6); more spec 15.1/15.3 cases. Header batch (BuiltinsTokenInjection.td comment, __meta/native.h). Tests changed: native/macros.cpp, spec/queue-meta-function.cpp, spec/after-complete.cpp.
 
 ### ti-t109 (2026-12-05 21:17 PST)
