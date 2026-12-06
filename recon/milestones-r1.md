@@ -920,3 +920,11 @@ Proposed: a token decorator that arrives late gets the declaration as it is now 
 for a declaration written without decorators), and members added before a replace go over to the new class.
 User: "1对的，是现在定义". Out-of-line definition of a member declared in the waiting part of a class
 template body: user: "我认为应该报错。" Spec: 11.2, 13.2, 15.3, 3.7.
+
+### 2026-12-06: correction: members added before a replace are not carried over (11.2)
+
+The b195062 wording (added members go over to the new class) made a replacement that copies the class
+declare them twice (clang-fe: gcc/decorators/chain-replace.cpp, `@add_extra @constify`). User: "这个是不合理的，
+应该只有一个地方出现。我同意你说的这个token不重复加进去". Rule now: added members and bases are part of the
+declaration as it is now, in one place only; the new class has exactly what the replacing tokens say. Bases
+added with add_base are shown in the tokens a late token decorator receives.

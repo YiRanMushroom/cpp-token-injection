@@ -2195,15 +2195,19 @@ everything `a` attached now attached to `D2`:
 - hooks attached before the replacement (`on_finalize`, `on_definition`, `on_class_completing`, `on_derived`)
   and `define_outside` results apply to the new entity;
 - annotations of the old entity are annotations of the new one (an annotation written again in the tokens is
-  not doubled);
-- members and bases that decorators before the replacement added (`add_members`, `add_base`) are added to the
-  new class.
+  not doubled).
+
+Members and bases that decorators before the replacement added (`add_members`, `add_base`) are part of the
+declaration as it is now. They are in one place only: the replacing decorator sees them in the class, a token
+decorator sees them in the tokens it receives (13.2), and the replacement replaces them with the rest. The new
+class has exactly what the replacing tokens say; nothing is added to it again.
 
 ```cpp
-consteval decorator_result am(info)  { return add_members(^^{ static constexpr int added = 1; }); }
+consteval decorator_result am(info)  { return add_members(^^{ int extra {}; }); }
 consteval decorator_result rep(info) { return replace(^^{ struct Q1 { }; }); }
-@am @rep struct Q1 { };
-static_assert(Q1::added == 1);       // what am added went over
+// constify: replaces the class by a copy of it in which every data member is const
+@am @constify struct A { int v; };   // A { const int v; const int extra; }: constify copied extra
+@am @rep      struct Q1 { };         // Q1 { }: rep did not write extra, so it is gone
 ```
 
 Decorators written in the replacing tokens on the new declaration run after those: `@c @x D2` if the tokens
@@ -2534,7 +2538,8 @@ template <class T> @before struct Y { };     // decl = `struct Y { };`
 
 The other direction works too: a decorator with an `info` parameter may bring in one that takes the tokens.
 By the queue of 8.1 that one runs next. The declaration has been parsed by then, so it receives the tokens of
-the declaration as it is now: what was written, with what decorators before it have added or replaced. This
+the declaration as it is now: what was written, with what decorators before it have added (members and
+bases) or replaced. This
 does not depend on how the declaration was written; a declaration without any decorator has its tokens too
 (15.3). What it returns acts on the entity that exists:
 
