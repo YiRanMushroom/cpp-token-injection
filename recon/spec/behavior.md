@@ -1670,6 +1670,23 @@ constexpr Maker five{5};
 @(make(2 + 4)) int g();        // any expression, in parentheses
 ```
 
+Any object that can be called with the `info` will do, a lambda included. When the name after `@` denotes
+several overloaded functions, the one that is called with the `info` is chosen by overload resolution, so a
+decorator and a function that makes decorators may share a name:
+
+```cpp
+namespace qt {
+  consteval decorator_result property(info m);                  // @qt::property
+  consteval auto property(std::string_view name) {              // @qt::property("count")
+    return [=](info m) consteval -> decorator_result { /* ... */ return keep(); };
+  }
+}
+struct C {
+  @qt::property          int m_value;     // property(^^C::m_value)
+  @qt::property("count") int m_n;         // property("count") is evaluated; the lambda is the decorator
+};
+```
+
 ### 7.3 What may be written after `@`
 
 A name, a qualified name, a name with template arguments, a call, a braced initializer; any other expression

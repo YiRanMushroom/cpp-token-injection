@@ -948,3 +948,11 @@ From clang-fe (qt_meta.hpp). User: "1可以的2set body那个不能应参数都�
 reflection with `\( )`, which works for unnamed parameters (10.4); to be verified/implemented. 3. A member's
 decorator may add to its class with `queue_injection(parent_of(m), tokens)` (8.4). 4. In `define_outside`
 tokens the class of an out-of-class definition may be given by its reflection (9.2).
+
+### 2026-12-06: decorators: lambdas and overloaded names (7.2)
+
+Clarified, both obvious to the user: "修饰器可以是lambda啊可调用对象就行。你第一个问题更没有道理，当然应该这样。"
+Any callable object is a decorator, a lambda included; a name after `@` that denotes overloads is resolved by
+the call with the `info`. No change to the model of 7.2 (the user: "我认为这几乎是能做的最好的了"). On timing
+knowledge: accepted as inherent ("这个没办法，本来C++这块就复杂"). On errors: a metafunction throws; the open
+point is only diagnostic quality (call chain), an implementation matter.
