@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 20:31 PST (ti-t105 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 21:00 PST (ti-t106 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t106 (2026-12-05 20:56 PST)
+
+**Latest verified tag: `ti-t106` = `6ce9db7d8f45`** (published, fork 93048d477862; /opt/clang-ti/verified = ti-t106): 1512 pass, 0 fail, 7 unsupported.
+- Land 6ce9db7d8f45 (clang-fe): spec ch.12 decorators and templates (on_substitution; nested classes of templates decorated; 12.5 wording; member replace in templates). Header batch (__meta/decorators.h). New test spec/decorators-templates.cpp; decorators/errors.cpp, gcc/decorators/partial-spec-neg.cpp, replace-neg.cpp updated.
+
 ### ti-t105 (2026-12-05 20:27 PST)
 
-**Latest verified tag: `ti-t105` = `9ed6c5351505`** (published, fork 1839bd1bae6e; /opt/clang-ti/verified = ti-t105): 1511 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t105` = `9ed6c5351505`** (published, fork 1839bd1bae6e; /opt/clang-ti/verified = ti-t105): 1511 pass, 0 fail, 7 unsupported.
 - Land 9ed6c5351505 (clang-fe): spec ch.11, replace's first declaration is spliced into the parser stream in place (members, block scope); later declarations become define_outside; decorator order per 11.2; old members' work dropped; static and non-static members count as one kind; discard() with the 11.5 restrictions. New test spec/decorators-replace.cpp; gcc/decorators/replace-chain.cpp order updated. Not a header batch.
 
 ### ti-t104 (2026-12-05 20:19 PST)
