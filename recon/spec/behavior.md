@@ -2428,7 +2428,8 @@ void h() { g<char>(); }                      // one entry, also when g<char> is 
 ### 15.1 Adding after completion
 
 A complete class can still get members, but only from its own side: the `on_finalize` and `on_definition`
-functions of the class's decorators and of its members' decorators.
+functions of the class's decorators and of its members' decorators, and metafunctions applied to it with
+`queue_meta_function` (15.3).
 
 ```cpp
 consteval void late(info c) {
@@ -2442,7 +2443,7 @@ consteval decorator_result d(info) { return on_finalize(^^late); }
 
 @d struct F { int x; };              // OK: F gets s2, g and operator==
 
-consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not from F's own decorators
+consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not from F's own decorators (use 15.3)
 ```
 
 Only what leaves the layout and the existing meaning of the class alone:
@@ -2468,3 +2469,46 @@ In a named module there is no hash; the members belong to the module.
 
 Non-static data members, bases, virtual functions and special members are part of the class definition
 itself: they must be the same in every translation unit, as for any class.
+
+### 15.3 Applying a metafunction later: `queue_meta_function`
+
+`queue_meta_function(r, ^^fn)` applies the metafunction `fn` to the entity `r` after the fact, from anywhere:
+the entity need not have been declared with `@fn`, and may be somebody else's. Like `queue_injection`, it takes
+effect when the consteval block ends: then `fn(r)` runs and its result is applied.
+
+```cpp
+namespace third { struct F { int x; }; }                 // complete; not ours to change
+
+consteval decorator_result with_tag(info c) {
+  return add_members(^^{ static constexpr const char* tag = \(str_lit(identifier_of(c))); });
+}
+
+consteval { queue_meta_function(^^third::F, ^^with_tag); }
+static_assert(third::F::tag[0] == 'F');                  // OK: applied when the block ended
+```
+
+`fn` is a metafunction with one `info` parameter that returns `decorator_result` (13.1). It may be applied to
+any entity that can be decorated, and several may be applied to the same entity, each adding to what is there.
+
+Inside `fn`, and for everything its result does, the entity counts as complete. So only what leaves the layout
+and the existing meaning alone is possible, the "Allowed" column of 15.1; and `replace`, `discard` and
+`on_class_completing` are errors.
+
+```cpp
+consteval decorator_result grow(info) { return add_members(^^{ int extra; }); }
+consteval { queue_meta_function(^^third::F, ^^grow); }   // error: a non-static data member (15.1)
+```
+
+On a template, `fn` may attach `on_substitution` and `on_instantiation` (chapter 12). The attached function runs
+for each specialization as usual, under the same limit: it may not change the layout of the specialization.
+
+```cpp
+namespace third { template <class T> struct Box { T v; }; }
+
+consteval void mk_hash(info spec) { /* injects:  template <> struct std::hash<spec> { ... }; */ }
+consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
+
+consteval { queue_meta_function(^^third::Box, ^^hashable); }
+std::unordered_set<third::Box<int>> s;                   // OK: mk_hash(^^third::Box<int>) ran
+```
+
