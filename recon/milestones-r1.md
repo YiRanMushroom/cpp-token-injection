@@ -886,3 +886,12 @@ Future work (user, same message; not to be implemented now):
 Question from clang-fe (return type of a function template, alias template, variable template). Proposed:
 expanded at the definition, since a macro works on tokens; an error only when the expansion cannot be done
 there (macro choice or evaluation depends on a template parameter). User: "我认为可以。这个没什么其他合理的行为"
+
+### 2026-12-06: correction to 3.7 (template declarations), from the example sweep
+
+clang-fe found that the 8951956 wording would turn working cases into errors (`decltype(T{}.getv!())` in a
+signature, `template <class P> constexpr int vt = P::twice!(5);`). The user's ruling was "an error only when
+it cannot be done" ("展开不了才报错"); a dependent call at an expression position can wait as a dependent
+expression, so it is not an error. Spec corrected by the specification owner: error only for a dependent call
+that forms part of the declaration itself. Reported to the user. Also fixed: 2.6 last paragraph, 12.4 example
+(`identifier_of(template_of(v))`).

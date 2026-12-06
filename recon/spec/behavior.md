@@ -475,8 +475,9 @@ int x = 1 + 2 * 3;
 ```
 
 The round brackets only mark the construct; they are not an expression. The bracket rule of section 2.5 applies.
-A block that queues nothing is replaced by nothing. In a template the block runs at each instantiation, like
-any block (2.4), and what follows it waits as after a macro call (3.7).
+A block that queues nothing is replaced by nothing. In a function body or a class body of a template the block
+runs at each instantiation, like any block (2.4), and what follows it waits as after a macro call (3.7);
+elsewhere in a template it follows the rule for macro calls there (3.7).
 
 `std::meta::immediate_injection` is not part of the design.
 
@@ -924,11 +925,17 @@ template <class T> struct S {
 ```
 
 A call that is in a template but in neither a function body nor a class body (in the declaration of a
-function, alias or variable template itself) cannot wait: the template must have its declaration where it is
-defined, to be found and deduced. Such a call is expanded at the definition. A macro works on tokens, so this
-needs nothing about the template parameters, and the result is ordinary template code. It is an error only
-when the expansion cannot be done there: choosing the macro needs a type that depends on a template parameter,
-or the evaluation uses something that depends on one. The same holds for a `(consteval { })` block.
+function, alias or variable template itself) is expanded at the definition when that can be done: a macro works
+on tokens, so the expansion needs nothing about the template parameters, and the result is ordinary template
+code. It cannot be done there when choosing the macro needs a type that depends on a template parameter, or the
+evaluation uses something that depends on one. Then:
+
+- where an expression stands (the operand of `decltype`, an initializer, a default argument, a
+  requires-clause, `noexcept( )`), the call waits as any dependent expression does, and is expanded when the
+  template arguments are known;
+- anywhere else the tokens are needed to have a declaration at all, and it is an error.
+
+The same holds for a `(consteval { })` block.
 
 ```cpp
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
@@ -937,7 +944,9 @@ template <class T> using A = typ!(T);              // OK
 
 consteval pick!(int)  = pick_int;
 consteval pick!(long) = pick_long;
-template <class T> decltype(pick!(T{})) g(T);      // error: which pick depends on T
+template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
+template <class T> constexpr int vt = T::twice!(5);    // OK: the same (necessarily dependent)
+template <class T> pick!(T{}) h(T);                // error: the return type itself; which pick depends on T
 ```
 
 **Finding the macro** takes two steps.
@@ -2398,7 +2407,7 @@ type. Nothing has been chosen from the declaration as written, so the specializa
 specialization of a class template may. The replacing tokens declare a variable of the same name (11.4).
 
 ```cpp
-consteval decorator_result rv(info v) { return replace(^^{ long \(id(identifier_of(v))) = 7; }); }
+consteval decorator_result rv(info v) { return replace(^^{ long \(id(identifier_of(template_of(v)))) = 7; }); }
 template <class T> @rv T var = T();
 
 decltype(var<int>) a = 0;            // long: rv ran when var<int> was formed
