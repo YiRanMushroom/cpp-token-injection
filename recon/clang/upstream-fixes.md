@@ -36,10 +36,15 @@ Whoever fixes such a defect adds the entry in the same change.
 - **How it shows.** Code generated from a module file gives the type a CatchableType without a copy
   constructor. `std::current_exception()` / rethrow then copy the object bitwise; for `std::runtime_error`
   the message is freed twice: heap corruption `0xC0000374` in `__std_exception_destroy`.
-- **Fix.** A new AST record that stores the table.
-- **Commit.** 480f6f2c08a2 on branch `spec-native`. **Not landed** on `ti/main` as of 2026-12-06: the related
-  lit runs and the Windows rerun are outstanding.
-- **Test.** A module + PCH lit test (in that commit). Independent of token injection.
+- **Fix.** A new AST record `EXCEPTION_COPY_CONSTRUCTORS` (pairs of class and copy constructor): the writer
+  emits the table (`ASTContext::forEachCopyConstructorForExceptionObject`), the reader enters it again in
+  `UpdateSema`, so also for a module imported in the middle of a TU.
+- **Commit.** 480f6f2c08a2 and 67d382889ae8 (no C++ ABI object in C) on branch `spec-native`; landed with N1
+  (native code for the MSVC ABI), see the land message. Checked: lit `Modules`, `PCH`, `TokenInjection`,
+  `CodeGenCXX/microsoft-abi-*` exception tests (no new failures); on Windows `native/exceptions.cpp` with native
+  code built for the MSVC ABI.
+- **Test.** `TokenInjection/msvc/exception-copy-ctor.cpp` (module and PCH; uses no token injection; an
+  upstream patch would move it to `Modules/` or `CodeGenCXX/`).
 
 Entries 3-8 are bytecode-interpreter defects. Upstream, the bytecode interpreter runs only with
 `-fexperimental-new-constant-interpreter`; the fork evaluates with it, so it met them first. Where the commit
@@ -123,8 +128,15 @@ says so, the classic evaluator was seen to behave correctly. Entries 3-7 have a 
 ### 10. Fixes to the cherry-picked upstream PR llvm/llvm-project#189410 (bytecode exceptions)
 
 The fork cherry-picked the open upstream PR #189410 (compile-time exceptions in the bytecode interpreter;
-976d6e69f9b5, 3b73e4b93094, f7faa372ae76). These two fixes are to that PR's code, not to trunk; they belong
+976d6e69f9b5, 3b73e4b93094, f7faa372ae76). These fixes are to that PR's code, not to trunk; they belong
 to the PR's review.
+
+- d86dd8e7ca95 (branch `spec-native`, landed with N1): the PR asks `FunctionProtoType::canThrow()` of
+  functions whose exception specification is still unresolved; the interpreter has no Sema to resolve it, so
+  it asserts ("should not call this with unresolved exception specs"). Seen in code generated from a module
+  file: a destructor chosen among constrained destructors (`std::expected<double, std::string>` with the
+  Microsoft STL). Now an unresolved specification may throw (`interp::Function::mayThrow`). Test
+  `AST/ByteCode/unresolved-exception-spec-module.cppm`.
 
 - 60f29280bc04 (tag ti-t049): a by-value class parameter is registered in the call scope only after its
   initializer, so an exception while building the argument does not destroy a parameter never constructed.
