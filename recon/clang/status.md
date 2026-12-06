@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 21:40 PST (ti-t113 verified and published).
+Last updated: 2026-12-05 21:48 PST (ti-t114 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t114 (2026-12-05 21:44 PST)
+
+**Latest verified tag: `ti-t114` = `64735c72e9c7`** (published; /opt/clang-ti/verified = ti-t114): 1514 pass, 0 fail, 7 unsupported.
+- Land 64735c72e9c7 (clang-native): spec 3.6 raw-bracket operator macros ([] and () with ...) found as members; an ambiguous choice is diagnosed. Header batch (SemaTokenInjection.h). New test spec/macro-operator-member.cpp.
+
 ### ti-t113 (2026-12-05 21:36 PST)
 
-**Latest verified tag: `ti-t113` = `7b1d3008b601`** (published; /opt/clang-ti/verified = ti-t113): 1513 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t113` = `7b1d3008b601`** (published; /opt/clang-ti/verified = ti-t113): 1513 pass, 0 fail, 7 unsupported.
 - Land 7b1d3008b601 (clang-fe): spec 7.5 decorators on friend declarations (DiagnosticTokenInjectionKinds.td, ParseDecorator.cpp). New test spec/decorators-friend.cpp; gcc/decorators/neg-friend.cpp now positive.
 
 ### ti-t112 (2026-12-05 21:32 PST)
