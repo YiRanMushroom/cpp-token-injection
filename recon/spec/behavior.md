@@ -823,6 +823,10 @@ into the class of `obj`.
 A macro declaration may be a member of a class; it is then named through the class. It may also be a friend
 of a class; it is then found through arguments of that class, as a friend function is.
 
+There is no macro with an implicit object. A macro declared in a class is like a static member function: its
+parameters are exactly the ones written, and an object is taken only by a `this` parameter. A macro declaration
+has no `const` or `&` after its parameter list.
+
 ```cpp
 struct S {
   consteval make!(int) = make_impl;                // a member:  S::make!(1)
@@ -850,6 +854,19 @@ int i = 1 + 2;           // never a macro
 The rules are those of operator overloading: the same operators, the same operand requirements, never for
 built-in types alone. Operator macros are tried before operator functions: if a macro accepts the operands it
 is used; otherwise the expression means what it means without macros.
+
+Every operand is a written parameter, the left one included; there is no member form with an implicit left
+operand. An operator macro is found as section 3.5 says: by the scopes around the expression and through the
+types of the operands, so a friend of an operand's class is found. The expression does not look into the class
+of an operand.
+
+```cpp
+struct V {
+  int v;
+  friend consteval operator-(const V&, const V&) = sub_v;   // found for  a - b
+  consteval operator*(V) = mul_v;                           // a unary * taking a V; not "this * V"
+};
+```
 
 Because the operands arrive as tokens and nothing is evaluated first, `&&` and `||` macros can short-circuit.
 Operators in the inserted tokens can select operator macros again. In a fold expression each step selects

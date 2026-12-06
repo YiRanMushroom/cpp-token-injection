@@ -831,3 +831,11 @@ parameters, once; each specialization is known as `name<args>`. Reported to the 
 Question from clang-fe. Proposed: `@d friend` function definition and declaration allowed (decorator
 receives the namespace-scope function); `@d friend class X;` is `@d class X;`; `@d friend X;` (no class-key)
 is an error because it declares nothing. User: "这样可以。"
+
+### 2026-12-05: no member macros with an implicit object (3.5, 3.6)
+
+Question from clang-native: a member operator macro `consteval operator+(W) = pl;` is not viable for a const
+left operand; allow `const` after the parameter list? User: "没有成员宏这个概念，必须以类似显式对象形参的方式，定义在友元，static成员函数，或外部。"
+Recorded: a macro declared in a class is like a static member function; objects only through a `this`
+parameter; no cv/ref qualifiers on macro declarations; operator macros have every operand written and are
+found by ordinary lookup and ADL (friends), never by looking into an operand's class.
