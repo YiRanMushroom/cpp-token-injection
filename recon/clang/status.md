@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 19:50 PST (ti-t102 verified and published; spec phase, worker sessions).
+Last updated: 2026-12-05 20:00 PST (ti-t103 verified and published; spec phase, worker sessions).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t103 (2026-12-05 19:55 PST)
+
+**Latest verified tag: `ti-t103` = `3ca2b9fd6fe7`** (published, fork a8e39971d5d7; /opt/clang-ti/verified = ti-t103): 1508 pass, 0 fail, 7 unsupported.
+- Land 3ca2b9fd6fe7 (clang-fe): spec 3.5, name! finds macros only (name! on token_sequence variables and static members removed); new test spec/token-reflections.cpp (spec 1.6); deleted gcc/token-injection/seq-var-basic.cpp, seq-var-neg.cpp. Not a header batch.
+
 ### ti-t102 (2026-12-05 19:46 PST)
 
-**Latest verified tag: `ti-t102` = `59c1c2a8eef8`** (published, fork 352364f9f711; /opt/clang-ti/verified = ti-t102): 1509 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t102` = `59c1c2a8eef8`** (published, fork 352364f9f711; /opt/clang-ti/verified = ti-t102): 1509 pass, 0 fail, 7 unsupported.
 - Land 59c1c2a8eef8 (clang-fe): spec ch.2, std::meta::current_access / access_specifier; tokens injected at an instantiation (block in a class or function template) look names up as of the template definition, ADL unlimited. Header batch (BuiltinsTokenInjection.td, __meta/decorators.h). New test spec/injection2.cpp.
 
 ### ti-t101 (2026-12-05 19:33 PST)
