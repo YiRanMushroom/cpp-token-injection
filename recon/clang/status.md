@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 22:50 PST (ti-t121 verified and published).
+Last updated: 2026-12-05 22:58 PST (ti-t122 verified and published; Windows package build from it running).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t122 (2026-12-05 22:53 PST)
+
+**Latest verified tag: `ti-t122` = `98b62323ad2a`** (published; /opt/clang-ti/verified = ti-t122): 1519 pass, 0 fail, 7 unsupported.
+- Land 98b62323ad2a (clang-native): native calls on Windows hosts (NativeBuildCache.h; new err_native_implib; clangSema links LLVM Object); native split-file tests use %pluginext and REQUIRES: cxx-stdlib, plugins instead of system-linux; smoke-win.ps1 understands split-file / rm -rf / cd / ls|count / not, and 11 native tests are in smoke-tests.txt. New tests native/cache.cpp, native/wire-name-targ.cpp.
+
 ### ti-t121 (2026-12-05 22:47 PST)
 
-**Latest verified tag: `ti-t121` = `2f37b5ee1b74`** (published; /opt/clang-ti/verified = ti-t121): 1517 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t121` = `2f37b5ee1b74`** (published; /opt/clang-ti/verified = ti-t121): 1517 pass, 0 fail, 7 unsupported.
 - Land 2f37b5ee1b74 (clang-fe): spec 3.7 (spec 8951956), macro calls and (consteval{}) blocks in a template declaration outside function and class bodies run at the definition; two diagnostics no longer say "not implemented" (DiagnosticTokenInjectionKinds.td). spec/macros-templates.cpp gains cases.
 
 ### ti-t120 (2026-12-05 22:40 PST)
