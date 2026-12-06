@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-05 17:32.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-05 17:42.
 
-Tickets: blocked 1, claimed 10, done 324, dropped 11, open 36, review 2.
+Tickets: blocked 1, claimed 10, done 326, dropped 11, open 34, review 2.
 
 ## Workers
 
@@ -393,8 +393,8 @@ Tickets: blocked 1, claimed 10, done 324, dropped 11, open 36, review 2.
     - SPEC-FE-MOD  [claimed @w4] Ch5 modules: is_exported, add_module_export, current_module, reflect_module!
     - SPEC-FE-CFA  [claimed @w4] Ch6 address of consteval function in constexpr variable as template argument
     - FIX-BC-EXPECTED-UNEX-STRING  [open] READY Bytecode interpreter: std::expected<double, std::string>{std::unexpect, "bad"} in a constant expression fails (construction of subobject of object outside its lifetime, string in the union of expected); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bc1.cpp f()
-    - SPEC-NAT-GAP-TALIAS  [open] READY GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
-    - SPEC-NAT-GAP-NTTP  [open] READY GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
+    - SPEC-NAT-GAP-TALIAS  [done] GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
+    - SPEC-NAT-GAP-NTTP  [done] GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -4408,13 +4408,17 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### SPEC-NAT-GAP-TALIAS — GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
 
-- status: **open**
+- status: **done**
   - 2026-12-05 17:05 w8: added
+  - 2026-12-05 17:39 ?: w8: done 768cc368a257 (forwarding template via __builtin_ti_native(5))
+  - 2026-12-05 17:39 ?: status done
 
 #### SPEC-NAT-GAP-NTTP — GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
 
-- status: **open**
+- status: **done**
   - 2026-12-05 17:05 w8: added
+  - 2026-12-05 17:39 ?: w8: done 768cc368a257 (values via wire, templates by name: coordinator confirmed, spec f492c12)
+  - 2026-12-05 17:39 ?: status done
 
 ### TST — Tests and validation
 
