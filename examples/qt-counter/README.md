@@ -27,8 +27,8 @@ public:
 
 - `@qt::signal`, `@qt::slot`: mark the member function (an annotation). `@qt::signal` also gives the signal
   its body (`set_body`), which calls `QMetaObject::activate` with the signal's index; that index is computed
-  by a consteval call when the body is parsed, once the class is complete. The parameters of a signal must
-  be named.
+  by a consteval call when the body is parsed, once the class is complete. The body passes the parameters on
+  by their reflections (`\(p)`, spec 10.4), so they may be unnamed: `@qt::signal void stepped(int, int);`.
 - `@qt::property`, `@qt::property(name)`: a macro (the call needs no brackets after `@`) that stands for a
   decorator marking the data member. The default name drops a leading `m_`.
 - `@qt::object`: at the closing brace of the class it adds what `Q_OBJECT` declares (`staticMetaObject`,
