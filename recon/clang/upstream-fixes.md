@@ -99,11 +99,11 @@ says so, the classic evaluator was seen to behave correctly. Entries 3-7 have a 
 
 ### 8. Bytecode: a static data member named through an object, whose value is in a PCH, does not evaluate
 
-- **Upstream behavior.** In `clang/lib/AST/ByteCode/Compiler.cpp` a static data member named through an object
-  (`s.npos`) is not evaluated when its initializer comes from an AST file.
+- **Upstream behavior.** In `clang/lib/AST/ByteCode/Compiler.cpp` (`VisitMemberExpr`) a static data member named
+  through an object (`s.npos`) fails when no global exists for it yet, because its value comes from an AST file.
 - **How it shows.** With plain `-include-pch`, and in clangd (its preamble is a PCH): `std::format` in C++26 mode
   gives a false error. This was "found, not fixed" item 3 of the first version of this list.
-- **Fix.** Four lines in `Compiler.cpp`.
+- **Fix.** One statement in `VisitMemberExpr`: `return false` becomes `return this->visitDeclRef(VD, E)`.
 - **Commit.** 41a06e29b4b4 (landed by 8bf30f0e7cab, tag ti-t135). **Test.**
   `TokenInjection/infra/pch-static-member.cpp`. It lives under TokenInjection but uses no token injection; an
   upstream patch would move it to `PCH/`.
