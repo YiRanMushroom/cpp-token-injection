@@ -481,7 +481,8 @@ any block (2.4), and what follows it waits as after a macro call (3.7).
 `std::meta::immediate_injection` is not part of the design.
 
 **Source location.** What `std::source_location::current()` gives when it is written in injected tokens is not
-specified: there is no one place such tokens are "at". Do not use it there. The location of an entity is
+specified: there is no one place such tokens are "at". The call is valid and gives a value; which location it
+names is not specified, so do not rely on it. The location of an entity is
 available as `source_location_of(r)`.
 
 ## 3. Macros
@@ -858,13 +859,14 @@ is used; otherwise the expression means what it means without macros.
 Every operand is a written parameter, the left one included; there is no member form with an implicit left
 operand. An operator macro is found as section 3.5 says: by the scopes around the expression and through the
 types of the operands, so a friend of an operand's class is found. The expression does not look into the class
-of an operand.
+of an operand. An operator macro is therefore declared at namespace scope or as a friend; in a class without
+`friend` it is an error.
 
 ```cpp
 struct V {
   int v;
   friend consteval operator-(const V&, const V&) = sub_v;   // found for  a - b
-  consteval operator*(V) = mul_v;                           // a unary * taking a V; not "this * V"
+  consteval operator*(V) = mul_v;                           // error: an operator macro in a class must be a friend
 };
 ```
 
@@ -1621,6 +1623,14 @@ struct HF {
   @same friend class X;                                        // as  @same class X;
   @same friend Y;                                              // error: declares nothing, it names a type
 };
+```
+
+In a class template a decorated friend is treated as a decorated member is (chapter 12): the friend function
+comes into being with each specialization of the class, and the decorator runs for each.
+
+```cpp
+template <class T> struct H { @same friend int get(H) { return 0; } };
+H<int> a;  H<char> b;        // same runs twice: for get(H<int>) and for get(H<char>)
 ```
 
 Everything else is ill-formed. In particular a decorator stands on a declaration, never on an expression, and

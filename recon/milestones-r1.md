@@ -839,3 +839,12 @@ left operand; allow `const` after the parameter list? User: "没有成员宏这�
 Recorded: a macro declared in a class is like a static member function; objects only through a `this`
 parameter; no cv/ref qualifiers on macro declarations; operator macros have every operand written and are
 found by ordinary lookup and ADL (friends), never by looking into an operand's class.
+
+### 2026-12-05: three clarifications (3.6, 7.5, chapter 2)
+
+User: "1是不允许 2你理解是对的 3应该是未指定，但是应该至少是有值的。"
+1. An operator macro in a class without `friend` is an error (3.6).
+2. A decorated friend in a class template is treated as a decorated member: the decorator runs for each
+   specialization of the class (7.5, chapter 12).
+3. `std::source_location::current()` in injected tokens: the call is valid and gives a value; which
+   location is unspecified (end of chapter 2).
