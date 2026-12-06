@@ -904,3 +904,12 @@ Recorded: in such a place the macro is chosen at the definition; a dependent arg
 accepted only by a `...` parameter; no accepting declaration is an error; a necessarily dependent call there
 is ill-formed. (Reading of "按照...规则" as "only `...` parameters accept" is the specification owner's;
 reported to the user for correction.)
+
+### 2026-12-06: combination-test questions 4, 5, 7 (15.3), answered from existing rulings
+
+From clang-fe's list (/opt/clang-ti/scratch/coord/clang-fe-combo-questions.md). Answered by the specification
+owner: (4) queue_meta_function on a class still open: applied, under the 15.1 limits (user's ruling for 15.3:
+"在这个meta function里面的操作就像是这个已经close了一样"); (5) add_members on a class template through
+queue_meta_function adds template code within 15.1, earlier specializations included ("应该补充，也要执行");
+(7) the layout limit is only queue_meta_function's; on_instantiation attached by the template's own
+decorators has none. Questions 1, 2, 3, 6 went to the user.

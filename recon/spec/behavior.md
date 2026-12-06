@@ -2698,6 +2698,15 @@ consteval decorator_result grow(info) { return add_members(^^{ int extra; }); }
 consteval { queue_meta_function(^^third::F, ^^grow); }   // error: a non-static data member (15.1)
 ```
 
+This holds also when the class is in fact still open: the function is applied, and the limit is the same.
+
+```cpp
+struct O {
+  consteval { queue_meta_function(^^O, ^^with_tag); }    // OK: O::tag
+  consteval { queue_meta_function(^^O, ^^grow); }        // error, as above, although O is open
+};
+```
+
 On a template, `fn` may attach `on_substitution` and `on_instantiation` (chapter 12). The attached function runs
 for each specialization as usual, under the same limit: it may not change the layout of the specialization.
 
@@ -2710,6 +2719,20 @@ consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
 consteval { queue_meta_function(^^third::Box, ^^hashable); }
 std::unordered_set<third::Box<int>> s;                   // OK: mk_hash(^^third::Box<int>) ran
 ```
+
+`add_members` on a class template adds template code, as a decorator before the head does (12.1), within the
+"Allowed" column of 15.1. Specializations instantiated before the call get the members as well.
+
+```cpp
+consteval decorator_result st(info) { return add_members(^^{ static constexpr int s = 1; }); }
+template <class T> struct T2 { };
+T2<int> t2;                                              // instantiated before
+consteval { queue_meta_function(^^T2, ^^st); }
+static_assert(T2<long>::s == 1 && T2<int>::s == 1);
+```
+
+The limit belongs to `queue_meta_function`. A function that a template's own decorators attach with
+`on_instantiation`, at whatever moment, works on an open specialization as usual (12.2).
 
 Specializations that were formed before the call are not left out: when the block ends, the attached function
 runs once for each of them, and from then on for new ones as usual.
