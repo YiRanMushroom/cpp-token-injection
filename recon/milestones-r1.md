@@ -956,3 +956,13 @@ Any callable object is a decorator, a lambda included; a name after `@` that den
 the call with the `info`. No change to the model of 7.2 (the user: "我认为这几乎是能做的最好的了"). On timing
 knowledge: accepted as inherent ("这个没办法，本来C++这块就复杂"). On errors: a metafunction throws; the open
 point is only diagnostic quality (call chain), an implementation matter.
+
+### 2026-12-06: option for how native calls run; ABI of native code
+
+Option: `-fnative-calls=in-process|isolated|none` (the modes A, B, C above). The compiler defaults to
+`in-process`, clangd to `isolated`. The first proposal was `in-process|helper|never`; the user: "我感觉我可能更倾向于
+叫做hosted segregated none我不知道哪个更合适". Claude kept `none`, and advised against `hosted` (already the
+C++ term opposed to freestanding, `-fhosted`) and for `isolated` as the usual word; user: "可以".
+
+ABI of native code (Claude's implementation decision, reported to the user, no objection): it follows the
+target recorded in the native module file; no new option; `--target=` in `-fnative-compile-arg` overrides.
