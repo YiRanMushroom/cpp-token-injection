@@ -1637,6 +1637,8 @@ belongs to a moment, and the compiler works through the queue moment by moment. 
 for a moment that has already passed, that entry runs as soon as the step that added it has finished, before
 anything that was still waiting. Nothing is refused for coming late; an entry is an error only if what it does
 is forbidden at the time it runs (for instance changing the layout of a complete class, chapter 15).
+So the same metafunction may be applied at different moments; allowing for that is the job of whoever writes
+it.
 
 ### 8.2 At which moment
 
