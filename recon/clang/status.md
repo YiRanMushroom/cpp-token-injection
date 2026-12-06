@@ -48,6 +48,8 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 - Land 8bf30f0e7cab (clang-fe, land 30): bytecode: a static data member named through an object whose value a PCH holds now evaluates (the std::format C++26 false error in clangd, also with plain -include-pch; upstream-fixes.md entry 8); clangd: hover and go-to on decorator names and macro-call names. Header batch (SemaTokenInjection.h). New test TokenInjection/infra/pch-static-member.cpp.
 - Already failing before this land (also on ti-t134, filtered for this run): PCH/cxx-constexpr.cpp, delayed-pch-instantiate.cpp, pch-instantiate-templates.cpp, pch-instantiate-templates-forward-decl.cpp.
 - The verifier tree (wt-infra) now also checks out clang-tools-extra and configures it, so clangd and ClangdTests can be built there.
+- clangd and ClangdTests built at ti-t135 (1106 steps, 22 min cold): 1510 of 1512 pass. Hover.Structured (array value printed as {1, 0, ...}) and Hover.ForwardStructNoCrash (no hover value for `(Foo*)&bar`; the test aborts on the empty optional) fail; handed to clang-fe as fork defects (value evaluation/printing; not from this land's Hover.cpp change, upstream baseline not built).
+- PCH baseline on the upstream base 300a2bcecfda: cxx-constexpr.cpp fails there too (filtered, upstream); delayed-pch-instantiate, pch-instantiate-templates, pch-instantiate-templates-forward-decl pass upstream: fork defects, handed to clang-fe.
 
 ### ti-t134 (2026-12-06 02:43 PST)
 
