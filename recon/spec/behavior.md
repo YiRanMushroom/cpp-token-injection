@@ -1383,9 +1383,27 @@ consteval { add_module_export(^^internal_fn); }     // internal_fn is exported f
 consteval { add_module_export(^^internal_fn); }     // OK: nothing more happens
 static_assert(is_exported(^^internal_fn));
 
+namespace { int d(); }
+struct S { void f(); };
+consteval { add_module_export(^^d); }               // error (exception): `export` could not be written on it
+consteval { add_module_export(^^S::f); }            // error (exception): the same
+consteval { add_module_export(^^std::vector); }     // error (exception): not an entity of this module
+
 // plain.cpp   (not a module)
 int f();
 consteval { add_module_export(^^f); }               // error (exception): not a module interface unit
+```
+
+"As if declared with `export`" covers everything `export` does: from that point the entity is visible to
+importers and has the linkage of an exported declaration. What this translation unit did with the entity
+before that point stays as it was.
+
+Given the reflection of an imported module, it exports the module, as `export import` does:
+
+```cpp
+export module lib;
+import a.b;
+consteval { add_module_export(reflect_module!(a.b)); }     // as if:  export import a.b;
 ```
 
 ### 5.4 `is_exported`
