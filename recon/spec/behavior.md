@@ -1632,6 +1632,12 @@ brings in one of an earlier kind, that one runs before everything that was still
 // order:  a,  t (of an earlier kind than b, so it goes first),  b
 ```
 
+The same holds for everything a decorator can set going (the hooks of chapter 9, the steps of 8.3): each
+belongs to a moment, and the compiler works through the queue moment by moment. When something adds an entry
+for a moment that has already passed, that entry runs as soon as the step that added it has finished, before
+anything that was still waiting. Nothing is refused for coming late; an entry is an error only if what it does
+is forbidden at the time it runs (for instance changing the layout of a complete class, chapter 15).
+
 ### 8.2 At which moment
 
 The decorators of a declaration run as early as the entity exists, before the parts that are parsed later:
@@ -2521,8 +2527,8 @@ static_assert(third::F::tag[0] == 'F');                  // OK: applied when the
 any entity that can be decorated, and several may be applied to the same entity, each adding to what is there.
 
 Inside `fn`, and for everything its result does, the entity counts as complete. So only what leaves the layout
-and the existing meaning alone is possible, the "Allowed" column of 15.1; and `replace`, `discard` and
-`on_class_completing` are errors.
+and the existing meaning alone is possible, the "Allowed" column of 15.1; `replace` and `discard` are errors.
+A hook for a moment that has passed, such as `on_class_completing`, runs at once (8.1), under the same limit.
 
 ```cpp
 consteval decorator_result grow(info) { return add_members(^^{ int extra; }); }
