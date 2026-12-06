@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 00:31 PST (ti-t129 verified and published).
+Last updated: 2026-12-06 00:42 PST (ti-t130 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t130 (2026-12-06 00:38 PST)
+
+**Latest verified tag: `ti-t130` = `a4f2aad16253`** (published; /opt/clang-ti/verified = ti-t130): 1525 pass, 0 fail, 7 unsupported.
+- Land a4f2aad16253 (clang-fe, land 26): spec b195062 (11.2 members and bases added before a replace go over to the new class; 13.2 a late token decorator sees the current tokens; 15.3 tokens of undecorated entities). Header batch (SemaDecorator.h). Updated: spec/decorators-queue.cpp, gcc/decorators/replace-chain.cpp, decorator-result-replace.cpp, chain-replace.cpp (A and E now duplicate-member errors); extended spec/combo-queue-class, combo-queue-meta, combo-class-wait.
+
 ### ti-t129 (2026-12-06 00:27 PST)
 
-**Latest verified tag: `ti-t129` = `61053566c732`** (published; /opt/clang-ti/verified = ti-t129): 1525 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t129` = `61053566c732`** (published; /opt/clang-ti/verified = ti-t129): 1525 pass, 0 fail, 7 unsupported.
 - Land 61053566c732 (clang-fe, land 25): spec 15.3 (spec fc6ab33), queue_meta_function on a class that is still open applies under the 15.1 limits; add_members on a class template adds template code, also to specializations instantiated before (err_ti_limited_class_addition). Header batch (SemaDecorator.h, SemaOpenEntity.h, DiagnosticTokenInjectionKinds.td). spec/combo-queue-meta.cpp cases 20, 21.
 
 ### ti-t128 (2026-12-06 00:16 PST)
