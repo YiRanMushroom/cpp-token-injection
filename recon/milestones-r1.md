@@ -934,3 +934,9 @@ added with add_base are shown in the tokens a late token decorator receives.
 clang-fe's clangd report offered: (A) run in the clangd process, (B) run in a helper process, (C) never run
 (degraded, an info note), (D) C by default with opt-in. User: "应该是可以选择B或AC。默认是B。"
 Recorded: the mode is selectable among A, B and C; the default is B (helper process).
+
+### 2026-12-06: native calls out of process, shared by compiler and clangd
+
+Proposed: the helper process for native calls (clangd mode B) is one mechanism for the compiler and clangd,
+selected by an option; data goes over a pipe as the serialized bytes that already cross the C entry point, no
+shared memory; the compiler defaults to in-process, clangd to the helper process. User: "我认为可以".
