@@ -480,6 +480,10 @@ any block (2.4), and what follows it waits as after a macro call (3.7).
 
 `std::meta::immediate_injection` is not part of the design.
 
+**Source location.** What `std::source_location::current()` gives when it is written in injected tokens is not
+specified: there is no one place such tokens are "at". Do not use it there. The location of an entity is
+available as `source_location_of(r)`.
+
 ## 3. Macros
 
 ### 3.1 What a macro is
