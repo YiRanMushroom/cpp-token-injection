@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 (Qt counter on ti-t132; generative-cpp bumped to ti-t132).
+Last updated: 2026-12-06 02:45 PST (ti-t134 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,6 +42,11 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t134 (2026-12-06 02:43 PST)
+
+**Latest verified tag: `ti-t134` = `1a0da469eca6`** (published; /opt/clang-ti/verified = ti-t134): 1531 pass, 0 fail, 7 unsupported.
+- Land 1a0da469eca6 (clang-fe, land 29): spec 7695e38: splicing a parameter reflection inside a body of that parameter's function names the parameter (10.4), also an unnamed one; lambdas may capture an unnamed parameter. lib/Sema only (SemaSplice.cpp, SemaExpr.cpp). New test TokenInjection/spec/rulings-7695e38.cpp; SemaCXX/lambda-expressions.cpp and cxx1z-decomposition.cpp added to the tag test list.
+
 ### Qt counter, MSVC target (2026-12-06)
 
 - clang-native reports that examples/qt-counter builds and passes its self-test with the ti-t132 Windows package, in both stages: stage A uses Qt's moc, stage B uses decorators (clang-fe's qt_meta.hpp). Target is x86_64-pc-windows-msvc, linked against Qt 6.12.1 MSVC. No further compiler change was needed.
@@ -49,7 +54,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 ### ti-t133 (2026-12-06 02:19 PST)
 
-**Latest verified tag: `ti-t133` = `3084d2fe090c`** (published; /opt/clang-ti/verified = ti-t133): 1528 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t133` = `3084d2fe090c`** (published; /opt/clang-ti/verified = ti-t133): 1528 pass, 0 fail, 7 unsupported.
 - Land 3084d2fe090c (clang-fe, land 28): token-sequence reflections serialized in APValue (PCH/preamble); literal tokens of macros from a PCH get their spelling; LexTokensInString hides its tokens from token watchers; clangd accepts a note without a main diagnostic; assertion fixes (anonymous union rejected from a complete class; replaced static member with an initializer). Header batch (PropertiesBase.td, ASTRecordReader.h, ASTRecordWriter.h); clang-tools-extra/clangd/Diagnostics.cpp not covered by the tag build. New tests infra/pch-token-sequences.cpp, decorators/crash-regressions.cpp.
 
 ### ti-t132 (2026-12-06 01:55 PST)
