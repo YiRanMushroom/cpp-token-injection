@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-04 15:48 PST (ti-t090 verified and published; implementation paused by the user).
+Last updated: 2026-12-05 16:25 PST (ti-t091 verified and published; spec phase).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -38,9 +38,18 @@ tickets, push, "ALL STOPPED"), wind-down finished at or below 95%. Until then im
 Ticket dependencies added: T1-INJECT waits for INJ-PARSE and OC-CORE; T2-CALL for SPIKE-A and INJ-SPLICE; T2-RECV
 for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
+## Spec phase (from 2026-12-05): implementing recon/spec/behavior.md
+
+The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
+
+### ti-t091 (2026-12-05 16:20 PST)
+
+**Latest verified tag: `ti-t091` = `fb3078a4d011`** (published, fork eabb9acf464e; /opt/clang-ti/verified = ti-t091): 1517 pass, 0 fail, 7 unsupported.
+- SPEC-NAT-REMOVE (header batch: TokenInjectionSema.h, EffectJournal.h, SemaTokenInjection.h, MetaSema.h, LangOptions.def, PreprocessorOptions.h, ASTBitCodes.h record 82 removed): the old native interface is gone (native_call, -fnative-call, the tin_api session/invoke/reflect layer, require_native_library incl. the unverified REF-I12 land, -fnative-macro-path, -fnative-source*, -fnative-jobs, wire tokens, gtl/native*, gtl/wire, token_injection_native*, example/, NativeMacros.cmake, all native tests). Kept for chapter 4: NativeBuildCache, -fnative-cache=, -fnative-macro-lib=.
+
 ### ti-t090 (2026-12-04 15:44 PST) -- final tag of the wave; implementation paused (user stop)
 
-**Latest verified tag: `ti-t090` = `2cdea8bdb419`** (published; /opt/clang-ti/verified = ti-t090): 1551 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12, landed unverified in 34603d6921af, parked) is filtered from the run.
+**Verified tag: `ti-t090` = `2cdea8bdb419`** (published; /opt/clang-ti/verified = ti-t090): 1551 pass, 0 fail, 7 unsupported; known failure TokenInjection/native/require-path.cpp (REF-I12, landed unverified in 34603d6921af, parked) is filtered from the run.
 - T4-DUMP-CLASS (header batch: TokenInjectionDump.h, TokenInjectionSema.h vtable, EffectJournal.h, TokenInjectionParser.h layout, SemaTokenInjection.h): -fdump-lang-class-final prints every class changed by metaprogramming when complete (parsed, explicit specializations, instantiated), with "added by <who> at <file>:<line>" and content tags, "body set by" / "initializer set by", "base ... added by", annotations. Equal to GCC's reference dumps for dump-class-final and added-hash-dump. Fixes: dumps flush per record (empty file with -disable-free); splices print as `[: r :]`. Differences: members without tokens print in Clang spelling (`long` vs `long int`); no "removed by" (no member removal yet); template-pattern head untested; add_members note locations at the queue_injection call.
 - **Paused (user, 2026-12-04):** "我认为这波结束之后就先准备都停下来，我感觉还是很多都没有说清楚。之后先把每种情况应该的行为详细的例子规定好检查再继续。" No worker is running. Not started, marked so in tk: REF-I2, REF-I3, REF-I4, REF-I5, REF-I6I7, REF-I8, REF-I9, REF-I10, T4-RUNTIME-EOTU, FIX-FINALIZE-TMPL-SDM, T4-REPLACE slices (b)/(c), T4-DISCARD, T2-MANGLE-TARGS, the macro-call hash gap, qualified-name mangling. REF-I12 blocked (fix require-path.cpp). Next phase: written intended behaviour with detailed examples per case, checked by the user before implementation resumes.
 

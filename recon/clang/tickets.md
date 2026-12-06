@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-04 15:45.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-05 16:21.
 
-Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
+Tickets: blocked 1, claimed 11, done 317, dropped 11, open 39, review 2.
 
 ## Workers
 
@@ -11,12 +11,12 @@ Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
 | w1 | a5c74cf7834aa9292 | `/opt/clang-ti/wt-w1` |  |
 | w2 | a72b76e1044d274e9 | `/opt/clang-ti/wt-w2` |  |
 | w3 | a89317075490b3b1e | `/opt/clang-ti/wt-w3` |  |
-| w4 | ab3662a862fe57ce2 | `/opt/clang-ti/wt-w4` | T4-REPLACE |
+| w4 | a3655573d9e9a1af2 | `/opt/clang-ti/wt-w4` | SPEC-FE-CFA |
 | coordinator | main | `` |  |
 | w5 | a02dd140313e2d21f | `/opt/clang-ti/wt-w5` |  |
 | w6 | ab4072088f1241b9a | `/opt/clang-ti/wt-w6` | T4-DUMP-CLASS |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
-| w8 | a566232fc00862edd | `` | REF-I12 |
+| w8 | a5969ebe1c9bf744c | `` | REF-I12 |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` |  |
 
@@ -84,7 +84,7 @@ Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
   - NAT-EXAMPLE  [done @w8] Example project for Clang (clang/utils/token-injection/example): text and structured native macros through std::meta::native_call, CTest
   - NAT-DLOPEN  [done @w1] LLVM Support: open flags for DynamicLibrary (Unix RTLD_NOW|RTLD_LOCAL, optional DEEPBIND; Windows LoadLibraryExW with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|DEFAULT_DIRS) so a broken macro library fails at load time and its symbols stay local
   - NAT-IMPORTFLAG  [done @w1] Importer of a module that requires a native library needs no flag (GCC: loading for a module turns -fnative-call on): NativeCall is a NotCompatible LangOpt, so an importer without -fnative-call is rejected before NATIVE_MACRO_LIBRARIES is read; make NativeCall benign (LangOptions.def: header batch) and gate native calls on NativeCall || libraries loaded
-  - NAT-INVOKE-CT  [open] READY Compile-time std::meta::invoke<R>(fn, args...) and invoke_reflect: pass the user argument objects (forwarding references, non-structural types), evaluate the built call in the current evaluation frame against existing pointers, exceptions propagate (GCC). Needs a bytecode-interpreter capability to evaluate a built call in the current frame (G6 area); reuses w8 buildInvocation. Enables meta-invoke.cpp, meta-invoke-neg.cpp
+  - NAT-INVOKE-CT  [dropped] Compile-time std::meta::invoke<R>(fn, args...) and invoke_reflect: pass the user argument objects (forwarding references, non-structural types), evaluate the built call in the current evaluation frame against existing pointers, exceptions propagate (GCC). Needs a bytecode-interpreter capability to evaluate a built call in the current frame (G6 area); reuses w8 buildInvocation. Enables meta-invoke.cpp, meta-invoke-neg.cpp
   - NAT-INVOKE-GAPS  [done @w8] Native invoke: three differences from GCC to fix (source_location result, not-a-function display string, access_context::current())
   - NAT-RENAME-GTL  [done @w8] Native C++ layer namespace tin:: -> gtl::native:: (user decision; C ABI names tin_api, TIN_*, C structs unchanged)
   - FIX-BC-NESTED-AGG-SSO  [done @w7] Bytecode interpreter (upstream too): nested aggregate init of a class with a std::string member, shape s{"box", {7, "seven"}}, fails: construction of subobject of object outside its lifetime (libstdc++ SSO _M_local_buf via construct_at); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bcrepro/nested-sso.cpp (host or GCC17 libstdc++). Blocks gcc/token-injection/wire-compile-time and example structured_wire
@@ -361,14 +361,14 @@ Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
   - FIX-DEC-TMPL-TOKENS  [dropped] Decorator on a function template: declaration_tokens_of keeps the ; of a bodiless template declaration (a non-template gives none, as GCC), and body_tokens_of(function_body_of(f)) of a template definition is unavailable while the decorator runs (GCC keeps the unparsed body tokens). Blocks <gtl/native_eval> templates (native/native-eval-3.cpp XFAIL). Repro /opt/clang-ti/scratch/w8/eval/rp/dt.cpp
   - FIX-REFL-AMBIG-FIRST  [done @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
   - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
-  - NAT-TMPL-A  [open] READY Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
+  - NAT-TMPL-A  [dropped] Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
   - T4-RUNTIME-EOTU  [open] READY at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
   - REF  [open] READY Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
     - REF-I3  [open] READY I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
     - REF-I4  [open] READY I4: wide/u16/u32 string literals become tokens with their prefix (remove refusal MetaTokens.cpp:330)
     - REF-I5  [open] READY I5: decorator macro expansion may contain anything, parsed as usual (remove refusals ParseTokenInjection.cpp:1339/1346)
     - REF-I10  [open] READY I10: on_finalize from a declaration-only class runs when the class is defined (remove refusals SemaDecorator.cpp:1042/1099)
-    - REF-I12  [blocked @w8] I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
+    - REF-I12  [dropped @w8] I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
     - REF-I2  [open] READY I2: m<T>!(x) with dependent template arguments waits for instantiation (verify/make work)
     - REF-I6I7  [open] READY I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
     - REF-I8  [open] READY I8: replace tokens may carry declarations after the class, landing where define_outside would (part of T4-REPLACE)
@@ -376,6 +376,22 @@ Tickets: blocked 2, claimed 4, done 316, dropped 8, open 34, review 2.
     - REF-I1  [done] I1: decorating using-declaration/using-directive/explicit instantiation/static_assert revoked in principle; target semantics pending user answer. DO NOT IMPLEMENT YET
     - REF-I13  [open] READY I13: header units in reflect_module (GAP, later work)
   - T4-DISCARD  [open] READY T4 discard(): the entity is processed completely, then unbound as the last step (milestones-r1 Part 21; internal linkage + unique symbol, Part 33)
+  - SPEC  [epic] Implement recon/spec/behavior.md
+    - SPEC-NAT-REMOVE  [done] Ch4 removal: native_call, require_native_library, -fnative-source*, tin_api layer, gtl native headers, their tests
+    - SPEC-NAT-WIRE  [open] READY Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
+    - SPEC-NAT-DEC  [open] READY Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
+    - SPEC-NAT-LOAD  [open] READY Ch4.1 -fnative-module-file= / -fnative-macro-lib= / -fnative-cache-path=: generated TU, compile, link, load, thunks
+    - SPEC-NAT-TMPL  [open] READY Ch4.3 native templates: arguments passed along, on-demand instantiation in a generated TU, cache
+    - SPEC-NAT-WIREDEC  [open] READY Ch4.2 @wire and gtl::implement_wire<T>!() (where @wire lives: Q1 pending)
+    - SPEC-NAT-ERR  [open] READY Ch4.3 error table at a call; exceptions crossing
+    - SPEC-NAT-CMAKE  [open] READY Ch4.1 CMake add_native_library / target_native_libraries; example
+    - SPEC-FE-BLOCK  [claimed @w4] Ch2.6 (consteval { }) anywhere; 2.1 injected tokens continue into the following source; 2.5 bracket rule (introduced pairs); remove immediate_injection; -fexpansion-depth
+    - SPEC-FE-MACRO  [claimed @w4] Ch3+13.3 one macro kind: consteval name!(params) = impl; raw args, ... tail and ranking, lookup (macros only, ADL, using), std::meta::macro, positions; remove implicit (seq,seq) macros, decorator macros, ^^macro, splice macro calls, -fmacro-lookup
+    - SPEC-FE-TOK  [claimed @w4] Ch1/2 small: str_lit wide, current_access, access_specifier, 2.4 definition-context lookup of tokens parsed at instantiation
+    - SPEC-FE-SEQDEC  [claimed @w4] Ch13.2 decorators with a token sequence parameter; then(d)
+    - SPEC-FE-DEC  [claimed @w4] Ch7-12,14,15 gaps: export @ error, decl+declarator errors, on_finalize pending on declaration, on_definition, replace/discard of members, discard, on_substitution, decorators on members/nested/local classes of templates, partial-spec errors
+    - SPEC-FE-MOD  [claimed @w4] Ch5 modules: is_exported, add_module_export, current_module, reflect_module!
+    - SPEC-FE-CFA  [claimed @w4] Ch6 address of consteval function in constexpr variable as template argument
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -1028,10 +1044,12 @@ Reference for behaviour: GCC IMPLEMENTATION_NOTES 'X4 native_call', 'Structured 
 
 #### NAT-INVOKE-CT — Compile-time std::meta::invoke<R>(fn, args...) and invoke_reflect: pass the user argument objects (forwarding references, non-structural types), evaluate the built call in the current evaluation frame against existing pointers, exceptions propagate (GCC). Needs a bytecode-interpreter capability to evaluate a built call in the current frame (G6 area); reuses w8 buildInvocation. Enables meta-invoke.cpp, meta-invoke-neg.cpp
 
-- status: **open**
+- status: **dropped**
 - layer: 5
 - depends on: NAT-INVOKE
   - 2026-12-03 20:47 coordinator: added
+  - 2026-12-05 15:28 w8: status dropped
+  - 2026-12-05 15:28 w8: superseded by spec (recon/spec/behavior.md ch. 4)
 
 #### NAT-INVOKE-GAPS — Native invoke: three differences from GCC to fix (source_location result, not-a-function display string, access_context::current())
 
@@ -4186,8 +4204,10 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### NAT-TMPL-A — Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
 
-- status: **open**
+- status: **dropped**
   - 2026-12-04 12:13 ?: added
+  - 2026-12-05 15:28 w8: status dropped
+  - 2026-12-05 15:28 w8: superseded by spec (recon/spec/behavior.md ch. 4)
 
 #### T4-RUNTIME-EOTU — at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
 
@@ -4227,12 +4247,13 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### REF-I12 — I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
 
-- status: **blocked**, owner w8, branch `w8-ref`
-  - 2026-12-04 14:49 ?: added
+- status: **dropped**, owner w8, branch `w8-ref`
   - 2026-12-04 14:50 w8: claimed
   - 2026-12-04 14:57 w8: status review: landed 34603d6921af (commit cd65279da867), ti-check NativeMacroLibraries.cpp + ASTReader.cpp ok; tests not run (user procedure): native/require-path.cpp (new), native/load-errors.cpp, gcc/token-injection/native-require-neg.cpp, native/module-require*.cpp. HEADER BATCH: DiagnosticTokenInjectionKinds.td (text only, no ID shift), NativeMacroLibraries.h (statics + default arg, no layout change). Decisions: path = absolute or contains a host separator (/; also \ on Windows); a\b on POSIX stays bad name; relative search: dir of file of expansion loc, then -fnative-macro-path=, then ExtraDirs; paths not cached by name (load() dedups by real path); module records absolute path.
   - 2026-12-04 15:03 ?: landed locally 34603d6921af, NOT verified: fails native/require-path.cpp at ti-t087 (relative path in a header resolved from the main file instead of the header dir; malformed {{ regex in an expected-error line of use.cpp:15). Parked by user stop 2026-12-04; pick up after the user has checked the spec.
   - 2026-12-04 15:03 ?: status blocked
+  - 2026-12-05 15:28 w8: status dropped
+  - 2026-12-05 15:28 w8: superseded by spec (recon/spec/behavior.md ch. 4)
 
 #### REF-I2 — I2: m<T>!(x) with dependent template arguments waits for instantiation (verify/make work)
 
@@ -4279,6 +4300,93 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - done when: GCC replace-function.C (discard parts), replace-discard.C, adv-replace-discard.C
   - 2026-12-04 15:12 w4: added
   - 2026-12-04 15:12 w4: not started (user stop 2026-12-04). Shares SemaOpenEntity::discardEntity (Replaced=false: emitted, needs the discardedN mangling tag for unique symbols).
+
+### SPEC — Implement recon/spec/behavior.md
+
+#### SPEC-NAT-REMOVE — Ch4 removal: native_call, require_native_library, -fnative-source*, tin_api layer, gtl native headers, their tests
+
+- status: **done**
+  - 2026-12-05 15:28 w8: added
+  - 2026-12-05 15:28 w8: status claimed
+  - 2026-12-05 16:17 w8: status done
+  - 2026-12-05 16:17 w8: landed fb3078a4d011
+
+#### SPEC-NAT-WIRE — Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-DEC — Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-LOAD — Ch4.1 -fnative-module-file= / -fnative-macro-lib= / -fnative-cache-path=: generated TU, compile, link, load, thunks
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-TMPL — Ch4.3 native templates: arguments passed along, on-demand instantiation in a generated TU, cache
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-WIREDEC — Ch4.2 @wire and gtl::implement_wire<T>!() (where @wire lives: Q1 pending)
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-ERR — Ch4.3 error table at a call; exceptions crossing
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-NAT-CMAKE — Ch4.1 CMake add_native_library / target_native_libraries; example
+
+- status: **open**
+  - 2026-12-05 15:28 w8: added
+
+#### SPEC-FE-BLOCK — Ch2.6 (consteval { }) anywhere; 2.1 injected tokens continue into the following source; 2.5 bracket rule (introduced pairs); remove immediate_injection; -fexpansion-depth
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-MACRO — Ch3+13.3 one macro kind: consteval name!(params) = impl; raw args, ... tail and ranking, lookup (macros only, ADL, using), std::meta::macro, positions; remove implicit (seq,seq) macros, decorator macros, ^^macro, splice macro calls, -fmacro-lookup
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-TOK — Ch1/2 small: str_lit wide, current_access, access_specifier, 2.4 definition-context lookup of tokens parsed at instantiation
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-SEQDEC — Ch13.2 decorators with a token sequence parameter; then(d)
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-DEC — Ch7-12,14,15 gaps: export @ error, decl+declarator errors, on_finalize pending on declaration, on_definition, replace/discard of members, discard, on_substitution, decorators on members/nested/local classes of templates, partial-spec errors
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-MOD — Ch5 modules: is_exported, add_module_export, current_module, reflect_module!
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
+
+#### SPEC-FE-CFA — Ch6 address of consteval function in constexpr variable as template argument
+
+- status: **claimed**, owner w4, branch `spec-fe`
+  - 2026-12-05 15:29 ?: added
+  - 2026-12-05 15:29 w4: claimed
 
 ### TST — Tests and validation
 
@@ -4492,6 +4600,10 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 - status: **open**
 - depends on: WIN-BUILD, NAT-LOAD
+  - 2026-12-05 15:28 w8: status dropped
+  - 2026-12-05 15:28 w8: superseded by spec (recon/spec/behavior.md ch. 4)
+  - 2026-12-05 15:28 w8: status open
+  - 2026-12-05 15:28 w8: still relevant: spec ch.4 hosts Linux and Windows (generated TU on Windows); kept open
 
 ### DOC — Documentation
 
