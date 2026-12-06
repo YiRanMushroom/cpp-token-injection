@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 21:15 PST (ti-t108 verified and published; generative-cpp bumped to ti-t106).
+Last updated: 2026-12-05 21:20 PST (ti-t109 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t109 (2026-12-05 21:17 PST)
+
+**Latest verified tag: `ti-t109` = `d2cbf9dc2b76`** (published, fork 495f203e5209; /opt/clang-ti/verified = ti-t109): 1512 pass, 0 fail, 7 unsupported.
+- Land d2cbf9dc2b76 (clang-native): removes the \id(...) and \tokens(...) interpolators (user ruling); ~80 TokenInjection tests rewritten to \(id(...)) / \(s); gcc/token-injection/interp-tokens-non-sequence.cpp deleted. Header batch (SemaTokenInjection.h, DiagnosticTokenInjectionKinds.td, __meta/tokens.h).
+
 ### ti-t108 (2026-12-05 21:11 PST)
 
-**Latest verified tag: `ti-t108` = `9a6f55e4b960`** (published, fork 6842e8333f08; /opt/clang-ti/verified = ti-t108): 1513 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t108` = `9a6f55e4b960`** (published, fork 6842e8333f08; /opt/clang-ti/verified = ti-t108): 1513 pass, 0 fail, 7 unsupported.
 - Land 9a6f55e4b960 (clang-fe): removes 5 deleted tests from clang/utils/token-injection/win/smoke-tests.txt (smoke-win.ps1 stops at a missing file).
 
 ### ti-t107 (2026-12-05 21:07 PST)
