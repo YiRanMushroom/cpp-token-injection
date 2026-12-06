@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 22:15 PST (ti-t117 verified and published).
+Last updated: 2026-12-05 22:22 PST (ti-t118 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t118 (2026-12-05 22:19 PST)
+
+**Latest verified tag: `ti-t118` = `bad017d0d507`** (published; /opt/clang-ti/verified = ti-t118): 1516 pass, 0 fail, 7 unsupported.
+- Land bad017d0d507 (clang-fe): spec 3.7 (spec b74f07f), in a class template a member-declaration with a macro call or a (consteval{}) block waits for instantiation with the rest of the class body; until then the class has unknown members, like one with a dependent base. Header batch (TokenInjectionParser.h, SemaTokenInjection.h). New test spec/macros-class-template-wait.cpp.
+
 ### ti-t117 (2026-12-05 22:12 PST)
 
-**Latest verified tag: `ti-t117` = `d6d6480a5c50`** (published; /opt/clang-ti/verified = ti-t117): 1515 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t117` = `d6d6480a5c50`** (published; /opt/clang-ti/verified = ti-t117): 1515 pass, 0 fail, 7 unsupported.
 - Land d6d6480a5c50 (clang-fe): spec 7.5, a decorated friend of a class template runs its decorators per specialization; source_location in injected tokens (end of ch.2). Header batch (SemaDecorator.h). New test spec/injection-source-location.cpp; spec/decorators-friend.cpp gains cases.
 
 ### ti-t116 (2026-12-05 22:04 PST)
