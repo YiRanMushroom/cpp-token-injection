@@ -15,9 +15,11 @@ public:
 
   @qt::slot void increment() {
     setValue(value() + 1);
+    stepped(value() - 1, value());
     if (value() == limit())
       overflowed();
   }
 
   @qt::signal void overflowed();        // the decorator gives it its body
+  @qt::signal void stepped(int, int);   // unnamed parameters: passed on by reflection
 };

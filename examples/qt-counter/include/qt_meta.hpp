@@ -390,11 +390,8 @@ consteval std::meta::decorator_result signal(std::meta::info f) {
   annotate(f, reflect_constant(detail::signal_tag{}));
   std::vector<info> params = parameters_of(f);
   list_builder args(^^{ , });
-  for (info p : params) {
-    if (!has_identifier(p))
-      throw "qt::signal: the parameters of a signal must be named";
-    args += ^^{ \(id(identifier_of(p))) };
-  }
+  for (info p : params)   // by reflection: a parameter may have no name
+    args += ^^{ \(p) };
   token_sequence index = ^^{ ::qt::detail::signal_index(\(reflect_constant(f))) };
   if (params.empty())
     set_body(f, ^^{ { QMetaObject::activate(this, &staticMetaObject, \(index), nullptr); } });

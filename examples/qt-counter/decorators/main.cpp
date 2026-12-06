@@ -37,6 +37,11 @@ int main(int argc, char **argv) {
                    [Label](int V) { Label->setNum(V); });
 
   if (SelfTest) {
+    int Steps = 0, LastTo = -1;
+    QObject::connect(&C, &Counter::stepped, [&](int From, int To) {
+      Steps += From + 1 == To;
+      LastTo = To;
+    });
     for (int I = 0; I < 3; ++I)
       Button->click();
     // The meta-object generated from the class.
@@ -45,6 +50,7 @@ int main(int argc, char **argv) {
                   MO->superClass() == &QObject::staticMetaObject &&
                   MO->indexOfSignal("valueChanged(int)") >= 0 &&
                   MO->indexOfSignal("overflowed()") >= 0 &&
+                  MO->indexOfSignal("stepped(int,int)") >= 0 &&
                   MO->indexOfSlot("increment()") >= 0 &&
                   MO->indexOfProperty("value") >= 0 &&
                   MO->indexOfProperty("limit") >= 0 &&
@@ -53,7 +59,8 @@ int main(int argc, char **argv) {
     C.setProperty("limit", 5);
     bool PropOk = C.limit() == 5 && C.property("value").toInt() == 3;
     QMetaObject::invokeMethod(&C, "increment");
-    bool InvokeOk = C.value() == 4 && Label->text() == "4";
+    bool InvokeOk = C.value() == 4 && Label->text() == "4" && Steps == 4 &&
+                    LastTo == 4;
     if (MetaOk && PropOk && InvokeOk)
       C.setValue(3);
     bool Ok = MetaOk && PropOk && InvokeOk && Label->text() == "3" &&
