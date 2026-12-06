@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 23:36 PST (ti-t126 verified and published).
+Last updated: 2026-12-05 23:50 PST (ti-t127 verified; Windows smoke 44/44; generative-cpp CI for ti-t127 running).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,16 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t127 (2026-12-05 23:36 PST)
+
+**Latest verified tag: `ti-t127` = `76b5423152aa`** (published; /opt/clang-ti/verified = ti-t127): 1519 pass, 0 fail, 7 unsupported.
+- Land 76b5423152aa (clang-native): CrashRecoveryContext under mingw no longer treats libunwind's C++ SEH exception 0x20474343 as a crash (its vectored handler ran before the generated DLL's catch). _WIN32 non-MSVC code only.
+- Windows package rebuilt from ti-t127 (/opt/clang-ti/win/clang-token-injection-76b5423152aa-x86_64-w64-mingw32-ucrt.zip); smoke-win.ps1 on Windows 11: 44/44 pass, including all 11 native tests.
+- generative-cpp CLANG_REF ti-t106 -> ti-t127 (commit eab348c), CI run 47624429201.
+
 ### ti-t126 (2026-12-05 23:32 PST)
 
-**Latest verified tag: `ti-t126` = `ddbab1911e0f`** (published; /opt/clang-ti/verified = ti-t126): 1519 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t126` = `ddbab1911e0f`** (published; /opt/clang-ti/verified = ti-t126): 1519 pass, 0 fail, 7 unsupported.
 - Land ddbab1911e0f (clang-native): a type argument the native code does not have is named (err_native_no_type_arg). Header batch (NativeBuildCache.h, SemaNative.h, DiagnosticTokenInjectionKinds.td). native/template-args.cpp gains a case.
 
 ### ti-t125 (2026-12-05 23:29 PST)
