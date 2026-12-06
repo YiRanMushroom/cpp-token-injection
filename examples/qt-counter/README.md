@@ -83,6 +83,6 @@ The package's `bin\clangd.exe` understands token injection (stock clangd and the
 
 What to expect: hover and go-to-definition work on members added by decorators, on decorator names (`@qt::slot`)
 and on macro names (`@qt::property`). Calls of native compile-time code (chapter 4) are not run in the
-editor yet. clangd's `--native-calls=helper|in-process|never` chooses how; the default `helper` behaves like
-`never` until the helper process exists. When they are not run, one information note says so and errors that
+editor yet. clangd's `--native-calls=isolated|in-process|none` chooses how; the default `isolated` (in a separate
+process) behaves like `none` until that process exists. When they are not run, one information note says so and errors that
 depend on their results are left out.
