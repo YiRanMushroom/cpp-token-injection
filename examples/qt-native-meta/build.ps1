@@ -26,13 +26,14 @@ $Lang = @('-std=c++26', '-freflection', '-ftoken-injection', '-fdecorators')
 
 # The native module: compiled for the MSVC target with Qt's headers (its
 # private ones too, for QMetaObjectBuilder).
-$Mod = @('--target=x86_64-pc-windows-msvc', "-fms-runtime-lib=$Rt") + $Lang + @(
-  '-DUNICODE', '-D_UNICODE', '-DQT_CORE_LIB', "-I$PSScriptRoot",
+$Mod = @('--target=x86_64-pc-windows-msvc', "-fms-runtime-lib=$Rt") + $Lang
+$Pp = @('-DUNICODE', '-D_UNICODE', '-DQT_CORE_LIB', "-I$PSScriptRoot",
   "-isystem$Qt\include", "-isystem$Qt\include\QtCore",
   "-isystem$Qt\include\QtCore\$Ver", "-isystem$Qt\include\QtCore\$Ver\QtCore")
-if (-not $Debug) { $Mod += '-DQT_NO_DEBUG' }
-& "$Clang\clang++.exe" @Mod --precompile "$PSScriptRoot\qtmeta.cppm" -o "$Bld\qtmeta.pcm"
+if (-not $Debug) { $Pp += '-DQT_NO_DEBUG' }
+& "$Clang\clang++.exe" @Mod @Pp --precompile "$PSScriptRoot\qtmeta.cppm" -o "$Bld\qtmeta.pcm"
 if ($LASTEXITCODE) { throw "qtmeta.pcm failed" }
+# The object file comes from the .pcm: no preprocessor options here.
 & "$Clang\clang++.exe" @Mod -c "$Bld\qtmeta.pcm" -o "$Bld\qtmeta.obj"
 if ($LASTEXITCODE) { throw "qtmeta.obj failed" }
 
