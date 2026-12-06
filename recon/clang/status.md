@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 02:23 PST (ti-t133 verified and published).
+Last updated: 2026-12-06 (Qt counter on ti-t132; generative-cpp bumped to ti-t132).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -41,6 +41,11 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 ## Spec phase (from 2026-12-05): implementing recon/spec/behavior.md
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
+
+### Qt counter, MSVC target (2026-12-06)
+
+- clang-native reports that examples/qt-counter builds and passes its self-test with the ti-t132 Windows package, in both stages: stage A uses Qt's moc, stage B uses decorators (clang-fe's qt_meta.hpp). Target is x86_64-pc-windows-msvc, linked against Qt 6.12.1 MSVC. No further compiler change was needed.
+- generative-cpp CLANG_REF ti-t131 -> ti-t132 (commit b7ac914), CI run 47638404811 (in progress at push; per the overnight plan not waited on).
 
 ### ti-t133 (2026-12-06 02:19 PST)
 
