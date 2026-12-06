@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 23:20 PST (ti-t124 verified and published).
+Last updated: 2026-12-05 23:36 PST (ti-t126 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,19 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t126 (2026-12-05 23:32 PST)
+
+**Latest verified tag: `ti-t126` = `ddbab1911e0f`** (published; /opt/clang-ti/verified = ti-t126): 1519 pass, 0 fail, 7 unsupported.
+- Land ddbab1911e0f (clang-native): a type argument the native code does not have is named (err_native_no_type_arg). Header batch (NativeBuildCache.h, SemaNative.h, DiagnosticTokenInjectionKinds.td). native/template-args.cpp gains a case.
+
+### ti-t125 (2026-12-05 23:29 PST)
+
+**Verified tag: `ti-t125` = `750673c6cd68`** (published with ti-t126): 1519 pass, 0 fail, 7 unsupported.
+- Land 750673c6cd68 (clang-fe): spec 3.7 (spec 4c9862e), a macro call that forms part of a template declaration is chosen at the definition; a dependent argument counts as plain tokens, accepted only by a `...` parameter (ParseMacroCall.cpp). spec/macros-templates.cpp updated.
+
 ### ti-t124 (2026-12-05 23:16 PST)
 
-**Latest verified tag: `ti-t124` = `c14edbc297df`** (published; /opt/clang-ti/verified = ti-t124): 1519 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t124` = `c14edbc297df`** (published; /opt/clang-ti/verified = ti-t124): 1519 pass, 0 fail, 7 unsupported.
 - Land c14edbc297df (clang-fe): spec 3.7 (spec 21b7af3), a dependent macro call that forms part of a template declaration outside an expression is an error (ParseMacroCall.cpp). spec/macros-templates.cpp gains cases.
 
 ### ti-t123 (2026-12-05 23:08 PST)
