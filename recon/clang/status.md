@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-05 16:25 PST (ti-t091 verified and published; spec phase).
+Last updated: 2026-12-05 17:40 PST (ti-t092 verified and published; spec phase).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,18 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t092 (2026-12-05 17:32 PST)
+
+**Latest verified tag: `ti-t092` = `61ab8acd3d74`** (published, fork 0f008876b4f4; /opt/clang-ti/verified = ti-t092): 1518 pass, 0 fail, 7 unsupported; TokenInjection/macros/splice-call.cpp filtered (known failing since SPEC-FE-BLOCK; rewritten with the ch.3 macro rewrite, splice macro calls are removed).
+- SPEC-FE-BLOCK (spec ch.2; header batch): `(consteval { })` anywhere, also in template code parsed at an instantiation; bracket rule for introduced delimiters; -fexpansion-depth= (default 256) replaces -finjection-depth=; immediate_injection removed; 2.2 call order at namespace scope.
+- SPEC-NAT-WIRE (ch.4.2): std::meta::wire<T>, wire_data, bad_wire, library wire specializations (__meta/wire.h).
+- SPEC-NAT-DEC/LOAD/TMPL/CMAKE (ch.4.1, 4.3; header batch): native_consteval_as / native_consteval_implementation_as / wire_as in __meta/native.h on builtins; -fnative-module-file=, -fnative-cache-path= (replaces -fnative-cache=); generated TU built via NativeBuildCache, linked, loaded, called; name arguments; template specializations instantiated on demand; CMake add_native_library / target_native_libraries with an example. Generated TU uses the program's language options minus target/codegen ones (implementation decision). 3d474f4453e1 alone does not build (option rename); fixed in 61ab8acd3d74.
+- SPEC-NAT-ERR (ch.4.3): an exception whose exact type crosses is rethrown at the call; any other is a compile error.
+- Open: ch.3 macro rewrite (w4, in progress); native wire!/native_consteval! macros and implement_wire (wait for it); native template with name argument and non-type/non-integral template arguments ("not implemented yet", w8).
+
 ### ti-t091 (2026-12-05 16:20 PST)
 
-**Latest verified tag: `ti-t091` = `fb3078a4d011`** (published, fork eabb9acf464e; /opt/clang-ti/verified = ti-t091): 1517 pass, 0 fail, 7 unsupported.
+**Verified tag: `ti-t091` = `fb3078a4d011`** (published, fork eabb9acf464e; /opt/clang-ti/verified = ti-t091): 1517 pass, 0 fail, 7 unsupported.
 - SPEC-NAT-REMOVE (header batch: TokenInjectionSema.h, EffectJournal.h, SemaTokenInjection.h, MetaSema.h, LangOptions.def, PreprocessorOptions.h, ASTBitCodes.h record 82 removed): the old native interface is gone (native_call, -fnative-call, the tin_api session/invoke/reflect layer, require_native_library incl. the unverified REF-I12 land, -fnative-macro-path, -fnative-source*, -fnative-jobs, wire tokens, gtl/native*, gtl/wire, token_injection_native*, example/, NativeMacros.cmake, all native tests). Kept for chapter 4: NativeBuildCache, -fnative-cache=, -fnative-macro-lib=.
 
 ### ti-t090 (2026-12-04 15:44 PST) -- final tag of the wave; implementation paused (user stop)

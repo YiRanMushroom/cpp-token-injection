@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-05 16:21.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-05 17:32.
 
-Tickets: blocked 1, claimed 11, done 317, dropped 11, open 39, review 2.
+Tickets: blocked 1, claimed 10, done 324, dropped 11, open 36, review 2.
 
 ## Workers
 
@@ -16,7 +16,7 @@ Tickets: blocked 1, claimed 11, done 317, dropped 11, open 39, review 2.
 | w5 | a02dd140313e2d21f | `/opt/clang-ti/wt-w5` |  |
 | w6 | ab4072088f1241b9a | `/opt/clang-ti/wt-w6` | T4-DUMP-CLASS |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
-| w8 | a5969ebe1c9bf744c | `` | REF-I12 |
+| w8 | a039829165bbc25be | `` | REF-I12 |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` |  |
 
@@ -378,20 +378,23 @@ Tickets: blocked 1, claimed 11, done 317, dropped 11, open 39, review 2.
   - T4-DISCARD  [open] READY T4 discard(): the entity is processed completely, then unbound as the last step (milestones-r1 Part 21; internal linkage + unique symbol, Part 33)
   - SPEC  [epic] Implement recon/spec/behavior.md
     - SPEC-NAT-REMOVE  [done] Ch4 removal: native_call, require_native_library, -fnative-source*, tin_api layer, gtl native headers, their tests
-    - SPEC-NAT-WIRE  [open] READY Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
-    - SPEC-NAT-DEC  [open] READY Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
-    - SPEC-NAT-LOAD  [open] READY Ch4.1 -fnative-module-file= / -fnative-macro-lib= / -fnative-cache-path=: generated TU, compile, link, load, thunks
-    - SPEC-NAT-TMPL  [open] READY Ch4.3 native templates: arguments passed along, on-demand instantiation in a generated TU, cache
+    - SPEC-NAT-WIRE  [done] Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
+    - SPEC-NAT-DEC  [done] Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
+    - SPEC-NAT-LOAD  [done] Ch4.1 -fnative-module-file= / -fnative-macro-lib= / -fnative-cache-path=: generated TU, compile, link, load, thunks
+    - SPEC-NAT-TMPL  [done] Ch4.3 native templates: arguments passed along, on-demand instantiation in a generated TU, cache
     - SPEC-NAT-WIREDEC  [open] READY Ch4.2 @wire and gtl::implement_wire<T>!() (where @wire lives: Q1 pending)
-    - SPEC-NAT-ERR  [open] READY Ch4.3 error table at a call; exceptions crossing
-    - SPEC-NAT-CMAKE  [open] READY Ch4.1 CMake add_native_library / target_native_libraries; example
-    - SPEC-FE-BLOCK  [claimed @w4] Ch2.6 (consteval { }) anywhere; 2.1 injected tokens continue into the following source; 2.5 bracket rule (introduced pairs); remove immediate_injection; -fexpansion-depth
+    - SPEC-NAT-ERR  [done] Ch4.3 error table at a call; exceptions crossing
+    - SPEC-NAT-CMAKE  [done] Ch4.1 CMake add_native_library / target_native_libraries; example
+    - SPEC-FE-BLOCK  [done @w4] Ch2.6 (consteval { }) anywhere; 2.1 injected tokens continue into the following source; 2.5 bracket rule (introduced pairs); remove immediate_injection; -fexpansion-depth
     - SPEC-FE-MACRO  [claimed @w4] Ch3+13.3 one macro kind: consteval name!(params) = impl; raw args, ... tail and ranking, lookup (macros only, ADL, using), std::meta::macro, positions; remove implicit (seq,seq) macros, decorator macros, ^^macro, splice macro calls, -fmacro-lookup
     - SPEC-FE-TOK  [claimed @w4] Ch1/2 small: str_lit wide, current_access, access_specifier, 2.4 definition-context lookup of tokens parsed at instantiation
     - SPEC-FE-SEQDEC  [claimed @w4] Ch13.2 decorators with a token sequence parameter; then(d)
     - SPEC-FE-DEC  [claimed @w4] Ch7-12,14,15 gaps: export @ error, decl+declarator errors, on_finalize pending on declaration, on_definition, replace/discard of members, discard, on_substitution, decorators on members/nested/local classes of templates, partial-spec errors
     - SPEC-FE-MOD  [claimed @w4] Ch5 modules: is_exported, add_module_export, current_module, reflect_module!
     - SPEC-FE-CFA  [claimed @w4] Ch6 address of consteval function in constexpr variable as template argument
+    - FIX-BC-EXPECTED-UNEX-STRING  [open] READY Bytecode interpreter: std::expected<double, std::string>{std::unexpect, "bad"} in a constant expression fails (construction of subobject of object outside its lifetime, string in the union of expected); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bc1.cpp f()
+    - SPEC-NAT-GAP-TALIAS  [open] READY GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
+    - SPEC-NAT-GAP-NTTP  [open] READY GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
 - TST  [epic] Tests and validation
   - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
   - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
@@ -4313,44 +4316,54 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### SPEC-NAT-WIRE — Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 16:21 w8: status claimed
+  - 2026-12-05 17:05 w8: status done: landed 354a49822217
 
 #### SPEC-NAT-DEC — Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:05 w8: status done: landed 3d474f4453e1 (metafunctions native_consteval_as / native_consteval_implementation_as; macro spellings wait for ch3 macro model)
 
 #### SPEC-NAT-LOAD — Ch4.1 -fnative-module-file= / -fnative-macro-lib= / -fnative-cache-path=: generated TU, compile, link, load, thunks
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:05 w8: status done: landed 3d474f4453e1
 
 #### SPEC-NAT-TMPL — Ch4.3 native templates: arguments passed along, on-demand instantiation in a generated TU, cache
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:05 w8: status done: landed 3d474f4453e1; template name-argument alias and non-integral NTTP: GAP tickets SPEC-NAT-GAP-TALIAS, SPEC-NAT-GAP-NTTP
 
 #### SPEC-NAT-WIREDEC — Ch4.2 @wire and gtl::implement_wire<T>!() (where @wire lives: Q1 pending)
 
 - status: **open**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:05 w8: wire_as metafunction landed 3d474f4453e1; remaining: wire!/gtl::implement_wire macros after ch3 macro model, @wire on class templates (12.3)
 
 #### SPEC-NAT-ERR — Ch4.3 error table at a call; exceptions crossing
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:29 w8: status done: landed 61ab8acd3d74 (exceptions cross: native catch over the complete wire<T> specializations + basic types, exact type via __cxa_current_exception_type; thrown at the call by name). Error table rows covered by call.cpp/templates.cpp/exceptions.cpp
 
 #### SPEC-NAT-CMAKE — Ch4.1 CMake add_native_library / target_native_libraries; example
 
-- status: **open**
+- status: **done**
   - 2026-12-05 15:28 w8: added
+  - 2026-12-05 17:05 w8: status done: landed 3d474f4453e1: clang/utils/token-injection/cmake/NativeLibrary.cmake, example/ (check.sh passes)
 
 #### SPEC-FE-BLOCK — Ch2.6 (consteval { }) anywhere; 2.1 injected tokens continue into the following source; 2.5 bracket rule (introduced pairs); remove immediate_injection; -fexpansion-depth
 
-- status: **claimed**, owner w4, branch `spec-fe`
+- status: **done**, owner w4, branch `spec-fe`
   - 2026-12-05 15:29 ?: added
   - 2026-12-05 15:29 w4: claimed
+  - 2026-12-05 16:34 ?: Landed 4ef5827a7eb8: ch2 splice model, (consteval{}), bracket rule, -fexpansion-depth, immediate_injection removed. Open: mixed in-place/namespace order in class/function scope.
+  - 2026-12-05 16:34 ?: status done
 
 #### SPEC-FE-MACRO — Ch3+13.3 one macro kind: consteval name!(params) = impl; raw args, ... tail and ranking, lookup (macros only, ADL, using), std::meta::macro, positions; remove implicit (seq,seq) macros, decorator macros, ^^macro, splice macro calls, -fmacro-lookup
 
@@ -4387,6 +4400,21 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **claimed**, owner w4, branch `spec-fe`
   - 2026-12-05 15:29 ?: added
   - 2026-12-05 15:29 w4: claimed
+
+#### FIX-BC-EXPECTED-UNEX-STRING — Bytecode interpreter: std::expected<double, std::string>{std::unexpect, "bad"} in a constant expression fails (construction of subobject of object outside its lifetime, string in the union of expected); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bc1.cpp f()
+
+- status: **open**
+  - 2026-12-05 16:21 w8: added
+
+#### SPEC-NAT-GAP-TALIAS — GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
+
+- status: **open**
+  - 2026-12-05 17:05 w8: added
+
+#### SPEC-NAT-GAP-NTTP — GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
+
+- status: **open**
+  - 2026-12-05 17:05 w8: added
 
 ### TST — Tests and validation
 
