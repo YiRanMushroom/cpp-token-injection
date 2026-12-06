@@ -1951,7 +1951,7 @@ In these tokens the class of an out-of-class definition may be given by its refl
 
 ```cpp
 consteval decorator_result outf(info c) { return define_outside(^^{ int \(c)::f() { return 5; } }); }
-struct D { @outf_decl int f(); };    // with c = ^^D:  int D::f() { return 5; }
+@outf struct D { int f(); };         // with c = ^^D:  int D::f() { return 5; }
 ```
 
 ### 9.3 `on_finalize`, `on_definition`

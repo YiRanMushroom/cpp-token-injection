@@ -948,4 +948,3 @@ From clang-fe (qt_meta.hpp). User: "1可以的2set body那个不能应参数都�
 reflection with `\( )`, which works for unnamed parameters (10.4); to be verified/implemented. 3. A member's
 decorator may add to its class with `queue_injection(parent_of(m), tokens)` (8.4). 4. In `define_outside`
 tokens the class of an out-of-class definition may be given by its reflection (9.2).
-Also the user accepted item "1" of the overnight summary's proposals as noted there.
