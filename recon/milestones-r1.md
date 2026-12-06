@@ -880,3 +880,9 @@ Future work (user, same message; not to be implemented now):
 - consteval-only types (`info`, token sequences) crossing to native code through `translate_wire<info>` and
   a built-in compiler handle that native code can query;
 - macros obtaining the context of the place of expansion.
+
+### 2026-12-05: macro calls in a template declaration itself (3.7)
+
+Question from clang-fe (return type of a function template, alias template, variable template). Proposed:
+expanded at the definition, since a macro works on tokens; an error only when the expansion cannot be done
+there (macro choice or evaluation depends on a template parameter). User: "我认为可以。这个没什么其他合理的行为"

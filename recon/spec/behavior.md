@@ -890,7 +890,7 @@ W w4 = w1[from 1 to 3];      // left = `w1`, right = `from 1 to 3`
 
 ### 3.7 Macros in templates
 
-Every macro call in a template waits until the template is instantiated.
+A macro call in a function body or a class body of a template waits until the template is instantiated.
 
 In a function body, the statement that contains the call waits, and so does everything after it up to the `}`
 of the innermost block around it. That part is read only at instantiation.
@@ -921,6 +921,23 @@ template <class T> struct S {
   field!(T)                  // (a whole declaration, or the beginning of the next one: known at instantiation)
   int z;                     // ... to the closing brace waits
 };
+```
+
+A call that is in a template but in neither a function body nor a class body (in the declaration of a
+function, alias or variable template itself) cannot wait: the template must have its declaration where it is
+defined, to be found and deduced. Such a call is expanded at the definition. A macro works on tokens, so this
+needs nothing about the template parameters, and the result is ordinary template code. It is an error only
+when the expansion cannot be done there: choosing the macro needs a type that depends on a template parameter,
+or the evaluation uses something that depends on one. The same holds for a `(consteval { })` block.
+
+```cpp
+consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
+template <class T> typ!(T) f(T);                   // OK: reads as  template <class T> std::vector<T> f(T);
+template <class T> using A = typ!(T);              // OK
+
+consteval pick!(int)  = pick_int;
+consteval pick!(long) = pick_long;
+template <class T> decltype(pick!(T{})) g(T);      // error: which pick depends on T
 ```
 
 **Finding the macro** takes two steps.
