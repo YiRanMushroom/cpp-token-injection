@@ -46,6 +46,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 **Latest verified tag: `ti-t131` = `86fc51ad18cb`** (published; /opt/clang-ti/verified = ti-t131): 1525 pass, 0 fail, 7 unsupported.
 - Land 86fc51ad18cb (clang-fe, land 27): spec a0a4684 (11.2 nothing added before a replace is carried over, reverting b195062's carry-over; 13.2 a late token decorator sees bases added earlier). Header batch (SemaDecorator.h). gcc/decorators/replace-chain.cpp, decorator-result-replace.cpp, chain-replace.cpp restored to their pre-t130 content; spec/combo-queue-class.cpp cases 16-18 updated.
+- generative-cpp CLANG_REF ti-t127 -> ti-t131 (commit 1439de8), CI run 47630035844: success (clang-linux, clang-windows, gcc-linux, gcc-windows, release). Release https://github.com/YiRanMushroom/generative-cpp/releases/tag/gcc-ae23e41720e-clang-ti-t131 (four packages).
 
 ### ti-t130 (2026-12-06 00:38 PST)
 
