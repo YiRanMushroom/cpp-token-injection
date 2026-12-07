@@ -1816,7 +1816,7 @@ static_assert( is_exported(^^S));
 static_assert(!is_exported(^^S::f));         // a member cannot be written with export: false
 static_assert( is_exported(^^from_other));   // comes through `export import`
 constexpr bool e1 = is_exported(^^ns);       // error (exception): a namespace or namespace alias
-constexpr bool e2 = is_exported(^^{ a });    // error (exception): not a reflection of an entity
+constexpr bool e2 = is_exported(^^{ a });    // error: a token sequence, not an info (no matching function)
 ```
 
 In a translation unit that is not part of a named module it is false for everything declared there.
