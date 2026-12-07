@@ -1099,3 +1099,6 @@ The requirement is that the type is shown; `Celsius-int{215}` stays as the chose
 User: "所以我们现在这些，按说也依然算是标准compliance的？因为我们要手动打开这些所以可以不用写这个警告". Agreed: no
 -pedantic warning, since the extensions are off unless enabled. Claude's addition, reported: -freflection
 alone is standard C++26, so chapter 16 is tied to -ftoken-injection, not to -freflection.
+
+User: "我感觉可能这个放在反射里面是可以的，不需要放在token". So chapter 16 is in effect with -freflection; the
+previous entry's tie to -ftoken-injection is withdrawn.

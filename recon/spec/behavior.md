@@ -3019,9 +3019,7 @@ consteval { queue_meta_function(^^third::Box, ^^hashable); }     // mk_hash(^^th
 
 ## 16. Template arguments of types that are not structural: `structural_interface`
 
-This chapter is in effect only with `-ftoken-injection`. With `-freflection` alone the compiler is standard
-C++26: `structural_interface` is not declared, the library types below are not structural (unless the standard
-library already makes them so), and `template <std::string_view S>` is an error as in the standard.
+This chapter is part of reflection: it is in effect with `-freflection`, without `-ftoken-injection`.
 
 A value can be a template argument only if its type is structural: roughly, all members public and of
 structural types. A class with a private member is not. `std::meta::structural_interface` lets such a type
