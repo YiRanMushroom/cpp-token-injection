@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 20:05 PST (ti-t150 verified and published).
+Last updated: 2026-12-06 20:45 PST (ti-t151 verified and published; generative-cpp bumped to ti-t151 with a Windows smoke job).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t151 (2026-12-06 20:09 PST)
+
+**Latest verified tag: `ti-t151` = `9afeee52adac`** (published; /opt/clang-ti/verified = ti-t151): 5581 pass, 0 fail, 51 unsupported. MSVC-triple run 660 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-9afeee52adac-x86_64-w64-mingw32-ucrt.zip) for clang-fe's Qt template crosscheck and qt-widgets.
+- Land 9afeee52adac (clang-fe, land 41): member decorators of a class template specialization run as each member is instantiated (spec 8.3); NoMacroCallsUntil cleared at block end, so `(consteval { })` in an injected member template body parses (spec 2.6). Fork code, no upstream entry.
+- generative-cpp: CLANG_REF ti-t148 -> ti-t151, plus job clang-windows-smoke in compilers.yml (main session's decision: the Clang Windows zip of the same run, smoke-win.ps1 on windows-latest including the MSVC-ABI native test; fails the run, does not gate the release).
+
 ### ti-t150 (2026-12-06 19:38 PST)
 
-**Latest verified tag: `ti-t150` = `429274e992d2`** (published; /opt/clang-ti/verified = ti-t150): 5579 pass, 0 fail, 51 unsupported. MSVC-triple run 658 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes.
+**Verified tag: `ti-t150` = `429274e992d2`** (published; /opt/clang-ti/verified = ti-t150): 5579 pass, 0 fail, 51 unsupported. MSVC-triple run 658 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes.
 - Land 429274e992d2 (clang-fe, land 40): enumerators_of / is_enumerable_type on a member enum of a class template specialization. Fork code, no upstream entry.
 
 ### ti-t149 (2026-12-06 18:58 PST)
