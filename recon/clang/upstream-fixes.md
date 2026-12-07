@@ -248,6 +248,16 @@ to the PR's review.
 - **Fix.** An empty Definition is not converted.
 - **Commit.** ti/main d6ce0a930ff3 (land 42, ti-t152).
 
+### 22. Aggregate CTAD with designated initializers fails inside a template
+
+- **Upstream behavior.** `SemaInit.cpp`, `CheckDesignatedInitializer`: at instantiation, a designator already
+  resolved to a field of the deduced specialization (`A<int>::p`) is reused on the pattern, so the aggregate
+  deduction guide gets `int` instead of `P`.
+- **How it shows.** Plain C++: aggregate class template argument deduction with designated initializers inside a
+  function template gives "no viable constructor or deduction guide" at instantiation.
+- **Fix.** Such a designator is looked up again by name.
+- **Commit.** ti/main 97e98f63e4ab (land 43, ti-t153). **Test.** SemaTemplate/ctad-aggregate-designated-in-template.cpp.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
