@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 16:15 PST (ti-t145 verified and published).
+Last updated: 2026-12-06 16:25 PST (ti-t146 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t146 (2026-12-06 16:18 PST)
+
+**Latest verified tag: `ti-t146` = `4cc55d3254e7`** (published; /opt/clang-ti/verified = ti-t146): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513.
+- Land 4cc55d3254e7 (clang-native): relative native paths (module files, libraries, cache dir) are resolved against the compilation's working directory (-working-directory, clangd's command directory), not the process cwd. Header batch (NativeBuildCache.h, SemaNative.h). native/isolated.cpp gains a -working-directory run.
+
 ### ti-t145 (2026-12-06 16:05 PST)
 
-**Latest verified tag: `ti-t145` = `6a2cfcfd47a1`** (published; /opt/clang-ti/verified = ti-t145): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513.
+**Verified tag: `ti-t145` = `6a2cfcfd47a1`** (published; /opt/clang-ti/verified = ti-t145): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513.
 - Land 6a2cfcfd47a1 (clang-fe, land 36): clangd adds -Xclang -fnative-helper-optional with its default -fnative-calls=isolated (not when --native-calls or the command names a mode); a stopped build (file closed, or superseded after 2 s) ends the native helper, and its AST/preamble is not published, cached or reused. New ClangdTests CommandMangler.NativeCalls. clangd only.
 
 ### ti-t144 (2026-12-06 15:53 PST)
