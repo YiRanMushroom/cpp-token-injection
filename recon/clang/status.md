@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 19:40 PST (ti-t149 verified and published; Windows package built).
+Last updated: 2026-12-06 20:05 PST (ti-t150 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t150 (2026-12-06 19:38 PST)
+
+**Latest verified tag: `ti-t150` = `429274e992d2`** (published; /opt/clang-ti/verified = ti-t150): 5579 pass, 0 fail, 51 unsupported. MSVC-triple run 658 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes.
+- Land 429274e992d2 (clang-fe, land 40): enumerators_of / is_enumerable_type on a member enum of a class template specialization. Fork code, no upstream entry.
+
 ### ti-t149 (2026-12-06 18:58 PST)
 
-**Latest verified tag: `ti-t149` = `3535f76997fd`** (published; /opt/clang-ti/verified = ti-t149): 5578 pass, 0 fail, 51 unsupported. MSVC-triple run 657 pass. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-3535f76997fd-x86_64-w64-mingw32-ucrt.zip, 310 MB) for clang-fe's examples/qt-widgets.
+**Verified tag: `ti-t149` = `3535f76997fd`** (published; /opt/clang-ti/verified = ti-t149): 5578 pass, 0 fail, 51 unsupported. MSVC-triple run 657 pass. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-3535f76997fd-x86_64-w64-mingw32-ucrt.zip, 310 MB) for clang-fe's examples/qt-widgets.
 - Land 3535f76997fd (clang-fe, land 39): set_body on an in-class member function makes it inline (duplicate symbols when the class is in a header). Fork code, no upstream entry.
 
 ### ti-t148 (2026-12-06 18:32 PST)
