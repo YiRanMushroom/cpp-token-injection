@@ -966,3 +966,20 @@ C++ term opposed to freestanding, `-fhosted`) and for `isolated` as the usual wo
 
 ABI of native code (Claude's implementation decision, reported to the user, no objection): it follows the
 target recorded in the native module file; no new option; `--target=` in `-fnative-compile-arg` overrides.
+
+### 2026-12-06: clangd with modules; wrapping preprocessor macros; header-unit reflection shelved
+
+User: "之后你能不能测试一下clangd和模块的交互？你可以把clangd模块支持默认打开。之后能不能拿qt的那个例子试一下？"
+clangd's modules support is on by default in the fork (the option stays); a modules variant of the Qt example
+is to be built with CMake and checked with clangd.
+
+User: "有没有办法去把一些clang的预处理宏包装一下？我感觉Q object应该就是可以包装的。" Answered from 2 and 3.8 (the
+preprocessor runs first; tokens returned by a macro are never preprocessed again): a library module uses
+preprocessor macros inside its own token sequences and exports decorators and `name!` macros; macros that only
+mark things for moc and function-like macros that generate code can be wrapped; macros used in conditional
+compilation or needed by other headers cannot; a macro whose argument comes from the importer must be
+re-implemented by the library, not expanded.
+
+Future direction, not to implement: "之前我提到的头文件单元反射作用就是可以帮助我们询问这些预处理宏。但是具体怎么样我没有
+想清楚。而且头文件单元到现在各个部分支持的都不好，所以先搁置。" (reflection over header units, to ask what a
+preprocessor macro expands to).
