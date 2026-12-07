@@ -85,8 +85,10 @@ What to expect: hover and go-to-definition work on members added by decorators, 
 and on macro names (`@qt::property`). Calls of native compile-time code (chapter 4) run in the editor too:
 clangd's `--native-calls=isolated|in-process|none` chooses how. The default `isolated` runs them in
 `clang-native-helper` (next to `clangd.exe` in the package), so native code that crashes or never returns does
-not take clangd down; with `none`, or without the helper, they are not run, one information note says so and
-errors that depend on their results are left out.
+not take clangd down. With `none`, or by default when the helper is missing, they are not run: one information
+note says so and errors that depend on their results are left out (`--native-calls=isolated` given explicitly
+makes a missing helper an error). A native call that runs on is stopped when you close the file, when you edit it
+and the old build has run more than 2 seconds, and when clangd shuts down (background index builds too).
 
 ## Cross-check against Qt
 
