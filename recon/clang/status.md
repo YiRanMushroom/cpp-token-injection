@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 21:50 PST (ti-t153 verified and published).
+Last updated: 2026-12-06 22:00 PST (ti-t154 verified and published; generative-cpp bumped to ti-t154 with clang-scan-deps).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,11 +42,16 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t154 (2026-12-06 21:19 PST)
+
+**Latest verified tag: `ti-t154` = `66620dc01f95`** (published; /opt/clang-ti/verified = ti-t154): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-66620dc01f95-x86_64-w64-mingw32-ucrt.zip, 329.5 MB).
+- Land 66620dc01f95 (clang-native): build-win.sh packages clang-scan-deps (CMake C++ modules; main session's request). Size: Windows +19.6 MB zip (clang-scan-deps.exe 50.5 MB uncompressed, 19.6 MB compressed); Linux (measured with the Dockerfile options) +14.0 MB tar.xz, 60.0 MB installed with debug info stripped (210 MB unstripped).
+- generative-cpp 537e56f: CLANG_REF ti-t152 -> ti-t154; clang-linux.Dockerfile packages clang-scan-deps (stripped). CI run 47756424078.
+
 ### ti-t153 (2026-12-06 21:05 PST)
 
-**Latest verified tag: `ti-t153` = `97e98f63e4ab`** (published; /opt/clang-ti/verified = ti-t153): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes.
+**Verified tag: `ti-t153` = `97e98f63e4ab`** (published; /opt/clang-ti/verified = ti-t153): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes.
 - Land 97e98f63e4ab (clang-fe, land 43): aggregate CTAD with designated initializers inside a template (upstream-fixes.md entry 22); needed by examples/mixin. Not a header batch.
-- Pending: clang-scan-deps in both packages (main session's request; Windows via clang-native's build-win.sh land, Linux in generative-cpp's Dockerfile, committed with the bump to the first tag carrying the Windows change).
 
 ### ti-t152 (2026-12-06 20:45 PST)
 
