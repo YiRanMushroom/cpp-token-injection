@@ -3017,3 +3017,142 @@ third::Box<long> early;                                  // formed before anythi
 consteval { queue_meta_function(^^third::Box, ^^hashable); }     // mk_hash(^^third::Box<long>) runs here
 ```
 
+## 16. Template arguments of types that are not structural: `structural_interface`
+
+A value can be a template argument only if its type is structural: roughly, all members public and of
+structural types. A class with a private member is not. `std::meta::structural_interface` lets such a type
+say which structural value stands for it.
+
+```cpp
+namespace std::meta {
+  template <class T> struct structural_interface;        // not defined; specialized per type
+}
+```
+
+A specialization for `T` has two static functions. `to_structural` takes a `T` and returns a value of some
+structural type `R`; `from_structural` takes an `R` and returns a `T`. `R` is simply the return type of
+`to_structural`; it is not named anywhere else.
+
+```cpp
+class Celsius {
+  int tenths_;                                           // private: Celsius is not structural
+public:
+  constexpr explicit Celsius(int t) : tenths_(t) {}
+  constexpr int tenths() const { return tenths_; }
+};
+
+template <>
+struct std::meta::structural_interface<Celsius> {
+  static constexpr int     to_structural(const Celsius &c) { return c.tenths(); }
+  static constexpr Celsius from_structural(int r)          { return Celsius(r); }
+};
+
+template <Celsius C> struct Thermostat {
+  static constexpr int t = C.tenths();
+};
+
+static_assert(Thermostat<Celsius(215)>::t == 215);       // OK
+static_assert(std::is_same_v<Thermostat<Celsius(215)>, Thermostat<Celsius(200 + 15)>>);
+```
+
+**When it is used.** A template argument `v` whose type `T` is not structural, where
+`structural_interface<T>` is defined. Then:
+
+- `r = structural_interface<T>::to_structural(v)` is computed. It is what the template is specialized on: two
+  arguments are the same argument exactly when their `r` are, by the ordinary rule for values of type `R`.
+- Inside the template, the parameter names an object of type `const T` whose value is
+  `structural_interface<T>::from_structural(r)`. There is one such object for each `r`, as for any template
+  parameter of class type.
+
+Both calls are constant expressions. A type that is structural already never uses the interface, and what a
+structural type is does not change: a class with a member of type `Celsius` is not structural, and needs a
+specialization of its own.
+
+`R` may itself be a type that is not structural and has a `structural_interface`; the same is then done
+with `r`.
+
+The same holds wherever a value is made into a template argument, such as `std::meta::reflect_constant(v)`
+and a deduced `template <auto V>`.
+
+```cpp
+template <auto V> struct Holder { static constexpr int t = V.tenths(); };
+static_assert(Holder<Celsius(5)>::t == 5);                // OK
+static_assert(extract<Celsius>(std::meta::reflect_constant(Celsius(7))).tenths() == 7);
+```
+
+**Several values, one argument.** `to_structural` decides what "the same" means. The object inside the
+template comes from `r`, not from the argument as written:
+
+```cpp
+class Frac {
+  int n_, d_;
+public:
+  constexpr Frac(int n, int d) : n_(n), d_(d) {}
+  constexpr int num() const { return n_; }
+  constexpr int den() const { return d_; }
+};
+struct FracRep { int n, d; };
+
+template <>
+struct std::meta::structural_interface<Frac> {
+  static constexpr FracRep to_structural(const Frac &f) {
+    int g = std::gcd(f.num(), f.den());
+    return {f.num() / g, f.den() / g};                    // lowest terms
+  }
+  static constexpr Frac from_structural(FracRep r) { return Frac(r.n, r.d); }
+};
+
+template <Frac F> struct Scale { static constexpr int num = F.num(); };
+
+static_assert(std::is_same_v<Scale<Frac(2, 4)>, Scale<Frac(1, 2)>>);
+static_assert(Scale<Frac(2, 4)>::num == 1);               // F is Frac(1, 2)
+```
+
+**The two functions must agree.** `to_structural(from_structural(r))` must be the same as `r`. It is checked
+for each argument:
+
+```cpp
+struct Odd { int v; private: int pad = 0; };
+template <>
+struct std::meta::structural_interface<Odd> {
+  static constexpr int to_structural(const Odd &o) { return o.v; }
+  static constexpr Odd from_structural(int r)      { return Odd{r + 1}; }
+};
+template <Odd O> struct X {};
+X<Odd{1}> x;      // error: to_structural(from_structural(1)) is 2, not 1
+```
+
+**The object is a constant object.** The result of `from_structural` becomes an object that exists at run
+time, so the usual rule for such an object applies: it cannot hold memory allocated at compile time. This is
+why `std::string` and `std::vector` cannot be given an interface that works:
+
+```cpp
+template <>
+struct std::meta::structural_interface<std::string> {
+  static constexpr std::string_view to_structural(const std::string &s) { return s; }
+  static constexpr std::string      from_structural(std::string_view r) { return std::string(r); }
+};
+template <std::string S> struct G {};
+G<"hi"> g;        // error: the object would hold memory allocated at compile time
+```
+
+**What the library provides.** Specializations for `std::basic_string_view`, for `std::span<const T>` (any
+extent, `T` structural) and for `std::meta::access_context`. The first two go by contents: `to_structural`
+puts the contents into static storage with `define_static_string` / `define_static_array`, where equal
+contents are the same object, and `from_structural` gives a view of that storage.
+
+```cpp
+template <std::string_view S> struct Name {
+  static constexpr std::size_t len = S.size();
+};
+
+static_assert(Name<"abc">::len == 3);                      // OK: a string literal may be the argument
+static_assert(std::is_same_v<Name<"abc">, Name<std::string_view("abcd", 3)>>);   // same contents
+
+constexpr int a3[] = {1, 2, 3};
+template <std::span<const int> S> struct Sum { static constexpr int v = S[0] + S[1] + S[2]; };
+static_assert(Sum<a3>::v == 6);                            // OK
+```
+
+Inside `Name<"abc">`, `S.data()` points to the static copy, not to the literal. `std::span<T>` with a
+non-const `T` has no specialization: it is not a view of a value.

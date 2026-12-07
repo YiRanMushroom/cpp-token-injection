@@ -1059,3 +1059,21 @@ The user asked how the four `using`s could be written ("估计只能using这个�
 new built-in types (constant values, module files, mangling in two ABIs), or no new type at all: reflections
 of type `info`, as the module reflections of 5.2. User: "我感觉可以全用info". 3.9: the context and its three parts
 are `info`; `info{}` is "none"; a reflection of another kind is an error (exception).
+
+### 2026-12-07: chapter 16: `structural_interface`
+
+Came out of the question how `std::meta::access_context` is defined (private members, so not structural).
+User: "我们能不能再定义一个东西，模板特化，比如叫做structural interface作用就是如果一个东西在需要是structural的时候不是，会调用这个的to structural，然后拿回来的时候从这个的from structural来。然后里面有个叫做designating type代表需要从哪个类来回变换？"
+
+- Claude looked up the committee papers in the same direction: P3380R1 (`to_meta_representation` /
+  `from_meta_representation` with a serializer) and its follow-up P4340R0 (one member `reflect_constant()`,
+  2026-08), and recommended P4340R0 if the standard direction was to be followed. User: "我感觉我的设计更好一些。"
+  So: the user's trait, which unlike both papers can be written for a type one does not own.
+- `designating_type` dropped, the type is the return type of `to_structural`. User: "我认为可以不需要。"
+- Claude offered to make the parameter a prvalue (`from_structural(r)` at each use) so that `std::string` and
+  `std::vector` could be arguments. User: "我认为那干脆还是只支持view和span吧，我想不到明确的优点支持这个。" So the
+  parameter is an object, as for any class type; the library provides `basic_string_view`, `span<const T>`
+  (both by contents, through `define_static_string` / `define_static_array`) and `access_context`.
+- Decided by Claude, reported to the user: the round trip `to_structural(from_structural(r)) == r` is checked;
+  the definition of a structural type itself is unchanged (a class with such a member needs its own
+  specialization); `R` may itself use the interface; `span<T>` with non-const `T` has no specialization.
