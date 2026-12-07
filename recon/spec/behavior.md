@@ -1083,74 +1083,138 @@ Code can ask which preprocessor macros are defined at a place and have the prepr
 them, at that place or later somewhere else. This is how a library gives importers what a header offers only
 as preprocessor macros.
 
+A `preprocessor_context` is taken at a point of the program and gives three things, each a value of its own:
+
 ```cpp
 namespace std::meta {
-  class preprocessor_context {                         // a consteval-only type, like info
+  class macro_definitions;            // the preprocessor macros defined at the point
+  class translation_unit_context;     // the translation unit of the point: its __COUNTER__
+  class evaluation_place;             // the file and line of the point
+
+  class preprocessor_context {
   public:
-    consteval preprocessor_context();                  // no context: no macro is defined in it
-    static consteval preprocessor_context current();   // the macros defined here
+    consteval preprocessor_context();                  // no context
+    static consteval preprocessor_context current();   // the context of this point
+    consteval macro_definitions definitions() const;
+    consteval translation_unit_context translation_unit() const;
+    consteval evaluation_place place() const;
   };
+
   consteval std::vector<std::pair<std::string_view, std::string_view>>
-    preprocessor_definitions(preprocessor_context);
-  consteval token_sequence preprocess(preprocessor_context macros, token_sequence,
-                                      preprocessor_context place = macros);
+    preprocessor_definitions(macro_definitions);
+  consteval token_sequence preprocess(macro_definitions, translation_unit_context, evaluation_place,
+                                      token_sequence);
 }
 ```
 
-**`current()`** denotes the macros that are defined at the point of the program where the evaluation that
-calls it takes place: everything `#define`d and not `#undef`ined before that point, in the file itself, in
-included files, on the command line, predefined by the implementation, and imported with header units. Macros
-of imported named modules are not among them (a named module exports no preprocessor macros). For the
-initializer of a `constexpr` variable the point is that initializer; in the implementation of a macro, the
-macro call being expanded; for a decorator, where it runs (8.2); in a template, the point of instantiation. To be sure of the place, take the context in a `constexpr`
-variable right after the `#include`s.
+All four are consteval-only types, like `info`. Each of the three parts can be default-constructed and is then
+empty: no macros, no translation unit, no place. A default-constructed `preprocessor_context` gives three
+empty parts.
 
-A context keeps denoting those macros wherever it is used afterwards: later in the file, after an `#undef`,
-and in importers of a module that kept it. It also remembers its place: the file and line of that point. A
-default-constructed context has no macros and no place.
+**`current()`** is the context of the point of the program where the evaluation that calls it takes place.
+For the initializer of a `constexpr` variable the point is that initializer; in the implementation of a
+macro, the macro call being expanded; for a decorator, where it runs (8.2); in a template, the point of
+instantiation. To be sure of the point, take the context in a `constexpr` variable right after the
+`#include`s.
+
+The parts are values that never change. They keep their meaning wherever they are used afterwards: later in
+the file, after an `#undef`, and in importers of a module that kept them.
+
+**`definitions()`**: everything `#define`d and not `#undef`ined before the point, in the file itself, in
+included files, on the command line, predefined by the implementation, and imported with header units. Macros
+of imported named modules are not among them (a named module exports no preprocessor macros).
 
 ```cpp
 #define SQUARE(x) ((x) * (x))
 #define NAME_OF(x) #x
 #define FIELD(x) m_##x
 constexpr auto here = std::meta::preprocessor_context::current();
+constexpr auto defs = here.definitions();
 #undef SQUARE
 ```
 
-**`preprocessor_definitions(c)`** gives one pair for each macro of the context: first the name, with the
-parameter list as written for a function-like macro (`"SQUARE(x)"`, `"LOG(fmt, ...)"`, `"EMPTY()"`) and without
-one for an object-like macro (`"TWO"`); second the replacement list, its tokens separated by single spaces
+**`preprocessor_definitions(d)`** gives one pair for each macro of `d`: first the name, with the parameter
+list as written for a function-like macro (`"SQUARE(x)"`, `"LOG(fmt, ...)"`, `"EMPTY()"`) and without one for
+an object-like macro (`"TWO"`); second the replacement list, its tokens separated by single spaces
 (`"( ( x ) * ( x ) )"`), empty when the macro is defined as nothing. The order of the pairs is unspecified.
 Macros whose value the implementation computes (`__LINE__`, `__FILE__`, `__COUNTER__`, `__DATE__`, `__TIME__`
 and the like) are not listed. The strings stay valid for the whole compilation.
 
 ```cpp
-consteval bool defines(std::meta::preprocessor_context c, std::string_view name) {
-  for (auto [n, v] : preprocessor_definitions(c))
+consteval bool defines(std::meta::macro_definitions d, std::string_view name) {
+  for (auto [n, v] : preprocessor_definitions(d))
     if (n == name || n.starts_with(std::string(name) + "(")) return true;
   return false;
 }
-static_assert(defines(here, "SQUARE"));              // OK: taken before the #undef
-static_assert(!defines(std::meta::preprocessor_context::current(), "SQUARE"));
-static_assert(preprocessor_definitions(std::meta::preprocessor_context()).empty());
+static_assert(defines(defs, "SQUARE"));              // OK: taken before the #undef
+static_assert(!defines(std::meta::preprocessor_context::current().definitions(), "SQUARE"));
+static_assert(preprocessor_definitions(std::meta::macro_definitions()).empty());
 ```
 
-**`preprocess(c, tokens)`** returns the tokens after macro replacement with the macros of `c`, done by the
-preprocessor exactly as for tokens written in a source file: arguments, `#`, `##`, `__VA_ARGS__`,
-`__VA_OPT__`, nested macros and rescanning. Tokens that name no macro of `c` stay as they are. Only macro
-replacement happens: a `#` at the start is a token, not a directive. With a default-constructed context the
-result is the argument. A call of a function-like macro that is not closed in the tokens is an error
-(exception).
+**`preprocess(d, tu, place, tokens)`** returns the tokens after macro replacement with the macros of `d`,
+done by the preprocessor exactly as for tokens written in a source file: arguments, `#`, `##`, `__VA_ARGS__`,
+`__VA_OPT__`, nested macros and rescanning. Tokens that name no macro of `d` stay as they are. Only macro
+replacement happens: a `#` at the start is a token, not a directive. A call of a function-like macro that is
+not closed in the tokens is an error (exception).
 
 This is the one place where tokens made by code are preprocessed (3.8): only by calling `preprocess`.
 
 ```cpp
 using std::meta::tokenize;
-constexpr auto a = preprocess(here, tokenize("SQUARE(n + 1)"));    // == ^^{ ((n + 1) * (n + 1)) }
-constexpr auto b = preprocess(here, tokenize("NAME_OF(Widget)"));  // == ^^{ "Widget" }
-constexpr auto c = preprocess(here, tokenize("FIELD(count)"));     // == ^^{ m_count }
-constexpr auto d = preprocess(here, tokenize("OTHER(1)"));         // == ^^{ OTHER(1) }: no such macro in `here`
-constexpr auto e = preprocess(here, tokenize("SQUARE(1"));         // error (exception): the call is not closed
+constexpr auto tu = here.translation_unit();
+constexpr auto pl = here.place();
+constexpr auto a = preprocess(defs, tu, pl, tokenize("SQUARE(n + 1)"));    // == ^^{ ((n + 1) * (n + 1)) }
+constexpr auto b = preprocess(defs, tu, pl, tokenize("NAME_OF(Widget)"));  // == ^^{ "Widget" }
+constexpr auto c = preprocess(defs, tu, pl, tokenize("FIELD(count)"));     // == ^^{ m_count }
+constexpr auto d = preprocess(defs, tu, pl, tokenize("OTHER(1)"));         // == ^^{ OTHER(1) }: not a macro of defs
+constexpr auto e = preprocess(defs, tu, pl, tokenize("SQUARE(1"));         // error (exception): not closed
+constexpr auto f = preprocess({}, tu, pl, tokenize("SQUARE(2)"));          // == ^^{ SQUARE(2) }: no macros
+```
+
+The three computed macros take their value from the other two arguments:
+
+- `__LINE__` and `__FILE__` are the line and file of `place`. With an empty place they are not replaced.
+- `__COUNTER__` is the next value of the counter of the translation unit `tu`, which advances: the value
+  differs from every other `__COUNTER__` of that translation unit, in its source or in another call of
+  `preprocess`. For the translation unit being compiled it is the counter the source itself uses, and
+  `__COUNTER__` written after the point of the evaluation continues after it. For a translation unit context
+  that came from a module, counting goes on from where it stood when the context was taken. With an empty
+  translation unit context `__COUNTER__` is not replaced.
+
+Apart from that counter, nothing here changes the state of the preprocessor: `preprocess` defines and
+undefines nothing, neither in `d` nor in the file being compiled.
+
+A macro that forwards to `preprocess` takes the macros from where the library saw the header, and the
+translation unit and the place from its own call. The result is what the preprocessor macro would give
+written at that call:
+
+```cpp
+#define STR(x) STR_(x)
+#define STR_(x) #x
+#define WHERE __FILE__ ":" STR(__LINE__)
+#define UNIQUE(p) UNIQUE_(p, __COUNTER__)
+#define UNIQUE_(p, n) UNIQUE__(p, n)
+#define UNIQUE__(p, n) p##n
+constexpr auto lib = std::meta::preprocessor_context::current();          // say line 7 of lib.h
+
+@std::meta::macro
+consteval seq where(seq, seq) {
+  auto user = std::meta::preprocessor_context::current();                 // the call of where!
+  return preprocess(lib.definitions(), user.translation_unit(), user.place(), tokenize("WHERE"));
+}
+@std::meta::macro
+consteval seq unique(seq, seq p) {
+  auto user = std::meta::preprocessor_context::current();
+  return preprocess(lib.definitions(), user.translation_unit(), user.place(),
+                    tokenize("UNIQUE") + ^^{ (\(p)) });
+}
+
+const char *w = where!();            // "main.cpp" ":" "20" when written on line 20 of main.cpp
+int UNIQUE(v);                       // v0, say
+int unique!(v);                      // v1: the same counter
+int UNIQUE(v);                       // v2
+constexpr auto x = preprocess(lib.definitions(), lib.translation_unit(), lib.place(), tokenize("WHERE"));
+                                     // "lib.h" ":" "7": the place of lib
 ```
 
 A macro name written in a `^^{ }` literal is replaced where the literal is written, before any interpolation
@@ -1160,7 +1224,9 @@ has a value (1.1); `tokenize("NAME")` gives the name itself, to be replaced by `
 @std::meta::macro
 consteval seq name_of(seq, seq x) {
   // return ^^{ NAME_OF(\(x)) };                                   // would be the string "\(x)"
-  return preprocess(here, tokenize("NAME_OF") + ^^{ (\(x)) });     // the string of the argument
+  auto user = std::meta::preprocessor_context::current();
+  return preprocess(defs, user.translation_unit(), user.place(),
+                    tokenize("NAME_OF") + ^^{ (\(x)) });           // the string of the argument
 }
 static_assert(std::string_view(name_of!(Widget)) == "Widget");     // OK
 ```
@@ -1168,45 +1234,6 @@ static_assert(std::string_view(name_of!(Widget)) == "Widget");     // OK
 Argument tokens that come from a macro call (3.3) or from an importer were preprocessed where they were
 written. So `#` gives the spelling after that replacement, where the preprocessor in a source file would give
 the spelling before it.
-
-`__LINE__` and `__FILE__` are replaced by the line and file of a context's place: of the third argument
-`place`, which is the first argument when not given. Of the context `place` nothing else is used. So a macro
-that forwards to `preprocess` passes the context of its own call, and the result is what the preprocessor
-macro would give written at that call:
-
-```cpp
-#define WHERE __FILE__ ":" STR(__LINE__)
-#define STR(x) STR_(x)
-#define STR_(x) #x
-constexpr auto lib = std::meta::preprocessor_context::current();          // say line 4 of lib.h
-
-@std::meta::macro
-consteval seq where(seq, seq) {
-  auto user = std::meta::preprocessor_context::current();                 // the call of where!
-  return preprocess(lib, tokenize("WHERE"), user);
-}
-const char *a = where!();                                  // "main.cpp" ":" "20" when written on line 20 of main.cpp
-constexpr auto b = preprocess(lib, tokenize("WHERE"));     // "lib.h" ":" "4": the place of lib
-```
-
-When `place` is a default-constructed context, `__LINE__` and `__FILE__` are not replaced.
-
-`__COUNTER__` is replaced by an integer that no other `__COUNTER__` of the translation unit gives, whether
-written in the source or replaced in another call of `preprocess`. Which integer is unspecified, and so is
-whether the values that `__COUNTER__` gives later in the source skip some because of it.
-
-```cpp
-#define UNIQUE(p) UNIQUE_(p, __COUNTER__)
-#define UNIQUE_(p, n) UNIQUE__(p, n)
-#define UNIQUE__(p, n) p##n
-constexpr auto pp1 = std::meta::preprocessor_context::current();
-int UNIQUE(v);                                                   // v0, say
-consteval { queue_injection(^^{ int } + preprocess(pp1, tokenize("UNIQUE(v)")) + ^^{ ; }); }
-int UNIQUE(v);                                                   // OK: three different names
-```
-
-Apart from that, nothing here changes the state of the preprocessor. A context is a value that never changes,
-and `preprocess` defines and undefines nothing, neither in the context nor in the file being compiled.
 
 `preprocess` carries out no pragma. A `_Pragma` that comes out of the replacement stays in the returned
 tokens as it is and acts where the tokens are injected, as a `#pragma` written there would. In injected
@@ -1217,25 +1244,28 @@ poisoning a name) is an error.
 #define QUIET(x) _Pragma("clang diagnostic push") x _Pragma("clang diagnostic pop")
 #define SAVE _Pragma("push_macro(\"N\")")
 constexpr auto pp2 = std::meta::preprocessor_context::current();
-constexpr auto q = preprocess(pp2, tokenize("QUIET(int v;)"));   // OK: `push`, `int v;`, `pop`, still as tokens
+constexpr auto q = preprocess(pp2.definitions(), pp2.translation_unit(), pp2.place(),
+                              tokenize("QUIET(int v;)"));        // OK: `push`, `int v;`, `pop`, still as tokens
 consteval { queue_injection(q); }                                // OK: the pragmas act here, around `int v;`
-constexpr auto r = preprocess(pp2, tokenize("SAVE"));            // OK so far: the pragma is only a token
+constexpr auto r = preprocess(pp2.definitions(), pp2.translation_unit(), pp2.place(), tokenize("SAVE"));
+                                                                 // OK so far: the pragma is only a token
 consteval { queue_injection(r); }                                // error: it would change macros
 ```
 
-Across modules: a library module includes a header in its global module fragment, keeps the context, and
-exports macros (3.8) that forward to `preprocess`. Importers need none of the header's preprocessor macros.
+Across modules: a library module includes a header in its global module fragment, keeps the macro definitions,
+and exports macros (3.8) that forward to `preprocess`. Importers need none of the header's preprocessor macros.
 
 ```cpp
 module;
 #include <legacy.h>                  // #define DECLARE_HANDLE(T) struct T##_handle { T *p; const char *n = #T; };
 export module legacy;
-constexpr auto pp = std::meta::preprocessor_context::current();
+constexpr auto legacy_macros = std::meta::preprocessor_context::current().definitions();
 
 @std::meta::macro
 export consteval seq declare_handle(seq, seq args) {
-  auto user = std::meta::preprocessor_context::current();          // for __LINE__ and __FILE__
-  return std::meta::preprocess(pp, std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) }, user);
+  auto user = std::meta::preprocessor_context::current();          // the importer's call
+  return std::meta::preprocess(legacy_macros, user.translation_unit(), user.place(),
+                               std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) });
 }
 
 // an importer:

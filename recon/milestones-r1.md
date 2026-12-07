@@ -1032,3 +1032,16 @@ where it was taken; `__LINE__`/`__FILE__` are those of a context, no longer unsp
 it: a third parameter `place` of `preprocess`, defaulting to the first (the values are needed during the
 replacement, for `#` and `##`, so they cannot be patched in afterwards); `current()` inside a macro's
 implementation is the macro call being expanded; a default-constructed `place` leaves them unreplaced.
+
+### 2026-12-06: `preprocessor_context` gives three parts; `preprocess` takes the three
+
+User: "我觉得还是分开一下吧，preprocessing context可以获取三个，一个叫做preprocessing macro definition，一个叫做translation unit
+context，一个叫做evaluation place，通过一个processing context可以获取这三种，然后preprocess的时候需要提供这三种，这样count也有定义了".
+3.9 rewritten: `preprocessor_context` (taken with `current()`, or empty) gives `definitions()`,
+`translation_unit()`, `place()`; `preprocess(definitions, translation unit, place, tokens)`; `__COUNTER__` is
+the counter of the given translation unit (for the one being compiled, the counter the source uses; this
+replaces "unspecified"), `__LINE__`/`__FILE__` those of the given place. The `place` third parameter of the
+previous entry is gone. Claude's choices, reported: the identifiers (`macro_definitions`,
+`translation_unit_context`, `evaluation_place`, the three accessors); each part default-constructible and
+empty, an empty part leaving its macros unreplaced; `preprocessor_definitions` takes the `macro_definitions`;
+a translation unit context that came from a module goes on counting from where it stood.
