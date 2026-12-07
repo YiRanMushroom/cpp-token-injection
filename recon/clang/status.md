@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 18:45 PST (ti-t148 verified and published; generative-cpp bumped to ti-t148).
+Last updated: 2026-12-06 19:40 PST (ti-t149 verified and published; Windows package built).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t149 (2026-12-06 18:58 PST)
+
+**Latest verified tag: `ti-t149` = `3535f76997fd`** (published; /opt/clang-ti/verified = ti-t149): 5578 pass, 0 fail, 51 unsupported. MSVC-triple run 657 pass. clangd --check corpus: files=647, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-3535f76997fd-x86_64-w64-mingw32-ucrt.zip, 310 MB) for clang-fe's examples/qt-widgets.
+- Land 3535f76997fd (clang-fe, land 39): set_body on an in-class member function makes it inline (duplicate symbols when the class is in a header). Fork code, no upstream entry.
+
 ### ti-t148 (2026-12-06 18:32 PST)
 
-**Latest verified tag: `ti-t148` = `35e423b4b2ec`** (published; /opt/clang-ti/verified = ti-t148): 5577 pass, 0 fail, 51 unsupported (clang/test/Preprocessor added to the tag tests). MSVC-triple run 656 pass. ClangdTests 1513 of 1513. clangd --check corpus with tidy checks on (script now enables misc/bugprone/readability/modernize/performance through a clangd user config): files=646, crashes=0, timeouts=0 -- passes.
+**Verified tag: `ti-t148` = `35e423b4b2ec`** (published; /opt/clang-ti/verified = ti-t148): 5577 pass, 0 fail, 51 unsupported (clang/test/Preprocessor added to the tag tests). MSVC-triple run 656 pass. ClangdTests 1513 of 1513. clangd --check corpus with tidy checks on (script now enables misc/bugprone/readability/modernize/performance through a clangd user config): files=646, crashes=0, timeouts=0 -- passes.
 - Land 35e423b4b2ec (clang-fe, land 38): Preprocessor::LexTokensInString detaches the PPCallbacks while an injected string is lexed (it reported EnterFile without ExitFile; clang-tidy misc-header-include-cycle asserted). Fork code, no upstream entry. Not a header batch.
 - generative-cpp c86d991: CLANG_REF ti-t144 -> ti-t148 (the first tag passing the clangd corpus step; includes ti-t145..ti-t147). CI run 47736932120.
 
