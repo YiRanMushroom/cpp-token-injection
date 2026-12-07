@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 15:30 PST (ti-t143 verified and published).
+Last updated: 2026-12-06 16:10 PST (ti-t144 verified and published; generative-cpp bumped with clangd).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t144 (2026-12-06 15:53 PST)
+
+**Latest verified tag: `ti-t144` = `2f445e33c35a`** (published; /opt/clang-ti/verified = ti-t144): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass, 0 fail.
+- Land 2f445e33c35a (clang-native): native code built from clangd uses the clang next to clangd as the compiler of the generated code (before: clangd itself). Not a header batch.
+- generative-cpp c5da597: CLANG_REF ti-t132 -> ti-t144; clang-linux.Dockerfile CLANG_TOOLS_EXTRA=1, clang-native-helper in the components, clangd stripped of debug info (clang keeps its line tables); Windows gets clangd through build-win.sh. CI run 47719515349 (in progress at push). Local check of the Linux tarball (ti-t144, same options): 136.5 MB tar.xz (+26.6 MB over the ti-t142 baseline), clangd 124.7 MB stripped; native/isolated.cpp passes with the package (LD_LIBRARY_PATH to its libc++ for the test library); missing helper gives the new error; clangd --check on decorators/basic.cpp: no diagnostics, 23 SpecialMembers tweak failures on injected classes (sent to clang-fe).
+
 ### ti-t143 (2026-12-06 15:23 PST)
 
-**Latest verified tag: `ti-t143` = `70a030b7bcf8`** (published; /opt/clang-ti/verified = ti-t143): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass, 0 fail. ClangdTests 1512 of 1512.
+**Verified tag: `ti-t143` = `70a030b7bcf8`** (published; /opt/clang-ti/verified = ti-t143): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass, 0 fail. ClangdTests 1512 of 1512.
 - Land 7830004a2d15 (clang-native): -fnative-calls=isolated without clang-native-helper next to the program is an error (clangd needs cc1 -fnative-helper-optional, to be added by clang-fe); build-win.sh builds clang-tools-extra and packages clangd.exe. New test native/helper-missing.cpp. Header batch (PreprocessorOptions.h, Options.td, diagnostics, NativeHelper.h, SemaNative.h).
 - Land efe3b54d1e56 (clang-fe, land 34): define_outside in an `export { }` or braced extern block declares there (spec 9.2); clangd go-to/index/workspace symbols place injected declarations at the macro call, consteval block or decorated declaration; clangd getDeclComment assertion removed (upstream-fixes.md entry 15). New tests decorators/outside-export.cpp, infra/code-completion.cpp.
 - Land 70a030b7bcf8 (clang-fe, land 35): clangd: a diagnostic note in a macro expansion names its file (upstream-fixes.md entry 16).
