@@ -1,0 +1,19 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "ti-msvc-base",
+      "hidden": true,
+      "description": "Token-injection Clang, MSVC target, Qt's MSVC binaries. Inherit it in CMakeUserPresets.json and set TI_CLANG_BIN and CMAKE_PREFIX_PATH.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "$env{TI_CLANG_BIN}/clang++.exe",
+        "CMAKE_CXX_COMPILER_TARGET": "x86_64-pc-windows-msvc",
+        "CMAKE_RC_COMPILER": "$env{TI_CLANG_BIN}/llvm-rc.exe",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ]
+}

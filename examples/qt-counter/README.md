@@ -61,6 +61,47 @@ The self-test uses the offscreen platform plugin and clicks the button three tim
 To see the window, run `build\<stage>\counter.exe` without `--selftest`, with the same `PATH` and
 `QT_PLUGIN_PATH`.
 
+## Building with CMake
+
+`CMakeLists.txt` builds both programs (`counter`: decorators, `counter_moc`: Qt's moc through `AUTOMOC`) with
+Ninja and writes `build\cmake\compile_commands.json`. `CMakePresets.json` has the settings that do not depend on
+the machine (the MSVC target, `llvm-rc`); the two paths go into a `CMakeUserPresets.json` next to it, which is
+not committed:
+
+    {
+      "version": 6,
+      "configurePresets": [ {
+        "name": "ti-msvc", "inherits": "ti-msvc-base",
+        "environment": { "TI_CLANG_BIN": "<package>/bin" },
+        "cacheVariables": { "CMAKE_PREFIX_PATH": "D:/Qt/6.12.1/msvc2022_64" } } ],
+      "buildPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc" } ],
+      "testPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc" } ]
+    }
+
+Then:
+
+    cmake --preset ti-msvc
+    cmake --build --preset ti-msvc
+    ctest --preset ti-msvc
+
+The language flags (`-std=c++26 -freflection -ftoken-injection -fdecorators`) are compile options of the target:
+CMake has no `CMAKE_CXX_STANDARD 26` for this compiler yet. Nothing else is special; `find_package(Qt6)` and
+`Qt6::Widgets` work as with any compiler.
+
+In VS Code with the CMake Tools and clangd extensions (`.vscode\extensions.json` recommends them), a
+`.vscode\settings.json` like this one (not committed, it holds paths) is all that is needed:
+
+    {
+      "clangd.path": "<package>\\bin\\clangd.exe",
+      "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build/cmake", "--header-insertion=never"],
+      "C_Cpp.intelliSenseEngine": "disabled",
+      "cmake.useCMakePresets": "always",
+      "cmake.environment": {
+        "PATH": "D:\\Qt\\6.12.1\\msvc2022_64\\bin;${env:PATH}",
+        "QT_PLUGIN_PATH": "D:\\Qt\\6.12.1\\msvc2022_64\\plugins"
+      }
+    }
+
 ## Editing with clangd (VS Code, CLion)
 
 The package's `bin\clangd.exe` understands token injection (stock clangd and the IDEs' bundled ones do not).
