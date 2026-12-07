@@ -39,4 +39,6 @@ list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES TI_CLANG_BIN QT_ROOT)
 set(CMAKE_CXX_COMPILER "${TI_CLANG_BIN}/clang++.exe")
 set(CMAKE_CXX_COMPILER_TARGET x86_64-pc-windows-msvc)
 set(CMAKE_RC_COMPILER "${TI_CLANG_BIN}/llvm-rc.exe")
+# Named, not searched for: a cache made before the package had it would keep NOTFOUND.
+set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${TI_CLANG_BIN}/clang-scan-deps.exe" CACHE FILEPATH "" FORCE)
 list(PREPEND CMAKE_PREFIX_PATH "${QT_ROOT}")
