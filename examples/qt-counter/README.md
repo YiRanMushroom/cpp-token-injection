@@ -63,44 +63,33 @@ To see the window, run `build\<stage>\counter.exe` without `--selftest`, with th
 
 ## Building with CMake
 
-`CMakeLists.txt` builds both programs (`counter`: decorators, `counter_moc`: Qt's moc through `AUTOMOC`) with
-Ninja and writes `build\cmake\compile_commands.json`. `CMakePresets.json` has the settings that do not depend on
-the machine (the MSVC target, `llvm-rc`); the two paths go into a `CMakeUserPresets.json` next to it, which is
-not committed:
-
-    {
-      "version": 6,
-      "configurePresets": [ {
-        "name": "ti-msvc", "inherits": "ti-msvc-base",
-        "environment": { "TI_CLANG_BIN": "<package>/bin" },
-        "cacheVariables": { "CMAKE_PREFIX_PATH": "D:/Qt/6.12.1/msvc2022_64" } } ],
-      "buildPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc" } ],
-      "testPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc" } ]
-    }
-
-Then:
-
+    copy .env.example .env        (then edit the two paths in .env)
     cmake --preset ti-msvc
-    cmake --build --preset ti-msvc
-    ctest --preset ti-msvc
+    cmake --build build
+    ctest --test-dir build
 
-The language flags (`-std=c++26 -freflection -ftoken-injection -fdecorators`) are compile options of the target:
-CMake has no `CMAKE_CXX_STANDARD 26` for this compiler yet. Nothing else is special; `find_package(Qt6)` and
-`Qt6::Widgets` work as with any compiler.
+How the configuration is divided:
 
-In VS Code with the CMake Tools and clangd extensions (`.vscode\extensions.json` recommends them), a
-`.vscode\settings.json` like this one (not committed, it holds paths) is all that is needed:
+| File | Holds |
+|---|---|
+| `.env` (not committed; `.env.example` is the template) | the two paths of the machine: `TI_CLANG_BIN`, `QT_ROOT` |
+| `cmake/toolchain.cmake` | the compiler: reads `.env`, sets `clang++` for the MSVC target, `llvm-rc`, and Qt's prefix |
+| `CMakePresets.json` | the one preset: Ninja, `build/`, the toolchain file |
+| `CMakeLists.txt` | the project only: `find_package(Qt6)`, the two programs, the language flags, `windeployqt` |
+| `.clangd` | clangd settings for the folder |
 
-    {
-      "clangd.path": "<package>\\bin\\clangd.exe",
-      "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build/cmake", "--header-insertion=never"],
-      "C_Cpp.intelliSenseEngine": "disabled",
-      "cmake.useCMakePresets": "always",
-      "cmake.environment": {
-        "PATH": "D:\\Qt\\6.12.1\\msvc2022_64\\bin;${env:PATH}",
-        "QT_PLUGIN_PATH": "D:\\Qt\\6.12.1\\msvc2022_64\\plugins"
-      }
-    }
+`CMakeLists.txt` names no path outside the project. An environment variable or `-DTI_CLANG_BIN=...` /
+`-DQT_ROOT=...` takes precedence over `.env`.
+
+Both programs are built (`counter`: decorators; `counter_moc`: Qt's moc through `AUTOMOC`). The language flags
+(`-std=c++26 -freflection -ftoken-injection -fdecorators`) are the interface target `token_injection`; CMake has
+no `CMAKE_CXX_STANDARD 26` for this compiler yet. After linking, Qt's `windeployqt` copies Qt's DLLs and plugins
+next to the programs, so `build\counter.exe` runs without anything on the `PATH`.
+
+For editors: `build\compile_commands.json` is where clangd looks by itself, and configuring writes
+`.vscode\settings.json` (not committed) with the path of the package's `clangd.exe` from the same `.env`. In
+VS Code, install the clangd and CMake Tools extensions (`.vscode\extensions.json` recommends them), choose the
+preset `ti-msvc`, and answer "no" if the clangd extension offers to download a clangd.
 
 ## Editing with clangd (VS Code, CLion)
 

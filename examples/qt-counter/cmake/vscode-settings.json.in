@@ -1,0 +1,7 @@
+{
+  // Written by CMake from .env at configure time; edit .env, not this file.
+  // The token-injection clangd (stock clangd does not know the syntax).
+  "clangd.path": "@TI_CLANGD_NATIVE@",
+  // The Microsoft C++ extension's own IntelliSense does not know the syntax either.
+  "C_Cpp.intelliSenseEngine": "disabled"
+}

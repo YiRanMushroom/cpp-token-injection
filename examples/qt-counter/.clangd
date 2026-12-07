@@ -1,0 +1,17 @@
+# clangd settings for this folder (the token-injection clangd).
+
+CompileFlags:
+  # Headers have no entry in compile_commands.json and borrow the flags of a
+  # nearby source. CMake also passes the -std=c++17 Qt asks for before ours.
+  Remove: [-std=c++17]
+
+Diagnostics:
+  # Include analysis does not see uses that come from decorators and macros
+  # (qt_meta.hpp looks unused in counter.h): off.
+  UnusedIncludes: None
+  MissingIncludes: None
+
+InlayHints:
+  # Off for now: inlay hints crash clangd on a header whose class has injected
+  # members ("Unsortable locations"); to be turned on again when that is fixed.
+  Enabled: No
