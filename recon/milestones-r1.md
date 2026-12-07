@@ -1012,3 +1012,14 @@ the same kind as `tokenize` (an earlier phase done in phase 7), and offered to k
 "我觉得这个还好，只要这个不能mutate预处理state问题不大". Recorded in 3.9: nothing changes preprocessor state;
 `__COUNTER__` of the file is not advanced; Claude's consequences: a `_Pragma` from the replacement stays in the
 tokens and acts where they are injected; a pragma that would change macros is an error.
+
+### 2026-12-06: `preprocess`: `__COUNTER__` and `_Pragma`
+
+The user, uneasy about macros that affect the context of expansion: "我没考虑到像是这种对于展开context有影响的宏。你认为这种
+情况怎么办？" Claude: macro replacement has only two impure things, `__COUNTER__` and `_Pragma`. Proposed and
+accepted ("我认为可以"): `_Pragma` is never carried out by `preprocess`, it stays in the tokens and acts where they
+are injected; a pragma that changes macros is an error at injection. `__COUNTER__` gives a value unique in the
+translation unit, unspecified which. On the implementation the user: "实现上可以就按照直接在那个文件上接着数就行了" (read by
+Claude as: share the counter of the file being compiled and go on counting). So the spec leaves unspecified
+whether later `__COUNTER__` values in the source skip some; this is the one exception to "nothing changes
+preprocessor state".

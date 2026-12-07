@@ -1167,21 +1167,39 @@ Argument tokens that come from a macro call (3.3) or from an importer were prepr
 written. So `#` gives the spelling after that replacement, where the preprocessor in a source file would give
 the spelling before it.
 
-`__LINE__`, `__FILE__` and `__COUNTER__` in tokens given to `preprocess` are replaced and have a value; which
-line, file and count is unspecified.
+`__LINE__` and `__FILE__` in tokens given to `preprocess` are replaced and have a value; which line and file
+is unspecified.
 
-Nothing here changes the state of the preprocessor. A context is a value that never changes; `preprocess`
-defines and undefines nothing, neither in the context nor in the file being compiled, and does not advance
-that file's `__COUNTER__`. A `_Pragma` that comes out of the replacement is not carried out by `preprocess`:
-it stays in the returned tokens and acts where they are injected, as a `#pragma` written there would. A
-pragma that would change macros (`push_macro`, `pop_macro`, poisoning a name) is an error (exception).
+`__COUNTER__` is replaced by an integer that no other `__COUNTER__` of the translation unit gives, whether
+written in the source or replaced in another call of `preprocess`. Which integer is unspecified, and so is
+whether the values that `__COUNTER__` gives later in the source skip some because of it.
+
+```cpp
+#define UNIQUE(p) UNIQUE_(p, __COUNTER__)
+#define UNIQUE_(p, n) UNIQUE__(p, n)
+#define UNIQUE__(p, n) p##n
+constexpr auto pp1 = std::meta::preprocessor_context::current();
+int UNIQUE(v);                                                   // v0, say
+consteval { queue_injection(^^{ int } + preprocess(pp1, tokenize("UNIQUE(v)")) + ^^{ ; }); }
+int UNIQUE(v);                                                   // OK: three different names
+```
+
+Apart from that, nothing here changes the state of the preprocessor. A context is a value that never changes,
+and `preprocess` defines and undefines nothing, neither in the context nor in the file being compiled.
+
+`preprocess` carries out no pragma. A `_Pragma` that comes out of the replacement stays in the returned
+tokens as it is and acts where the tokens are injected, as a `#pragma` written there would. In injected
+tokens, from `preprocess` or not, a pragma that changes the preprocessor's macros (`push_macro`, `pop_macro`,
+poisoning a name) is an error.
 
 ```cpp
 #define QUIET(x) _Pragma("clang diagnostic push") x _Pragma("clang diagnostic pop")
 #define SAVE _Pragma("push_macro(\"N\")")
 constexpr auto pp2 = std::meta::preprocessor_context::current();
-constexpr auto q = preprocess(pp2, tokenize("QUIET(int v;)"));   // OK: the two pragmas act where q is injected
-constexpr auto r = preprocess(pp2, tokenize("SAVE"));            // error (exception): would change macros
+constexpr auto q = preprocess(pp2, tokenize("QUIET(int v;)"));   // OK: `push`, `int v;`, `pop`, still as tokens
+consteval { queue_injection(q); }                                // OK: the pragmas act here, around `int v;`
+constexpr auto r = preprocess(pp2, tokenize("SAVE"));            // OK so far: the pragma is only a token
+consteval { queue_injection(r); }                                // error: it would change macros
 ```
 
 Across modules: a library module includes a header in its global module fragment, keeps the context, and
