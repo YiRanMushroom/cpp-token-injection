@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 12:50 PST (ti-t157 verified and published).
+Last updated: 2026-12-07 13:45 PST (ti-t158 verified and published; generative-cpp bumped to ti-t158).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t157` = `1161e22901f7` (published; Windows package built). ti-t158 (clang-native, chapter 16 structural_interface, 261448a634d9) running. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t156. Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (tag2.sh + known-fail-filter.txt; MSVC-triple run needs CLANG_TEST_GCC_TOOLCHAIN; clangd tags also run check-clangd; clangd corpus check must give 0 crashes / 0 timeouts before a generative-cpp bump).
+**Where it stands (2026-12-07):** latest verified tag `ti-t158` = `261448a634d9` (published; Windows package built). generative-cpp CLANG_REF = ti-t158 (CI running); latest release gcc-ae23e41720e-clang-ti-t156. Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (tag2.sh + known-fail-filter.txt; MSVC-triple run needs CLANG_TEST_GCC_TOOLCHAIN; clangd tags also run check-clangd; clangd corpus check must give 0 crashes / 0 timeouts before a generative-cpp bump).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t158 (2026-12-07 13:15 PST)
+
+**Latest verified tag: `ti-t158` = `261448a634d9`** (published; /opt/clang-ti/verified = ti-t158): 5835 pass, 0 fail, 57 unsupported. MSVC-triple run 670 pass. check-clangd 1611 pass, 1 expectedly failed. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-261448a634d9-x86_64-w64-mingw32-ucrt.zip).
+- Land 261448a634d9 (clang-native): spec chapter 16 std::meta::structural_interface (new __meta/structural.h; AST record STRUCTURAL_INTERFACE_VALUES = 84; tests Reflection/structural-interface/{basic,errors,print,mangle}.cpp). Header batch, full rebuild. No upstream entries.
+- generative-cpp: CLANG_REF ti-t156 -> ti-t158 (one release for spec 3.9 and chapter 16).
+
 ### ti-t157 (2026-12-07 12:35 PST)
 
-**Latest verified tag: `ti-t157` = `1161e22901f7`** (published; /opt/clang-ti/verified = ti-t157): 5831 pass, 0 fail, 57 unsupported (clang/test/Lexer added to the tag tests). MSVC-triple run 666 pass. check-clangd 1611 pass, 1 expectedly failed. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-1161e22901f7-x86_64-w64-mingw32-ucrt.zip, 329.6 MB).
+**Verified tag: `ti-t157` = `1161e22901f7`** (published; /opt/clang-ti/verified = ti-t157): 5831 pass, 0 fail, 57 unsupported (clang/test/Lexer added to the tag tests). MSVC-triple run 666 pass. check-clangd 1611 pass, 1 expectedly failed. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-1161e22901f7-x86_64-w64-mingw32-ucrt.zip, 329.6 MB).
 - Land 1161e22901f7 (clang-fe): spec 3.9 preprocessor macros from code (new __meta/preprocessor.h, gtl/preprocessor; __meta/wire.h survives windows.h max/min); raw-bracket operator macro lookup no longer crashes in ADL on a parenthesized builtin (winbase.h); AST writer no longer crashes precompiling a module that uses tokenize/preprocess code from another module. Header batch. No upstream entries. The 8 failures clang-fe saw at its own build pass in the verifier build (PCH/cxx-constexpr.cpp is in the known-failure filter).
 
 ### ti-t156 (2026-12-06 22:48 PST)
