@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 22:00 PST (ti-t154 verified and published; generative-cpp bumped to ti-t154 with clang-scan-deps).
+Last updated: 2026-12-06 22:20 PST (ti-t155 verified and published).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t155 (2026-12-06 21:57 PST)
+
+**Latest verified tag: `ti-t155` = `a87b51c06787`** (published; /opt/clang-ti/verified = ti-t155): 5584 pass, 0 fail, 51 unsupported (all of clang/test/Modules passes, including the seven tests clang-native could not run locally for missing tools). MSVC-triple run 662 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes.
+- Land a87b51c06787 (clang-native): the native glue compile finds headers where the native module files found theirs (cross-target compiles, e.g. an MSVC-target program on a Linux host); the driver passes -L/-B/--gcc-toolchain/--gcc-install-dir/--sysroot/-stdlib as cc1 -fnative-program-arg= instead of forwarding -I/-isystem/-iquote/-nostdinc*. Header batch (PreprocessorOptions.h, Options.td, NativeBuildCache.h, SemaNative.h). Deliberate difference from upstream, not a defect fix: a C++20 module interface keeps its HEADER_SEARCH_PATHS record (unhashed control block; not checked on import).
+
 ### ti-t154 (2026-12-06 21:19 PST)
 
-**Latest verified tag: `ti-t154` = `66620dc01f95`** (published; /opt/clang-ti/verified = ti-t154): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-66620dc01f95-x86_64-w64-mingw32-ucrt.zip, 329.5 MB).
+**Verified tag: `ti-t154` = `66620dc01f95`** (published; /opt/clang-ti/verified = ti-t154): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-66620dc01f95-x86_64-w64-mingw32-ucrt.zip, 329.5 MB).
 - Land 66620dc01f95 (clang-native): build-win.sh packages clang-scan-deps (CMake C++ modules; main session's request). Size: Windows +19.6 MB zip (clang-scan-deps.exe 50.5 MB uncompressed, 19.6 MB compressed); Linux (measured with the Dockerfile options) +14.0 MB tar.xz, 60.0 MB installed with debug info stripped (210 MB unstripped).
 - generative-cpp 537e56f: CLANG_REF ti-t152 -> ti-t154; clang-linux.Dockerfile packages clang-scan-deps (stripped). CI run 47756424078.
 
