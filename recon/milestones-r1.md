@@ -1112,3 +1112,9 @@ User: "我认为显示干脆允许定义吧，也在structural interface里面�
 Optional `static consteval std::string display(const T&)`, evaluated once when the argument is formed; without it,
 `Celsius-int{215}`. Library string_view and span print `"abc"` and `{1, 2, 3}`. (Signature and evaluation time are
 Claude's choices.)
+
+### 2026-12-08: 12.4: a decorator after the head of an alias template
+
+Found by clang-fe's coverage audit (`template<class T> @rep using A = T;` accepted, replace without effect; spec
+silent). User: "应该按照变量模板处理". The decorator runs when A<X> is first formed and may replace it with an
+alias of the same name.

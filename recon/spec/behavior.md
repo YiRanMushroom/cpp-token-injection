@@ -2722,6 +2722,17 @@ decltype(var<int>) a = 0;            // long: rv ran when var<int> was formed
 int x = var<int>;                    // 7
 ```
 
+An alias template is treated as a variable template: the decorator runs when `A<X>` is first formed, and may
+replace it with an alias of the same name, which is then what `A<X>` names.
+
+```cpp
+consteval decorator_result rep(info a) { return replace(^^{ using \(id(identifier_of(template_of(a)))) = long; }); }
+template <class T> @rep using A = T;
+
+A<int> x = 0;                        // long: rep ran when A<int> was formed
+static_assert(std::is_same_v<A<char>, long>);
+```
+
 Members, nested classes and local classes are decorated for each specialization they belong to:
 
 ```cpp
