@@ -16,6 +16,10 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets)
 add_library(token_injection INTERFACE)
 target_compile_options(token_injection INTERFACE
   -std=c++26 -freflection -ftoken-injection -fdecorators)
+# Every target sees include/ (qt_meta.hpp): clangd gives a header such as
+# decorators/counter.h the flags of the most similarly named source, which may
+# be another target's (modules/counter.cppm).
+target_include_directories(token_injection INTERFACE include)
 
 # Copies Qt's DLLs and plugins next to the program, so it runs from anywhere.
 function(deploy_qt target)
