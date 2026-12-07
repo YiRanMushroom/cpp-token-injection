@@ -1,0 +1,19 @@
+{
+  // F5 debugs the target chosen in CMake Tools (status bar), built by the
+  // Debug preset. The programs are MSVC-ABI with PDB debug information, so
+  // the debugger is Visual Studio's (cppvsdbg, part of the Microsoft C++
+  // extension), not gdb or lldb.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug (CMake target)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.launchTargetPath}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "CMake: build"
+    }
+  ]
+}

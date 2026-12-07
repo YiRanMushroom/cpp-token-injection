@@ -91,6 +91,11 @@ For editors: `build\compile_commands.json` is where clangd looks by itself, and 
 VS Code, install the clangd and CMake Tools extensions (`.vscode\extensions.json` recommends them), choose the
 preset `ti-msvc`, and answer "no" if the clangd extension offers to download a clangd.
 
+Debugging: the preset `ti-msvc` is a Debug build (`-O0 -g`, CodeView, a `.pdb` next to each program, Qt's debug
+DLLs); `ti-msvc-release` builds into `build-release`. The programs are MSVC-ABI, so the debugger is Visual
+Studio's: `.vscode\launch.json` starts the target chosen in CMake Tools with `cppvsdbg` (part of the Microsoft
+C++ extension) on F5. No gdb or lldb extension is needed.
+
 ## Editing with clangd (VS Code, CLion)
 
 The package's `bin\clangd.exe` understands token injection (stock clangd and the IDEs' bundled ones do not).

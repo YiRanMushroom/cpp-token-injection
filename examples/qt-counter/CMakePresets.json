@@ -3,13 +3,26 @@
   "configurePresets": [
     {
       "name": "ti-msvc",
-      "displayName": "Token-injection Clang (MSVC target) + Qt",
+      "displayName": "Debug: token-injection Clang (MSVC target) + Qt",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "toolchainFile": "${sourceDir}/cmake/toolchain.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "ti-msvc-release",
+      "displayName": "Release: token-injection Clang (MSVC target) + Qt",
+      "inherits": "ti-msvc",
+      "binaryDir": "${sourceDir}/build-release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
-  "buildPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc" } ],
-  "testPresets": [ { "name": "ti-msvc", "configurePreset": "ti-msvc", "output": { "outputOnFailure": true } } ]
+  "buildPresets": [
+    { "name": "ti-msvc", "configurePreset": "ti-msvc" },
+    { "name": "ti-msvc-release", "configurePreset": "ti-msvc-release" }
+  ],
+  "testPresets": [
+    { "name": "ti-msvc", "configurePreset": "ti-msvc", "output": { "outputOnFailure": true } },
+    { "name": "ti-msvc-release", "configurePreset": "ti-msvc-release", "output": { "outputOnFailure": true } }
+  ]
 }
