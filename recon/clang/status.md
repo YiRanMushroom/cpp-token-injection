@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 13:45 PST (ti-t158 verified and published; generative-cpp bumped to ti-t158).
+Last updated: 2026-12-07 14:55 PST (ti-t159 verified and published).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t158` = `261448a634d9` (published; Windows package built). generative-cpp CLANG_REF = ti-t158 (CI running); latest release gcc-ae23e41720e-clang-ti-t156. Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (tag2.sh + known-fail-filter.txt; MSVC-triple run needs CLANG_TEST_GCC_TOOLCHAIN; clangd tags also run check-clangd; clangd corpus check must give 0 crashes / 0 timeouts before a generative-cpp bump).
+**Where it stands (2026-12-07):** latest verified tag `ti-t159` = `89c8b7e71131` (published; no Windows package; ti-t158 has one). generative-cpp CLANG_REF = ti-t158 (CI running); latest release gcc-ae23e41720e-clang-ti-t156. Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (tag2.sh + known-fail-filter.txt; MSVC-triple run needs CLANG_TEST_GCC_TOOLCHAIN; clangd tags also run check-clangd; clangd corpus check must give 0 crashes / 0 timeouts before a generative-cpp bump).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t159 (2026-12-07 14:41 PST)
+
+**Latest verified tag: `ti-t159` = `89c8b7e71131`** (published; /opt/clang-ti/verified = ti-t159): 5836 pass, 0 fail, 57 unsupported. MSVC-triple run 671 pass. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes.
+- Land 89c8b7e71131 (clang-native): spec coverage fixes from the main session's audit (includes a692de709060): a bad_wire thrown on the compiler side is rethrown as an exception; err_ti_on_finalize_result names queue_meta_function; new TokenInjection/native/wire-errors.cpp. Header batch (__meta/native.h). No upstream entries.
+
 ### ti-t158 (2026-12-07 13:15 PST)
 
-**Latest verified tag: `ti-t158` = `261448a634d9`** (published; /opt/clang-ti/verified = ti-t158): 5835 pass, 0 fail, 57 unsupported. MSVC-triple run 670 pass. check-clangd 1611 pass, 1 expectedly failed. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-261448a634d9-x86_64-w64-mingw32-ucrt.zip).
+**Verified tag: `ti-t158` = `261448a634d9`** (published; /opt/clang-ti/verified = ti-t158): 5835 pass, 0 fail, 57 unsupported. MSVC-triple run 670 pass. check-clangd 1611 pass, 1 expectedly failed. clangd --check corpus: files=652, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-261448a634d9-x86_64-w64-mingw32-ucrt.zip).
 - Land 261448a634d9 (clang-native): spec chapter 16 std::meta::structural_interface (new __meta/structural.h; AST record STRUCTURAL_INTERFACE_VALUES = 84; tests Reflection/structural-interface/{basic,errors,print,mangle}.cpp). Header batch, full rebuild. No upstream entries.
 - generative-cpp: CLANG_REF ti-t156 -> ti-t158 (one release for spec 3.9 and chapter 16).
 
