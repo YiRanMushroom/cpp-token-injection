@@ -1090,3 +1090,6 @@ not, in the standard; the library now gives `std::tuple` a specialization (Claud
 
 User: "我感觉就按照实际存储的type来输出就行了。可能可以写成Celcius-int{180}这样，大概是原先类型-underlying类型{underlying内容}".
 So: type, `-`, R, then r as R prints; nested for members.
+
+User, on the printed form: "具体怎么print你可以决定，但是大概就是要显示出类型，就是不能够直接写个int因为和我们定义的不同，用户会感到困惑".
+The requirement is that the type is shown; `Celsius-int{215}` stays as the chosen form.

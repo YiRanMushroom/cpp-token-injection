@@ -3094,8 +3094,9 @@ static_assert(extract<Celsius>(std::meta::reflect_constant(Celsius(7))).tenths()
 ```
 
 **How it is printed.** Where the compiler prints such an argument (diagnostics, `display_string_of`, the
-name of a specialization in `__PRETTY_FUNCTION__`), it prints what is stored: the type, a `-`, the type `R`
-and the value `r` as a value of `R` is printed. Members print the same way, nested.
+name of a specialization in `__PRETTY_FUNCTION__`), it must show the type of the argument, never `r` alone:
+`Thermostat<215>` would read as if the parameter were an `int`. This implementation prints what is stored: the
+type, a `-`, the type `R` and the value `r` as a value of `R` is printed. Members print the same way, nested.
 
 ```cpp
 Thermostat<Celsius(215)>                         // printed: Thermostat<Celsius-int{215}>
