@@ -1267,12 +1267,15 @@ consteval { queue_injection(r); }                                // error: it wo
 ```cpp
 namespace gtl {
   consteval std::meta::token_sequence import_macro(std::meta::info definitions, std::string_view macro,
-                                                   std::string_view name, bool exported = false);
+                                                   std::string_view name, bool exported = false,
+                                                   std::optional<std::meta::info> translation_unit = {},
+                                                   std::optional<std::meta::info> place = {});
 }
 ```
 
-A call `name!(args)` gives `preprocess(definitions, translation_unit_of(c), evaluation_place_of(c), m)`, where
-`c` is the context of the call and `m` is `tokenize(macro)` followed by `(args)` for a function-like macro, or by
+A call `name!(args)` gives `preprocess(definitions, tu, pl, m)`. `tu` is `translation_unit` and `pl` is `place`
+when given; when left out (`std::nullopt`), they are `translation_unit_of(c)` and `evaluation_place_of(c)`, where
+`c` is the context of the call of `name!`. Given as `info{}`, they mean "none" as for `preprocess`. `m` is `tokenize(macro)` followed by `(args)` for a function-like macro, or by
 the argument tokens as they are for an object-like macro. With `exported` the declaration is exported. A
 `macro` that is not among `definitions` is an error (exception) in `import_macro`.
 
@@ -1284,6 +1287,12 @@ consteval {
 consteval { queue_injection(gtl::import_macro(macro_definitions_of(lib), "NO_SUCH", "x")); }   // error (exception)
 const char *w2 = where2!();          // as where!() above
 int unique2!(v);                     // as unique!(v) above
+
+consteval {
+  queue_injection(gtl::import_macro(macro_definitions_of(lib), "WHERE", "lib_where", false,
+                                    std::nullopt, evaluation_place_of(lib)));
+}
+const char *w3 = lib_where!();       // "lib.h" ":" "7": the place given, wherever lib_where! is called
 ```
 
 Across modules: a library module includes a header in its global module fragment, keeps the macro definitions,

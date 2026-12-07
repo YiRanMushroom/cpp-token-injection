@@ -1102,3 +1102,10 @@ alone is standard C++26, so chapter 16 is tied to -ftoken-injection, not to -fre
 
 User: "我感觉可能这个放在反射里面是可以的，不需要放在token". So chapter 16 is in effect with -freflection; the
 previous entry's tie to -ftoken-injection is withdrawn.
+
+### 2026-12-07: gtl::import_macro takes the translation unit and the place
+
+User: "import_macro(定义, "宏名", "新名字", 是否导出)是不是还应该让用户提供一下两个context？可以是默认值". Two trailing
+parameters `std::optional<info> translation_unit = {}, place = {}`; nullopt = those of the call of name!
+(Claude's choice: `info{}` already means "none", and a plain default argument would be evaluated at the call of
+import_macro, not at the call of name!).
