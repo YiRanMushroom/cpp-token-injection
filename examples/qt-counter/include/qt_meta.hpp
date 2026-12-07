@@ -104,6 +104,43 @@ template <class T> constexpr uint type_id(uint name_index) {
     return 0x80000000u | name_index;
 }
 
+template <class T>
+constexpr bool builtin_type = std::is_void_v<T> || QMetaTypeId2<T>::IsBuiltIn;
+
+// A type's name as moc and QMetaObject::normalizedType write it: a const
+// reference is the type itself, no spaces but between two words,
+// "unsigned int" is "uint" (and the other short names Qt uses).
+consteval std::string normalized_type(info t) {
+  if (is_lvalue_reference_type(t) && is_const(remove_reference(t)))
+    t = remove_cv(remove_reference(t));
+  std::string s(display_string_of(t));
+  auto word = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+  };
+  // Short names, longest first, on whole words.
+  constexpr std::pair<std::string_view, std::string_view> names[] = {
+      {"unsigned long long", "qulonglong"}, {"long long", "qlonglong"},
+      {"unsigned int", "uint"},             {"unsigned short", "ushort"},
+      {"unsigned long", "ulong"},           {"unsigned char", "uchar"},
+  };
+  for (auto [from, to] : names)
+    for (std::size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size())) {
+      std::size_t end = at + from.size();
+      if ((at > 0 && word(s[at - 1])) || (end < s.size() && word(s[end]))) {
+        at += 1;
+        continue;
+      }
+      s.replace(at, from.size(), to);
+    }
+  std::string out;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == ' ' && !(i > 0 && word(s[i - 1]) && i + 1 < s.size() && word(s[i + 1])))
+      continue;
+    out += s[i];
+  }
+  return out;
+}
+
 template <class C, class F> using member_function_pointer = F C::*;
 
 // The class as a name usable in the scope define_outside puts declarations in
@@ -125,6 +162,10 @@ struct strings {
         return i;
     items.push_back(std::string(s));
     return items.size() - 1;
+  }
+  // A type's entry: only a type that is not built in has its name here.
+  consteval unsigned add_type(info t) {
+    return extract<bool>(substitute(^^builtin_type, {t})) ? 0 : add(normalized_type(t));
   }
 };
 
@@ -205,12 +246,12 @@ consteval token_sequence generated(info cls) {
     unsigned name = str.add(identifier_of(f));
     unsigned tag = str.add("");
     info ret = return_type_of(f);
-    unsigned ret_name = str.add(display_string_of(ret));
+    unsigned ret_name = str.add_type(ret);
     list_builder param_data(^^{ , });
     list_builder call_args(^^{ , });
     for (unsigned k = 0; k < params.size(); ++k) {
       info pt = type_of(params[k]);
-      unsigned pt_name = str.add(display_string_of(pt));
+      unsigned pt_name = str.add_type(pt);
       unsigned p_name = str.add(has_identifier(params[k]) ? identifier_of(params[k]) : "");
       param_data += ^^{ { ::qt::detail::type_id<\(pt)>(\(num(pt_name))), \(num(p_name)) } };
       call_args += ^^{ *reinterpret_cast<std::add_pointer_t<std::remove_cvref_t<\(pt)>>>(_a[\(num(k + 1))]) };
@@ -246,7 +287,7 @@ consteval token_sequence generated(info cls) {
     std::string pname = property_name(m);
     info type = type_of(m);
     unsigned name = str.add(pname);
-    unsigned type_name = str.add(display_string_of(type));
+    unsigned type_name = str.add_type(type);
     unsigned notify = 0;
     std::string notify_name = pname + "Changed";
     for (unsigned k = 0; k < nsignals.size(); ++k)
