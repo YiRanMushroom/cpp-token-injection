@@ -3112,14 +3112,19 @@ static_assert(Scale<Frac(2, 4)>::num == 1);               // F is Frac(1, 2)
 for each argument:
 
 ```cpp
-struct Odd { int v; private: int pad = 0; };
+class Odd {
+  int v_;
+public:
+  constexpr Odd(int v) : v_(v) {}
+  constexpr int v() const { return v_; }
+};
 template <>
 struct std::meta::structural_interface<Odd> {
-  static constexpr int to_structural(const Odd &o) { return o.v; }
-  static constexpr Odd from_structural(int r)      { return Odd{r + 1}; }
+  static constexpr int to_structural(const Odd &o) { return o.v(); }
+  static constexpr Odd from_structural(int r)      { return Odd(r + 1); }
 };
 template <Odd O> struct X {};
-X<Odd{1}> x;      // error: to_structural(from_structural(1)) is 2, not 1
+X<Odd(1)> x;      // error: to_structural(from_structural(1)) is 2, not 1
 ```
 
 **The object is a constant object.** The result of `from_structural` becomes an object that exists at run
@@ -3133,7 +3138,7 @@ struct std::meta::structural_interface<std::string> {
   static constexpr std::string      from_structural(std::string_view r) { return std::string(r); }
 };
 template <std::string S> struct G {};
-G<"hi"> g;        // error: the object would hold memory allocated at compile time
+G<"hi"> g;        // error: a std::string that holds memory allocated at compile time cannot be a constant object
 ```
 
 **What the library provides.** Specializations for `std::basic_string_view`, for `std::span<const T>` (any
