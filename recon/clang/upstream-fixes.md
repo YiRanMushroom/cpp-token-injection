@@ -201,6 +201,20 @@ to the PR's review.
 - **Commit.** 24c86679b2d9 (ti/main 70a030b7bcf8). **Test.** Measured over LSP (the macro case above, before and
   after); ClangdTests unchanged (1507 pass).
 
+### 17. clangd: Extract Variable crashes on a postfix `++`/`--` operator call
+
+- **Upstream behavior.** `ExtractVariable.cpp`, `ParsedBinaryOperator::parse`, takes a `CXXOperatorCallExpr` as a
+  binary operator when `isInfixBinaryOp()` is true, then calls `BinaryOperator::getOverloadedOpcode`. For a postfix
+  `operator++(int)` / `operator--(int)` call `isInfixBinaryOp()` is true (two arguments: the dummy `int` counts),
+  but `getOverloadedOpcode(OO_PlusPlus)` has no binary opcode and hits `llvm_unreachable`.
+- **How it shows.** Plain C++, no fork features: `struct C { C &operator++(); C operator++(int); };
+  void f(C c) { c++; }`; `clangd --check` (or a code-action request with the cursor on `c++`) aborts with
+  "UNREACHABLE executed at clang/lib/AST/Expr.cpp:2182". In the fork three TokenInjection tests showed it
+  (inject-exit-iterator-interface.cpp, inject-postfix-increment.cpp, inject-postfix-increment-context.cpp).
+- **Fix.** `parse` returns false for `OO_PlusPlus` and `OO_MinusMinus` before asking for the binary opcode.
+- **Commit.** 7b01dce1eca9 (ti/main d0f041a06af3). **Test.** ExtractVariableTests (`int f(C c) { return [[c++]] + 1; }`
+  available, no crash); `clangd --check` over the TokenInjection corpus: the three crashes gone.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)

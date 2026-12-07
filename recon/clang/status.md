@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 17:20 PST (generative-cpp ti-t144 release with clangd; first Windows workflow run).
+Last updated: 2026-12-06 18:20 PST (ti-t147 verified and published; clangd corpus step: 2 crashes left).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t147 (2026-12-06 18:03 PST)
+
+**Latest verified tag: `ti-t147` = `d0f041a06af3`** (published; /opt/clang-ti/verified = ti-t147): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513. clangd --check corpus (new standing step, clang-fe's clangd-check-corpus.py): files=646, crashes=2, timeouts=0 (ti-t146: crashes=21, timeouts=1) -- does NOT pass yet: decorators/crash-regressions.cpp and gcc/decorators/annotate-template-id.cpp abort in clang-tidy misc-header-include-cycle (HeaderIncludeCycleCheck.cpp:138, Files.empty()), enabled by llvm-project's .clang-tidy over the corpus; sent to clang-fe. No generative-cpp bump until the corpus step passes.
+- Land d0f041a06af3 (clang-fe, land 37): clangd nameLocation regression of land 34 fixed; tweaks not offered on injected code (InsertionPoint, SpecialMembers, DefineOutline guards); Extract Variable postfix ++ crash (upstream-fixes.md entry 17); background-index tasks stop (clangd exits, no helper left); in-place replacement of a specialization hits the 256 limit (gcc/decorators/inst-replace-neg.cpp). Not a header batch.
+
 ### ti-t146 (2026-12-06 16:18 PST)
 
-**Latest verified tag: `ti-t146` = `4cc55d3254e7`** (published; /opt/clang-ti/verified = ti-t146): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513.
+**Verified tag: `ti-t146` = `4cc55d3254e7`** (published; /opt/clang-ti/verified = ti-t146): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass. ClangdTests 1513 of 1513.
 - Land 4cc55d3254e7 (clang-native): relative native paths (module files, libraries, cache dir) are resolved against the compilation's working directory (-working-directory, clangd's command directory), not the process cwd. Header batch (NativeBuildCache.h, SemaNative.h). native/isolated.cpp gains a -working-directory run.
 
 ### ti-t145 (2026-12-06 16:05 PST)
