@@ -52,6 +52,15 @@ consteval bool has_function(info cls, std::string_view name) {
   return false;
 }
 
+template <auto V> constexpr int enum_value = int(V);
+
+// moc registers an enum declared in the class with Q_ENUM or Q_FLAG.
+consteval bool is_own_enum(info cls, info type) {
+  type = dealias(type);
+  return is_enum_type(type) && parent_of(type) == cls &&
+         !annotations_of_with_type(type, ^^::qt::detail::enum_tag).empty();
+}
+
 consteval method describe_method(info f, int kind) {
   method m;
   m.kind = kind;
@@ -344,8 +353,7 @@ consteval std::string_view lines(const std::string &title, const std::vector<std
 consteval description describe(std::meta::info cls) {
   using namespace std::meta;
   description d;
-  d.class_name = has_identifier(cls) ? std::string(identifier_of(cls))
-                                     : std::string(display_string_of(cls));
+  d.class_name = ::qt::detail::meta_class_name(cls);
   std::vector<info> bases = bases_of(cls, access_context::unchecked());
   if (!bases.empty())
     d.super_class = detail::spelled(type_of(bases[0]));
@@ -354,7 +362,12 @@ consteval description describe(std::meta::info cls) {
   for (info m : ::qt::detail::properties_of(cls)) {
     property p;
     p.name = ::qt::detail::property_name(m);
-    p.type = detail::spelled(type_of(m));
+    info type = type_of(m);
+    // An enum of the class itself: moc qualifies its name with the class and
+    // marks the property EnumOrFlag.
+    p.enum_or_flag = detail::is_own_enum(cls, type);
+    p.type = p.enum_or_flag ? d.class_name + "::" + std::string(identifier_of(type))
+                            : detail::spelled(type);
     p.readable = detail::has_function(cls, p.name);
     p.writable = detail::has_function(cls, "set" + ::qt::detail::upper_first(p.name));
     p.std_cpp_set = p.writable;
@@ -362,6 +375,19 @@ consteval description describe(std::meta::info cls) {
       if (identifier_of(s) == p.name + "Changed")
         p.notify = p.name + "Changed";
     d.properties.push_back(p);
+  }
+  // Enums (Q_ENUM, Q_FLAG): the enum is its own name and alias.
+  for (info e : ::qt::detail::enums_of(cls)) {
+    enumerator en;
+    en.name = identifier_of(e);
+    en.alias = en.name;
+    en.is_flag = ::qt::detail::is_flag_enum(e);
+    en.is_scoped = is_scoped_enum_type(e);
+    for (info k : enumerators_of(e)) {
+      en.keys.push_back(std::string(identifier_of(k)));
+      en.values.push_back(extract<int>(substitute(^^detail::enum_value, {k})));
+    }
+    d.enumerators.push_back(en);
   }
   return d;
 }

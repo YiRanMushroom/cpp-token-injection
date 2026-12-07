@@ -22,7 +22,9 @@ Qt's own `QMetaObjectBuilder` builds for the same class:
 `main.cpp` checks `Counter` (the decorators stage) and the classes in
 `samples.h` (reference and class-type parameters, return values, const and
 non-public slots, unnamed parameters, a class derived from another
-`@qt::object` class, and a third level of that chain):
+`@qt::object` class and a third level of that chain, a scoped enum and a
+flag enum with enum properties, and the specializations `Box<int>` and
+`Box<QString>` of a class template):
 
     static_assert(qtx::diffs<Counter>.empty(), qtx::diffs<Counter>);
 
@@ -43,11 +45,19 @@ include `crosscheck.hpp` after the class, and add one `static_assert` per
 class. `qtx::notes<C>` holds the layout-only differences (see below), for
 printing.
 
-When qt_meta.hpp learns something new (enumerators and enum properties,
-class templates, other property attributes), `qtx::describe` must say the
-same thing about the class: fill `description::enumerators` and
-`property::enum_or_flag`, or the other `property` attributes, from the same
-annotations qt_meta.hpp reads. The comparison already covers enumerators.
+`qtx::describe` reads the same annotations qt_meta.hpp reads: the class
+name (`meta_class_name`: the identifier, or the specialization as written,
+`Box<int>`), the methods, the properties and the enums (`enums_of`,
+`@qt::enumeration` / `@qt::flags`; an enum is its own name and alias, scoped
+for an `enum class`). A property whose type is an enum of the class itself is
+`EnumOrFlag` and its type is written `Class::Enum`. When qt_meta.hpp learns
+something new (other property attributes, class info), `describe` must say
+the same thing about the class.
+
+Not checked yet, because qt_meta.hpp does not build them yet: an enum declared
+in a class template, a class derived from a specialization, and a
+specialization first named inside the check itself (`samples.h` names
+`Box<int>` and `Box<QString>` as members first).
 
 ## Differences that are only layout
 

@@ -53,3 +53,37 @@ public:
   @qt::signal void reached(int depth);
   @qt::slot void reach() { reached(depth()); }
 };
+
+// Enums: a scoped enum (Q_ENUM) and an unscoped flag enum (Q_FLAG), both as
+// property types, with values that are not 0, 1, 2...
+@qt::object
+class Panel : public QObject {
+public:
+  @qt::enumeration enum class Mode { Idle = 0, Busy = 3, Broken = -1 };
+  @qt::flags enum Edge { Top = 1, Bottom = 2, Left = 4, Right = 8 };
+
+  explicit Panel(QObject *parent = nullptr) : QObject(parent) {}
+
+  @qt::property Mode m_mode = Mode::Idle;
+  @qt::property Edge m_edge = Top;
+  @qt::signal void hit(Edge where, Mode then);
+  @qt::slot void reset() { setMode(Mode::Idle); }
+};
+
+// A class template: one meta-object per specialization.
+@qt::object
+template <class T>
+class Box : public QObject {
+public:
+  explicit Box(QObject *parent = nullptr) : QObject(parent) {}
+
+  @qt::property T m_value{};
+  @qt::signal void stored(T value);
+  @qt::slot void store(T value) { stored(value); }
+};
+
+// The specializations first named as members, as a program uses them.
+struct BoxUser {
+  Box<QString> names;
+  Box<int> counts;
+};

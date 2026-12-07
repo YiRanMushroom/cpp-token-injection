@@ -17,19 +17,23 @@ static_assert(qtx::diffs<Counter>.empty(), qtx::diffs<Counter>);
 static_assert(qtx::diffs<Sample>.empty(), qtx::diffs<Sample>);
 static_assert(qtx::diffs<Derived>.empty(), qtx::diffs<Derived>);
 static_assert(qtx::diffs<Leaf>.empty(), qtx::diffs<Leaf>);
+static_assert(qtx::diffs<Panel>.empty(), qtx::diffs<Panel>);
+static_assert(qtx::diffs<Box<int>>.empty(), qtx::diffs<Box<int>>);
+static_assert(qtx::diffs<Box<QString>>.empty(), qtx::diffs<Box<QString>>);
 
-int main() {
-  for (std::string_view n : {qtx::notes<Counter>, qtx::notes<Sample>, qtx::notes<Derived>,
-                             qtx::notes<Leaf>})
+template <class... C> int run() {
+  for (std::string_view n : {qtx::notes<C>...})
     if (!n.empty())
       std::printf("%.*s\n", int(n.size()), n.data());
   // At run time: each meta-object in its chain (superclass, offsets,
   // signatures as Qt normalizes them).
-  std::string chain = qtx::chain_diffs<Counter>() + qtx::chain_diffs<Sample>() +
-                      qtx::chain_diffs<Derived>() + qtx::chain_diffs<Leaf>();
+  std::string chain = (qtx::chain_diffs<C>() + ...);
   if (!chain.empty()) {
     std::printf("FAIL\n%s", chain.c_str());
     return 1;
   }
-  std::printf("OK (Counter, Sample, Derived, Leaf: qt_meta.hpp agrees with QMetaObjectBuilder)\n");
+  std::printf("OK (%zu classes: qt_meta.hpp agrees with QMetaObjectBuilder)\n", sizeof...(C));
+  return 0;
 }
+
+int main() { return run<Counter, Sample, Derived, Leaf, Panel, Box<int>, Box<QString>>(); }
