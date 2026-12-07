@@ -2,6 +2,10 @@
   // Written by CMake from .env at configure time; edit .env, not this file.
   // The token-injection clangd (stock clangd does not know the syntax).
   "clangd.path": "@TI_CLANGD_NATIVE@",
+  // The project's compile commands also for files outside the project: without
+  // this, a library header reached by go-to-definition is parsed with default
+  // flags (no C++26, no reflection) and shows errors.
+  "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"],
   // The Microsoft C++ extension's own IntelliSense does not know the syntax either.
   "C_Cpp.intelliSenseEngine": "disabled"
 }
