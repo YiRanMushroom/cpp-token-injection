@@ -9,6 +9,11 @@
 //     @qt::signal void overflowed();          // the decorator gives the signal its body
 //   };
 //
+// Also: @qt::enumeration / @qt::flags on a nested enum (Q_ENUM / Q_FLAG; a
+// property of that type is an enum property), and @qt::object before the
+// template-head of a class template (each specialization gets a meta-object,
+// named like "Box<int>"). The superclass is the first base.
+//
 // The member decorators mark their member (an annotation). @qt::signal also gives
 // the signal its body. @qt::object, at the closing brace of the class, adds what
 // Q_OBJECT declares, plus the accessors and the notify signal of each property.
@@ -37,6 +42,9 @@ struct signal_tag {};
 struct slot_tag {};
 struct property_tag {
   const char *name;   // the property's name (static storage)
+};
+struct enum_tag {
+  bool is_flag;       // @qt::flags (Q_FLAG) rather than @qt::enumeration (Q_ENUM)
 };
 
 consteval bool has_annotation(info m, info type) {
@@ -76,6 +84,20 @@ consteval std::vector<info> properties_of(info cls) {
     if (is_property(m))
       r.push_back(m);
   return r;
+}
+consteval bool is_qt_enum(info m) {
+  return is_type(m) && is_enum_type(m) && has_annotation(m, ^^enum_tag);
+}
+// The enums of the meta-object, in member declaration order.
+consteval std::vector<info> enums_of(info cls) {
+  std::vector<info> r;
+  for (info m : all_members(cls))
+    if (is_qt_enum(m))
+      r.push_back(m);
+  return r;
+}
+consteval bool is_flag_enum(info e) {
+  return extract<enum_tag>(annotations_of_with_type(e, ^^enum_tag)[0]).is_flag;
 }
 
 // The local index of the signal f (used in its body).
@@ -146,11 +168,32 @@ template <class C, class F> using member_function_pointer = F C::*;
 // The class as a name usable in the scope define_outside puts declarations in
 // (the namespace of the outermost class).
 consteval token_sequence class_name(info cls) {
+  token_sequence own;
+  if (has_template_arguments(cls)) {
+    // A specialization of a class template: Box<int>.
+    token_sequence args;
+    bool first = true;
+    for (info a : template_arguments_of(cls)) {
+      args += first ? ^^{ \(a) } : ^^{ , \(a) };
+      first = false;
+    }
+    own = ^^{ \(id(identifier_of(template_of(cls)))) < \(args) > };
+  } else {
+    own = ^^{ \(id(identifier_of(cls))) };
+  }
   info p = parent_of(cls);
-  token_sequence own = ^^{ \(id(identifier_of(cls))) };
   if (is_type(p) && is_class_type(p))
     return ^^{ \(class_name(p)) :: \(own) };
   return own;
+}
+
+// The class's name in the meta-object: its identifier, or for a specialization
+// of a class template the specialization as written ("Box<int>"; moc has no
+// templates, this is our choice).
+consteval std::string meta_class_name(info cls) {
+  if (has_template_arguments(cls))
+    return normalized_type(cls);
+  return std::string(identifier_of(cls));
 }
 
 // The string table.
@@ -179,12 +222,40 @@ consteval token_sequence access_flag(info m) {
 
 consteval token_sequence num(unsigned v) { return ^^{ \(reflect_constant(v)) }; }
 
+// The superclass: the first base.
+consteval info first_base(info cls) {
+  std::vector<info> bases = bases_of(cls, access_context::unchecked());
+  if (bases.empty())
+    throw "qt::object: the class must derive from QObject";
+  return type_of(bases[0]);
+}
+template <class C> using superclass = [: first_base(^^C) :];
+
 // The members of the class that hold the generated code, as Q_OBJECT declares
-// them, and the accessors and notify signal of each property.
-consteval token_sequence object_members(info cls) {
-  token_sequence ts = ^^{
+// them. They do not depend on the class: for a class template they are added
+// to the template, so that each specialization's can be defined (explicitly
+// specialized) after it. staticMetaObject is the exception: a signal's body
+// uses it while the specialization is instantiated, before its definition
+// could follow, so in a class template it is defined here, generically, and
+// instantiated only when needed.
+consteval token_sequence fixed_members(info cls) {
+  bool tmpl = is_class_template(cls);
+  token_sequence decl = tmpl ? ^^{ } : ^^{ public: static const QMetaObject staticMetaObject; };
+  token_sequence def = !tmpl ? ^^{ } : ^^{
   public:
-    static const QMetaObject staticMetaObject;
+    static inline const QMetaObject staticMetaObject = { {
+      QMetaObject::SuperData::link<::qt::detail::superclass<\(id(identifier_of(cls)))>::staticMetaObject>(),
+      qt_staticMetaObjectStaticContent<qt_meta_tag>.stringdata,
+      qt_staticMetaObjectStaticContent<qt_meta_tag>.data,
+      qt_static_metacall,
+      nullptr,
+      qt_staticMetaObjectRelocatingContent<qt_meta_tag>.metaTypes,
+      nullptr
+    } };
+  };
+  return ^^{
+  \(decl)
+  public:
     const QMetaObject *metaObject() const override;
     void *qt_metacast(const char *) override;
     int qt_metacall(QMetaObject::Call, int, void **) override;
@@ -201,7 +272,20 @@ consteval token_sequence object_members(info cls) {
         qt_staticMetaObjectContent<Tag>.relocatingData;
     static void qt_static_metacall(QObject *, QMetaObject::Call, int, void **);
     struct QPrivateSignal { explicit QPrivateSignal() = default; };
+  \(def)
   };
+}
+
+// The members that depend on the class: the accessors and notify signal of each
+// property, and what Q_ENUM declares for each enum.
+consteval token_sequence class_members(info cls) {
+  token_sequence ts;
+  for (info e : enums_of(cls))
+    ts += ^^{
+    public:
+      friend constexpr const QMetaObject *qt_getEnumMetaObject(\(e)) noexcept { return &staticMetaObject; }
+      friend constexpr const char *qt_getEnumName(\(e)) noexcept { return \(str_lit(identifier_of(e))); }
+    };
   for (info m : all_members(cls)) {
     if (!is_property(m))
       continue;
@@ -223,19 +307,25 @@ consteval token_sequence object_members(info cls) {
   return ts;
 }
 
-// Everything moc would generate for the complete class cls.
+// Everything moc would generate for the complete class cls. For a
+// specialization of a class template the members were declared by the
+// template, and their definitions here are explicit specializations.
 consteval token_sequence generated(info cls) {
   token_sequence C = class_name(cls);
+  bool spec = has_template_arguments(cls);
+  token_sequence P = spec ? ^^{ template <> } : ^^{ };
   std::vector<info> methods = methods_of(cls);
   std::vector<info> nsignals = signals_of(cls);
   std::vector<info> props = properties_of(cls);
+  std::vector<info> enums = enums_of(cls);
   std::vector<info> bases = bases_of(cls, access_context::unchecked());
   if (bases.empty())
     throw "qt::object: the class must derive from QObject";
   info base = type_of(bases[0]);
 
   strings str;
-  str.add(identifier_of(cls));
+  std::string cname = meta_class_name(cls);
+  str.add(cname);
 
   // Methods.
   list_builder method_data(^^{ , });
@@ -287,7 +377,12 @@ consteval token_sequence generated(info cls) {
     std::string pname = property_name(m);
     info type = type_of(m);
     unsigned name = str.add(pname);
-    unsigned type_name = str.add_type(type);
+    // An enum of the meta-object: its name qualified with the class, as moc
+    // writes it, and EnumOrFlag.
+    bool own_enum = is_qt_enum(type) && parent_of(type) == cls;
+    unsigned type_name = own_enum ? str.add(cname + "::" + std::string(identifier_of(type)))
+                                  : str.add_type(type);
+    token_sequence enum_flag = own_enum ? ^^{ | QtMocConstants::EnumOrFlag } : ^^{ };
     unsigned notify = 0;
     std::string notify_name = pname + "Changed";
     for (unsigned k = 0; k < nsignals.size(); ++k)
@@ -295,11 +390,24 @@ consteval token_sequence generated(info cls) {
         notify = k;
     prop_data += ^^{
       QtMocHelpers::PropertyData<\(type)>(\(num(name)), ::qt::detail::type_id<\(type)>(\(num(type_name))),
-          QtMocConstants::DefaultPropertyFlags | QtMocConstants::Writable | QtMocConstants::StdCppSet,
-          \(num(notify)))
+          QtMocConstants::DefaultPropertyFlags | QtMocConstants::Writable | QtMocConstants::StdCppSet
+          \(enum_flag), \(num(notify)))
     };
     read += ^^{ case \(num(i)): *reinterpret_cast<\(type) *>(_v) = _t->\(id(pname))(); break; };
     write += ^^{ case \(num(i)): _t->\(id("set", upper_first(pname)))(*reinterpret_cast<\(type) *>(_v)); break; };
+  }
+
+  // Enums: name, alias (the same), flags, then the enumerators.
+  list_builder enum_data(^^{ , });
+  for (info e : enums) {
+    unsigned ename = str.add(identifier_of(e));
+    list_builder entries(^^{ , });
+    for (info en : enumerators_of(e))
+      entries += ^^{ { \(num(str.add(identifier_of(en)))), \(e)::\(id(identifier_of(en))) } };
+    token_sequence eflags = is_flag_enum(e) ? ^^{ uint(QtMocConstants::EnumIsFlag) } : ^^{ 0u };
+    enum_data += ^^{
+      QtMocHelpers::EnumData<\(e)>(\(num(ename)), \(num(ename)), \(eflags)).add({ \(entries) })
+    };
   }
 
   list_builder string_data(^^{ , });
@@ -307,16 +415,8 @@ consteval token_sequence generated(info cls) {
     string_data += ^^{ \(str_lit(s)) };
 
   unsigned nmethods = methods.size(), nprops = props.size();
-  return ^^{
-    template <> constexpr inline auto \(C)::qt_create_metaobjectdata<\(C)::qt_meta_tag>() {
-      QtMocHelpers::StringRefStorage qt_stringData { \(string_data) };
-      QtMocHelpers::UintData qt_methods { \(method_data) };
-      QtMocHelpers::UintData qt_properties { \(prop_data) };
-      QtMocHelpers::UintData qt_enums { };
-      return QtMocHelpers::metaObjectData<\(C), \(C)::qt_meta_tag>(
-          QtMocConstants::MetaObjectFlag{}, qt_stringData, qt_methods, qt_properties, qt_enums);
-    }
-
+  // In a class template the template defines staticMetaObject (fixed_members).
+  token_sequence static_meta_object = spec ? ^^{ } : ^^{
     inline const QMetaObject \(C)::staticMetaObject = { {
       QMetaObject::SuperData::link<\(base)::staticMetaObject>(),
       qt_staticMetaObjectStaticContent<\(C)::qt_meta_tag>.stringdata,
@@ -326,8 +426,20 @@ consteval token_sequence generated(info cls) {
       qt_staticMetaObjectRelocatingContent<\(C)::qt_meta_tag>.metaTypes,
       nullptr
     } };
+  };
+  return ^^{
+    \(P) template <> constexpr inline auto \(C)::qt_create_metaobjectdata<\(C)::qt_meta_tag>() {
+      QtMocHelpers::StringRefStorage qt_stringData { \(string_data) };
+      QtMocHelpers::UintData qt_methods { \(method_data) };
+      QtMocHelpers::UintData qt_properties { \(prop_data) };
+      QtMocHelpers::UintData qt_enums { \(enum_data) };
+      return QtMocHelpers::metaObjectData<\(C), \(C)::qt_meta_tag>(
+          QtMocConstants::MetaObjectFlag{}, qt_stringData, qt_methods, qt_properties, qt_enums);
+    }
 
-    inline void \(C)::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void **_a) {
+    \(static_meta_object)
+
+    \(P) inline void \(C)::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void **_a) {
       auto *_t = static_cast<\(C) *>(_o);
       (void)_t;
       if (_c == QMetaObject::InvokeMetaMethod) {
@@ -357,18 +469,18 @@ consteval token_sequence generated(info cls) {
       }
     }
 
-    inline const QMetaObject *\(C)::metaObject() const {
+    \(P) inline const QMetaObject *\(C)::metaObject() const {
       return QObject::d_ptr->metaObject ? QObject::d_ptr->dynamicMetaObject() : &staticMetaObject;
     }
 
-    inline void *\(C)::qt_metacast(const char *_clname) {
+    \(P) inline void *\(C)::qt_metacast(const char *_clname) {
       if (!_clname) return nullptr;
       if (!strcmp(_clname, qt_staticMetaObjectStaticContent<\(C)::qt_meta_tag>.strings))
         return static_cast<void *>(this);
       return \(base)::qt_metacast(_clname);
     }
 
-    inline int \(C)::qt_metacall(QMetaObject::Call _c, int _id, void **_a) {
+    \(P) inline int \(C)::qt_metacall(QMetaObject::Call _c, int _id, void **_a) {
       _id = \(base)::qt_metacall(_c, _id, _a);
       if (_id < 0)
         return _id;
@@ -395,6 +507,12 @@ consteval token_sequence generated(info cls) {
 
 consteval decorator_result finish(info cls) { return define_outside(generated(cls)); }
 
+// For each specialization of a class template: what depends on the class, then
+// the definitions once it is complete.
+consteval decorator_result object_specialization(info cls) {
+  return add_members(class_members(cls)).with_next(on_finalize(^^finish));
+}
+
 // The decorator a @qt::property macro call stands for.
 struct property_decorator {
   const char *name;   // empty: derived from the data member's name
@@ -418,10 +536,29 @@ consteval token_sequence property_macro(token_sequence, token_sequence args) {
 }
 } // namespace detail
 
-// @qt::object on a class derived from QObject: generates its meta-object.
+// @qt::object on a class derived from QObject: generates its meta-object. On a
+// class template (written before the template-head), each specialization gets
+// its own meta-object.
 consteval std::meta::decorator_result object(std::meta::info cls) {
-  return std::meta::add_members(detail::object_members(cls))
-      .with_next(std::meta::on_finalize(^^detail::finish));
+  if (std::meta::is_class_template(cls))
+    return std::meta::add_members(detail::fixed_members(cls))
+        .with_next(std::meta::on_instantiation(^^detail::object_specialization));
+  std::meta::token_sequence members = detail::fixed_members(cls);
+  members += detail::class_members(cls);
+  return std::meta::add_members(members).with_next(std::meta::on_finalize(^^detail::finish));
+}
+
+// @qt::enumeration on an enum member of a @qt::object class: Q_ENUM.
+consteval std::meta::decorator_result enumeration(std::meta::info e) {
+  std::meta::annotate(e, std::meta::reflect_constant(detail::enum_tag{false}));
+  return std::meta::keep();
+}
+
+// @qt::flags on an enum member of a @qt::object class: Q_FLAG (the enum is
+// both the name and the alias).
+consteval std::meta::decorator_result flags(std::meta::info e) {
+  std::meta::annotate(e, std::meta::reflect_constant(detail::enum_tag{true}));
+  return std::meta::keep();
 }
 
 // @qt::signal on a member function declared without a body: a signal; the
