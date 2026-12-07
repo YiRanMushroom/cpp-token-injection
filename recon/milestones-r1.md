@@ -1023,3 +1023,12 @@ translation unit, unspecified which. On the implementation the user: "实现上�
 Claude as: share the counter of the file being compiled and go on counting). So the spec leaves unspecified
 whether later `__COUNTER__` values in the source skip some; this is the one exception to "nothing changes
 preprocessor state".
+
+### 2026-12-06: `preprocess`: `__LINE__` and `__FILE__` come from a context's place
+
+User: "我们定义macro转发的时候，可以获取一下用户当前的preprocessing context，把那个pass去evaluate file和line然后直接替换，关于file和line
+定义为获取那个context的地方的line和file，这样实际上就一定是对的". Recorded in 3.9: a context remembers the file and line
+where it was taken; `__LINE__`/`__FILE__` are those of a context, no longer unspecified. Claude's shape for
+it: a third parameter `place` of `preprocess`, defaulting to the first (the values are needed during the
+replacement, for `#` and `##`, so they cannot be patched in afterwards); `current()` inside a macro's
+implementation is the macro call being expanded; a default-constructed `place` leaves them unreplaced.

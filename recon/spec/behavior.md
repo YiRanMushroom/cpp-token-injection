@@ -1092,7 +1092,8 @@ namespace std::meta {
   };
   consteval std::vector<std::pair<std::string_view, std::string_view>>
     preprocessor_definitions(preprocessor_context);
-  consteval token_sequence preprocess(preprocessor_context, token_sequence);
+  consteval token_sequence preprocess(preprocessor_context macros, token_sequence,
+                                      preprocessor_context place = macros);
 }
 ```
 
@@ -1100,12 +1101,13 @@ namespace std::meta {
 calls it takes place: everything `#define`d and not `#undef`ined before that point, in the file itself, in
 included files, on the command line, predefined by the implementation, and imported with header units. Macros
 of imported named modules are not among them (a named module exports no preprocessor macros). For the
-initializer of a `constexpr` variable the point is that initializer; for a decorator, where it runs (8.2);
-in a template, the point of instantiation. To be sure of the place, take the context in a `constexpr`
+initializer of a `constexpr` variable the point is that initializer; in the implementation of a macro, the
+macro call being expanded; for a decorator, where it runs (8.2); in a template, the point of instantiation. To be sure of the place, take the context in a `constexpr`
 variable right after the `#include`s.
 
 A context keeps denoting those macros wherever it is used afterwards: later in the file, after an `#undef`,
-and in importers of a module that kept it. A default-constructed context has no macros.
+and in importers of a module that kept it. It also remembers its place: the file and line of that point. A
+default-constructed context has no macros and no place.
 
 ```cpp
 #define SQUARE(x) ((x) * (x))
@@ -1167,8 +1169,27 @@ Argument tokens that come from a macro call (3.3) or from an importer were prepr
 written. So `#` gives the spelling after that replacement, where the preprocessor in a source file would give
 the spelling before it.
 
-`__LINE__` and `__FILE__` in tokens given to `preprocess` are replaced and have a value; which line and file
-is unspecified.
+`__LINE__` and `__FILE__` are replaced by the line and file of a context's place: of the third argument
+`place`, which is the first argument when not given. Of the context `place` nothing else is used. So a macro
+that forwards to `preprocess` passes the context of its own call, and the result is what the preprocessor
+macro would give written at that call:
+
+```cpp
+#define WHERE __FILE__ ":" STR(__LINE__)
+#define STR(x) STR_(x)
+#define STR_(x) #x
+constexpr auto lib = std::meta::preprocessor_context::current();          // say line 4 of lib.h
+
+@std::meta::macro
+consteval seq where(seq, seq) {
+  auto user = std::meta::preprocessor_context::current();                 // the call of where!
+  return preprocess(lib, tokenize("WHERE"), user);
+}
+const char *a = where!();                                  // "main.cpp" ":" "20" when written on line 20 of main.cpp
+constexpr auto b = preprocess(lib, tokenize("WHERE"));     // "lib.h" ":" "4": the place of lib
+```
+
+When `place` is a default-constructed context, `__LINE__` and `__FILE__` are not replaced.
 
 `__COUNTER__` is replaced by an integer that no other `__COUNTER__` of the translation unit gives, whether
 written in the source or replaced in another call of `preprocess`. Which integer is unspecified, and so is
@@ -1213,7 +1234,8 @@ constexpr auto pp = std::meta::preprocessor_context::current();
 
 @std::meta::macro
 export consteval seq declare_handle(seq, seq args) {
-  return std::meta::preprocess(pp, std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) });
+  auto user = std::meta::preprocessor_context::current();          // for __LINE__ and __FILE__
+  return std::meta::preprocess(pp, std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) }, user);
 }
 
 // an importer:
