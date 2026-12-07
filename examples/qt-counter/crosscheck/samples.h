@@ -1,0 +1,55 @@
+// Classes for the cross-check that use more of qt_meta.hpp than the counter:
+// non-built-in and reference parameter types, return values, const and
+// non-public slots, unnamed parameters, a property of a class type, a class
+// derived from another @qt::object class.
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <qt_meta.hpp>
+
+@qt::object
+class Sample : public QObject {
+public:
+  explicit Sample(QObject *parent = nullptr) : QObject(parent) {}
+
+  @qt::property QString m_title;
+  @qt::property(ratio) double m_r = 0;
+
+  @qt::signal void renamed(const QString &from, const QString &to);
+  @qt::signal void cleared();
+  @qt::signal void moved(int, qint64 distance);
+
+  @qt::slot void rename(const QString &to) {
+    QString from = title();
+    setTitle(to);
+    renamed(from, to);
+  }
+  @qt::slot int twice(int x) const { return 2 * x; }
+  @qt::slot QString describe() const { return title(); }
+
+protected:
+  @qt::slot void reset() { setTitle(QString()); }
+
+private:
+  @qt::slot void hidden(bool on, unsigned char) { (void)on; }
+};
+
+@qt::object
+class Derived : public Sample {
+public:
+  explicit Derived(QObject *parent = nullptr) : Sample(parent) {}
+  @qt::property bool m_enabled = false;
+  @qt::signal void activated(Derived *by);
+  @qt::slot void activate() { activated(this); }
+};
+
+// A third level of the chain.
+@qt::object
+class Leaf : public Derived {
+public:
+  explicit Leaf(QObject *parent = nullptr) : Derived(parent) {}
+  @qt::property int m_depth = 3;
+  @qt::signal void reached(int depth);
+  @qt::slot void reach() { reached(depth()); }
+};

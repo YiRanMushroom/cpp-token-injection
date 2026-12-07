@@ -82,7 +82,14 @@ The package's `bin\clangd.exe` understands token injection (stock clangd and the
    at the package's `clangd.exe`. This has not been tried here.
 
 What to expect: hover and go-to-definition work on members added by decorators, on decorator names (`@qt::slot`)
-and on macro names (`@qt::property`). Calls of native compile-time code (chapter 4) are not run in the
-editor yet. clangd's `--native-calls=isolated|in-process|none` chooses how; the default `isolated` (in a separate
-process) behaves like `none` until that process exists. When they are not run, one information note says so and errors that
-depend on their results are left out.
+and on macro names (`@qt::property`). Calls of native compile-time code (chapter 4) run in the editor too:
+clangd's `--native-calls=isolated|in-process|none` chooses how. The default `isolated` runs them in
+`clang-native-helper` (next to `clangd.exe` in the package), so native code that crashes or never returns does
+not take clangd down; with `none`, or without the helper, they are not run, one information note says so and
+errors that depend on their results are left out.
+
+## Cross-check against Qt
+
+`crosscheck/` checks at compile time that the meta-object `include/qt_meta.hpp` generates agrees with the one
+Qt's `QMetaObjectBuilder` builds for the same class (run as native code in the compiler). See
+`crosscheck/README.md`.
