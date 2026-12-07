@@ -59,6 +59,34 @@ what a decorator generates is parsed where the decorated class is, looking names
 meta-object code names (`QtCore/qtmochelpers.h`), as `counter.cppm` does in its own global module fragment. The
 helpers in `qt::detail` are exported for the same reason: the generated code calls them by name.
 
+### Qt's preprocessor macros through the module
+
+A named module exports no preprocessor macros, so `Q_DISABLE_COPY`, `qDebug()` and the rest are gone after
+`import qt_meta;`. `qt_meta.cppm` keeps the macro definitions it saw after the Qt headers (spec 3.9:
+`export constexpr auto qt_macros = macro_definitions_of(current_preprocessor_context());`) and exports C++
+macros that forward to them through `std::meta::preprocess`. The forwarding macro takes the macros from
+`qt_macros` and the translation unit and the place from its own call, so the result is what the Qt macro would
+give written at the call: `__FILE__` and `__LINE__` are the importer's, `#x` and `x##y` work on the importer's
+argument. `qt_meta.cppm` defines `QT_MESSAGELOGCONTEXT` before the Qt headers, so `qDebug()` records the file and
+line of its call.
+
+| Group | Qt | Through `qt_meta` |
+|---|---|---|
+| (a) moc markers | `Q_OBJECT`, `Q_PROPERTY`, `signals:`, `slots:`, `Q_INVOKABLE` | the decorators: `@qt::object`, `@qt::property`, `@qt::signal`, `@qt::slot` (no preprocessor macro involved) |
+| (b) code-generating, function-like | `Q_DISABLE_COPY(Tally)` | `qt::disable_copy!(Tally)` (`gtl::import_macro`) |
+| | `Q_DECLARE_METATYPE(Step)` | `qt::declare_metatype!(Step)`: the argument comes from the importer (`counter.cppm`); `#TYPE` gives `"Step"` |
+| | `Q_ASSERT(cond)` | `qt::check!(cond)`: `#cond`, `__FILE__`, `__LINE__` of the call |
+| | `qDebug() << x` (object-like, names a function) | `qt::debug!(x)`: a hand-written forwarding macro, `qDebug()` preprocessed and `<< x` appended |
+| (c) cannot be wrapped | `#ifdef QT_DEBUG`, `#if QT_VERSION >= ...`, `QT_CONFIG(x)` in `#if` | conditional compilation happens before any code runs: the importer includes the Qt header (e.g. `QtCore/qglobal.h`) and tests the macro itself, or the library exports a `constexpr` value (`qt_macros` can be queried with `preprocessor_definitions`) |
+| | keyword-like object macros: `Q_SIGNALS:`/`Q_SLOTS:`, `emit` | a C++ macro call cannot stand where a keyword does (`Q_SIGNALS:` is followed by `:`): spelled out, `public:` and a plain call (`emit` is empty) |
+
+Keeping the definitions costs little: with `windows.h`, `QtCore` and `QtWidgets` in the global module fragment
+(36,405 macros), the module file grew from 64.6 MB to 67.5 MB (+4.4%).
+
+`main.cpp --selftest` checks them: the message handler sees `qDebug()`'s message with `counter.cppm` and the
+line of the `qt::debug!` call, `QMetaType::fromType<Step>().name()` is `"Step"` and a `QVariant` round-trips a
+`Step`, and `Tally` is not copyable.
+
 The program is the CMake target `counter_modules` (test `counter_modules_selftest`). CMake builds the modules
 with its `FILE_SET CXX_MODULES` support, which needs CMake 3.28 and `clang-scan-deps` next to `clang++` (in the
 package from ti-t154). clangd builds the module files for the editor itself (modules support is on by default

@@ -8,10 +8,12 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QVariant>
 #include <QWidget>
 
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 
 import counter;
 
@@ -63,10 +65,32 @@ int main(int argc, char **argv) {
                     LastTo == 4;
     if (MetaOk && PropOk && InvokeOk)
       C.setValue(3);
-    bool Ok = MetaOk && PropOk && InvokeOk && Label->text() == "3" &&
+    // Qt's macros through qt_meta (spec 3.9): qDebug() with the file and line
+    // of the qt::debug! call in counter.cppm, Q_DECLARE_METATYPE(Step) and
+    // Q_DISABLE_COPY(Tally).
+    static QString Message, File;
+    static int Line = 0;
+    QtMessageHandler Old = qInstallMessageHandler(
+        [](QtMsgType, const QMessageLogContext &Ctx, const QString &Msg) {
+          Message = Msg;
+          File = QString::fromUtf8(Ctx.file ? Ctx.file : "");
+          Line = Ctx.line;
+        });
+    C.report();
+    qInstallMessageHandler(Old);
+    bool DebugOk = Message == "value 3" && File.endsWith("counter.cppm") &&
+                   Line == 49;
+    QVariant V = QVariant::fromValue(Step{1, 2});
+    bool MacroOk = DebugOk && std::strcmp(QMetaType::fromType<Step>().name(), "Step") == 0 &&
+                   V.value<Step>().to == 2 &&
+                   !std::is_copy_constructible_v<Tally> &&
+                   !std::is_copy_assignable_v<Tally>;
+    bool Ok = MetaOk && PropOk && InvokeOk && MacroOk && Label->text() == "3" &&
               C.value() == 3;
     if (!Ok)
-      std::printf("meta %d prop %d invoke %d\n", MetaOk, PropOk, InvokeOk);
+      std::printf("meta %d prop %d invoke %d macro %d (debug \"%s\" %s:%d)\n",
+                  MetaOk, PropOk, InvokeOk, MacroOk,
+                  Message.toUtf8().constData(), File.toUtf8().constData(), Line);
     std::printf("%s (label \"%s\")\n", Ok ? "OK" : "FAIL",
                 Label->text().toUtf8().constData());
     return Ok ? 0 : 1;
