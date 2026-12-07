@@ -1052,3 +1052,10 @@ After accepting the three-part shape ("我认为可以，没有问题。"), the 
 这样之后如果加更多可以自由函数". 3.9: the four types are opaque handles like `info` (no members; a value-initialized
 handle is empty); `current_preprocessor_context()`, `macro_definitions_of`, `translation_unit_of`,
 `evaluation_place_of` are functions of `std::meta` (names by Claude).
+
+### 2026-12-06: 3.9: everything is `info`
+
+The user asked how the four `using`s could be written ("估计只能using这个等于builtin_什么type了"). Claude: yes, four
+new built-in types (constant values, module files, mangling in two ABIs), or no new type at all: reflections
+of type `info`, as the module reflections of 5.2. User: "我感觉可以全用info". 3.9: the context and its three parts
+are `info`; `info{}` is "none"; a reflection of another kind is an error (exception).

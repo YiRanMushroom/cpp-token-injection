@@ -1083,32 +1083,32 @@ Code can ask which preprocessor macros are defined at a place and have the prepr
 them, at that place or later somewhere else. This is how a library gives importers what a header offers only
 as preprocessor macros.
 
-A preprocessor context is taken at a point of the program and gives three things, each a value of its own.
-All four are opaque handles like `info`: consteval-only scalar types without members, compared with `==`;
-everything is done by functions of `std::meta`.
+A preprocessor context is taken at a point of the program and gives three things. All four are reflections:
+values of type `info`, like the reflection of a module (5.2). No new type is involved.
 
 ```cpp
 namespace std::meta {
-  // the four handle types (how they are defined is up to the implementation, as for info)
-  using preprocessor_context     = /* ... */;
-  using macro_definitions        = /* ... */;   // the preprocessor macros defined at the point
-  using translation_unit_context = /* ... */;   // the translation unit of the point: its __COUNTER__
-  using evaluation_place         = /* ... */;   // the file and line of the point
-
-  consteval preprocessor_context current_preprocessor_context();          // the context of this point
-  consteval macro_definitions        macro_definitions_of(preprocessor_context);
-  consteval translation_unit_context translation_unit_of(preprocessor_context);
-  consteval evaluation_place         evaluation_place_of(preprocessor_context);
+  consteval info current_preprocessor_context();          // the context of this point
+  consteval info macro_definitions_of(info context);      // the preprocessor macros defined at the point
+  consteval info translation_unit_of(info context);       // the translation unit of the point: its __COUNTER__
+  consteval info evaluation_place_of(info context);       // the file and line of the point
 
   consteval std::vector<std::pair<std::string_view, std::string_view>>
-    preprocessor_definitions(macro_definitions);
-  consteval token_sequence preprocess(macro_definitions, translation_unit_context, evaluation_place,
-                                      token_sequence);
+    preprocessor_definitions(info definitions);
+  consteval token_sequence preprocess(info definitions, info translation_unit, info place, token_sequence);
 }
 ```
 
-A value-initialized handle (`macro_definitions{}`, or `{}` as an argument) is empty: no context, no macros, no
-translation unit, no place. The three parts of an empty context are empty.
+Each function accepts the kind of reflection its parameter names, or the null reflection `info{}`, which
+stands for "none": no context, no macros, no translation unit, no place. The three parts of `info{}` are
+`info{}`. Any other reflection is an error (exception).
+
+```cpp
+constexpr auto bad1 = std::meta::macro_definitions_of(^^int);                    // error (exception): not a context
+constexpr auto bad2 = std::meta::preprocessor_definitions(
+                        std::meta::current_preprocessor_context());             // error (exception): a context,
+                                                                                 // not its macro definitions
+```
 
 **`current_preprocessor_context()`** is the context of the point of the program where the evaluation that calls it takes place.
 For the initializer of a `constexpr` variable the point is that initializer; in the implementation of a
@@ -1140,14 +1140,14 @@ Macros whose value the implementation computes (`__LINE__`, `__FILE__`, `__COUNT
 and the like) are not listed. The strings stay valid for the whole compilation.
 
 ```cpp
-consteval bool defines(std::meta::macro_definitions d, std::string_view name) {
+consteval bool defines(std::meta::info d, std::string_view name) {
   for (auto [n, v] : preprocessor_definitions(d))
     if (n == name || n.starts_with(std::string(name) + "(")) return true;
   return false;
 }
 static_assert(defines(defs, "SQUARE"));              // OK: taken before the #undef
 static_assert(!defines(macro_definitions_of(std::meta::current_preprocessor_context()), "SQUARE"));
-static_assert(preprocessor_definitions(std::meta::macro_definitions{}).empty());
+static_assert(preprocessor_definitions(std::meta::info{}).empty());
 ```
 
 **`preprocess(d, tu, place, tokens)`** returns the tokens after macro replacement with the macros of `d`,
@@ -1172,13 +1172,13 @@ constexpr auto f = preprocess({}, tu, pl, tokenize("SQUARE(2)"));          // ==
 
 The three computed macros take their value from the other two arguments:
 
-- `__LINE__` and `__FILE__` are the line and file of `place`. With an empty place they are not replaced.
+- `__LINE__` and `__FILE__` are the line and file of `place`. With `info{}` as the place they are not replaced.
 - `__COUNTER__` is the next value of the counter of the translation unit `tu`, which advances: the value
   differs from every other `__COUNTER__` of that translation unit, in its source or in another call of
   `preprocess`. For the translation unit being compiled it is the counter the source itself uses, and
   `__COUNTER__` written after the point of the evaluation continues after it. For a translation unit context
-  that came from a module, counting goes on from where it stood when the context was taken. With an empty
-  translation unit context `__COUNTER__` is not replaced.
+  that came from a module, counting goes on from where it stood when the context was taken. With `info{}` as
+  the translation unit `__COUNTER__` is not replaced.
 
 Apart from that counter, nothing here changes the state of the preprocessor: `preprocess` defines and
 undefines nothing, neither in `d` nor in the file being compiled.
