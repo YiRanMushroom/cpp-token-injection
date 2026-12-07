@@ -23,8 +23,9 @@ Qt's own `QMetaObjectBuilder` builds for the same class:
 `samples.h` (reference and class-type parameters, return values, const and
 non-public slots, unnamed parameters, a class derived from another
 `@qt::object` class and a third level of that chain, a scoped enum and a
-flag enum with enum properties, and the specializations `Box<int>` and
-`Box<QString>` of a class template):
+flag enum with enum properties, the specializations `Box<int>` and
+`Box<QString>` of a class template with an enum of its own, `Box<QString>`
+first named in the check itself, and a class derived from `Box<int>`):
 
     static_assert(qtx::diffs<Counter>.empty(), qtx::diffs<Counter>);
 
@@ -54,10 +55,8 @@ for an `enum class`). A property whose type is an enum of the class itself is
 something new (other property attributes, class info), `describe` must say
 the same thing about the class.
 
-Not checked yet, because qt_meta.hpp does not build them yet: an enum declared
-in a class template, a class derived from a specialization, and a
-specialization first named inside the check itself (`samples.h` names
-`Box<int>` and `Box<QString>` as members first).
+In a class template the accessors are members of each specialization, so
+the template's own code calls them through `this->` (`Box::store`).
 
 ## Differences that are only layout
 

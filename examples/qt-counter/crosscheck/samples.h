@@ -70,20 +70,36 @@ public:
   @qt::slot void reset() { setMode(Mode::Idle); }
 };
 
-// A class template: one meta-object per specialization.
+// A class template: one meta-object per specialization, with an enum of its
+// own. Its accessors are members of each specialization, so the template's
+// code calls them through this->. Box<QString> is first named in main.cpp's
+// static_assert.
 @qt::object
 template <class T>
 class Box : public QObject {
 public:
+  @qt::enumeration enum class Kind { Empty, Full };
+
   explicit Box(QObject *parent = nullptr) : QObject(parent) {}
 
   @qt::property T m_value{};
+  @qt::property Kind m_kind = Kind::Empty;
   @qt::signal void stored(T value);
-  @qt::slot void store(T value) { stored(value); }
+  @qt::slot void store(T value) {
+    this->setValue(value);
+    this->setKind(Kind::Full);
+    stored(value);
+  }
 };
 
-// The specializations first named as members, as a program uses them.
-struct BoxUser {
-  Box<QString> names;
-  Box<int> counts;
+// A class derived from a specialization.
+@qt::object
+class IntBox : public Box<int> {
+public:
+  explicit IntBox(QObject *parent = nullptr) : Box<int>(parent) {}
+  @qt::property int m_limit = 10;
+  @qt::slot void clamp() {
+    if (value() > limit())
+      setValue(limit());
+  }
 };

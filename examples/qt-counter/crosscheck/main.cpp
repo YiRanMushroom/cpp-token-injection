@@ -20,6 +20,7 @@ static_assert(qtx::diffs<Leaf>.empty(), qtx::diffs<Leaf>);
 static_assert(qtx::diffs<Panel>.empty(), qtx::diffs<Panel>);
 static_assert(qtx::diffs<Box<int>>.empty(), qtx::diffs<Box<int>>);
 static_assert(qtx::diffs<Box<QString>>.empty(), qtx::diffs<Box<QString>>);
+static_assert(qtx::diffs<IntBox>.empty(), qtx::diffs<IntBox>);
 
 template <class... C> int run() {
   for (std::string_view n : {qtx::notes<C>...})
@@ -36,4 +37,4 @@ template <class... C> int run() {
   return 0;
 }
 
-int main() { return run<Counter, Sample, Derived, Leaf, Panel, Box<int>, Box<QString>>(); }
+int main() { return run<Counter, Sample, Derived, Leaf, Panel, Box<int>, Box<QString>, IntBox>(); }
