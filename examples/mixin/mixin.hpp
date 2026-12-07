@@ -1,12 +1,11 @@
 // mixin.hpp: a small imitation of SpongePowered Mixin for C++ classes.
 //
 // A mixin is a class (or class template) whose members carry markers; the
-// markers only annotate. mixin::with(...) turns an alias of a target class
-// into a new class derived from the target, and generates that class's
-// members from the target's members and the mixin's markers.
+// markers only annotate. @mixin::with(...) on a class derived from a target
+// class generates that class's members from the target's members and the
+// mixins' markers.
 //
-// Needs the experimental GCC with
-//   -std=c++26 -freflection -ftoken-injection -fmetaclass -ftoken-reflections -fproc-macro
+// Needs -std=c++26 -freflection -ftoken-injection -fdecorators -ftoken-reflections.
 #pragma once
 
 #include <meta>
@@ -41,9 +40,8 @@ struct name {
 
 // Every marker is a struct. Written as an annotation, [[=mixin::unique]],
 // it is the annotation value. Written as a decorator, @mixin::unique, its
-// call operator adds the same annotation and keeps the declaration (the
-// annotation of the prototype carries over to the final member); on a
-// member of a class template the decorator runs for each instantiation, on
+// call operator adds the same annotation and keeps the declaration; on a
+// member of a class template the decorator runs for each specialization, on
 // its member.
 #define MIXIN_MARKER_                                                   \
   consteval std::meta::decorator_result operator()(info member) const { \
@@ -81,25 +79,15 @@ struct accessor { name target; MIXIN_MARKER_ };
 // @Inject: the mixin function (the handler) is called at the start (front)
 // or at the end (tail) of every public member function of the target that
 // satisfies `predicate`. The handler is a function without parameters, or a
-// function template `template <std::meta::info target>`, called with the
-// reflection of the target function as its template argument.
+// function template `template <std::meta::info target>` (the parameter must be
+// named `target`), called with the reflection of the target function as its
+// template argument.
 //
-// A template cannot be annotated, so the decorator (written before the
-// template-head) records the handler on the mixin class instead: an inject
-// value whose `handler` is the template. In a plain class it runs once; in a
-// class template, once per specialization, on that specialization's member
-// template, so the record is on the specialization weave is given.
+// For a handler template the decorator (written before the template-head)
+// records the handler on the mixin class: an inject value whose `handler` is
+// the template. In a class template it runs once per specialization, on that
+// specialization's member template.
 enum class at { front, tail };
-
-// The record of a handler template, made on the final member template (in a
-// plain class the decorator runs on a prototype in a reserved class, whose
-// parent is not the mixin class).
-template <auto Entry>
-consteval void record_handler(info member) {
-  auto entry = Entry;
-  entry.handler = member;
-  std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
-}
 
 template <class Pred>
 struct inject {
@@ -108,9 +96,12 @@ struct inject {
   info handler = {};  // set by the decorator for a handler template
 
   consteval std::meta::decorator_result operator()(info member) const {
-    if (is_function_template(member))
-      return std::meta::on_finalize(
-          substitute(^^record_handler, {std::meta::reflect_constant(*this)}));
+    if (is_function_template(member)) {
+      auto entry = *this;
+      entry.handler = member;
+      std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
+      return std::meta::keep();
+    }
     std::meta::annotate(member, std::meta::reflect_constant(*this));
     return std::meta::keep();
   }
@@ -146,10 +137,11 @@ consteval std::string name_of(info f) {
 
 inline constexpr auto all_public = [](info) consteval { return true; };
 
-// mixin::named!{"push_back", "clear", ...}: a raw-token macro; expands to
+// mixin::named!{"push_back", "clear", ...}: a macro; expands to
 //   [](std::meta::info f) consteval {
 //     return false || ::mixin::name_of(f) == "push_back" || ::mixin::name_of(f) == "clear" ...;
 //   }
+@std::meta::macro
 consteval token_sequence named(token_sequence, token_sequence names) {
   token_sequence test = ^^{ false };
   for (token_sequence n : std::meta::split_commas(names))
@@ -232,8 +224,8 @@ consteval info find_member(info cls, std::string_view n) {
   return info{};
 }
 
-// "a.b.c" -> tokens of (*this).[:a:].[:b:].[:c:], each segment a splice of
-// a reflection found with unchecked access, so private members work.
+// "a.b.c" -> tokens of (*this).[:a:].[:b:].[:c:]: each segment is a
+// reflection, which is used without an access check, so private members work.
 // A member function ends the path: the result is then the function as a
 // callable expression.
 consteval token_sequence member_path(info target, std::string_view path, info& last) {
@@ -247,29 +239,12 @@ consteval token_sequence member_path(info target, std::string_view path, info& l
     if (m == info{})
       fail(std::string("mixin: the target has no member '") + std::string(seg) + "'");
     last = m;
-    if (is_function(m)) {
-      // A member function designated by a splice is called whatever its
-      // access, like a spliced data member ([class.access.base]/5).
-      if (is_static_member(m))
-        return ^^{ \(m) };
-      return ^^{ \(expr).\(m) };
-    }
+    if (is_function(m))
+      return is_static_member(m) ? ^^{ \(m) } : ^^{ \(expr).\(m) };
     expr = is_static_member(m) ? ^^{ \(m) } : ^^{ \(expr).\(m) };
     cls = remove_cvref(type_of(m));
   }
   return expr;
-}
-
-// Replaces the identifier `id` by `with` (used by @Redirect).
-consteval token_sequence replace_identifier(token_sequence in, std::string_view id,
-                                            token_sequence with) {
-  token_sequence out;
-  for (token t : in)
-    if (token_kind_of(t) == token_kind::identifier && identifier_of(t) == id)
-      out += with;
-    else
-      out += t;
-  return out;
 }
 
 // Replaces every occurrence of the token sequence `match` by `with`.
@@ -283,28 +258,58 @@ consteval token_sequence replace_tokens(token_sequence in, token_sequence match,
       i += n;
       found = true;
     } else {
-      out += in[i];
+      out += in.subseq(i, 1);
       ++i;
     }
   }
   return out;
 }
 
-// The cloned head of f (parameters named p0, p1, ...) followed by `body`
-// (a compound-statement). A body copied from f was written with f's own
-// parameter names: they are bound to p0, p1, ... first.
-consteval token_sequence define_like(info f, token_sequence prelude, token_sequence body,
-                                     bool copied_body) {
-  token_sequence binds;
-  if (copied_body && is_function(f)) {
-    std::size_t i = 0;
-    for (info p : parameters_of(f)) {
-      if (has_identifier(p))
-        binds += ^^{ [[maybe_unused]] auto&& \id(identifier_of(p)) = \id("p", i); };
-      ++i;
-    }
+// The name of the i-th parameter of a function: as declared, or __p<i>.
+consteval token_sequence param_name(info p, std::size_t i) {
+  return has_identifier(p) ? ^^{ \(id(identifier_of(p))) } : ^^{ \(id("__p", i)) };
+}
+
+// The head of a function like f: `static`, return type, name, parameters
+// (with their names and, if `defaults`, their default arguments) and the
+// qualifiers. A body copied from f was written with these parameter names.
+consteval token_sequence head_of(info f, bool defaults) {
+  token_sequence params;
+  std::size_t i = 0;
+  for (info p : parameters_of(f)) {
+    if (i != 0)
+      params += ^^{ , };
+    params += ^^{ \(type_of(p)) \(param_name(p, i)) };
+    if (defaults && has_default_argument(p))
+      params += ^^{ = \(default_argument_of(p)) };
+    ++i;
   }
-  return ^^{ \(declaration_of(f)) { \(binds) \(prelude) \(body) } };
+  token_sequence quals;
+  if (is_const(f)) quals += ^^{ const };
+  if (is_volatile(f)) quals += ^^{ volatile };
+  if (is_lvalue_reference_qualified(f)) quals += ^^{ & };
+  if (is_rvalue_reference_qualified(f)) quals += ^^{ && };
+  if (is_noexcept(f)) quals += ^^{ noexcept };
+  token_sequence storage = is_static_member(f) ? ^^{ static } : ^^{};
+  return ^^{ \(storage) \(return_type_of(f)) \(tokenize(name_of(f))) (\(params)) \(quals) };
+}
+
+// The arguments that pass f's parameters on, as they came.
+consteval token_sequence forward_args(info f) {
+  token_sequence args;
+  std::size_t i = 0;
+  for (info p : parameters_of(f)) {
+    if (i != 0)
+      args += ^^{ , };
+    args += ^^{ static_cast<\(type_of(p))&&>(\(param_name(p, i))) };
+    ++i;
+  }
+  return args;
+}
+
+// A function like f with `prelude` and then `body` (a compound-statement).
+consteval token_sequence define_like(info f, token_sequence prelude, token_sequence body) {
+  return ^^{ \(head_of(f, true)) { \(prelude) \(body) } };
 }
 
 consteval token_sequence access_of(info m) {
@@ -345,54 +350,18 @@ consteval bool injectable(info f) {
          !is_conversion_function_template(f) && name_of(f) != "operator=";
 }
 
-consteval bool is_punctuator(token t, punctuator p) {
-  try {
-    return token_kind_of(t) == token_kind::punctuator && punctuator_of(t) == p;
-  } catch (const std::meta::exception&) {
-    return false;  // a punctuator-kind token outside the enumeration (`@`)
-  }
+// A handler template, rebuilt: its parameter is `target` (the convention of
+// mixin::inject), the rest comes from a specialization; its body is the
+// template's as written.
+consteval token_sequence handler_template(info h) {
+  info spec = substitute(h, {reflect_constant(^^void)});
+  token_sequence quals = is_const(spec) ? ^^{ const } : ^^{};
+  return ^^{ template <::std::meta::info target>
+             \(return_type_of(spec)) \(id(identifier_of(h)))() \(quals) \(body_of(spec)) };
 }
 
-// The declaration of the member template `n` as written in the class `cls`
-// (token reflection of the class definition), from its `template` keyword to
-// the end of its body: P2996 has no query for the names of a template's
-// parameters, and the body uses them.
-consteval token_sequence written_member_template(info cls, std::string_view n) {
-  token_sequence ts = member_specification_tokens_of(class_definition_of(cls));
-  std::size_t start = ts.size();
-  int depth = 0;
-  for (std::size_t i = 0; i < ts.size(); ++i) {
-    token t = ts[i];
-    if (is_punctuator(t, punctuator::left_brace)) {
-      ++depth;
-    } else if (is_punctuator(t, punctuator::right_brace)) {
-      if (--depth == 0)
-        start = ts.size();
-    } else if (depth == 0 && is_punctuator(t, punctuator::semicolon)) {
-      start = ts.size();
-    } else if (depth == 0 && token_kind_of(t) == token_kind::keyword &&
-               display_string_of(t) == "template") {
-      start = i;
-    } else if (depth == 0 && start != ts.size() && token_kind_of(t) == token_kind::identifier &&
-               identifier_of(t) == n && i + 1 < ts.size() &&
-               is_punctuator(ts[i + 1], punctuator::left_paren)) {
-      std::size_t j = i;
-      while (j < ts.size() && !is_punctuator(ts[j], punctuator::left_brace))
-        ++j;
-      for (int d = 0; j < ts.size(); ++j) {
-        if (is_punctuator(ts[j], punctuator::left_brace)) ++d;
-        if (is_punctuator(ts[j], punctuator::right_brace) && --d == 0) break;
-      }
-      return ts.subseq(start, j - start + 1);
-    }
-  }
-  fail("mixin: the definition of the member template '" + std::string(n) + "' was not found");
-}
-
-// Generates the members of the class being instantiated (derived from
-// `target`) from the mixins. Called from that class's consteval block;
-// `here` is the access context of that class.
-consteval void weave(info target, std::vector<info> mixins, access_context here) {
+// The members of the class derived from `target`, from the mixins.
+consteval token_sequence weave(info target, std::vector<info> mixins) {
   std::vector<plan> plans;
   std::vector<std::string> hidden_names;   // names the generated members hide
   token_sequence members;                  // fields, copied functions, accessors
@@ -418,24 +387,15 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
   // @Inject: the handler `n` is called from the wrapper of every public
   // member function f of the target that the marker `a` accepts; a handler
   // template gets f as its template argument.
-  std::size_t trampolines = 0;
   auto inject_calls = [&](info a, std::string_view n, bool is_template_handler) {
     bool tail = extract<bool>(substitute(^^inject_at_tail, {constant_of(a)}));
     for (info f : members_of(target, access_context::unprivileged())) {
       if (!injectable(f) ||
           !extract<bool>(substitute(^^inject_matches, {constant_of(a), reflect_constant(f)})))
         continue;
-      token_sequence call = is_template_handler ? ^^{ this->\id(n)<(\(std::meta::reflect_constant(f)))>(); }
-                                                : ^^{ this->\id(n)(); };
-      // Workaround: `this->n<^^f>()` for a function template f, written in
-      // the (template) wrapper of f, crashes this GCC
-      // (scratch/mixin/bug-ice-member-template-nttp.C); a non-template
-      // function in between does not.
-      if (is_template_handler && is_function_template(f)) {
-        token_sequence via = ^^{ \id("__mixin_", n, "_", trampolines++) };
-        members += ^^{ private: void \(via)() { \(call) } };
-        call = ^^{ this->\(via)(); };
-      }
+      token_sequence call = is_template_handler
+          ? ^^{ this->template \(id(n))<(\(reflect_constant(f)))>(); }
+          : ^^{ this->\(id(n))(); };
       plan& p = plan_for(plans, f);
       (tail ? p.tail : p.front) += call;
       hide(f);
@@ -447,14 +407,13 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
       fail("mixin::with: '" + std::string(display_string_of(mx)) +
            "' is not marked with mixin::mixin_class");
 
-    // Handler templates, recorded on the mixin class by their decorator; the
-    // template is copied as written.
+    // Handler templates, recorded on the mixin class by their decorator.
     std::vector<info> handler_templates;
     for (info a : inject_markers(mx)) {
       info h = extract<info>(substitute(^^inject_handler, {constant_of(a)}));
       handler_templates.push_back(h);
       members += access_of(h);
-      members += written_member_template(mx, identifier_of(h));
+      members += handler_template(h);
       inject_calls(a, identifier_of(h), true);
     }
 
@@ -486,9 +445,8 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
         info t = find_member(target, n);
         if (t == info{})
           fail("mixin::shadow: the target has no member '" + n + "'");
-        if (!is_accessible(t, here))
-          fail("mixin::shadow: '" + n + "' is not accessible in a class derived from the "
-               "target; use mixin::accessor");
+        if (is_private(t))
+          fail("mixin::shadow: '" + n + "' is private in the target; use mixin::accessor");
         continue;
       }
 
@@ -499,10 +457,10 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
           token_sequence init = has_default_member_initializer(m)
                                     ? ^^{ = \(default_initializer_of(m)) }
                                     : ^^{};
-          members += ^^{ \(access_of(m)) \(type_of(m)) \id(n) \(init); };
+          members += ^^{ \(access_of(m)) \(type_of(m)) \(id(n)) \(init); };
         } else if (is_function(m)) {
           members += access_of(m);
-          members += define_like(m, ^^{}, body_of(m), true);
+          members += define_like(m, ^^{}, body_of(m));
         } else {
           fail("mixin::unique: '" + n + "' must be a non-static data member or a function");
         }
@@ -540,9 +498,9 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
         info last;
         token_sequence path = member_path(target, markers<accessor>(m)[0].target.view(), last);
         token_sequence call = is_function(last)
-            ? ^^{ return \(path)(\(argument_list_for(declaration_of(m)))); }
+            ? ^^{ return \(path)(\(forward_args(m))); }
             : ^^{ return \(path); };
-        members += ^^{ \(access_of(m)) \(declaration_of(m)) { \(call) } };
+        members += ^^{ \(access_of(m)) \(head_of(m, true)) { \(call) } };
         continue;
       }
 
@@ -556,19 +514,24 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
                std::string(display_string_of(type_of(m))));
         hide(m);
         members += ^^{ public: };
-        members += define_like(m, ^^{}, body_of(m), true);
+        members += define_like(m, ^^{}, body_of(m));
         continue;
       }
 
-      // @Redirect: the handler is copied; copies of the target's bodies call it.
+      // @Redirect: the handler is copied; copies of the target's bodies call it
+      // (every token `call` becomes the handler's name).
       if (role == "redirect") {
         members += access_of(m);
-        members += define_like(m, ^^{}, body_of(m), true);
+        members += define_like(m, ^^{}, body_of(m));
         for (redirect r : markers<redirect>(m))
           for (info f : target_functions(r.method.view())) {
             plan& p = plan_for(plans, f);
-            token_sequence from = p.body.empty() ? body_of(f) : p.body;
-            p.body = replace_identifier(from, r.call.view(), ^^{ \id(n) });
+            bool found = false;
+            p.body = replace_tokens(p.body.empty() ? body_of(f) : p.body,
+                                    tokenize(r.call.view()), ^^{ \(id(n)) }, found);
+            if (!found)
+              fail("mixin::redirect: '" + std::string(r.method.view()) + "' does not call '" +
+                   std::string(r.call.view()) + "'");
             hide(f);
           }
         continue;
@@ -579,7 +542,7 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
         fail("mixin::inject: the handler '" + n + "' must have no parameters; for the "
              "target function use template <std::meta::info target>");
       members += access_of(m);
-      members += define_like(m, ^^{}, body_of(m), false);
+      members += define_like(m, ^^{}, body_of(m));
       for (info a : inject_markers(m))
         inject_calls(a, n, false);
     }
@@ -592,91 +555,73 @@ consteval void weave(info target, std::vector<info> mixins, access_context here)
 
   // One function per planned target function: the handlers around either a
   // patched copy of the target's body or a call of the target's function.
+  // A member function template of the target is wrapped by a template that
+  // forwards whatever it gets (its own declaration cannot be reflected), one
+  // per name.
   token_sequence wrappers;
+  std::vector<std::string> generic_done;
   for (const plan& p : plans) {
     if (p.front.empty() && p.tail.empty() && p.body.empty())
       continue;
-    bool is_const_fn = is_function(p.fn) && is_const(p.fn);
-    token_sequence self = is_const_fn ? ^^{ static_cast<const __mixin_target&>(*this) }
-                                      : ^^{ static_cast<__mixin_target&>(*this) };
-    token_sequence body = !p.body.empty()
-        ? p.body
-        : ^^{ { return \(forwarding_call_for(declaration_of(p.fn), self)); } };
     token_sequence prelude = p.front;
     if (!p.tail.empty())
       prelude += ^^{ ::mixin::detail::finally __mixin_tail{[&] { \(p.tail) }}; };
-    wrappers += define_like(p.fn, prelude, body, !p.body.empty());
+    if (is_function_template(p.fn)) {
+      std::string n = name_of(p.fn);
+      bool done = false;
+      for (const std::string& d : generic_done)
+        done = done || d == n;
+      if (done)
+        continue;
+      generic_done.push_back(n);
+      wrappers += ^^{
+        template <class... __A> decltype(auto) \(tokenize(n))(__A&&... __a) {
+          \(prelude)
+          return static_cast<__mixin_target&>(*this).\(tokenize(n))(static_cast<__A&&>(__a)...);
+        }
+      };
+      continue;
+    }
+    token_sequence self = is_const(p.fn) ? ^^{ static_cast<const __mixin_target&>(*this) }
+                                         : ^^{ static_cast<__mixin_target&>(*this) };
+    token_sequence body = !p.body.empty()
+        ? p.body
+        : ^^{ { return \(self).\(p.fn)(\(forward_args(p.fn))); } };
+    wrappers += define_like(p.fn, prelude, body);
   }
 
-  token_sequence generated = ^^{ \(members) public: \(usings) \(wrappers) };
-#ifdef MIXIN_DUMP
-  std::constexpr_print_str(display_string_of(generated));
-#endif
-  queue_injection(generated);
+  return ^^{ \(members) public: \(usings) \(wrappers) };
 }
 
 template <std::size_t N>
 struct with_t {
   info mixins[N];
 
-  // Called with the alias template (decorator before the template-head):
-  // `template <class T> using X = Target<T>;` becomes
-  // `template <class T> class X : public Target<T> { ... };`.
-  consteval token_sequence operator()(info alias) const {
-    token_sequence decl = declaration_tokens_of(alias);
-    token_sequence head, target;
-    std::vector<std::string> params;
-    std::size_t i = 0;
-    // template-head: up to `using`; the parameter names are the identifiers
-    // followed by `,`, `>` or `=` (at the outer level of the brackets).
-    int depth = 0;
-    for (; i < decl.size(); ++i) {
-      token t = decl[i];
-      if (token_kind_of(t) == token_kind::keyword && display_string_of(t) == "using")
-        break;
-      if (token_kind_of(t) == token_kind::punctuator) {
-        punctuator p = punctuator_of(t);
-        if (p == punctuator::less) ++depth;
-        if (p == punctuator::greater) --depth;
-      }
-      if (token_kind_of(t) == token_kind::identifier && depth == 1 && i + 1 < decl.size() &&
-          token_kind_of(decl[i + 1]) == token_kind::punctuator) {
-        punctuator q = punctuator_of(decl[i + 1]);
-        if (q == punctuator::comma || q == punctuator::greater || q == punctuator::equal)
-          params.push_back(std::string(identifier_of(t)));
-      }
-      head += t;
-    }
-    // aliased type: between `=` and the final `;`.
-    for (; i < decl.size() && !(token_kind_of(decl[i]) == token_kind::punctuator &&
-                                punctuator_of(decl[i]) == punctuator::equal); ++i) {}
-    target = decl.subseq(i + 1, decl.size() - i - 2);
-
-    list_builder args(^^{ , });
-    for (const std::string& p : params)
-      args += ^^{ \id(p) };
-    list_builder mixin_list(^^{ , });
+  // On each specialization of a class template derived from the target
+  // (written after the template-head), or on a plain class: the first base is
+  // the target. A mixin template gets the class's template arguments.
+  consteval std::meta::decorator_result operator()(info cls) const {
+    std::vector<info> bases = bases_of(cls, any());
+    if (bases.empty())
+      fail("mixin::with: '" + std::string(display_string_of(cls)) +
+           "' must derive from the class it patches");
+    info target = type_of(bases[0]);
+    std::vector<info> ms;
     for (info m : mixins)
-      mixin_list += is_template(m) ? ^^{ ^^\(m)<\(args)> } : ^^{ \(std::meta::reflect_constant(m)) };
-
-    return ^^{
-      \(head) class \id(identifier_of(alias)) : public \(target) {
-        using __mixin_target = \(target);
-      public:
-        using __mixin_target::__mixin_target;
-        consteval {
-          ::mixin::detail::weave(^^__mixin_target, { \(mixin_list) },
-                                 ::std::meta::access_context::current());
-        }
-      };
-    };
+      ms.push_back(is_template(m) ? substitute(m, template_arguments_of(cls)) : m);
+    return add_members(^^{
+      using __mixin_target = \(target);
+    public:
+      using __mixin_target::__mixin_target;
+      \(weave(target, ms))
+    });
   }
 };
 
 }  // namespace detail
 
-// @mixin::with(^^m1, ^^m2, ...) template <class T> using X = Target<T>;
-// A mixin template gets the alias's template arguments.
+// template <class T> @mixin::with(^^m1, ^^m2, ...) class X : public Target<T> { };
+// A mixin template gets the class's template arguments.
 template <class... M>
 consteval detail::with_t<sizeof...(M)> with(M... mixins) {
   return {{mixins...}};

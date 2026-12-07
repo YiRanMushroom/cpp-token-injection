@@ -2,14 +2,15 @@
 
 A small imitation of [SpongePowered Mixin](https://github.com/SpongePowered/Mixin),
 the bytecode patching system Minecraft mods use, built with the project's
-experimental GCC: decorators, `std::meta::annotate`, raw-token macros, token
-sequences, token reflections (`function_body_of`, `body_tokens_of`,
-`member_specification_tokens_of`) and declaration cloning (`declaration_of`,
-`forwarding_call_for`).
+Clang: decorators, `std::meta::annotate`, a macro, token sequences, `add_members`
+and token reflections (`function_body_of`, `body_tokens_of`,
+`default_initializer_of`, `default_argument_of`).
 
 - `mixin.hpp`: the library (markers, the `mixin::named!` macro, the `mixin::with` decorator, the generator)
 - `main.cpp`: the demo, a mixin for `std::vector<T>`
-- `build.sh`: build and run (`GCC_BUILD=/path/to/build ./build.sh`, default `/opt/p3294/build`)
+- `build.sh`: build and run (`CXX=<package>/bin/clang++ ./build.sh`; `GCC_TOOLCHAIN=<gcc>` to use the
+  libstdc++ of a GCC installation). The demo patches libstdc++'s `std::vector` and names its internals, so it
+  needs libstdc++ (Linux).
 
 ## What it looks like
 
@@ -27,8 +28,7 @@ public:
 private:
   @mixin::shadow mixin::unknown<T> _M_impl;     // @Shadow
 
-  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
-                  .at = mixin::at::tail }
+  @mixin::inject{ .predicate = logged, .at = mixin::at::tail }   // logged = mixin::named!{"push_back", ...}
   template <std::meta::info target>             // @Inject(at = RETURN), told the target
   void log_call() const {
     std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
@@ -64,9 +64,9 @@ public:
   @mixin::unique std::size_t modification_count() const { return modifications; }
 };
 
-@mixin::with(^^vector_mixin, ^^counter_mixin)
 template <class T>
-using log_vec = std::vector<T>;
+@mixin::with(^^vector_mixin, ^^counter_mixin)
+class log_vec : public std::vector<T> {};
 ```
 
 Every member of a mixin has exactly one role marker: `unique`, `shadow`,
@@ -137,47 +137,48 @@ virtual), so:
    private.
 
 2. **Predicates** are callable annotation members: a captureless `consteval`
-   lambda, or `mixin::named!{"push_back", ...}`, a raw-token macro that takes
-   any number of names and expands to such a lambda:
+   lambda, or `mixin::named!{"push_back", ...}`, a macro (`@std::meta::macro`)
+   that takes any number of names and expands to such a lambda:
    `[](std::meta::info f) consteval { return false || ::mixin::name_of(f) == "push_back" || ...; }`.
+   In `vector_mixin` the call is outside the class (`logged`): a macro call in a
+   class template makes the rest of the class wait until the class is
+   instantiated, and the bodies after it would then be read with `T` known,
+   where `_M_impl` is no longer dependent.
 
 3. **Inject handlers** are a function without parameters, or a function
    template `template <std::meta::info target>` that is called as
    `this->count<^^f>()` for each target function `f` (a reflection cannot be a
    run-time argument, but it can be a template argument; `log_call` prints
    `identifier_of(target)`; `display_string_of(target)` would give the full
-   signature, which tells overloads apart but is long). A template cannot be annotated, so `inject`'s decorator, written
-   before the template-head, records the handler on the class instead: it
+   signature, which tells overloads apart but is long). `inject`'s decorator,
+   written before the template-head, records the handler on the class: it
    annotates `parent_of(handler)` with an `inject` value whose `handler`
    member is the template. In a plain class (`counter_mixin`) the decorator
    runs once, at the definition; in a class template (`vector_mixin<T>`) it
    runs once per specialization, on that specialization's member template
    (`vector_mixin<int>::log_call`), so the record is on `vector_mixin<int>`,
-   where `weave` looks. The template is copied into `log_vec` as written in
-   the class (`member_specification_tokens_of`): P2996 has no query for the
-   names of a template's parameters, and the body uses `target`.
+   where `weave` looks. The template is rebuilt in `log_vec`: its return type
+   and `const` come from a specialization (`log_call<^^void>`), its body is the
+   template's as written (`function_body_of` of a specialization gives the
+   pattern). There is no query for the names of a template's parameters and
+   the body uses the name, so the parameter must be named `target`.
 
-4. **`mixin::with` transforms the alias template once.** It is written before
-   the template-head, so it runs once on the template (after the head it
-   would run per instantiation, and an alias template has none). It reads
-   the alias with `declaration_tokens_of` and returns
+4. **`mixin::with` decorates the class that patches.** `log_vec` is written
+   as a class template derived from its target, and the decorator is written
+   after the template-head, so it runs on each specialization when it is
+   instantiated (`log_vec<int>`, `log_vec<std::string>`). The first base is the
+   target; a mixin template is specialized with the class's template arguments
+   (`vector_mixin<int>`). It returns `add_members` with
 
    ```cpp
-   template <class T> class log_vec : public std::vector<T> {
-     using __mixin_target = std::vector<T>;
+     using __mixin_target = std::vector<int>;
    public:
      using __mixin_target::__mixin_target;     // the constructors
-     consteval {
-       ::mixin::detail::weave(^^__mixin_target, { ^^vector_mixin<T>, ^^counter_mixin },
-                              ::std::meta::access_context::current());
-     }
-   };
+     ...                                       // what weave generates
    ```
 
-5. **`weave` runs per instantiation** (the consteval block of a class
-   template is evaluated when `log_vec<int>` is instantiated) and injects the
-   members into the class being instantiated with `queue_injection`. It reads
-   the mixin's members and annotations with reflection and generates:
+5. **`weave`** reads the mixin's members and annotations with reflection and
+   generates:
 
    | Role | Generated member of `log_vec<T>` |
    |---|---|
@@ -185,7 +186,7 @@ virtual), so:
    | `unique` | the field or function, copied; an error if the target already has a member of that name |
    | `shadow` | nothing. The mixin declares a member with the target member's own name (`_M_impl`); its bodies use the name as it is and are copied verbatim, and in a class derived from the target the name finds the target's member. Its type, `mixin::unknown<T>`, only keeps the mixin's bodies dependent (`decltype(std::vector<T>::_M_impl)` is an access error in the mixin, which is not derived from vector). An error if the target's member is not accessible from a derived class (suggests `accessor`) |
    | `accessor{.target}` | the declared function, defined: `return (*this).[:_M_impl:].[:_M_end_of_storage:];`, each member found by name with unchecked access; a member function at the end of the path is called (`[: f :]()`, whatever its access) |
-   | `inject{.predicate, .at}` | for each public member function (or template) of the target the predicate accepts: a clone of its declaration (`declaration_of`) that calls the handler first (`front`) or on the way out (`tail`) and forwards to the target (`forwarding_call_for`); the handler is copied once |
+   | `inject{.predicate, .at}` | for each public member function of the target the predicate accepts: a function of the same head, built from reflection (return type, parameters with their names and default arguments, `const`, ref-qualifier, `noexcept`), that calls the handler first (`front`) or on the way out (`tail`) and forwards to the target (`static_cast<__mixin_target&>(*this).[: f :](...)`). A member function template's declaration cannot be reflected, so for those one template per name forwards whatever it gets (`template <class... A> decltype(auto) emplace_back(A&&...)`). The handler is copied once |
    | `redirect{.method, .call}` | the handler, copied; and a copy of the target function's body (`body_tokens_of(function_body_of(f))`) with the identifier `.call` replaced by the handler's name |
    | `replace_token{.function, .match, .with}` | a copy of the target function's body with the tokens of `.match` replaced by those of `.with` (`tokenize`); overloads without a match are left alone |
    | `overwrite` | the mixin function, public, replacing the target's function of the same type |
@@ -194,9 +195,8 @@ virtual), so:
    every target name it regenerates, `weave` also emits
    `using __mixin_target::name;`, so overloads it does not touch stay visible.
 
-What `-DMIXIN_DUMP` prints for the handlers, `push_back(const T&)` and `at`,
-formatted. In the real output, `^^X` is an entity token; here it is written as
-the entity it stands for:
+What `weave` generates for the handlers, `push_back(const T&)`, `emplace_back` and `at`, formatted. `[: X :]`
+is a reflection token in the generated tokens; here it is written as the entity it stands for:
 
 ```cpp
 private:
@@ -204,23 +204,24 @@ template <std::meta::info target> void log_call() const {
   std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
                _M_impl._M_finish - _M_impl._M_start);
 }
-void __mixin_log_call_0() { this->log_call<^^std::vector<int>::emplace_back>(); }   // see "Compiler issue"
-...
 template <std::meta::info target> void count() {
   std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
 }
-void __mixin_count_1() { this->count<^^std::vector<int>::emplace_back>(); }
 ...
 public:
-constexpr void push_back(const value_type& p0) {
-  this->count<^^std::vector<int>::push_back(const value_type&)>();   // counter_mixin, front
+void push_back(const int& __x) {
+  this->template count<(^^std::vector<int>::push_back)>();          // counter_mixin, front
   ::mixin::detail::finally __mixin_tail{[&] {                        // vector_mixin, tail
-    this->log_call<^^std::vector<int>::push_back(const value_type&)>(); }};
-  { return (static_cast<__mixin_target&>(*this)).push_back(static_cast<decltype(p0)&&>(p0)); }
+    this->template log_call<(^^std::vector<int>::push_back)>(); }};
+  { return static_cast<__mixin_target&>(*this).[: push_back :](static_cast<const int& &&>(__x)); }
 }
-constexpr reference at(size_type p0) {
-  [[maybe_unused]] auto&& __n = p0;                        // the copied body uses the original name
-  { check_index(__n); return (*this)[__n]; }               // was _M_range_check(__n)
+template <class... __A> decltype(auto) emplace_back(__A&&... __a) {  // a member template of the target
+  this->template count<(^^std::vector<int>::emplace_back)>();
+  ::mixin::detail::finally __mixin_tail{[&] { this->template log_call<(^^std::vector<int>::emplace_back)>(); }};
+  return static_cast<__mixin_target&>(*this).emplace_back(static_cast<__A&&>(__a)...);
+}
+int& at(unsigned long __n) {                               // the parameter keeps its name
+  { check_index(__n); return (*this)[__n]; }               // the copied body; was _M_range_check(__n)
 }
 ```
 
@@ -236,10 +237,10 @@ patches `push_back` and `reserve` (`reserve` is defined outside the class, in
 `vector.tcc`). Neither copy compiles:
 
 ```
-stl_vector.h:1463: error: 'std::vector<int>::_Alloc_traits' is private within this context
-vector.tcc:74:     error: '__throw_length_error' was not declared in this scope; did you mean 'std::__throw_length_error'?
-vector.tcc:78:     error: 'std::vector<int>::_Alloc_result' is private within this context
-vector.tcc:80:     error: 'static constexpr bool std::vector<int>::_S_use_relocate()' is private within this context
+error: '_Alloc_traits' is a private member of 'std::vector<int>'
+error: use of undeclared identifier '__throw_length_error'
+error: '_Alloc_result' is a private member of 'std::vector<int>'
+error: '_S_use_relocate' is a private member of 'std::vector<int>'
 ```
 
 - **Private names.** The body names private members of `std::vector`.
@@ -263,20 +264,11 @@ Other limits:
   so `.match` / `.with` are strings, lexed with `std::meta::tokenize` when
   the class is woven.
 - **The mixin's bodies are copied as tokens, not substituted.** A `T` in a
-  body of `vector_mixin<T>` means the template parameter of the alias named
+  body of `vector_mixin<T>` means the template parameter of `log_vec` named
   `T`, so the mixin's template parameters must have the same names as the
-  alias's.
+  class's.
+- A handler template's parameter must be named `target` (see 3).
 - `redirect` and `replace_token` apply to non-template member functions
   whose definitions are in the translation unit.
 - `tail` handlers run when the forwarded call returns, also when it exits
   by an exception (a scope guard); they do not see the return value.
-
-## Compiler issue
-
-`this->count<^^f>()` written in the wrapper of `emplace_back` (a function
-template wrapping a member function template defined outside its class)
-crashes the compiler (internal compiler error in `retrieve_specialization`).
-The generator calls the handler through a non-template function
-(`__mixin_log_call_0`, `__mixin_count_1`, ...) for such targets. Repro:
-`/opt/p3294/scratch/mixin/bug-ice-member-template-nttp.C` (CASE 5; still
-crashes on token-injection dc6917caf7d).

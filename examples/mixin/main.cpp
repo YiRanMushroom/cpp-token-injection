@@ -9,6 +9,12 @@
 #include <string>
 #include <vector>
 
+// The functions vector_mixin logs. A macro call in a class template makes the
+// rest of the class wait until the class is instantiated, and the bodies
+// below are then read with T known (where _M_impl is not dependent any more),
+// so the predicate is made here, outside the template.
+inline constexpr auto logged = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"};
+
 template <class T>
 @mixin::mixin_class
 class vector_mixin {
@@ -35,12 +41,11 @@ private:
   @mixin::shadow mixin::unknown<T> _M_impl;
 
   // @Inject(at = RETURN) into the named functions, with a handler template:
-  // `target` is the reflection of the target function being called. The
-  // decorator before the template-head runs once per specialization of
-  // vector_mixin, on that specialization's member template; a template
-  // cannot be annotated, so it records the handler on the specialization.
-  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"},
-                  .at = mixin::at::tail }
+  // `target` (the parameter must have this name) is the reflection of the
+  // target function being called. The decorator before the template-head runs
+  // once per specialization of vector_mixin, on that specialization's member
+  // template, and records the handler on the specialization.
+  @mixin::inject{ .predicate = logged, .at = mixin::at::tail }
   template <std::meta::info target>
   void log_call() const {
     // target is the reflection of the vector member function being wrapped.
@@ -77,7 +82,7 @@ private:
   // @Overwrite.
   @mixin::overwrite
   void shrink_to_fit() {
-    // T: the body is copied as tokens, so T means the alias's parameter T.
+    // T: the body is copied as tokens, so T means log_vec's parameter T.
     std::size_t capacity = storage_end() - _M_impl._M_start;
     std::println("  [shrink_to_fit] ignored, capacity stays {} ({} bytes)",
                  capacity, capacity * sizeof(T));
@@ -107,11 +112,12 @@ public:
   @mixin::unique std::size_t modification_count() const { return modifications; }
 };
 
-// Transform the alias template once: log_vec becomes a class template
-// derived from std::vector<T>, with the members the mixins describe.
-@mixin::with(^^vector_mixin, ^^counter_mixin)
+// log_vec<T> is std::vector<T> with the members the mixins describe: the
+// decorator runs on each specialization (it is written after the
+// template-head) and generates them; the mixin template gets the same T.
 template <class T>
-using log_vec = std::vector<T>;
+@mixin::with(^^vector_mixin, ^^counter_mixin)
+class log_vec : public std::vector<T> {};
 
 #ifdef MIXIN_SHOW_FAILURE
 // Copying a body into another class only works when every name in it means
@@ -129,9 +135,9 @@ class broken_mixin {
   static constexpr bool patch_reserve = true;
 };
 
-@mixin::with(^^broken_mixin)
 template <class T>
-using broken_vec = std::vector<T>;
+@mixin::with(^^broken_mixin)
+class broken_vec : public std::vector<T> {};
 
 template class broken_vec<int>;
 #endif
