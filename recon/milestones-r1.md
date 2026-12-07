@@ -1085,3 +1085,8 @@ own specialization). User: "那现在对于structural type的定义应该改成�
 So a type is structural by the standard rule (members and bases counted by the new definition) or by its
 interface; `is_structural_type` follows. The user also asked "我突然想到tuple是不是到现在还不是structural的？": it is
 not, in the standard; the library now gives `std::tuple` a specialization (Claude's addition, reported).
+
+### 2026-12-07: chapter 16: how an argument is printed
+
+User: "我感觉就按照实际存储的type来输出就行了。可能可以写成Celcius-int{180}这样，大概是原先类型-underlying类型{underlying内容}".
+So: type, `-`, R, then r as R prints; nested for members.
