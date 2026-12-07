@@ -258,6 +258,27 @@ to the PR's review.
 - **Fix.** Such a designator is looked up again by name.
 - **Commit.** ti/main 97e98f63e4ab (land 43, ti-t153). **Test.** SemaTemplate/ctad-aggregate-designated-in-template.cpp.
 
+### 23. Code completion: a default argument written by a macro has empty text
+
+- **Upstream behavior.** `SemaCodeComplete.cpp`, `GetDefaultValueString`: the default argument's text is taken from
+  the source; when the expression comes from a `#define`, that text is empty, so completion and signature help show
+  `= ` with nothing after it.
+- **Fix.** Pretty-print the expression when its source text is not available for a macro location.
+- **Commit.** ti/main 5359525c650d (land 44, ti-t156). **Test.** `#define MAKE_DEF int macro_def(int m = 7)` ...
+
+### 24. clangd: module dependency scans keep stale file contents
+
+- **Upstream behavior.** `ProjectModules`: a stored `DependencyScanningService` caches file contents across scans, so
+  an edit to a module interface is not seen until clangd restarts.
+- **Fix.** A fresh service per scan, in directives mode, over clangd's VFS.
+- **Commit.** ti/main 5359525c650d (land 44, ti-t156).
+
+### 25. clangd: "Built prerequisite modules" logged for every preamble
+
+- **Upstream behavior.** `Preamble.cpp` logs it even when no module is required.
+- **Fix.** Log only when prerequisites are required.
+- **Commit.** ti/main 5359525c650d (land 44, ti-t156).
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)

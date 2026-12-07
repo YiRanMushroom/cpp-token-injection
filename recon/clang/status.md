@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 22:20 PST (ti-t155 verified and published).
+Last updated: 2026-12-06 23:10 PST (ti-t156 verified and published; generative-cpp bumped to ti-t156).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t156 (2026-12-06 22:48 PST)
+
+**Latest verified tag: `ti-t156` = `5359525c650d`** (published; /opt/clang-ti/verified = ti-t156): 5685 pass, 0 fail, 51 unsupported (clang/test/CodeCompletion added to the tag tests). MSVC-triple run 663 pass. ClangdTests pass; check-clangd 1609 pass. clangd --check corpus: files=650, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-5359525c650d-x86_64-w64-mingw32-ucrt.zip, 329.5 MB).
+- Land 5359525c650d (clang-fe, land 44): clangd defaults --experimental-modules-support on and --skip-preamble-build=never (fork-specific); ProjectModules scans with a fresh DependencyScanningService in directives mode; ExpandDeducedType/Selection fixes on decorated code; set_body/set_initializer tokens relocated to the decorated declaration; upstream-fixes.md entries 23-25. The five failures clang-fe saw at its own build (Modules pch_container.m, pr93497.cppm, transitive-system.test; Preprocessor llvm-rc.rc, llvm-windres.rc) pass in the verifier build.
+- generative-cpp: CLANG_REF ti-t154 -> ti-t156.
+
 ### ti-t155 (2026-12-06 21:57 PST)
 
-**Latest verified tag: `ti-t155` = `a87b51c06787`** (published; /opt/clang-ti/verified = ti-t155): 5584 pass, 0 fail, 51 unsupported (all of clang/test/Modules passes, including the seven tests clang-native could not run locally for missing tools). MSVC-triple run 662 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes.
+**Verified tag: `ti-t155` = `a87b51c06787`** (published; /opt/clang-ti/verified = ti-t155): 5584 pass, 0 fail, 51 unsupported (all of clang/test/Modules passes, including the seven tests clang-native could not run locally for missing tools). MSVC-triple run 662 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes.
 - Land a87b51c06787 (clang-native): the native glue compile finds headers where the native module files found theirs (cross-target compiles, e.g. an MSVC-target program on a Linux host); the driver passes -L/-B/--gcc-toolchain/--gcc-install-dir/--sysroot/-stdlib as cc1 -fnative-program-arg= instead of forwarding -I/-isystem/-iquote/-nostdinc*. Header batch (PreprocessorOptions.h, Options.td, NativeBuildCache.h, SemaNative.h). Deliberate difference from upstream, not a defect fix: a C++20 module interface keeps its HEADER_SEARCH_PATHS record (unhashed control block; not checked on import).
 
 ### ti-t154 (2026-12-06 21:19 PST)
