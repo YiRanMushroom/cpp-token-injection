@@ -3160,12 +3160,18 @@ template <>
 struct std::meta::structural_interface<Celsius> {
   static constexpr int     to_structural(const Celsius &c) { return c.tenths(); }
   static constexpr Celsius from_structural(int r)          { return Celsius(r); }
-  static consteval std::string display(const Celsius &c)   { return std::format("{}.{}C", c.tenths() / 10, c.tenths() % 10); }
+  static consteval std::string display(const Celsius &c) {
+    return std::to_string(c.tenths() / 10) + "." + std::to_string(c.tenths() % 10) + "C";
+  }
 };
 // Thermostat<Celsius(215)> is printed Thermostat<21.5C>
 ```
 
-It is evaluated once, when the argument is first formed; an exception from it is an error there.
+It is evaluated once, when the argument is first formed; an exception from it is an error there. A type
+named as written in the source keeps the argument as written: `display_string_of(^^Thermostat<Celsius(215)>)`
+is `Thermostat<Celsius(215)>`, as `X<1 + 1>` stays `X<1 + 1>` for an `int` parameter; the printed form above
+is used where the compiler shows the argument itself (the specialization in a diagnostic, `__PRETTY_FUNCTION__`,
+`display_string_of` of the value).
 
 Without `display`, the argument is printed as what is stored, so that the type is always visible
 (`Thermostat<215>` would read as if the parameter were an `int`): the type, a `-`, the type `R` and the value `r`
