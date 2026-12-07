@@ -1003,3 +1003,12 @@ means for late evaluations; computed macros not listed; `__LINE__` and the like 
 (as for `source_location::current()`); argument tokens were already preprocessed where written. A lookup of
 one macro by name was suggested by Claude and neither taken nor rejected: not in the spec. The helper that
 turns a preprocessor macro into a macro of ours goes into gtl (user: "感觉可以写到gtl里面").
+
+### 2026-12-06: `preprocess` stays; it must not change preprocessor state
+
+The user noted that by the C++ translation model the preprocessor has finished by then ("这个其实挺奇怪，我记得按照C++
+编译模型这个时候预处理器已经结束了啊"). Claude: `preprocess` is a pure function of a kept macro table and tokens, of
+the same kind as `tokenize` (an earlier phase done in phase 7), and offered to keep only the query. User:
+"我觉得这个还好，只要这个不能mutate预处理state问题不大". Recorded in 3.9: nothing changes preprocessor state;
+`__COUNTER__` of the file is not advanced; Claude's consequences: a `_Pragma` from the replacement stays in the
+tokens and acts where they are injected; a pragma that would change macros is an error.

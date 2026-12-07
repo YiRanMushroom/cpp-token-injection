@@ -1170,6 +1170,20 @@ the spelling before it.
 `__LINE__`, `__FILE__` and `__COUNTER__` in tokens given to `preprocess` are replaced and have a value; which
 line, file and count is unspecified.
 
+Nothing here changes the state of the preprocessor. A context is a value that never changes; `preprocess`
+defines and undefines nothing, neither in the context nor in the file being compiled, and does not advance
+that file's `__COUNTER__`. A `_Pragma` that comes out of the replacement is not carried out by `preprocess`:
+it stays in the returned tokens and acts where they are injected, as a `#pragma` written there would. A
+pragma that would change macros (`push_macro`, `pop_macro`, poisoning a name) is an error (exception).
+
+```cpp
+#define QUIET(x) _Pragma("clang diagnostic push") x _Pragma("clang diagnostic pop")
+#define SAVE _Pragma("push_macro(\"N\")")
+constexpr auto pp2 = std::meta::preprocessor_context::current();
+constexpr auto q = preprocess(pp2, tokenize("QUIET(int v;)"));   // OK: the two pragmas act where q is injected
+constexpr auto r = preprocess(pp2, tokenize("SAVE"));            // error (exception): would change macros
+```
+
 Across modules: a library module includes a header in its global module fragment, keeps the context, and
 exports macros (3.8) that forward to `preprocess`. Importers need none of the header's preprocessor macros.
 
