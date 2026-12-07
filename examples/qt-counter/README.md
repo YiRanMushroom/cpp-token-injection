@@ -10,6 +10,8 @@ and linked against Qt's official MSVC binaries.
 - `moc/`: stage A, with Qt's own moc (`moc.exe` from the Qt kit).
 - `decorators/`: stage B, no moc: the meta-object comes from decorators (`@qt::object`, ...), with the
   library `include/qt_meta.hpp`.
+- `modules/`: stage B with C++ modules: the library is the named module `qt_meta`, the counter a module
+  that imports it (CMake only; see "Stage B with modules").
 
 ## Stage B: `qt_meta.hpp`
 
@@ -40,6 +42,27 @@ public:
 
 Nothing in the library is specific to `Counter`. The generated definitions are `inline`; a class using it
 in several translation units has not been tried.
+
+## Stage B with modules
+
+- `modules/qt_meta.cppm`: `export module qt_meta;`. The headers `qt_meta.hpp` needs (`<meta>`, the standard
+  headers, `QtCore/qobject.h`, `qmetatype.h`, `qtmochelpers.h`) are in the global module fragment; then
+  `export { #include "qt_meta.hpp" }` puts the library itself in the module, exported: the decorators, the
+  `property!` macro and the helpers in `qt::detail`. The header stays the one source of the library.
+- `modules/counter.cppm`: `export module counter; import qt_meta;` and the `Counter` class of `decorators/`
+  (`@qt::object` comes before `export`: `@qt::object export class Counter ...`).
+- `modules/main.cpp`: the window and the self-test of `decorators/main.cpp`, with `import counter;`.
+
+What is not exported, and why: Qt itself. A header in a global module fragment does not reach an importer, and
+what a decorator generates is parsed where the decorated class is, looking names up there. So whoever writes
+`@qt::object` after `import qt_meta;` includes the Qt headers the class uses (`QObject`) and the one the generated
+meta-object code names (`QtCore/qtmochelpers.h`), as `counter.cppm` does in its own global module fragment. The
+helpers in `qt::detail` are exported for the same reason: the generated code calls them by name.
+
+The program is the CMake target `counter_modules` (test `counter_modules_selftest`). CMake builds the modules
+with its `FILE_SET CXX_MODULES` support, which needs CMake 3.28 and `clang-scan-deps` next to `clang++` (in the
+package from ti-t154). clangd builds the module files for the editor itself (modules support is on by default
+in packages after ti-t154; with ti-t154 or older add `--experimental-modules-support` to `clangd.arguments`).
 
 ## Requirements
 
@@ -75,13 +98,14 @@ How the configuration is divided:
 | `.env` (not committed; `.env.example` is the template) | the two paths of the machine: `TI_CLANG_BIN`, `QT_ROOT` |
 | `cmake/toolchain.cmake` | the compiler: reads `.env`, sets `clang++` for the MSVC target, `llvm-rc`, and Qt's prefix |
 | `CMakePresets.json` | the one preset: Ninja, `build/`, the toolchain file |
-| `CMakeLists.txt` | the project only: `find_package(Qt6)`, the two programs, the language flags, `windeployqt` |
+| `CMakeLists.txt` | the project only: `find_package(Qt6)`, the three programs, the language flags, `windeployqt` |
 | `.clangd` | clangd settings for the folder |
 
 `CMakeLists.txt` names no path outside the project. An environment variable or `-DTI_CLANG_BIN=...` /
 `-DQT_ROOT=...` takes precedence over `.env`.
 
-Both programs are built (`counter`: decorators; `counter_moc`: Qt's moc through `AUTOMOC`). The language flags
+Three programs are built (`counter`: decorators; `counter_moc`: Qt's moc through `AUTOMOC`;
+`counter_modules`: decorators with modules). The language flags
 (`-std=c++26 -freflection -ftoken-injection -fdecorators`) are the interface target `token_injection`; CMake has
 no `CMAKE_CXX_STANDARD 26` for this compiler yet. After linking, Qt's `windeployqt` copies Qt's DLLs and plugins
 next to the programs, so `build\counter.exe` runs without anything on the `PATH`.

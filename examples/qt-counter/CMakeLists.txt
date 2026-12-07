@@ -6,7 +6,7 @@
 #
 # The compiler and the two machine paths are not here: cmake/toolchain.cmake
 # sets the compiler and reads the paths from .env (see .env.example).
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.28)   # 3.28: C++ modules (counter_modules)
 project(qt_counter LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # build/compile_commands.json, for clangd
@@ -38,11 +38,27 @@ target_include_directories(counter_moc PRIVATE moc)
 target_link_libraries(counter_moc PRIVATE Qt6::Widgets token_injection)
 deploy_qt(counter_moc)
 
+# The counter without moc, with modules: the library is the named module
+# qt_meta (modules/qt_meta.cppm), the counter the module counter, which
+# imports it (modules/counter.cppm). CMake scans the sources with
+# clang-scan-deps from the same package.
+add_library(qt_meta_module STATIC)
+target_sources(qt_meta_module PUBLIC FILE_SET CXX_MODULES FILES modules/qt_meta.cppm)
+target_include_directories(qt_meta_module PRIVATE include)
+target_compile_features(qt_meta_module PUBLIC cxx_std_23)
+target_link_libraries(qt_meta_module PUBLIC Qt6::Core token_injection)
+
+add_executable(counter_modules modules/main.cpp)
+target_sources(counter_modules PRIVATE FILE_SET CXX_MODULES FILES modules/counter.cppm)
+target_link_libraries(counter_modules PRIVATE qt_meta_module Qt6::Widgets token_injection)
+deploy_qt(counter_modules)
+
 enable_testing()
 add_test(NAME counter_selftest COMMAND counter --selftest)
 add_test(NAME counter_moc_selftest COMMAND counter_moc --selftest)
+add_test(NAME counter_modules_selftest COMMAND counter_modules --selftest)
 # The self-test uses the offscreen platform plugin, which windeployqt does not copy.
-set_tests_properties(counter_selftest counter_moc_selftest PROPERTIES
+set_tests_properties(counter_selftest counter_moc_selftest counter_modules_selftest PROPERTIES
   ENVIRONMENT "QT_PLUGIN_PATH=${QT6_INSTALL_PREFIX}/plugins")
 
 # VS Code: point the clangd extension at the package's clangd (same .env).
