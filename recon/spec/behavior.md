@@ -3055,8 +3055,25 @@ static_assert(Thermostat<Celsius(215)>::t == 215);       // OK
 static_assert(std::is_same_v<Thermostat<Celsius(215)>, Thermostat<Celsius(200 + 15)>>);
 ```
 
-**When it is used.** A template argument `v` whose type `T` is not structural, where
-`structural_interface<T>` is defined. Then:
+**What is structural now.** A type is structural if
+
+- it is structural by the standard rule, where the members and bases the rule looks at may be structural in
+  either of these two ways; or
+- `structural_interface` is defined for it and the return type of its `to_structural` is structural.
+
+`std::meta::is_structural_type` answers by this definition.
+
+```cpp
+static_assert(is_structural_type(^^Celsius));             // by its interface
+struct Reading { Celsius low, high; int room; };          // public members of structural types
+static_assert(is_structural_type(^^Reading));             // by the standard rule; no interface needed
+
+template <Reading R> struct Report { static constexpr int span = R.high.tenths() - R.low.tenths(); };
+static_assert(Report<Reading{Celsius(180), Celsius(215), 3}>::span == 35);   // OK
+```
+
+**When the interface is used.** For a value `v` of a type `T` that is structural only by its interface:
+as a template argument, or as a member or base of one, like `low` and `high` above. Then:
 
 - `r = structural_interface<T>::to_structural(v)` is computed. It is what the template is specialized on: two
   arguments are the same argument exactly when their `r` are, by the ordinary rule for values of type `R`.
@@ -3064,12 +3081,8 @@ static_assert(std::is_same_v<Thermostat<Celsius(215)>, Thermostat<Celsius(200 + 
   `structural_interface<T>::from_structural(r)`. There is one such object for each `r`, as for any template
   parameter of class type.
 
-Both calls are constant expressions. A type that is structural already never uses the interface, and what a
-structural type is does not change: a class with a member of type `Celsius` is not structural, and needs a
-specialization of its own.
-
-`R` may itself be a type that is not structural and has a `structural_interface`; the same is then done
-with `r`.
+Both calls are constant expressions. A type that is structural by the standard rule never uses an interface
+of its own. `R` may itself be structural by its interface; the same is then done with `r`.
 
 The same holds wherever a value is made into a template argument, such as `std::meta::reflect_constant(v)`
 and a deduced `template <auto V>`.
@@ -3142,7 +3155,8 @@ G<"hi"> g;        // error: a std::string that holds memory allocated at compile
 ```
 
 **What the library provides.** Specializations for `std::basic_string_view`, for `std::span<const T>` (any
-extent, `T` structural) and for `std::meta::access_context`. The first two go by contents: `to_structural`
+extent, `T` structural), for `std::tuple` (all element types structural) and for
+`std::meta::access_context`. The first two go by contents: `to_structural`
 puts the contents into static storage with `define_static_string` / `define_static_array`, where equal
 contents are the same object, and `from_structural` gives a view of that storage.
 
@@ -3157,6 +3171,13 @@ static_assert(std::is_same_v<Name<"abc">, Name<std::string_view("abcd", 3)>>);  
 constexpr int a3[] = {1, 2, 3};
 template <std::span<const int> S> struct Sum { static constexpr int v = S[0] + S[1] + S[2]; };
 static_assert(Sum<a3>::v == 6);                            // OK
+```
+
+A tuple goes by its elements:
+
+```cpp
+template <std::tuple<int, std::string_view> T> struct Field {};
+static_assert(std::is_same_v<Field<{1, "x"}>, Field<std::tuple(1, std::string_view("xy", 1))>>);
 ```
 
 Inside `Name<"abc">`, `S.data()` points to the static copy, not to the literal. `std::span<T>` with a

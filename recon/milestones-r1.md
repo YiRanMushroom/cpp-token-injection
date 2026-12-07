@@ -1077,3 +1077,11 @@ User: "我们能不能再定义一个东西，模板特化，比如叫做structu
 - Decided by Claude, reported to the user: the round trip `to_structural(from_structural(r)) == r` is checked;
   the definition of a structural type itself is unchanged (a class with such a member needs its own
   specialization); `R` may itself use the interface; `span<T>` with non-const `T` has no specialization.
+
+### 2026-12-07: chapter 16: the definition of structural is extended
+
+Claude had written "what a structural type is does not change" (a class with such a member would need its
+own specialization). User: "那现在对于structural type的定义应该改成原先那样，或者这个type定义了这个，并且其返回的是structural的。"
+So a type is structural by the standard rule (members and bases counted by the new definition) or by its
+interface; `is_structural_type` follows. The user also asked "我突然想到tuple是不是到现在还不是structural的？": it is
+not, in the standard; the library now gives `std::tuple` a specialization (Claude's addition, reported).
