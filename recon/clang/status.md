@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 16:25 PST (ti-t146 verified and published).
+Last updated: 2026-12-06 17:20 PST (generative-cpp ti-t144 release with clangd; first Windows workflow run).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -56,7 +56,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 **Verified tag: `ti-t144` = `2f445e33c35a`** (published; /opt/clang-ti/verified = ti-t144): 5190 pass, 0 fail, 39 unsupported. MSVC-triple run 656 pass, 0 fail.
 - Land 2f445e33c35a (clang-native): native code built from clangd uses the clang next to clangd as the compiler of the generated code (before: clangd itself). Not a header batch.
-- generative-cpp c5da597: CLANG_REF ti-t132 -> ti-t144; clang-linux.Dockerfile CLANG_TOOLS_EXTRA=1, clang-native-helper in the components, clangd stripped of debug info (clang keeps its line tables); Windows gets clangd through build-win.sh. CI run 47719515349 (in progress at push). Local check of the Linux tarball (ti-t144, same options): 136.5 MB tar.xz (+26.6 MB over the ti-t142 baseline), clangd 124.7 MB stripped; native/isolated.cpp passes with the package (LD_LIBRARY_PATH to its libc++ for the test library); missing helper gives the new error; clangd --check on decorators/basic.cpp: no diagnostics, 23 SpecialMembers tweak failures on injected classes (sent to clang-fe).
+- generative-cpp c5da597: CLANG_REF ti-t132 -> ti-t144; clang-linux.Dockerfile CLANG_TOOLS_EXTRA=1, clang-native-helper in the components, clangd stripped of debug info (clang keeps its line tables); Windows gets clangd through build-win.sh. CI run 47719515349: success (clang-linux 66 min, clang-windows 43 min, gcc-linux 20, gcc-windows 31); release https://github.com/YiRanMushroom/generative-cpp/releases/tag/gcc-ae23e41720e-clang-ti-t144 (clang Linux 136.3 MB, clang Windows 309.8 MB, gcc 291.3 / 102.4 MB). First manual run of token-injection-windows.yml on the fork with that zip and ref=ti-t144: run 47727457894, success, smoke-win 45 passed / 0 failed, 3 min 54 s. Known in this release: clangd's indexer can abort ("Unsortable locations found") on injected names spelled in tokenize() buffers (clang-fe land 34 regression; fix pending); next bump to the first verified tag with that fix, after a clangd --check corpus run with 0 crashes (main session's decision). The fork's Actions history has no other run (none of its 72 registered workflows ever ran on a push). Local check of the Linux tarball (ti-t144, same options): 136.5 MB tar.xz (+26.6 MB over the ti-t142 baseline), clangd 124.7 MB stripped; native/isolated.cpp passes with the package (LD_LIBRARY_PATH to its libc++ for the test library); missing helper gives the new error; clangd --check on decorators/basic.cpp: no diagnostics, 23 SpecialMembers tweak failures on injected classes (sent to clang-fe).
 
 ### ti-t143 (2026-12-06 15:23 PST)
 
