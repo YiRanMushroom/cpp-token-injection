@@ -1075,7 +1075,7 @@ An importer can call an exported macro after the import; a macro that is not exp
 importers.
 
 The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
-are never preprocessed again.
+are never preprocessed again, unless code passes them to `preprocess` (3.9).
 
 ### 3.9 Preprocessor macros from code
 
@@ -1083,8 +1083,9 @@ Code can ask which preprocessor macros are defined at a place and have the prepr
 them, at that place or later somewhere else. This is how a library gives importers what a header offers only
 as preprocessor macros.
 
-A preprocessor context is taken at a point of the program and gives three things. All four are reflections:
-values of type `info`, like the reflection of a module (5.2). No new type is involved.
+A *preprocessor context* is taken at a point of the program. It has three parts: the macro definitions at
+that point, the translation unit (which owns `__COUNTER__`) and the place (file and line). The context and each
+part are reflections, values of type `info`, like the reflection of a module (5.2); there is no new type.
 
 ```cpp
 namespace std::meta {
@@ -1098,6 +1099,15 @@ namespace std::meta {
   consteval token_sequence preprocess(info definitions, info translation_unit, info place, token_sequence);
 }
 ```
+
+In short:
+
+- The context and its three parts are `info` values that never change once taken.
+- `preprocess` needs all three parts; it changes no preprocessor state except advancing `__COUNTER__`.
+- `__LINE__` and `__FILE__` come from the place, `__COUNTER__` from the translation unit.
+- `preprocess` carries out no pragma; `_Pragma` stays a token and acts where the result is injected.
+- Tokens made by code are preprocessed only by `preprocess` (3.8).
+- `info{}` means "none" everywhere; a reflection of the wrong kind is an error (exception).
 
 Each function accepts the kind of reflection its parameter names, or the null reflection `info{}`, which
 stands for "none": no context, no macros, no translation unit, no place. The three parts of `info{}` are
@@ -1152,8 +1162,8 @@ static_assert(preprocessor_definitions(std::meta::info{}).empty());
 
 **`preprocess(d, tu, place, tokens)`** returns the tokens after macro replacement with the macros of `d`,
 done by the preprocessor exactly as for tokens written in a source file: arguments, `#`, `##`, `__VA_ARGS__`,
-`__VA_OPT__`, nested macros and rescanning. Tokens that name no macro of `d` stay as they are. Only macro
-replacement happens: a `#` at the start is a token, not a directive. A call of a function-like macro that is
+`__VA_OPT__`, nested macros and rescanning. Tokens that name no macro of `d` stay as they are. Only macro replacement happens; there are no directives (a sequence holds no `#` token, 1.1; the `#` and `##`
+of a definition work as usual). A call of a function-like macro that is
 not closed in the tokens is an error (exception).
 
 This is the one place where tokens made by code are preprocessed (3.8): only by calling `preprocess`.
@@ -1251,8 +1261,34 @@ constexpr auto r = preprocess(macro_definitions_of(pp2), translation_unit_of(pp2
 consteval { queue_injection(r); }                                // error: it would change macros
 ```
 
+**`gtl::import_macro`** writes such a forwarding macro. It returns the tokens of the declaration of a macro
+`name!`, to be injected:
+
+```cpp
+namespace gtl {
+  consteval std::meta::token_sequence import_macro(std::meta::info definitions, std::string_view macro,
+                                                   std::string_view name, bool exported = false);
+}
+```
+
+A call `name!(args)` gives `preprocess(definitions, translation_unit_of(c), evaluation_place_of(c), m)`, where
+`c` is the context of the call and `m` is `tokenize(macro)` followed by `(args)` for a function-like macro, or by
+the argument tokens as they are for an object-like macro. With `exported` the declaration is exported. A
+`macro` that is not among `definitions` is an error (exception) in `import_macro`.
+
+```cpp
+consteval {
+  queue_injection(gtl::import_macro(macro_definitions_of(lib), "WHERE", "where2"));
+  queue_injection(gtl::import_macro(macro_definitions_of(lib), "UNIQUE", "unique2"));
+}
+consteval { queue_injection(gtl::import_macro(macro_definitions_of(lib), "NO_SUCH", "x")); }   // error (exception)
+const char *w2 = where2!();          // as where!() above
+int unique2!(v);                     // as unique!(v) above
+```
+
 Across modules: a library module includes a header in its global module fragment, keeps the macro definitions,
 and exports macros (3.8) that forward to `preprocess`. Importers need none of the header's preprocessor macros.
+The module file carries macro definitions only for a value kept in it, as `legacy_macros` below.
 
 ```cpp
 module;
@@ -1267,10 +1303,15 @@ export consteval seq declare_handle(seq, seq args) {
                                std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) });
 }
 
+// the same macro under another name, written with the helper:
+consteval { queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE", "declare_handle2", true)); }
+
 // an importer:
 import legacy;
 struct Window;
 declare_handle!(Window)              // struct Window_handle { Window *p; const char *n = "Window"; };
+struct Door;
+declare_handle2!(Door)               // struct Door_handle { Door *p; const char *n = "Door"; };
 ```
 
 ## 4. Native compile-time code
@@ -3019,7 +3060,8 @@ consteval { queue_meta_function(^^third::Box, ^^hashable); }     // mk_hash(^^th
 
 ## 16. Template arguments of types that are not structural: `structural_interface`
 
-This chapter is part of reflection: it is in effect with `-freflection`, without `-ftoken-injection`.
+This chapter is part of reflection: it is in effect with `-freflection`, without `-ftoken-injection`. It is
+an extension; no warning is given for using it.
 
 A value can be a template argument only if its type is structural: roughly, all members public and of
 structural types. A class with a private member is not. `std::meta::structural_interface` lets such a type
@@ -3031,9 +3073,23 @@ namespace std::meta {
 }
 ```
 
+In short:
+
+- A type is structural by the standard rule (members counted by this chapter's definition) or by its
+  `structural_interface`, whose `to_structural` returns a structural type `R`.
+- The template is specialized on `r = to_structural(v)`; the parameter is a constant object of type `const T`
+  with value `from_structural(r)`.
+- `to_structural(from_structural(r))` must equal `r`; checked.
+- The parameter object exists at run time, so it may not hold memory allocated at compile time: no
+  `std::string`, no `std::vector`.
+- The library provides `basic_string_view`, `span<const T>` (by contents), `tuple` and `access_context`.
+- Printed forms show the type: `Celsius-int{215}`.
+
 A specialization for `T` has two static functions. `to_structural` takes a `T` and returns a value of some
 structural type `R`; `from_structural` takes an `R` and returns a `T`. `R` is simply the return type of
-`to_structural`; it is not named anywhere else.
+`to_structural`; it is not named anywhere else. A specialization without both functions, or whose
+`from_structural` cannot be called with an `R` or does not return a `T`, is an error where the type is first
+used as a template argument.
 
 ```cpp
 class Celsius {
@@ -3104,6 +3160,9 @@ type, a `-`, the type `R` and the value `r` as a value of `R` is printed. Member
 Thermostat<Celsius(215)>                         // printed: Thermostat<Celsius-int{215}>
 Report<Reading{Celsius(180), Celsius(215), 3}>   // printed: Report<Reading{Celsius-int{180}, Celsius-int{215}, 3}>
 ```
+
+The library types print their contents as `r`: `Name<std::string_view-"abc">`, `Sum<std::span<const int>-{1, 2, 3}>`
+(see below).
 
 **Several values, one argument.** `to_structural` decides what "the same" means. The object inside the
 template comes from `r`, not from the argument as written:
