@@ -51,7 +51,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 **Verified tag: `ti-t154` = `66620dc01f95`** (published; /opt/clang-ti/verified = ti-t154): 5583 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-66620dc01f95-x86_64-w64-mingw32-ucrt.zip, 329.5 MB).
 - Land 66620dc01f95 (clang-native): build-win.sh packages clang-scan-deps (CMake C++ modules; main session's request). Size: Windows +19.6 MB zip (clang-scan-deps.exe 50.5 MB uncompressed, 19.6 MB compressed); Linux (measured with the Dockerfile options) +14.0 MB tar.xz, 60.0 MB installed with debug info stripped (210 MB unstripped).
-- generative-cpp 537e56f: CLANG_REF ti-t152 -> ti-t154; clang-linux.Dockerfile packages clang-scan-deps (stripped). CI run 47756424078.
+- generative-cpp 537e56f: CLANG_REF ti-t152 -> ti-t154; clang-linux.Dockerfile packages clang-scan-deps (stripped). CI run 47756424078 green (Windows smoke 45/45), release gcc-ae23e41720e-clang-ti-t154: Clang Linux 150.0 MB (+13.6), Clang Windows 329.4 MB (+19.6). Releases for ti-t151 and ti-t152 also published (runs 47748261545, 47752695901); the ti-t148 403 did not recur.
 
 ### ti-t153 (2026-12-06 21:05 PST)
 
