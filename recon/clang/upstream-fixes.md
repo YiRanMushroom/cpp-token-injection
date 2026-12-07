@@ -215,6 +215,39 @@ to the PR's review.
 - **Commit.** 7b01dce1eca9 (ti/main d0f041a06af3). **Test.** ExtractVariableTests (`int f(C c) { return [[c++]] + 1; }`
   available, no crash); `clangd --check` over the TokenInjection corpus: the three crashes gone.
 
+### 18. Bytecode: Context entry points bump EvalID and never restore it
+
+- **Upstream behavior.** `clang/lib/AST/ByteCode/Context.cpp`: each entry point (evaluateAsInitializer and the
+  others) increments `EvalID` and leaves it incremented. A nested `evaluateAsInitializer`, for example from
+  `Compiler::visitDeclRef` on a global whose bytecode global is not created yet (its declaration came from a PCH),
+  leaves the outer evaluation with a different ID, so the outer evaluation's later allocations carry a foreign ID
+  and reads of mutable members in them fail.
+- **How it shows.** In clangd with the Debug MSVC STL: a false error on a mutable member when a constexpr global from
+  the preamble is first used inside a function's evaluation.
+- **Fix.** An `EvalIDScope` in every entry point restores the previous ID; new IDs come from a monotonic counter.
+- **Commit.** ti/main d6ce0a930ff3 (land 42, ti-t152). **Test.** TokenInjection/infra/pch-mutable-evalid.cpp; AST/ByteCode.
+
+### 19. syntax::TokenBuffer::spelledTokenContaining reads past the end of the token array
+
+- **Upstream behavior.** `clang/lib/Tooling/Syntax/Tokens.cpp`: when the location is after the last spelled token of
+  its file, the end pointer returned by the lower-bound search is dereferenced.
+- **Fix.** Check for the end before the dereference.
+- **Commit.** ti/main d6ce0a930ff3 (land 42, ti-t152).
+
+### 20. clangd: header/source switch resolves an empty Definition URI
+
+- **Upstream behavior.** `HeaderSourceSwitch.cpp`, `getCorrespondingHeaderOrSource`: for a symbol that is only
+  declared, the index gives an empty `Definition` location; resolving its URI logs "Scheme must be provided in URI".
+- **Fix.** Skip empty Definition locations.
+- **Commit.** ti/main d6ce0a930ff3 (land 42, ti-t152).
+
+### 21. clangd: findImplementors converts an empty Definition
+
+- **Upstream behavior.** `XRefs.cpp`, `findImplementors`: for an override that has no definition in the index, the
+  empty `Definition` is converted and logs "Failed to convert location".
+- **Fix.** An empty Definition is not converted.
+- **Commit.** ti/main d6ce0a930ff3 (land 42, ti-t152).
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)

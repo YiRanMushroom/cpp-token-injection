@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-06 20:45 PST (ti-t151 verified and published; generative-cpp bumped to ti-t151 with a Windows smoke job).
+Last updated: 2026-12-06 21:30 PST (ti-t152 verified and published; generative-cpp bumped to ti-t152).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -42,9 +42,16 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t152 (2026-12-06 20:45 PST)
+
+**Latest verified tag: `ti-t152` = `d6ce0a930ff3`** (published; /opt/clang-ti/verified = ti-t152): 5582 pass, 0 fail, 51 unsupported. MSVC-triple run 661 pass, 46 expectedly failed, 1 unsupported. ClangdTests pass. clangd lit (clang-tools-extra/clangd/test, now run at clangd tags; needs `ninja check-clangd` for its helper tools): 94 pass. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-d6ce0a930ff3-x86_64-w64-mingw32-ucrt.zip).
+- Land d6ce0a930ff3 (clang-fe, land 42): the two clangd defects the main session reported -- a decorated header as the main file (set_body site is a loaded location; "Unsortable locations" crash; PPTokenInjection relocateInjectedTokens) and the false mutable-member error with the Debug MSVC STL (bytecode EvalID restore) -- plus upstream-fixes.md entries 18-21. Header batch: no (only the private ByteCode/Context.h).
+- generative-cpp: CLANG_REF ti-t151 -> ti-t152 (commit changes only versions.env).
+- generative-cpp run 47736932120 (ti-t148): builds green, release step HTTP 403 "Resource not accessible by integration" (also on rerun); no ti-t148 release; main session: do not hand-make it (superseded).
+
 ### ti-t151 (2026-12-06 20:09 PST)
 
-**Latest verified tag: `ti-t151` = `9afeee52adac`** (published; /opt/clang-ti/verified = ti-t151): 5581 pass, 0 fail, 51 unsupported. MSVC-triple run 660 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-9afeee52adac-x86_64-w64-mingw32-ucrt.zip) for clang-fe's Qt template crosscheck and qt-widgets.
+**Verified tag: `ti-t151` = `9afeee52adac`** (published; /opt/clang-ti/verified = ti-t151): 5581 pass, 0 fail, 51 unsupported. MSVC-triple run 660 pass, 46 expectedly failed, 1 unsupported. clangd --check corpus: files=649, crashes=0, timeouts=0 -- passes. Windows package built (clang-token-injection-9afeee52adac-x86_64-w64-mingw32-ucrt.zip) for clang-fe's Qt template crosscheck and qt-widgets.
 - Land 9afeee52adac (clang-fe, land 41): member decorators of a class template specialization run as each member is instantiated (spec 8.3); NoMacroCallsUntil cleared at block end, so `(consteval { })` in an injected member template body parses (spec 2.6). Fork code, no upstream entry.
 - generative-cpp: CLANG_REF ti-t148 -> ti-t151, plus job clang-windows-smoke in compilers.yml (main session's decision: the Clang Windows zip of the same run, smoke-win.ps1 on windows-latest including the MSVC-ABI native test; fails the run, does not gate the release).
 
