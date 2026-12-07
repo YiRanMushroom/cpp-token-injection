@@ -1093,3 +1093,9 @@ So: type, `-`, R, then r as R prints; nested for members.
 
 User, on the printed form: "具体怎么print你可以决定，但是大概就是要显示出类型，就是不能够直接写个int因为和我们定义的不同，用户会感到困惑".
 The requirement is that the type is shown; `Celsius-int{215}` stays as the chosen form.
+
+### 2026-12-07: chapter 16 only with `-ftoken-injection`
+
+User: "所以我们现在这些，按说也依然算是标准compliance的？因为我们要手动打开这些所以可以不用写这个警告". Agreed: no
+-pedantic warning, since the extensions are off unless enabled. Claude's addition, reported: -freflection
+alone is standard C++26, so chapter 16 is tied to -ftoken-injection, not to -freflection.
