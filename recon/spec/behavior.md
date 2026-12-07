@@ -3083,7 +3083,7 @@ In short:
 - The parameter object exists at run time, so it may not hold memory allocated at compile time: no
   `std::string`, no `std::vector`.
 - The library provides `basic_string_view`, `span<const T>` (by contents), `tuple` and `access_context`.
-- Printed forms show the type: `Celsius-int{215}`.
+- How an argument is printed: by the optional `display` of the specialization, else `Celsius-int{215}`.
 
 A specialization for `T` has two static functions. `to_structural` takes a `T` and returns a value of some
 structural type `R`; `from_structural` takes an `R` and returns a `T`. `R` is simply the return type of
@@ -3152,17 +3152,31 @@ static_assert(extract<Celsius>(std::meta::reflect_constant(Celsius(7))).tenths()
 ```
 
 **How it is printed.** Where the compiler prints such an argument (diagnostics, `display_string_of`, the
-name of a specialization in `__PRETTY_FUNCTION__`), it must show the type of the argument, never `r` alone:
-`Thermostat<215>` would read as if the parameter were an `int`. This implementation prints what is stored: the
-type, a `-`, the type `R` and the value `r` as a value of `R` is printed. Members print the same way, nested.
+name of a specialization in `__PRETTY_FUNCTION__`), it uses the specialization's optional third static
+function, `display`, which takes the parameter object and returns the text:
+
+```cpp
+template <>
+struct std::meta::structural_interface<Celsius> {
+  static constexpr int     to_structural(const Celsius &c) { return c.tenths(); }
+  static constexpr Celsius from_structural(int r)          { return Celsius(r); }
+  static consteval std::string display(const Celsius &c)   { return std::format("{}.{}C", c.tenths() / 10, c.tenths() % 10); }
+};
+// Thermostat<Celsius(215)> is printed Thermostat<21.5C>
+```
+
+It is evaluated once, when the argument is first formed; an exception from it is an error there.
+
+Without `display`, the argument is printed as what is stored, so that the type is always visible
+(`Thermostat<215>` would read as if the parameter were an `int`): the type, a `-`, the type `R` and the value `r`
+as a value of `R` is printed. Members print the same way, nested.
 
 ```cpp
 Thermostat<Celsius(215)>                         // printed: Thermostat<Celsius-int{215}>
 Report<Reading{Celsius(180), Celsius(215), 3}>   // printed: Report<Reading{Celsius-int{180}, Celsius-int{215}, 3}>
 ```
 
-The library types print their contents as `r`: `Name<std::string_view-"abc">`, `Sum<std::span<const int>-{1, 2, 3}>`
-(see below).
+The library types have a `display` that prints the contents: `Name<"abc">`, `Sum<{1, 2, 3}>` (see below).
 
 **Several values, one argument.** `to_structural` decides what "the same" means. The object inside the
 template comes from `r`, not from the argument as written:

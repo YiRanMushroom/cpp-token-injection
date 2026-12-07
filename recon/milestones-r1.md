@@ -1105,3 +1105,10 @@ previous entry's tie to -ftoken-injection is withdrawn.
 
 Withdrawn by the user right after: "不对，不需要，是我搞错了，那是下一步会获取的，这一步不需要". import_macro keeps its four
 parameters; the generated name! takes the translation unit and the place from its own call. (Revert of 03b58d2.)
+
+### 2026-12-07: chapter 16: `display` in structural_interface
+
+User: "我认为显示干脆允许定义吧，也在structural interface里面。默认就是我们这个方式，string view span可以直接用字符串和{first, second, third}这样".
+Optional `static consteval std::string display(const T&)`, evaluated once when the argument is formed; without it,
+`Celsius-int{215}`. Library string_view and span print `"abc"` and `{1, 2, 3}`. (Signature and evaluation time are
+Claude's choices.)
