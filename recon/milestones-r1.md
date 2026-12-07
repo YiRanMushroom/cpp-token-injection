@@ -983,3 +983,23 @@ re-implemented by the library, not expanded.
 Future direction, not to implement: "之前我提到的头文件单元反射作用就是可以帮助我们询问这些预处理宏。但是具体怎么样我没有
 想清楚。而且头文件单元到现在各个部分支持的都不好，所以先搁置。" (reflection over header units, to ask what a
 preprocessor macro expands to).
+
+### 2026-12-06: preprocessor macros from code: `preprocessor_context` (spec 3.9)
+
+Started from the user's wish to wrap Qt's preprocessor macros for importers of a library module, and the
+problem that a macro name in `^^{ }` is expanded where the literal is written (so `#` and `##` see the
+interpolation, not the argument). User: "我们有没有可能支持对于preprocessing macro的获取？大概返回的就是一个vector pair
+of两个string view，就是key和要替换的value". Claude proposed a second function that lets the real preprocessor
+expand, first at the point of use, then with a placeholder scheme. User: "我认为有个更好的办法，我们的preprocess可以pass
+一个access context，我们在一个module里面include这些header然后获取那里的access context，然后preprocess在那里执行，这个如何，
+同时definition依然可以返回给用户。这样我们gtl包装就相当于直接转发给这个。" On the type (Claude advised against reusing
+`access_context`): "我认为弄一个新的吧。现在这个可以空构造代表没有context，或者是current时现有context。"
+
+Recorded as spec 3.9: `std::meta::preprocessor_context` (default-constructed: no macros; `current()`: the
+macros defined at the point of evaluation; keeps denoting them later and in importers),
+`preprocessor_definitions(context)` returning name/replacement pairs, `preprocess(context, tokens)`.
+Claude's choices, reported: `preprocess` takes a token sequence (text through `tokenize`); what `current()`
+means for late evaluations; computed macros not listed; `__LINE__` and the like unspecified but with a value
+(as for `source_location::current()`); argument tokens were already preprocessed where written. A lookup of
+one macro by name was suggested by Claude and neither taken nor rejected: not in the spec. The helper that
+turns a preprocessor macro into a macro of ours goes into gtl (user: "感觉可以写到gtl里面").

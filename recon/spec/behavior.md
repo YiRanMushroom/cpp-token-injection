@@ -1077,6 +1077,119 @@ importers.
 The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
 are never preprocessed again.
 
+### 3.9 Preprocessor macros from code: `preprocessor_context`
+
+Code can ask which preprocessor macros are defined at a place and have the preprocessor expand tokens with
+them, at that place or later somewhere else. This is how a library gives importers what a header offers only
+as preprocessor macros.
+
+```cpp
+namespace std::meta {
+  class preprocessor_context {                         // a consteval-only type, like info
+  public:
+    consteval preprocessor_context();                  // no context: no macro is defined in it
+    static consteval preprocessor_context current();   // the macros defined here
+  };
+  consteval std::vector<std::pair<std::string_view, std::string_view>>
+    preprocessor_definitions(preprocessor_context);
+  consteval token_sequence preprocess(preprocessor_context, token_sequence);
+}
+```
+
+**`current()`** denotes the macros that are defined at the point of the program where the evaluation that
+calls it takes place: everything `#define`d and not `#undef`ined before that point, in the file itself, in
+included files, on the command line, predefined by the implementation, and imported with header units. Macros
+of imported named modules are not among them (a named module exports no preprocessor macros). For the
+initializer of a `constexpr` variable the point is that initializer; for a decorator, where it runs (8.2);
+in a template, the point of instantiation. To be sure of the place, take the context in a `constexpr`
+variable right after the `#include`s.
+
+A context keeps denoting those macros wherever it is used afterwards: later in the file, after an `#undef`,
+and in importers of a module that kept it. A default-constructed context has no macros.
+
+```cpp
+#define SQUARE(x) ((x) * (x))
+#define NAME_OF(x) #x
+#define FIELD(x) m_##x
+constexpr auto here = std::meta::preprocessor_context::current();
+#undef SQUARE
+```
+
+**`preprocessor_definitions(c)`** gives one pair for each macro of the context: first the name, with the
+parameter list as written for a function-like macro (`"SQUARE(x)"`, `"LOG(fmt, ...)"`, `"EMPTY()"`) and without
+one for an object-like macro (`"TWO"`); second the replacement list, its tokens separated by single spaces
+(`"( ( x ) * ( x ) )"`), empty when the macro is defined as nothing. The order of the pairs is unspecified.
+Macros whose value the implementation computes (`__LINE__`, `__FILE__`, `__COUNTER__`, `__DATE__`, `__TIME__`
+and the like) are not listed. The strings stay valid for the whole compilation.
+
+```cpp
+consteval bool defines(std::meta::preprocessor_context c, std::string_view name) {
+  for (auto [n, v] : preprocessor_definitions(c))
+    if (n == name || n.starts_with(std::string(name) + "(")) return true;
+  return false;
+}
+static_assert(defines(here, "SQUARE"));              // OK: taken before the #undef
+static_assert(!defines(std::meta::preprocessor_context::current(), "SQUARE"));
+static_assert(preprocessor_definitions(std::meta::preprocessor_context()).empty());
+```
+
+**`preprocess(c, tokens)`** returns the tokens after macro replacement with the macros of `c`, done by the
+preprocessor exactly as for tokens written in a source file: arguments, `#`, `##`, `__VA_ARGS__`,
+`__VA_OPT__`, nested macros and rescanning. Tokens that name no macro of `c` stay as they are. Only macro
+replacement happens: a `#` at the start is a token, not a directive. With a default-constructed context the
+result is the argument. A call of a function-like macro that is not closed in the tokens is an error
+(exception).
+
+This is the one place where tokens made by code are preprocessed (3.8): only by calling `preprocess`.
+
+```cpp
+using std::meta::tokenize;
+constexpr auto a = preprocess(here, tokenize("SQUARE(n + 1)"));    // == ^^{ ((n + 1) * (n + 1)) }
+constexpr auto b = preprocess(here, tokenize("NAME_OF(Widget)"));  // == ^^{ "Widget" }
+constexpr auto c = preprocess(here, tokenize("FIELD(count)"));     // == ^^{ m_count }
+constexpr auto d = preprocess(here, tokenize("OTHER(1)"));         // == ^^{ OTHER(1) }: no such macro in `here`
+constexpr auto e = preprocess(here, tokenize("SQUARE(1"));         // error (exception): the call is not closed
+```
+
+A macro name written in a `^^{ }` literal is replaced where the literal is written, before any interpolation
+has a value (1.1); `tokenize("NAME")` gives the name itself, to be replaced by `preprocess`:
+
+```cpp
+@std::meta::macro
+consteval seq name_of(seq, seq x) {
+  // return ^^{ NAME_OF(\(x)) };                                   // would be the string "\(x)"
+  return preprocess(here, tokenize("NAME_OF") + ^^{ (\(x)) });     // the string of the argument
+}
+static_assert(std::string_view(name_of!(Widget)) == "Widget");     // OK
+```
+
+Argument tokens that come from a macro call (3.3) or from an importer were preprocessed where they were
+written. So `#` gives the spelling after that replacement, where the preprocessor in a source file would give
+the spelling before it.
+
+`__LINE__`, `__FILE__` and `__COUNTER__` in tokens given to `preprocess` are replaced and have a value; which
+line, file and count is unspecified.
+
+Across modules: a library module includes a header in its global module fragment, keeps the context, and
+exports macros (3.8) that forward to `preprocess`. Importers need none of the header's preprocessor macros.
+
+```cpp
+module;
+#include <legacy.h>                  // #define DECLARE_HANDLE(T) struct T##_handle { T *p; const char *n = #T; };
+export module legacy;
+constexpr auto pp = std::meta::preprocessor_context::current();
+
+@std::meta::macro
+export consteval seq declare_handle(seq, seq args) {
+  return std::meta::preprocess(pp, std::meta::tokenize("DECLARE_HANDLE") + ^^{ (\(args)) });
+}
+
+// an importer:
+import legacy;
+struct Window;
+declare_handle!(Window)              // struct Window_handle { Window *p; const char *n = "Window"; };
+```
+
 ## 4. Native compile-time code
 
 Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
