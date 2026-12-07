@@ -3177,7 +3177,8 @@ A tuple goes by its elements:
 
 ```cpp
 template <std::tuple<int, std::string_view> T> struct Field {};
-static_assert(std::is_same_v<Field<{1, "x"}>, Field<std::tuple(1, std::string_view("xy", 1))>>);
+using namespace std::literals;
+static_assert(std::is_same_v<Field<std::tuple(1, "x"sv)>, Field<std::tuple(1, std::string_view("xy", 1))>>);
 ```
 
 Inside `Name<"abc">`, `S.data()` points to the static copy, not to the literal. `std::span<T>` with a
