@@ -1919,11 +1919,16 @@ native target module db:types;          // an implementation partition in both v
 A global module fragment is introduced with the same words as the unit's declaration (`native module;`,
 `native target module;`), so the build that skips the unit knows it from the first line. A unit of a version the module does not have is an error (a `native` unit of a target-only module). A unit is
 compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
-dependency scanning treats it as empty), so all units are listed with the sources as usual. A dependency
-scan reports as requirements only imports of its own build's version; every other version a unit imports (the
-native version of a module the program imports, built for the native libraries; a native version imported
-with `native import` in a target unit, compiled for the program's target; a target version imported in native
-code) is built by the compiler itself, as below.
+dependency scanning treats it as empty), so all units are listed with the sources as usual.
+
+**Building.** The build system gives all of a target's sources to the dependency scanner, as for any modules,
+and needs nothing more. The scanner works out every compilation the four cases call for (a version of a unit
+for the program's target or for the native target: the native version of a module the program imports, built
+for the native libraries; a native version imported with `native import` in a target unit; a target version
+imported in native code) and reports them with their order and their options, so the build system compiles
+them like any other modules. The native libraries are put together from what was compiled before the first
+unit that needs them. Without a build system that scans (a compiler run directly on files), the compiler does
+the same work itself.
 
 **Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
 program; asking for a version that does not exist is an error that says which versions `m` has. The imported
@@ -2039,14 +2044,14 @@ clang++ ... -Xnative -lsqlite3 -Xnative -L/opt/sqlite/lib main.cpp              
 clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...   # program MSVC, native MinGW
 ```
 
-All modules the compiler builds natively in one compilation are built with the same options. Native code that
+All modules built natively for one target are built with the same options. Native code that
 needs other options is a library of its own (a native project, 4.1): it is given to the compiler, so it is
-found first. What a native build produces is kept in the cache directory
+found first. When the compiler does the work itself, what it builds is kept in the cache directory
 (`-fnative-cache-path`), keyed by the sources and the options, and used again while they are unchanged.
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
-of the same name, so a toolchain file can set them) give these options; the modules imported natively are
-ordinary modules of the program's targets, whatever versions they have.
+of the same name, so a toolchain file can set them) give these options. Modules of every version are listed
+as ordinary module sources of the program's targets; no other configuration is needed.
 
 ```cmake
 add_executable(app src/main.cpp)
