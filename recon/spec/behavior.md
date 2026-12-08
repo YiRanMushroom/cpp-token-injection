@@ -1327,10 +1327,12 @@ The whole feature is three things:
 - `wire<T>`, which says how a value of type `T` is copied across (4.2);
 - two built-in decorators: `@native_consteval` on a declaration in the program, and
   `@native_consteval_implementation` on the function in the native code (4.3).
+- asking the compiler from native code (4.4);
+- modules of the program built as native code by the compiler itself: `import native`, `@native_eval` (4.5).
 
 ### 4.1 Telling the compiler where the native code is
 
-Only on the command line; nothing in the source can load native code.
+On the command line, or by `import native` of a module of the program (4.5).
 
 ```
 -fnative-module-file=geo.pcm           a compiled module file of the native code (may be given several times)
@@ -1860,6 +1862,125 @@ consteval {
     std::meta::error_in_file(e.file, e.line, e.column, e.text);   // schema.db:7:10: error: unknown type 'strng'
 }
 ```
+
+### 4.5 Native modules of the program: `import native`, `@native_eval`
+
+A module of the program can be native code too, with no project of its own: the compiler builds it for itself
+when it is imported with `import native`. The native project (4.1) stays for native code that needs other
+libraries or a build of its own; both can be used together.
+
+In short:
+
+- `import native m;` builds module `m` (and the modules it imports) as native code and loads it. `m` is looked
+  for first among the program's modules (the ones an ordinary `import` would find), then among the native
+  module files given (4.1).
+- What `import native m;` makes visible is what `import m;` does, except that a function marked
+  `@native_consteval_implementation` is a consteval function there, whose calls run natively.
+- `@native_eval` on a function in a module is both at once: the importer (with a plain `import`) and the module
+  itself see a consteval function of that name, run natively; the native build has the ordinary function.
+- `std::meta::is_imported_natively()` is true while a module is compiled as native code.
+- Native builds take the program's options; `-fnative-target` and `-Xnative` change them, which covers cross
+  compilation.
+
+```cpp
+// src/cfg.cppm: a module of the program
+export module cfg;
+import std;
+export @std::meta::wire struct entry { std::string key; int value; };
+
+export @std::meta::native_consteval_implementation
+std::vector<entry> load(std::string path) { std::ifstream in(path); /* ... */ }
+
+// src/main.cpp
+import native cfg;      // cfg built as native code; here load is consteval and runs natively
+import cfg;             // optional, the same module at run time (entry, other functions)
+consteval {
+  for (auto& e : load("config.txt"))
+    queue_injection(^^{ constexpr int \(std::meta::id(e.key)) = \(e.value); });
+}
+```
+
+No `@native_consteval` declaration is written in the program: it comes from the module, with the types.
+`@native_consteval` declarations (4.3) still work, for native code given on the command line.
+
+**The syntax.** `native` is a contextual keyword after `import` when a module name follows: `import native;`
+imports a module named `native`. `export import native m;` makes the consteval functions visible to the
+importers of the exporting module. `import native` of a module that has nothing marked is allowed and loads it
+(its `@native_eval` functions are visible through a plain import anyway).
+
+**`@native_eval`** is declared in `std::meta` like the decorators of 4.3, and allows what
+`@native_consteval_implementation` allows (namespace-scope functions and function templates whose parameter
+and return types cross).
+
+```cpp
+// src/text.cppm
+export module text;
+import std;
+export @std::meta::native_eval std::string read_upper(std::string path) {   // written once
+  std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
+  for (char& c : s) c = std::toupper(c);
+  return s;
+}
+
+// src/main.cpp
+import text;                                    // a plain import
+constexpr auto banner = std::define_static_string(read_upper("banner.txt"));   // OK: runs natively
+int main() { return read_upper("x").size(); }   // error: read_upper is consteval here
+```
+
+The program's build of `text` generates no code for `read_upper`; its body is compiled only in the native
+build. Inside `text` itself, `read_upper` is consteval too.
+
+**`is_imported_natively()`.** The same source is compiled for the program and as native code; this tells
+which, so generated code can differ.
+
+```cpp
+export module reg;
+consteval {
+  if (!std::meta::is_imported_natively())
+    queue_injection(^^{ /* run-time registration, only in the program */ });
+}
+```
+
+**Options of the native build.**
+
+```
+-fnative-target=<triple>   the target of native builds; default: the program's target if it runs on the
+                           machine that compiles, else that machine's default target
+-Xnative <arg>             one more argument for native builds (compiling and linking); may be repeated
+```
+
+With the same target, a native build takes all of the program's options. With another target it takes the
+language and preprocessor options (`-std`, language `-f` options, `-D`, `-U`, include directories) and none of
+the target or code-generation options (`--target`, `--sysroot`, `-m...`, `-O...`, runtime library choice).
+`-Xnative` arguments come last, so they can add or override anything, libraries to link included.
+
+```
+clang++ --target=aarch64-linux-gnu --sysroot=/sdk/arm64 ... main.cpp              # native code: for this machine
+clang++ ... -Xnative -lsqlite3 -Xnative -L/opt/sqlite/lib main.cpp                # native code links sqlite
+clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...   # program MSVC, native MinGW
+```
+
+All modules imported natively in one compilation are built with the same options; a module that needs other
+options belongs in a native project (4.1). What a native build produces is kept in the cache directory
+(`-fnative-cache-path`), keyed by the sources and the options, and used again while they are unchanged.
+
+In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
+of the same name, so a toolchain file can set them) give these options; the modules imported natively are
+ordinary modules of the program's targets.
+
+```cmake
+add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm src/text.cppm)
+target_link_libraries(app PRIVATE gcpp::gcpp)
+set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only if needed
+```
+
+| situation | error |
+|---|---|
+| `import native m;` finds `m` neither among the program's modules nor the native module files | names `m` |
+| the native build of `m` fails | the errors of that build, at the `import` (or the first call of a `@native_eval` function) |
+| a `@native_eval` function is used where it is not a constant expression | as for any consteval function |
 
 ## 5. Modules
 

@@ -1165,3 +1165,11 @@ per-call `native::info` handle (crosses via wire); `access_context::current()` i
 namespaces: `lookup(scope, name|tokens)`, `depends_on(path)`, `error_in_file(path, line, col, msg)`, plus
 `error_at(info, msg)`; no mutations from native; nested native calls work. This also answers the open
 error_in_file question.
+
+## 2026-12-07: import native, @native_eval, native build options (spec 4.5)
+
+User: "我认为这个有帮助。我认为可以现在的和这个混合……import native的时候优先从我们项目中找，如果没有再往我们声明的那里面找。其他规则不变。……可以加上一些编译器的询问比如meta里面is imported natively". Then: "我认为可以……我们能不能做到什么让这些可以pass不同的选项？这样交叉编译的时候也可以" and "native constecal那个我们可以加一个native eval就是自动实现这个，export的时候是一个相同名字的consteval版。"
+Spec 4.5: `import native m;` (program modules first, then -fnative-module-file); visible as `import m` with
+implementation-marked functions consteval; `@native_eval` = both in one (plain import sees consteval);
+`std::meta::is_imported_natively()`; `-fnative-target`, `-Xnative` (same target: all program options; other
+target: language/preprocessor options only); CMake GCPP_NATIVE_TARGET / GCPP_NATIVE_OPTIONS. Native projects stay.
