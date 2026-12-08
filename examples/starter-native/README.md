@@ -27,8 +27,11 @@ build\app.exe
 
 ## CMake
 
+The files other than `CMakeLists.txt` are those of `../starter`; its README
+says what each one does. `cmake/toolchain.cmake` makes the two commands for
+native code available, so `CMakeLists.txt` only calls them:
+
 ```cmake
-include("${TI_CLANG_BIN}/../lib/cmake/token-injection/NativeLibrary.cmake")
 add_native_library(cfg FILES native/cfg.cppm)   # module files and a DLL for the host
 target_native_libraries(app PRIVATE cfg)        # builds cfg first; app gets -fnative-module-file= / -fnative-macro-lib=
 ```
@@ -41,7 +44,8 @@ through `target_native_compile_options(cfg ...)` and the properties
 `NATIVE_INCLUDE_DIRECTORIES`, `NATIVE_COMPILE_DEFINITIONS` and
 `NATIVE_LINK_LIBRARIES`.
 
-`NativeLibrary.cmake` ships with the compiler package. A package without it
+The two commands are defined in `NativeLibrary.cmake`, which ships with the
+compiler package (`lib/cmake/token-injection/`). A package without it
 (ti-t162 and earlier) needs `-DTI_NATIVE_LIBRARY_CMAKE=<path>` pointing at
 `clang/utils/token-injection/cmake/NativeLibrary.cmake` of the compiler's
 sources.

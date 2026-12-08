@@ -1,6 +1,6 @@
-# A starting point for a project with native compile-time code: the module in
-# native/ is compiled for the machine that compiles and runs inside the
-# compiler; src/main.cpp calls it at compile time.
+# The project's CMakeLists.txt: the only CMake file you edit (see README.md).
+# The module in native/ is compiled for the machine that compiles and runs
+# inside the compiler; src/main.cpp calls it at compile time.
 #
 #   copy .env.example .env      (then edit the path in it)
 #   cmake --preset debug
@@ -11,10 +11,13 @@ project(starter_native LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # build/compile_commands.json, for clangd
 
-# add_native_library / target_native_libraries, shipped with the compiler.
-set(TI_NATIVE_LIBRARY_CMAKE "${TI_CLANG_BIN}/../lib/cmake/token-injection/NativeLibrary.cmake"
-    CACHE FILEPATH "NativeLibrary.cmake of the token-injection Clang")
-include("${TI_NATIVE_LIBRARY_CMAKE}")
+# add_native_library / target_native_libraries come from cmake/toolchain.cmake
+# (it includes the NativeLibrary.cmake shipped with the compiler).
+if(NOT COMMAND add_native_library)
+  message(FATAL_ERROR "add_native_library is not available: the compiler package has no "
+    "lib/cmake/token-injection/NativeLibrary.cmake (ti-t162 and earlier); pass "
+    "-DTI_NATIVE_LIBRARY_CMAKE=<path of NativeLibrary.cmake>")
+endif()
 
 add_library(token_injection INTERFACE)
 target_compile_options(token_injection INTERFACE
@@ -33,7 +36,8 @@ target_compile_definitions(app PRIVATE CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/
 set_source_files_properties(src/main.cpp PROPERTIES
   OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/config.txt")
 
-# VS Code: point the clangd extension at the package's clangd.
+# Editor support: writes .vscode/settings.json so the VS Code clangd extension
+# uses the package's clangd. Keep this block as it is.
 if(TI_CLANG_BIN)
   file(TO_NATIVE_PATH "${TI_CLANG_BIN}/clangd.exe" TI_CLANGD_NATIVE)
   string(REPLACE "\\" "\\\\" TI_CLANGD_NATIVE "${TI_CLANGD_NATIVE}")
