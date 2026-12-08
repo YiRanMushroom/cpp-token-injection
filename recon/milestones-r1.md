@@ -1136,3 +1136,13 @@ Scope (main session's decision): user-facing names become gcpp: CMake package `g
 - 4.2/4.3, pointers through translate_wire. User approved ("可以") my proposal: a pointer type crosses as an argument when wire<T> (to only) and translate_wire<T> are defined; never as a return type; the library defines none for const char*. Spec updated.
 - Same day, references and ODR. User: "包括reference也应该允许，可以把这样用户可以定义const reference按照值传递。所以现在translate其实在native那边用不到。我认为还是保留这个odr限制吧，我想不到特别的理由必须有不同的定义。" Ruling: a reference parameter crosses through a user-defined wire<R> (to) + translate_wire<R>, like a pointer; reference/pointer returns stay errors. translate_wire is compiler-side only: the clause making specializations from -fnative-module-file= files visible is removed. ODR stays (one definition in the program). Spec 4.2/4.3 updated.
 - Same day, native call mode. User agreed to my proposal and extended it: "我认为可以，并且clang也默认走isolated". Ruling: native calls run in the isolated helper process by default for clang and clangd (supersedes the earlier in-process default for the compiler); in-process stays as an option. The future native-to-compiler API will be message/handle based with batched requests so both modes share it. Reasons: crash isolation, clean reload when the DLL changes, no DLL lock; the user observed little slowdown.
+
+### 2026-12-08: rulings on questions from the code review
+
+User answers: "1.暂时可以维持现状 ... 3应该报错 4都算 5这不是废话吗？我这都定好了你问？ 6当然不应该匹配!=因为完全不是一回事".
+1. Decorated structured bindings: keep the current behavior for now (the decorator receives the unnamed variable holding the initializer); spec 7.5 says so, "may change".
+3. A decorator name whose overloads mix the info and token-sequence kinds: error (7.1).
+4. Native name matching through inline namespaces, using-declarations and namespace aliases: all count (4.3).
+5. ADL through a macro receiver: already settled; I should not have asked.
+6. Operator macros are never used for rewritten comparisons (`a != b` does not use an `operator==` macro) (3.6).
+Main session's own rulings, same review, also in the spec: namespaces and namespace aliases may be decorated (7.5); `@d typedef struct { } TS;` is an error.

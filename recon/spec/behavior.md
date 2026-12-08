@@ -855,7 +855,8 @@ int i = 1 + 2;           // never a macro
 
 The rules are those of operator overloading: the same operators, the same operand requirements, never for
 built-in types alone. Operator macros are tried before operator functions: if a macro accepts the operands it
-is used; otherwise the expression means what it means without macros.
+is used; otherwise the expression means what it means without macros. An operator macro is used only for its
+own operator: `a != b` is never rewritten to use an `operator==` macro, nor `a > b` an `operator<` macro.
 
 Every operand is a written parameter, the left one included; there is no member form with an implicit left
 operand. An operator macro is found as section 3.5 says: by the scopes around the expression and through the
@@ -1716,6 +1717,9 @@ Either decorator may be given a qualified name. It says under which name *this* 
 function on the other side to look for, and it declares that name as another name for the function. A name that is the
 function's own qualified name is the same as no name: nothing more is declared.
 A leading `::` changes nothing: `::geo::area` and `geo::area` are the same name.
+The native function is found by ordinary name lookup in the native code, so a name reached through an inline
+namespace, a using-declaration or a namespace alias counts: `namespace geo { using impl::area; }` makes `impl::area`
+known as `geo::area` too.
 
 ```cpp
 namespace geo {
@@ -1954,6 +1958,15 @@ consteval decorator_result same(info target) { return keep(); }
 (A parameter of type token sequence makes the decorator run before the declaration is parsed, and a macro may
 follow `@` too: chapter 13. Chapters 7 to 12 are about the `info` kind.)
 
+A name after `@` whose overloads include both kinds (an `info` parameter and a token sequence parameter) is
+an error:
+
+```cpp
+consteval decorator_result both(info);
+consteval decorator_result both(token_sequence);
+@both int g();                 // error: both kinds of decorator
+```
+
 A function that does not return `decorator_result` is not a decorator:
 
 ```cpp
@@ -2040,7 +2053,11 @@ template <class T> @same T tf(T);    // after the template-head: runs for each s
 ### 7.5 What can be decorated
 
 Classes (definitions and declarations), enumerations, functions, variables, aliases (`using A = T;`, also at
-block scope), concepts; members of all these kinds; templates of them; explicit specializations.
+block scope), concepts, namespaces and namespace aliases; members of all these kinds; templates of them;
+explicit specializations.
+
+A structured binding declaration (`@d auto [a, b] = f();`) is decorated as the variable that holds the
+initializer: the decorator receives the reflection of that unnamed variable. (This may change.)
 
 A friend declaration that declares a function or a class may be decorated. The decorator receives the entity
 the friend declaration declares: the namespace-scope function, or the class. On a function it runs when a
@@ -2071,6 +2088,7 @@ never where it would not be clear what is decorated:
 auto l = @same [] { return 1; };     // error: a lambda is an expression
 @same struct { } a;                  // error: the class or the variable?
 @same struct S2 { } s2;              // error: the same
+@same typedef struct { } TS;         // error: the same
 @same using M::f;                    // error: a using-declaration
 @same using namespace N;             // error: a using-directive
 @same template struct X<int>;        // error: an explicit instantiation
