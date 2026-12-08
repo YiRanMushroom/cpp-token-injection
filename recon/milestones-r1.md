@@ -1189,3 +1189,12 @@ User: "我认为import和import native行为完全相同，除了这几点，第
 `native module m;` / `native module;` units exist only in native builds (empty in the program's build), no
 `export native module`, native partitions imported only by native units.
 @native_eval corrected (user): "@native_eval就是如果时import native就把实现换成native call那个，不是native import就保留实现。" — consteval native call only in TUs that import the module natively (both imports: native); elsewhere the ordinary function. A module's own code sees the ordinary function.
+
+## 2026-12-08: native / target module declarations (spec 4.5 rewritten)
+
+User: "一个module可以声明为native或/和target，如果不写默认就是target，我们import一个模块的时候，import就是import target版本，import native就是native版本……这个时候可以通过__GCPP_NATIVE__和is_native_module()来判断", then "可以这样，并且native target可以调换，然后如果写target代表是target不写默认是target。"
+Spec 4.5: `export [native] [target] module` (either order; none = target) on every unit kind incl. GMF intro;
+import = target version, import native = native version; lookup: given native libs first, then program
+modules declared native; __GCPP_NATIVE__ + std::meta::is_native_module() (replaces is_imported_natively);
+@native_eval becomes the library decorator @gtl::native_eval (main session decision); same entities merge across
+versions, differing ones are ambiguous; cross builds compile the native interface for the target too.
