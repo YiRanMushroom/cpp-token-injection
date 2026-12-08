@@ -1920,9 +1920,10 @@ A global module fragment is introduced with the same words as the unit's declara
 `native target module;`), so the build that skips the unit knows it from the first line. A unit of a version the module does not have is an error (a `native` unit of a target-only module). A unit is
 compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
 dependency scanning treats it as empty), so all units are listed with the sources as usual. A dependency
-scan reports as requirements only imports of its own build's version; the other version (the native version
-of a module the program imports, a target version imported in native code) is built by the compiler itself,
-as below.
+scan reports as requirements only imports of its own build's version; every other version a unit imports (the
+native version of a module the program imports, built for the native libraries; a native version imported
+with `native import` in a target unit, compiled for the program's target; a target version imported in native
+code) is built by the compiler itself, as below.
 
 **Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
 program; asking for a version that does not exist is an error that says which versions `m` has. The imported
