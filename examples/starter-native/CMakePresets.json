@@ -15,8 +15,8 @@
     "  - any other -D option of the project.",
     "A preset can inherit another (\"inherits\") and change only what differs.",
     "",
-    "NATIVE_PRESET says which preset of native/CMakePresets.json the native code is",
-    "configured with (default: MSVC ABI; mingw: the compiler's own target)."
+    "The native code (the native version of src/cfg.cppm) is compiled for the",
+    "same target as the program, with the program's options."
   ],
   "configurePresets": [
     {
@@ -46,8 +46,7 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-mingw",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER_TARGET": "",
-        "NATIVE_PRESET": "mingw"
+        "CMAKE_CXX_COMPILER_TARGET": ""
       }
     }
   ],

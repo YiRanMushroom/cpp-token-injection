@@ -1,27 +1,25 @@
-# The project's CMakeLists.txt (see README.md). The native code is a project
-# of its own in native/, with its own CMakeLists.txt and presets; it is built
-# for the machine that compiles and runs inside the compiler. src/main.cpp
-# calls it at compile time.
+# The project's CMakeLists.txt (see README.md). src/cfg.cppm is a module with
+# a target version and a native version; src/main.cpp calls it at compile time.
+# The build compiles the versions the dependency scanner reports: the native
+# version for the machine that compiles, loaded by the compiler.
 #
 #   cmake --preset default     configure into build/ (MSVC ABI; see CMakePresets.json)
-#   cmake --build build        build (the native project first)
+#   cmake --build build        build
 #   build\app.exe
 cmake_minimum_required(VERSION 3.28)
 project(starter_native LANGUAGES CXX)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # writes build/compile_commands.json, which clangd reads
-
-# gcpp::gcpp (the language flags), add_native_project, target_native_libraries.
+# gcpp::gcpp (the language flags) and the target_native_* commands. It also
+# turns on compile_commands.json (build/), which clangd and the scanner read.
 find_package(gcpp REQUIRED)
 
-# The native project native/, configured with one of its presets
-# (native/CMakePresets.json) and built before the targets that use it.
-set(NATIVE_PRESET default CACHE STRING "preset of native/CMakePresets.json")
-add_native_project(native_code SOURCE_DIR native PRESET ${NATIVE_PRESET})
-
 add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
 target_link_libraries(app PRIVATE gcpp::gcpp)
-target_native_libraries(app PRIVATE native_code::cfg)   # app is compiled with cfg as its native code
+
+# The native build takes the program's options. Options for it alone go
+# through the target_native_* commands, for example:
+#   target_native_link_libraries(app PRIVATE SQLite::SQLite3)
 
 target_compile_definitions(app PRIVATE CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config.txt")
 # The compiler reads config.txt while compiling main.cpp: recompile when it changes.

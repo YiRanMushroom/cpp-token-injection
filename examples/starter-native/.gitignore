@@ -1,5 +1,4 @@
 build/
-native/build/
 build-release/
 build-mingw/
 .cache/

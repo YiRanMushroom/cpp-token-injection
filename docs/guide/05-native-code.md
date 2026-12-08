@@ -3,49 +3,57 @@
 [spec]: ../../recon/spec/behavior.md
 
 The constant evaluator cannot read files, call a C library, or run fast loops over big data. Native
-compile-time code can. You write the function as ordinary C++ in a module, build it as a shared
-library for the machine that compiles, and the compiler loads it and calls it when the program calls
-the function at compile time.
+compile-time code can. Native code is a version of one of the program's modules: the same source,
+compiled for the machine that compiles. The compiler loads it and calls it when the program calls the
+function at compile time.
 
 ```
-program (src/main.cpp)                          native code (native/cfg.cppm, a DLL)
-  @std::meta::native_consteval                    @std::meta::native_consteval_implementation
-  consteval R load(std::string);   ── call ──▶    R load(std::string path) { std::ifstream ... }
+src/cfg.cppm, target version (the program's)       src/cfg.cppm, native version (in the compiler)
+  @std::meta::native_consteval                       @std::meta::native_consteval_implementation
+  consteval R load(std::string);     ── call ──▶     R load(std::string path) { std::ifstream ... }
 ```
 
 The values are copied across, never shared, and each type must be able to cross (`wire<T>`, below).
 
-## The two sides
+## A module with two versions
 
-Native side, an ordinary module. The function is exported and has a body:
+The module declaration says which versions a module has: `target` (the default), `native`, or both. In
+a module with both, `__GCPP_NATIVE__` is defined only in the native version, so one file holds both
+sides:
 
 ```cpp
-// native/cfg.cppm
-module;
+// src/cfg.cppm
+native target module;                  // the global module fragment, introduced with the same words
 #include <meta>
-#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
-export module cfg;
+#ifdef __GCPP_NATIVE__
+#include <fstream>
+#endif
+export native target module cfg;
 
-export namespace cfg {
+namespace cfg {
+#ifdef __GCPP_NATIVE__
 @std::meta::native_consteval_implementation
-std::vector<std::pair<std::string, int>> load(std::string path) {
+export std::vector<std::pair<std::string, int>> load(std::string path) {
   std::vector<std::pair<std::string, int>> entries;
   std::ifstream in(path);
   // ... read name = value lines ...
   return entries;
 }
+#else
+@std::meta::native_consteval
+export consteval std::vector<std::pair<std::string, int>> load(std::string path);
+#endif
 }
 ```
 
-Program side: the same name and types, `consteval`, no body:
+The program imports the target version, as for any module, and calls the function at compile time:
 
 ```cpp
-namespace cfg {
-@std::meta::native_consteval consteval std::vector<std::pair<std::string, int>> load(std::string path);
-}
+// src/main.cpp
+import cfg;
 
 consteval {
   for (const auto &[name, value] : cfg::load(CONFIG_FILE))
@@ -57,65 +65,112 @@ static_assert(port == 8080);
 That is `examples/starter-native`: one constant per line of `config.txt`. A change to the file
 recompiles `main.cpp`, because `CMakeLists.txt` lists it in `OBJECT_DEPENDS`.
 
-The two functions are matched by qualified name, parameter types, and return type. Only functions and
-function templates at namespace scope can be native, not member functions. A native call runs every
-time it is evaluated; results are not cached.
+The two versions are two modules with one name. The native one defines the function
+(`@std::meta::native_consteval_implementation`), the target one declares a consteval function of the
+same name and type (`@std::meta::native_consteval`) whose calls run it. They are matched by
+qualified name, parameter types, and return type. Only functions and function templates at namespace
+scope can be native, not member functions. A native call runs every time it is evaluated; results are
+not cached.
+
+`import cfg;` is the target version; `native import cfg;` would be the native version. Native code
+uses `native import` to use other native modules of the program. A target unit should not write it
+for a module it also imports: both versions declare `cfg::load`, and the program would break the
+one-definition rule.
+
+Code that needs a header of the machine that compiles goes under `__GCPP_NATIVE__`, or into a native
+implementation unit (`native module cfg;`), which the target build skips.
+
+### Written once: `@gtl::native_eval`
+
+`@gtl::native_eval` (`#include <gtl/native>`) writes both declarations from one function: in the native
+version the function as written, in the target version the consteval declaration.
+
+```cpp
+// src/text.cppm
+native target module;
+#include <gtl/native>
+#include <fstream>
+#include <string>
+export native target module text;
+
+@gtl::native_eval export std::string read_upper(std::string path) {
+  std::ifstream in(path);
+  std::string s(std::istreambuf_iterator<char>(in), {});
+  for (char &c : s) c = std::toupper(c);
+  return s;
+}
+```
+
+```cpp
+// src/main.cpp
+import text;
+constexpr const char *banner = define_static_string(read_upper("banner.txt"));   // runs natively
+```
+
+In the program `read_upper` is consteval, so it can be called only at compile time; native code that
+writes `native import text;` gets the ordinary function.
 
 ## The CMake project
 
-The native code is a CMake project of its own, in `native/`, built for the machine that compiles:
+Nothing beyond the usual module setup:
 
 ```cmake
-# native/CMakeLists.txt
-cmake_minimum_required(VERSION 3.28)
-project(starter_native_code LANGUAGES CXX)
-find_package(gcpp REQUIRED)                 # native_library()
-
-add_library(cfg SHARED)
-target_sources(cfg PUBLIC FILE_SET CXX_MODULES FILES cfg.cppm)
-native_library(cfg)                         # cfg is native code for the compiler
+find_package(gcpp REQUIRED)            # gcpp::gcpp and the target_native_* commands
+add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
+target_link_libraries(app PRIVATE gcpp::gcpp)
 ```
 
-Native libraries may link other libraries with `target_link_libraries`, as usual. Such a library
-needs `native_library()` only if the program's compile-time code calls its functions directly;
-otherwise it just links. How the native
-project is built (compiler, target, build type) is said only by its own `native/CMakePresets.json`.
-The starter has `default` (MSVC, Release) and `mingw`, and both reuse `../cmake/toolchain.cmake`.
+The dependency scanner sees that `app` imports `cfg`, which has a native version, so the build compiles
+that version into a shared library, the target `app.gcpp-native`, before the units that need it, and
+the compiler loads it. Every target that links `gcpp::gcpp` gets such a native build; a unit nobody
+needs natively is compiled empty there. Libraries work the same way: a library's module with both
+versions gives its users both, each built with the library's own options.
 
-The program's `CMakeLists.txt`:
+The native build takes the program's options. What only the native code needs goes through the
+`target_native_*` commands, `PRIVATE`, `PUBLIC` or `INTERFACE` as usual:
+
+| Command | For the native build |
+|---|---|
+| `target_native_link_libraries` | libraries the native code links |
+| `target_native_compile_definitions` | macros |
+| `target_native_compile_options` | compiler options |
+| `target_native_include_directories` | include directories |
+| `target_native_link_options` | linker options |
+
+The native build links only what these commands name, plus the native builds of the targets it links;
+the program's other link libraries are not native code. An INTERFACE library can configure the native
+builds of everything that links it:
 
 ```cmake
-find_package(gcpp REQUIRED)
-set(NATIVE_PRESET default CACHE STRING "preset of native/CMakePresets.json")
-add_native_project(native_code SOURCE_DIR native PRESET ${NATIVE_PRESET})
+find_package(SQLite3 REQUIRED)
+add_library(native_cfg INTERFACE)
+target_native_compile_definitions(native_cfg INTERFACE SQLITE_THREADSAFE=1)
+target_native_link_libraries(native_cfg INTERFACE SQLite::SQLite3)
 
 add_executable(app src/main.cpp)
-target_link_libraries(app PRIVATE gcpp::gcpp)
-target_native_libraries(app PRIVATE native_code::cfg)   # passes the native options to app's compiles
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/sql.cppm src/sql_impl.cpp)
+target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 ```
 
-`add_native_project(name SOURCE_DIR dir [PRESET p])` configures `dir` as `cmake --preset p` would
-there, and builds it at every build. The preset defaults to `default`. A change in `native/` rebuilds
-it and recompiles the targets that use it. The program's own preset sets `NATIVE_PRESET` (the
-starter's `mingw` preset sets it to `mingw`).
+Shared libraries the native code needs are found through their run paths; on Windows the package passes
+their directories to the compiler. If one does not load, the error names it and the library that needs
+it. Code built by another compiler (a C library, a binary-only SDK) is used from a native module: declare
+it (`extern "C"`) and link it with `target_native_link_libraries`.
 
-The native target is independent of the program's target. MSVC native code can use MSVC-built
-libraries, such as Qt's. It must use the DLL runtime (`/MD`), which CMake's default already does.
+With the same target as the program (the default), native code can use the same libraries, such as
+Qt's MSVC binaries. On the MSVC target it must use the DLL runtime (`/MD` or `/MDd`), which CMake's
+default already does. `GCPP_NATIVE_TARGET` (a CMake variable or target property) builds the native code
+for another target, for cross compilation; it is then configured as a separate build for the machine
+that compiles.
 
 ### Without CMake
 
-Prefer CMake. By hand, the steps are:
-
-```
-clang++ <flags> --precompile geo.cppm -o geo.pcm
-clang++ <flags> -shared geo.pcm -o geo.dll
-clang++ <flags> main.cpp -fnative-module-file=geo.pcm -fnative-macro-lib=geo.dll
-```
-
-Both `-fnative-*` options may be repeated. Whoever imports a module whose compile-time functions need
-native code passes the same options. On the MSVC target the native code also needs
-`-fms-runtime-lib=dll`, and the DLL must export the native functions; `native_library()` does both
-(it sets `WINDOWS_EXPORT_ALL_SYMBOLS`).
+Prefer CMake. Another build system does what CMake does: it gives every source to the dependency
+scanner (`clang-scan-deps`, P1689 format), which reports each compile the module versions need, in
+order and with options, including the compiles of native versions and the shared library they go into.
+A compile of the program is then given the module files as usual (`-fmodule-file=`) plus the native
+module files and libraries (`-fnative-module-file=`, `-fnative-macro-lib=`; both may be repeated).
 
 ## Which types cross: `wire<T>`
 
@@ -123,54 +178,42 @@ These cross out of the box: arithmetic types, enumerations, `std::string`, stand
 `pair`, `tuple`, `optional`, and `expected`, whenever their elements cross. For your own aggregate,
 write `@std::meta::wire` on it. Every member must be public and must cross:
 
+Declared outside `#ifdef __GCPP_NATIVE__`, the types are in both versions of the module, so both
+sides have them:
+
 ```cpp
-// geo_types.hpp: included by the program and exported by the native module
-#pragma once
+// src/geo.cppm
+native target module;
 #include <meta>
 #include <string>
 #include <vector>
+export native target module geo;
 
-namespace geo {
+export namespace geo {
   @std::meta::wire struct point { double x, y; };
   @std::meta::wire struct shape { std::string name; std::vector<point> pts; };
 }
-```
 
-Share the types through one header, say `include/geo_types.hpp`. The program includes it, and the
-native module exports it (the headers it pulls in are already in the global module fragment). Both
-CMake projects add the directory: `target_include_directories(app PRIVATE include)` and, in `native/`,
-`target_include_directories(geo PRIVATE ../include)`.
-
-```cpp
-// geo.cppm
-module;
-#include <meta>
-#include <string>
-#include <vector>
-export module geo;
-
-export {
-#include "geo_types.hpp"
-}
-
-export namespace geo {
+namespace geo {
+#ifdef __GCPP_NATIVE__
   @std::meta::native_consteval_implementation
-  double area(shape s) { /* shoelace formula */ }
+  export double area(shape s) { /* shoelace formula */ }
+#else
+  @std::meta::native_consteval export consteval double area(shape);
+#endif
 }
 ```
 
 ```cpp
-// main.cpp
-#include "geo_types.hpp"
-namespace geo { @std::meta::native_consteval consteval double area(shape); }
+// src/main.cpp
+import geo;
 
 consteval geo::shape tri() { return {"triangle", {{0, 0}, {4, 0}, {0, 3}}}; }
 static_assert(geo::area(tri()) == 6.0);
 ```
 
 - A class you cannot change: `gtl::implement_wire<third::vec3>!();` at namespace scope
-  (`#include <gtl/wire>`). The native module must still export the type, for example
-  `export namespace third { using third::vec3; }`.
+  (`#include <gtl/wire>`), in both versions of the module that uses it.
 - Anything else: specialize `std::meta::wire<T>` with `to` and `from` by hand (spec 4.2).
 - `info` and token sequences do not cross. Send text as a `std::string`.
 
@@ -184,9 +227,8 @@ static_assert(geo::area(tri()) == 6.0);
 @std::meta::native_consteval_implementation int count(std::string s);   // native
 ```
 
-**From ti-t167**, pointer and reference parameters cross the same way, if you define
-`wire<const T&>` (with only `to`) and `translate_wire<const T&>` for them (spec 4.2, 4.3). With
-ti-t166 they are rejected ("pointers do not cross").
+Pointer and reference parameters cross the same way, if you define `wire<const T&>` (with only `to`)
+and `translate_wire<const T&>` for them (spec 4.2, 4.3).
 
 ## Getting a string into the program
 
@@ -249,14 +291,12 @@ namespace app {
 }
 ```
 
-**From ti-t167**: a name with a leading `::` (with ti-t166 write it without), and a name equal to the
-function's own qualified name, which then declares nothing more (ti-t166 reports a redeclaration).
+The name may start with `::`. A name equal to the function's own qualified name declares nothing more.
 
 ## Where it runs
 
-The native code runs on the machine that compiles, inside the compiler process with ti-t166.
-**From ti-t167** it runs in a separate helper process by default, for clang as for clangd, so native
-code that crashes does not take the compiler down. clangd runs native calls too, so their results show
+The native code runs on the machine that compiles, in a separate helper process by default, for clang
+as for clangd, so native code that crashes does not take the compiler down. clangd runs native calls too, so their results show
 up in the editor.
 
 Full rules: spec chapter 4.

@@ -15,8 +15,8 @@ consteval decorator_result with_id(info) { return add_members(^^{ int id = 42; }
 ```
 
 Classes, functions, variables, members, aliases, enumerations, concepts, namespaces, namespace
-aliases, friend declarations, templates, and explicit specializations can be decorated, and **from
-ti-t167** enumerators (spec 7.5). Several decorators run left to right, and each sees what the ones before it did.
+aliases, friend declarations, templates, and explicit specializations can be decorated, and
+enumerators (spec 7.5). Several decorators run left to right, and each sees what the ones before it did.
 
 ## Arguments
 

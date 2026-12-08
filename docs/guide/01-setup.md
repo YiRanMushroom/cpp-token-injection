@@ -25,8 +25,8 @@ Two targets on Windows:
 | Links with | MinGW libraries | Visual Studio libraries (Qt's MSVC builds, say) |
 | Debugging in VS Code | DWARF (no debugger in the package) | PDB, Visual Studio debugger |
 
-The starters use MSVC by default and offer MinGW as an extra preset. `import std;` with the MinGW
-target works **from ti-t167**.
+The starters use MSVC by default and offer MinGW as an extra preset. `import std;` works with the MinGW
+target too.
 
 ## A CMake project
 
@@ -100,9 +100,13 @@ target_compile_features(mylib PUBLIC cxx_std_23)   # CMake scans modules only wi
 
 See [chapter 5](05-native-code.md#the-cmake-project). In short:
 
+Native code is the native version of one of your modules (`export native target module cfg;`), listed
+with the module sources as usual; the build compiles it and the compiler loads it. Options only the
+native build needs go through `target_native_link_libraries` and the other `target_native_*` commands:
+
 ```cmake
-add_native_project(native_code SOURCE_DIR native)          # native/ is its own CMake project
-target_native_libraries(app PRIVATE native_code::cfg)       # app's compile-time code may call it
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
+target_native_link_libraries(app PRIVATE SQLite::SQLite3)   # only if the native code needs it
 ```
 
 ## VS Code and clangd
@@ -125,10 +129,10 @@ Configuring writes `.vscode/settings.json`:
 
 clangd understands everything: hover and go-to-definition work on members that decorators add and
 on macro names. It also runs native compile-time code, so constants that come from native code are
-known in the editor. **From ti-t167** native code runs in a separate helper process by default, and
-clangd no longer locks the native DLLs: it reloads them when they change, so a rebuild of the native
-project no longer fails while the editor is open. Also **from ti-t167**, clangd covers the files in
-`native/` after one build.
+known in the editor. Native code runs in a separate helper process by default, and clangd does not
+lock the native DLLs: it loads a copy and loads a new one when they change, so a rebuild does not fail
+while the editor is open. After a rebuild of a native module, restart clangd (`clangd: Restart language
+server`) until it re-reads native module files by itself.
 
 If a dependency adds its own `-std=` (Qt adds `-std=c++17`), put a `.clangd` file next to
 `CMakeLists.txt`. That matters for headers, which borrow the flags of a nearby source:

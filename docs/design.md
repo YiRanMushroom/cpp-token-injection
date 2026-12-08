@@ -11,8 +11,8 @@ below as "spec x.y". Where this report and the spec differ, the spec is right. T
 project's rulings history, [`recon/milestones-r1.md`](../recon/milestones-r1.md). Where no reason was
 recorded, this report says so and does not invent one.
 
-The implementation described is the verified tag `ti-t166` of the fork. Some decisions are already in the
-spec, or ruled, but are implemented only from `ti-t167`; section 15 lists them.
+The implementation described is the verified tag `ti-t175` of the fork; section 15 lists what it does not yet
+do.
 
 ---
 
@@ -99,7 +99,7 @@ consteval decorator_result with_id(info) { return add_members(^^{ int id = 0; })
 @with_id struct Widget { };                           // Widget has a member id
 
 // 5. Native compile-time code: a bodiless consteval declaration, implemented by host code.
-namespace geo { @native_consteval consteval double area(shape); }   // runs geo::area of the native project
+namespace geo { @native_consteval consteval double area(shape); }   // runs geo::area of geo's native version
 ```
 
 The parts and how they relate:
@@ -539,7 +539,7 @@ decorator results"). Decorators stand before `export`.
 
 **What can be decorated:** classes, enumerations, functions, variables, aliases, concepts, namespaces and
 namespace aliases, enumerators, their members and templates, explicit specializations, and friend declarations
-that declare a function or a class (spec 7.5). Enumerators are implemented from `ti-t167`.
+that declare a function or a class (spec 7.5).
 Everything else is ill-formed. That includes lambdas ("decorating a lambda would be decorating a value", with
 no clear benefit seen; user, 2026-12-05) and anything ambiguous such as `@d struct S { } s;`. One declaration
 may have only one declarator: "I cannot think of a good reason to support several" (原话："我想不到好的理由支持多个").
@@ -770,9 +770,9 @@ compiler loads and calls while it compiles (spec 4). The feature has three parts
 namespace geo { @native_consteval consteval double area(shape); }
 static_assert(geo::area(tri) == 6.0);
 
-// native code (a module of the native project)
-export namespace geo {
-  @native_consteval_implementation double area(shape s) { /* ordinary code */ }
+// native code (the native version of the module geo, `export native target module geo;`)
+namespace geo {
+  @native_consteval_implementation export double area(shape s) { /* ordinary code */ }
 }
 ```
 
@@ -797,14 +797,24 @@ templates are instantiated on demand and cached across compilations.
   code does not carry it along; importers pass the same options.
 - The low-level `std::meta::native_call` was removed once the built-in decorators existed.
 
-**Why a separate project, built for the host.** The native code must run on the machine that compiles, which
-need not be the machine the program is compiled for. One CMake build has one compiler target, so the native
-code is a CMake project of its own (an ExternalProject), configured and built for the host (user's design and
-ruling, 2026-12-08). Its target may be any target that runs on the host. On Windows, for example, it can be
-MSVC, so that native code can use MSVC-built libraries such as Qt. The compiler talks to it only through C
-entry points and takes the target from the native module files. The native project is configured **only by its
-own presets** (section 12). The user corrected two drafts that let the outer project pass the compiler or the
-target.
+**Why versions of modules.** The native code must run on the machine that compiles, which need not be the
+machine the program is compiled for. A first design (2026-12-08) made it a CMake project of its own, configured
+by its own presets and built for the host. The same day the user replaced it with versions of the program's
+modules (spec 4.5): `export native target module m;` declares a target version and a native version, two
+unrelated modules that share a name. The user's definition is four cases: the importer decides what the import
+is compiled for (the program's target or the native one), the words decide the version (`import` the target
+version, `native import` the native version), and the only difference in a native version is that
+`__GCPP_NATIVE__` and `is_native_module()` are defined. A target unit may write `native import`, but that is
+mostly wrong: importing both versions with the same declarations violates the one-definition rule, an ordinary
+error with no special diagnostic (原话："你target可以native import一个东西，但是大部分时候肯定是错的"). The one link
+between the versions is that importing the target version builds the native version too and adds it to the
+native libraries.
+
+The build gives all sources to the dependency scanner, which reports every compilation the four cases need, on
+demand; each compiled module file records its case, and the compiler checks it on import. The compiler never
+builds modules itself, as for any Clang named modules (原话："clang模块编译不是一直需要扫描器介入吗？"). Native
+binaries were deprecated: code from other compilers is wrapped in a native module (`extern "C"`) and linked
+(原话："我们能不能deprecate native二进制的想法，所有这些和native相关都都需要用模块导入？").
 
 ### 10.2 `wire<T>` and `wire_data`
 
@@ -907,8 +917,7 @@ that no handler catches. Translating arbitrary native exceptions was rejected as
 - `isolated` runs calls in a helper process, `clang-native-helper`;
 - `none` runs no call.
 
-The decided default for both `clang` and `clangd` is `isolated`. In `ti-t166` only clangd defaults to it, and
-the compiler's default changes in `ti-t167` (section 15).
+The default for both `clang` and `clangd` is `isolated`.
 
 *Recorded reasons* (the clangd analysis of 2026-12-06, from which the user chose the helper as clangd's
 default). In-process, user code runs inside the tool. A crash or hang takes the tool down. On Windows the
@@ -985,32 +994,31 @@ it" (原话："我担心换一个机器没人知道怎么编译出来"). See `D:
 **CMake package `gcpp`.** `find_package(gcpp)` provides:
 
 - `gcpp::gcpp`, an interface target with `-std=c++26 -freflection -ftoken-injection -fdecorators`;
-- `add_native_project(name SOURCE_DIR dir [PRESET p])` and `target_native_libraries(target PRIVATE name::lib)`,
-  for the program's project;
-- `native_library(t)`, for the native project.
+- `target_native_link_libraries`, `target_native_link_options`, `target_native_compile_options`,
+  `target_native_compile_definitions` and `target_native_include_directories` (`PRIVATE|PUBLIC|INTERFACE`):
+  usage requirements of native builds only;
+- the target property `GCPP_NATIVE_TARGET`, the target of native builds (cross compilation).
 
 ```cmake
-# native/CMakeLists.txt: the native project
 find_package(gcpp REQUIRED)
-add_library(geo SHARED)
-target_sources(geo PUBLIC FILE_SET CXX_MODULES FILES geo.cppm)
-native_library(geo)
+add_library(native_cfg INTERFACE)                         # configures every native build that links it
+target_native_link_libraries(native_cfg INTERFACE SQLite::SQLite3)
 
-# CMakeLists.txt: the program
-find_package(gcpp REQUIRED)
-add_native_project(native_code SOURCE_DIR native)          # cmake --preset default, in native/
-add_executable(app main.cpp)
-target_link_libraries(app PRIVATE gcpp::gcpp)
-target_native_libraries(app PRIVATE native_code::geo)
+add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/sql.cppm src/sql_impl.cpp)
+target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 ```
 
-The native project is configured only by `native/CMakePresets.json`, exactly as `cmake --preset p` run by hand
-would configure it. `add_native_project` passes only the build directory, the install location and
-`gcpp_DIR`. The inner build installs, for each native library, its shared libraries, module files and a
-response file `t.rsp` with the `-fnative-*` options. The outer target compiles with `@t.rsp`, which clangd
-also reads from `compile_commands.json`. A change in the native project rebuilds it and recompiles its users.
-In the examples the `default` preset targets MSVC and a `mingw` preset shows another configuration (user,
-2026-12-08).
+Every target that uses gcpp gets a native build, the shared library `<t>.gcpp-native` (an INTERFACE library for
+an INTERFACE target), with the target's sources and options. The scanner, given the whole project's compile
+commands, tells each compile which versions it produces; CMake's gcc module-map format carries several outputs
+per compile. A native build links only what the `target_native_*` commands name plus the native builds of the
+targets `t` links; the program's other link libraries are not native code. The user asked for explicit native
+link libraries and options, so that an INTERFACE library can configure native builds (原话："这样我们可以定义一个
+interface lib去配置native库的编译", 2026-12-08). With another `GCPP_NATIVE_TARGET`, the native builds are a
+sub-build for the host with the same compiler. In `compile_commands.json` the native entries belong to
+`<t>.gcpp-native`, after the target's; clangd takes the first, the target version (user: name them clearly,
+default to the target version).
 
 The examples are `examples/starter`, `examples/starter-native` and `examples/qt-counter` (a moc-less Qt
 example with a modules variant).
@@ -1026,7 +1034,7 @@ for preprocessor contexts. Its C++20 modules support is on by default in the for
 
 ## 13. Implementation in Clang
 
-All paths are in the fork (`llvm-project`, branch `token-injection`, tag `ti-t166`). The upstream base
+All paths are in the fork (`llvm-project`, branch `token-injection`, tag `ti-t175`). The upstream base
 `300a2bcecfda` already has `-freflection`, the `^^` token, `AST/Reflection.h` and a reflection kind in
 `APValue`. The fork adds the rest of P2996:
 
@@ -1193,22 +1201,9 @@ too gives no warning (spec 16). Token injection is rejected in Objective-C and O
 
 ## 15. Status and limitations
 
-**Implemented and verified.** `ti-t166` passes 6269 tests with 0 failures; a run with the MSVC triple passes
-675, and the Windows package passes 47/47 smoke tests (`recon/clang/status.md`). It implements the spec as it
-stood when the tag was made; the known exceptions are listed below.
-
-**Decided, implementation arriving in `ti-t167`:**
-
-- pointer and reference parameters through `translate_wire` (spec 4.2/4.3). `ti-t166` still rejects pointer
-  and reference parameter types;
-- `translate_wire` on the compiler's side only, with ordinary ODR. In `ti-t166` the generated translation unit
-  still also consults translations exported by the native module files (`std::meta::__native_param_t`);
-- a native decorator name equal to the function's own name declares nothing more (spec 4.3);
-- a leading `::` in the qualified names given to these decorators;
-- decorated enumerators (spec 7.5);
-- native calls in the isolated helper by default for `clang` as well as `clangd`. `ti-t166` defaults the
-  compiler to `in-process`;
-- the native project configured only by its own presets, and the gcpp names (already in `ti-t166`).
+**Implemented and verified.** The latest released tag is `ti-t175` (native code as versions of modules,
+the scanner path and the `target_native_*` commands); `recon/clang/status.md` has the test counts of each tag.
+It implements the spec as it stood when the tag was made; the known exceptions are listed below.
 
 **Known gaps and limits** (gaps, not rules):
 
@@ -1218,7 +1213,9 @@ stood when the tag was made; the known exceptions are listed below.
 - `reflect_module!` of a header unit;
 - tokens of requires-clauses and noexcept-specifiers, and reflecting template parameters (spec 1.6);
 - native: no member functions, no compile-time-only types, Linux and Windows hosts only. On Windows with the
-  MSVC ABI, native code must use a DLL runtime (`/MD` or `/MDd`) shared with its library;
+  MSVC ABI, native code must use a DLL runtime (`/MD` or `/MDd`) shared with its library. On Windows a unit
+  cannot be compiled in two versions in one build (only a target unit's `native import` of the program's own
+  module needs that). clangd does not yet re-read a native module file rebuilt while it runs;
 - at the last release a mingw CMake smoke test failed (`libc++.modules.json` shipped without
   `share/libc++/v1`).
 

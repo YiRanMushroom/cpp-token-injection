@@ -95,9 +95,8 @@ clangd at the package's own clangd. F5 builds and debugs the target selected in 
 
 ## Versions
 
-The installed compiler is ti-t166. The package's `VERSION` file holds the fork's commit hash and build
-date (`f6c06205d092 2026-12-07...`), not the tag. A few things in this guide are marked **from ti-t167**:
-they are in the specification and arrive with the next release.
+The guide matches ti-t175. The package's `VERSION` file holds the fork's commit hash and build date
+(`78840b0493b4 2026-12-08...`), not the tag.
 
 ## Examples in the repository
 

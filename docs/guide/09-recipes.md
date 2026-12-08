@@ -1,6 +1,6 @@
 # 9. Recipes
 
-Patterns from the examples. Each one compiles as shown with ti-t166.
+Patterns from the examples. Each one compiles as shown with ti-t175.
 
 ## Enumerator names
 
@@ -40,8 +40,12 @@ table users
 ```
 
 ```cpp
-// include/schema_types.hpp: included by main.cpp, exported by native/schema.cppm
-namespace schema {
+// src/schema.cppm: the types in both versions, load native
+native target module;
+#include <gtl/native>
+export native target module schema;
+import std;
+export namespace schema {
 @std::meta::wire struct column { std::string name, type; bool optional; };
 @std::meta::wire struct table { std::string name; std::vector<column> columns; };
 @std::meta::wire struct result {
@@ -49,12 +53,14 @@ namespace schema {
   std::vector<std::string> errors;     // "file:line: message", one per bad line
 };
 }
-// native/schema.cppm:  @std::meta::native_consteval_implementation result load(std::string path);
+namespace schema {
+@gtl::native_eval export result load(std::string path) { /* parse the file */ }
+}
 ```
 
 ```cpp
 // src/main.cpp
-namespace schema { @std::meta::native_consteval consteval result load(std::string path); }
+import schema;
 struct column_info { const char* name; const char* type; bool optional; };
 
 consteval seq cpp_type(const schema::column& c) {
@@ -89,8 +95,8 @@ consteval {
 ```
 
 `sql_value` is an ordinary overload set for `int`, `double`, `std::string`, and `std::optional<T>`.
-In `CMakeLists.txt`, besides the native project and the include directory in both projects
-([chapter 5](05-native-code.md#which-types-cross-wiret)):
+In `CMakeLists.txt`, `src/schema.cppm` is one of the module sources
+([chapter 5](05-native-code.md#the-cmake-project)), and:
 
 ```cmake
 set(SCHEMA_FILE ${CMAKE_CURRENT_SOURCE_DIR}/schema.txt)

@@ -16,69 +16,89 @@ cmake --build build
 build\app.exe
 ```
 
-`default` compiles the program and the native code for the MSVC ABI (Visual
-Studio needed); `mingw` compiles both for the compiler's own target.
+`default` compiles for the MSVC ABI (Visual Studio needed); `mingw` for the
+compiler's own target. The native code is compiled for the same target as the
+program.
 
 ## Layout
 
 ```
 CMakeLists.txt            the program (yours)
-src/main.cpp              calls cfg::load at compile time
+src/cfg.cppm              the module cfg: a target version and a native version
+src/main.cpp              imports cfg and calls cfg::load at compile time
 config.txt                read while main.cpp compiles; a change recompiles main.cpp
-native/                   the native project: a CMake project of its own
-  CMakeLists.txt          its libraries (yours)
-  CMakePresets.json       how it is compiled (compiler, target)
-  cfg.cppm                the native code, the module cfg
 CMakePresets.json, cmake/, .env.example, .gitignore   as in ../starter
 ```
 
-### The native project (`native/`)
+## Native code is a version of a module
 
-Ordinary CMake. A native library is a shared library whose modules are given
-with `target_sources`; `native_library()` marks it as code the compiler calls.
-Native libraries may use one another, and other libraries, with
-`target_link_libraries`.
+A module can have a target version, the one the program uses, and a native
+version, which the compiler runs. `src/cfg.cppm` declares both:
 
-```cmake
-find_package(gcpp REQUIRED)                       # native_library()
-add_library(cfg SHARED)
-target_sources(cfg PUBLIC FILE_SET CXX_MODULES FILES cfg.cppm)
-native_library(cfg)
+```cpp
+native target module;                 // the global module fragment of both versions
+#include <meta>
+...
+export native target module cfg;
+
+namespace cfg {
+#ifdef __GCPP_NATIVE__                // defined only in the native version
+@std::meta::native_consteval_implementation
+export std::vector<std::pair<std::string, int>> load(std::string path) { ... }
+#else
+@std::meta::native_consteval
+export consteval std::vector<std::pair<std::string, int>> load(std::string path);
+#endif
+}
 ```
 
-How it is compiled is said only by its presets, `native/CMakePresets.json`:
-`default` targets the MSVC ABI (it can link libraries built with Visual
-Studio), `mingw` the compiler's own target. Both use `../cmake/toolchain.cmake`,
-so the compiler comes from the same `.env`. The native code may be built for
-any target that runs on this machine, whatever the program is compiled for.
-Another configuration is another preset there.
+The two versions are separate modules with one name. The native one defines
+`load` as ordinary code (`@std::meta::native_consteval_implementation`); the
+target one declares a consteval `load` (`@std::meta::native_consteval`)
+whose calls run the native one. `src/main.cpp` writes `import cfg;` (the
+target version) and calls `cfg::load` in a `consteval` block. Do not also
+write `native import cfg;` in the program: both versions declare `cfg::load`,
+so the program would have two definitions of it.
 
-In `cfg.cppm`, a function the compiler calls is exported and marked
-`@std::meta::native_consteval_implementation`.
-
-### The program (`CMakeLists.txt`)
+## The build
 
 ```cmake
-find_package(gcpp REQUIRED)                                      # gcpp::gcpp, add_native_project, target_native_libraries
-add_native_project(native_code SOURCE_DIR native PRESET ${NATIVE_PRESET})   # configures and builds native/ with that preset
+find_package(gcpp REQUIRED)            # gcpp::gcpp and the target_native_* commands
 add_executable(app src/main.cpp)
-target_link_libraries(app PRIVATE gcpp::gcpp)                    # the language flags
-target_native_libraries(app PRIVATE native_code::cfg)            # app is compiled with cfg as its native code
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
+target_link_libraries(app PRIVATE gcpp::gcpp)
 ```
 
-`NATIVE_PRESET` is `default` unless the program's preset sets it (`mingw` sets
-it to `mingw`). In `src/main.cpp`, the function is declared again without a
-body and marked `@std::meta::native_consteval`; calling it at compile time
-runs the native one.
+Nothing else is needed: the dependency scanner sees that `app` imports `cfg`
+and calls it at compile time, so the build compiles cfg's native version
+into a shared library (the target `app.gcpp-native`) before compiling
+`main.cpp`, and the compiler loads it. The native build takes the program's
+options. What only the native code needs goes through the
+`target_native_*` commands (`target_native_link_libraries`,
+`..._compile_definitions`, `..._compile_options`, `..._include_directories`,
+`..._link_options`), with `PRIVATE`, `PUBLIC` or `INTERFACE` as usual. An
+INTERFACE library can carry them for every target that links it:
 
-A change in `native/` rebuilds the native project and recompiles `main.cpp`;
-a build with no change recompiles nothing.
+```cmake
+add_library(native_cfg INTERFACE)
+target_native_link_libraries(native_cfg INTERFACE SQLite::SQLite3)
+target_link_libraries(app PRIVATE native_cfg)
+```
+
+The program's own link libraries are not linked into the native code.
+
+A change in `src/cfg.cppm` rebuilds the native code and recompiles
+`main.cpp`; a change in `config.txt` recompiles `main.cpp`.
 
 ## Editor
 
 As in `../starter`: configuring writes `.vscode/settings.json` for the
 package's clangd. clangd runs the native code too, so `port` and the other
-constants injected from `config.txt` are known in the editor.
+constants injected from `config.txt` are known in the editor. In
+`compile_commands.json` each source has an entry for the target build and
+one for the native build (target `app.gcpp-native`); clangd uses the first,
+the target version. To see the native version in the editor, give clangd
+that entry instead.
 
 Debugging: `.vscode/launch.json` has one configuration that runs the target
 selected in the CMake Tools status bar (`${command:cmake.launchTargetPath}`),

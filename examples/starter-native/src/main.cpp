@@ -1,16 +1,10 @@
-// The program: cfg::load is a consteval function whose body runs the native
-// function of the same name (native/cfg.cppm) inside the compiler.
+// The program: cfg::load (src/cfg.cppm) runs natively at compile time and
+// reads config.txt; each line becomes a constant.
 #include <meta>
 #include <print>
-#include <string>
-#include <utility>
-#include <vector>
+import cfg;
 
 using namespace std::meta;
-
-namespace cfg {
-@std::meta::native_consteval consteval std::vector<std::pair<std::string, int>> load(std::string path);
-}
 
 // One constant per line of config.txt (CONFIG_FILE comes from CMakeLists.txt).
 consteval {
