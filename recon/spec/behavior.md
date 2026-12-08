@@ -1328,7 +1328,7 @@ The whole feature is three things:
 - two built-in decorators: `@native_consteval` on a declaration in the program, and
   `@native_consteval_implementation` on the function in the native code (4.3).
 - asking the compiler from native code (4.4);
-- modules of the program that are native code too, built by the compiler itself: `native` and `target`
+- modules of the program that are native code too, built like the program's other modules: `native` and `target`
   modules, `native import` (4.5).
 
 ### 4.1 Telling the compiler where the native code is
@@ -1868,8 +1868,8 @@ consteval {
 
 A module of the program can be native code too, with no project of its own: it says so in its module
 declaration. Its native version and its target version are two unrelated modules that share a name; the one
-link is that when the program uses the target version of `m`, the compiler builds the native version of `m`
-too and adds it to the native libraries. The native
+link is that when the program uses the target version of `m`, the native version of `m` is built too and added
+to the native libraries. The native
 project (4.1) stays for native code that needs other libraries or a build of its own; both can be used
 together.
 
@@ -1888,8 +1888,8 @@ In short:
   the one-definition rule. A module says which declarations it exports in its target version and which in its
   native version; a function the program calls natively is declared in both (the target version declares it
   `@native_consteval`).
-- When the program imports the target version of a module that also has a native version, the compiler builds
-  the native version and adds it to the native libraries; the target version's `@native_consteval`
+- When the program imports the target version of a module that also has a native version, the native version
+  is built too and added to the native libraries; the target version's `@native_consteval`
   declarations (4.3) are found there. Native libraries given to the compiler (4.1) are called the same way.
 - In native code, a library of the native project is an ordinary dependency: `import lib;`.
 - `export import m;` re-exports the target version, `export native import m;` the native version: the words
@@ -1927,8 +1927,10 @@ for the program's target or for the native target: the native version of a modul
 for the native libraries; a native version imported with `native import` in a target unit; a target version
 imported in native code) and reports them with their order and their options, so the build system compiles
 them like any other modules. The native libraries are put together from what was compiled before the first
-unit that needs them. Without a build system that scans (a compiler run directly on files), the compiler does
-the same work itself.
+unit that needs them. Each version is built only when something needs it, and its compiled module file
+records which of the four cases it is (version and target), which the compiler checks when it is imported.
+As for any named modules, the compiler does not build modules by itself; run directly on files, it is given
+the compiled module files (`-fmodule-file=`, and for native versions the 4.1 options).
 
 **Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
 program; asking for a version that does not exist is an error that says which versions `m` has. The imported
@@ -2046,8 +2048,7 @@ clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...  
 
 All modules built natively for one target are built with the same options. Native code that
 needs other options is a library of its own (a native project, 4.1): it is given to the compiler, so it is
-found first. When the compiler does the work itself, what it builds is kept in the cache directory
-(`-fnative-cache-path`), keyed by the sources and the options, and used again while they are unchanged.
+found first.
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
 of the same name, so a toolchain file can set them) give these options. Modules of every version are listed
