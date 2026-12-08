@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-08 (ti-t167 verified, published, CLANG_REF bumped).
 
-**Where it stands (2026-12-08):** latest verified tag `ti-t169` = `23d5a1e5a4a7` (published; Windows smoke 50/0/1). generative-cpp CLANG_REF = ti-t169 (9c10afe, CI run 48064877957); ti-t168 = `349d48ffbdaf` (CI run 48053316623). Latest release gcc-ae23e41720e-clang-ti-t167 (CI 48030089841 green). ti-t167 = `8cc86fd56fbf`. Earlier: ti-t166 = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t166 (run 47974312560; title "Generative C++ (gcpp) ..."; clang-windows-smoke 46/47: mingw cmake example fails, libc++.modules.json shipped without share/libc++/v1, sent to clang-native). ti-t165: release step HTTP 403, left unreleased (superseded). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-08):** latest verified tag `ti-t169` = `23d5a1e5a4a7` (published; Windows smoke 50/0/1). generative-cpp CLANG_REF = ti-t169 (9c10afe, CI run 48064877957 green); latest release gcc-ae23e41720e-clang-ti-t169. ti-t168 = `349d48ffbdaf` released as gcc-ae23e41720e-clang-ti-t168. ti-t170 candidate: 834a8543c26a. Latest release gcc-ae23e41720e-clang-ti-t167 (CI 48030089841 green). ti-t167 = `8cc86fd56fbf`. Earlier: ti-t166 = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t166 (run 47974312560; title "Generative C++ (gcpp) ..."; clang-windows-smoke 46/47: mingw cmake example fails, libc++.modules.json shipped without share/libc++/v1, sent to clang-native). ti-t165: release step HTTP 403, left unreleased (superseded). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -50,7 +50,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 - Red candidate on the way: 56a07bc5d276 failed the MSVC header check (9 errors): native_query.h used the locals __in/__out, which sal.h defines as macros (same class as ti-t158). Fixed in 23d5a1e5a4a7 (renamed __qin/__qout; clang-native checked every identifier of the new headers against the macros defined after windows.h/sal.h).
 - Windows package (329.9 MB, /opt/clang-ti/win/gcpp-clang-win64-ucrt-t169.zip): smoke 50 pass, 0 fail, 1 skipped, including the cmake example (msvc and mingw) and import std for mingw.
-- generative-cpp 9c10afe: CLANG_REF ti-t168 -> ti-t169; CI run 48064877957 (started while ti-t168's run 48053316623 was still going; the workflow has no concurrency group, so both run to completion).
+- generative-cpp 9c10afe: CLANG_REF ti-t168 -> ti-t169; CI run 48064877957 green (all six jobs); release gcc-ae23e41720e-clang-ti-t169. It started while ti-t168's run 48053316623 was still going; the workflow has no concurrency group, so both ran to completion.
 
 ### ti-t168 (2026-12-08 03:48 PST)
 
@@ -58,7 +58,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 - Red candidates on the way: 05169d7b3a9f (module-export.cpp: the spec M9 message vs the test's generic consteval-block error; fixed in 26a191bab9ea). 075f4293ab87: the Windows smoke aborted because win/smoke-tests.txt listed the deleted member-initializers-delegation-neg.cpp; fixed in 349d48ffbdaf. That change touches only the list, which the package doesn't ship, so the 075f429 package and Linux binaries stand for 349d48f (re-verified lit 6284/0 at 349d48f).
 - Windows package gcpp-clang-win64-ucrt.zip (329.8 MB, /opt/clang-ti/win/gcpp-clang-win64-ucrt-t168.zip): smoke 50 pass, 0 fail, 1 skipped, including the cmake example (msvc and mingw) and import std for mingw. The example configured with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON merges the native project's entries (main.cpp, native/mathlib.cppm, native/geo.cppm).
-- generative-cpp 36b90e5: CLANG_REF ti-t167 -> ti-t168; CI run 48053316623.
+- generative-cpp 36b90e5: CLANG_REF ti-t167 -> ti-t168; CI run 48053316623 green (all six jobs); release gcc-ae23e41720e-clang-ti-t168.
 
 ### ti-t167 (2026-12-08 01:30 PST)
 
