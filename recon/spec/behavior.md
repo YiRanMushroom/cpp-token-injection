@@ -1855,8 +1855,9 @@ In short:
   written decide, in every unit.
 - In a module with both versions, `__GCPP_NATIVE__` (a predefined macro) and `std::meta::is_native_module()` (a
   consteval function) tell which version is being compiled.
-- `@gtl::native_eval` on a function in a module with both versions: in the native version, importers see a
-  consteval function whose calls run natively; in the target version, the function as written.
+- `@gtl::native_eval` on a function in a module with both versions writes both declarations: in the native
+  version the function as written (callable from the compiler), in the target version a consteval function
+  of the same name whose calls run it natively.
 - Native builds take the program's options; `-fnative-target` and `-Xnative` change them, which covers cross
   compilation.
 
@@ -1952,11 +1953,19 @@ consteval {
 }
 ```
 
-**`@gtl::native_eval`** (from `<gtl/native>`) is a library decorator written with `is_native_module()` and
-4.3. It allows what `@native_consteval_implementation` allows (namespace-scope functions and function
-templates whose parameter and return types cross). In the native version of the module, the importer sees a
-consteval function of that name, whose calls run the function of the native build; in the target version the
-function is as written, with its implementation.
+**`@gtl::native_eval`** (from `<gtl/native>`) is a library decorator that writes the declarations a function
+needs in both versions, so the program can call it at compile time and it runs natively. It is written with
+`is_native_module()` and 4.3, and allows what `@native_consteval_implementation` allows (namespace-scope
+functions and function templates whose parameter and return types cross). On a function of a module with both
+versions:
+
+- in the native version, the function is as written, with its implementation, and is marked
+  `@native_consteval_implementation`;
+- in the target version, the function is a consteval function of the same name and type, declared
+  `@native_consteval`: its calls run the native version's function.
+
+So it writes what the sql example writes by hand. Each version is an ordinary module: whoever imports the
+target version gets the consteval function, whoever imports the native version the ordinary one.
 
 ```cpp
 // src/text.cppm
@@ -1968,18 +1977,16 @@ import std;
   return s;
 }
 
-// src/main.cpp
-native import text;
-constexpr auto banner = std::define_static_string(read_upper("banner.txt"));   // OK: runs natively
-
-// src/other.cpp
+// src/main.cpp: the program
 import text;
-int main() { return read_upper("x").size(); }   // OK: the target version, at run time
-```
+constexpr auto banner = std::define_static_string(read_upper("banner.txt"));   // runs natively
+int main() { return read_upper("x").size(); }   // error: read_upper is consteval in the target version
 
-Within a module its own code is in one version, so the native version's own compile-time code cannot call its
-`@gtl::native_eval` functions natively (they are ordinary functions there): call them under
-`!is_native_module()` or not at all.
+// src/gen.cppm: native code
+export native module gen;
+native import text;
+std::string g() { return read_upper("x"); }     // OK: the ordinary function of the native version
+```
 
 **Cross compilation.** A version is compiled for its importer's target, and the native version built into the
 native libraries for the native target. Headers that exist only on the machine that compiles belong under
