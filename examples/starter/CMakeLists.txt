@@ -10,17 +10,14 @@ project(starter LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # writes build/compile_commands.json, which clangd reads
 
-# The language flags, as a target: link it to every target that uses the
-# extensions. (CMake has no CMAKE_CXX_STANDARD 26 for this compiler yet, so
-# -std is given here.) Drop what you do not use: -freflection alone is
-# reflection; -ftoken-injection adds token sequences and name! macros;
-# -fdecorators adds @decorators.
-add_library(token_injection INTERFACE)
-target_compile_options(token_injection INTERFACE
-  -std=c++26 -freflection -ftoken-injection -fdecorators)
+# The gcpp package (found through cmake/toolchain.cmake): provides the target
+# gcpp::gcpp, which carries the language flags (-std=c++26 -freflection
+# -ftoken-injection -fdecorators). Link it to every target that uses the
+# extensions.
+find_package(gcpp REQUIRED)
 
 add_executable(app src/main.cpp)
-target_link_libraries(app PRIVATE token_injection)
+target_link_libraries(app PRIVATE gcpp::gcpp)
 
 # Editor support: writes .vscode/settings.json so the VS Code clangd extension
 # uses the package's clangd. Keep this block as it is.

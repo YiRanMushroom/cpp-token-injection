@@ -28,7 +28,7 @@ says in its comments how to write another preset.
 
 | File | Edit? | What it is |
 |---|---|---|
-| `CMakeLists.txt` | **yours** | An ordinary CMakeLists.txt: your targets and sources. Link `token_injection` to every target that uses the extensions; it carries the flags. |
+| `CMakeLists.txt` | **yours** | An ordinary CMakeLists.txt: your targets and sources. `find_package(gcpp REQUIRED)` gives the target `gcpp::gcpp`, which carries the language flags (`-std=c++26 -freflection -ftoken-injection -fdecorators`); link it to every target that uses the extensions. |
 | `src/` | **yours** | Your code. |
 | `.env` | once | The one path of your machine (`GCPP_ROOT`). Not committed (`.gitignore`). `.env.example` is the committed template. |
 | `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. Also makes `find_package(gcpp)` work, and links MinGW programs statically. |

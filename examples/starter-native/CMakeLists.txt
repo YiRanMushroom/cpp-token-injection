@@ -1,36 +1,28 @@
-# The project's CMakeLists.txt: the only CMake file you edit (see README.md).
-# The module in native/ is compiled for the machine that compiles and runs
-# inside the compiler; src/main.cpp calls it at compile time.
+# The project's CMakeLists.txt (see README.md). The native code is a project
+# of its own in native/, with its own CMakeLists.txt and presets; it is built
+# for the machine that compiles and runs inside the compiler. src/main.cpp
+# calls it at compile time.
 #
-#   copy .env.example .env      (then edit the path in it)
-#   cmake --preset debug
-#   cmake --build build
+#   cmake --preset default     configure into build/ (MSVC ABI; see CMakePresets.json)
+#   cmake --build build        build (the native project first)
 #   build\app.exe
 cmake_minimum_required(VERSION 3.28)
 project(starter_native LANGUAGES CXX)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # build/compile_commands.json, for clangd
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # writes build/compile_commands.json, which clangd reads
 
-# add_native_library / target_native_libraries come from cmake/toolchain.cmake
-# (it includes the NativeLibrary.cmake shipped with the compiler).
-if(NOT COMMAND add_native_library)
-  message(FATAL_ERROR "add_native_library is not available: the compiler package has no "
-    "lib/cmake/token-injection/NativeLibrary.cmake (ti-t162 and earlier); pass "
-    "-DTI_NATIVE_LIBRARY_CMAKE=<path of NativeLibrary.cmake>")
-endif()
+# gcpp::gcpp (the language flags), add_native_project, target_native_libraries.
+find_package(gcpp REQUIRED)
 
-add_library(token_injection INTERFACE)
-target_compile_options(token_injection INTERFACE
-  -std=c++26 -freflection -ftoken-injection -fdecorators)
-
-# The native code: built for the host into module files and a DLL. Its own
-# compile options go through target_native_compile_options, not
-# target_compile_options (it is not an ordinary CMake target).
-add_native_library(cfg FILES native/cfg.cppm)
+# The native project native/, configured with one of its presets
+# (native/CMakePresets.json) and built before the targets that use it.
+set(NATIVE_PRESET default CACHE STRING "preset of native/CMakePresets.json")
+add_native_project(native_code SOURCE_DIR native PRESET ${NATIVE_PRESET})
 
 add_executable(app src/main.cpp)
-target_link_libraries(app PRIVATE token_injection)
-target_native_libraries(app PRIVATE cfg)   # builds cfg first, passes -fnative-module-file= / -fnative-macro-lib=
+target_link_libraries(app PRIVATE gcpp::gcpp)
+target_native_libraries(app PRIVATE native_code::cfg)   # app is compiled with cfg as its native code
+
 target_compile_definitions(app PRIVATE CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config.txt")
 # The compiler reads config.txt while compiling main.cpp: recompile when it changes.
 set_source_files_properties(src/main.cpp PROPERTIES
@@ -38,8 +30,8 @@ set_source_files_properties(src/main.cpp PROPERTIES
 
 # Editor support: writes .vscode/settings.json so the VS Code clangd extension
 # uses the package's clangd. Keep this block as it is.
-if(TI_CLANG_BIN)
-  file(TO_NATIVE_PATH "${TI_CLANG_BIN}/clangd.exe" TI_CLANGD_NATIVE)
-  string(REPLACE "\\" "\\\\" TI_CLANGD_NATIVE "${TI_CLANGD_NATIVE}")
+if(GCPP_ROOT)
+  file(TO_NATIVE_PATH "${GCPP_ROOT}/bin/clangd.exe" GCPP_CLANGD)
+  string(REPLACE "\\" "\\\\" GCPP_CLANGD "${GCPP_CLANGD}")
   configure_file(cmake/vscode-settings.json.in "${CMAKE_SOURCE_DIR}/.vscode/settings.json" @ONLY)
 endif()

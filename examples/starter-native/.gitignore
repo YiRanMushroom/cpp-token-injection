@@ -1,5 +1,7 @@
 build/
+native/build/
 build-release/
+build-mingw/
 .cache/
 .env
 .vscode/settings.json
