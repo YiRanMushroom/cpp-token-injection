@@ -1356,7 +1356,7 @@ What the compiler does with them:
 An error while generating code from the module files is an error of the translation unit being compiled.
 
 **Linking and loading.** A native library is linked with what its modules' native versions need: the libraries
-named in its native options (`-Xnative -lsqlite3`, `GCPP_NATIVE_OPTIONS`) and the native versions of modules
+named in its native options (`-Xnative -lsqlite3`, `target_native_link_libraries`) and the native versions of modules
 of other libraries it imports. Shared libraries it depends on are found when the compiler loads it: the build
 system passes their locations (as run paths where the system has them; on Windows the compiler adds their
 directories to the places it loads libraries from). A library that cannot be loaded is an error naming it and
@@ -2009,18 +2009,30 @@ across libraries works as within one. A library's modules are compiled with that
 native versions with its own native options, its target versions with its options as usual (with what the
 build system merges from the libraries it links).
 
-In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
-of the same name, so a toolchain file can set them) give these options, per target. Modules of every version are listed
-as ordinary module sources of the program's targets; no other configuration is needed. Native versions are linked
-with the target's ordinary `target_link_libraries`, resolved for the native target: the native build has its
-own options and its own configuration for that target, so `find_package` and platform-specific libraries pick
-what the native target needs.
+In CMake, the target property `GCPP_NATIVE_TARGET` (initialized from the variable of the same name, so a
+toolchain file can set it) gives `-fnative-target`. Modules of every version are listed as ordinary module
+sources of the program's targets. What native builds need beyond the target's own options is declared with
+commands shaped like CMake's own, with `PRIVATE`, `PUBLIC` and `INTERFACE`:
+
+```
+target_native_link_libraries(t ...)        target_native_link_options(t ...)
+target_native_compile_options(t ...)       target_native_compile_definitions(t ...)
+target_native_include_directories(t ...)
+```
+
+They apply to the native build of `t` only, and their `PUBLIC` and `INTERFACE` parts propagate through
+`target_link_libraries` like any usage requirement. An `INTERFACE` library can therefore configure the native
+builds of everything that links it. The native build links what these commands name and the native versions of
+the modules of libraries `t` links; the target's other link libraries are not linked into native code.
 
 ```cmake
+add_library(native_cfg INTERFACE)                                  # configures native builds
+target_native_compile_definitions(native_cfg INTERFACE SQLITE_THREADSAFE=1)
+target_native_link_libraries(native_cfg INTERFACE SQLite::SQLite3)
+
 add_executable(app src/main.cpp)
-target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm src/text.cppm)
-target_link_libraries(app PRIVATE gcpp::gcpp)
-set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only if needed
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/sql.cppm src/sql_impl.cpp src/text.cppm)
+target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 ```
 
 | situation | error |
