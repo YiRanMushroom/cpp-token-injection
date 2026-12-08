@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 16:25 PST (ti-t163 verified and published).
+Last updated: 2026-12-07 16:40 PST (ti-t164 verified and published).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t163` = `d154f909fc3a` (published; ti-t162 has the latest Windows package). Open: Parser/backtrack-off-by-one.cpp fails at -std=c++98 on the fork (passes upstream 300a2bcecfda), a fork defect, sent to clang-fe; clang/test/Parser joins the tag tests once fixed. generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-07):** latest verified tag `ti-t164` = `dc51366304ed` (published; ti-t162 has the latest Windows package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,14 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t164 (2026-12-07 16:20 PST)
+
+**Latest verified tag: `ti-t164` = `dc51366304ed`** (published; /opt/clang-ti/verified = ti-t164): 6269 pass, 0 fail, 58 unsupported (all of clang/test/Parser added to the tag tests). Test-only land: compiler identical to ti-t163 (MSVC-triple, header check and corpus as there).
+- Land dc51366304ed (clang-fe): Parser/backtrack-off-by-one.cpp expects the C++17 result in all modes; upstream's pre-C++17 expectation encodes tokens lost on backtrack (upstream-fixes.md entry 27). Accepted by the main session as the fix of a clear upstream defect, not an exclusion; rule recorded in INTEGRATION.md.
+
 ### ti-t163 (2026-12-07 16:15 PST)
 
-**Latest verified tag: `ti-t163` = `d154f909fc3a`** (published; /opt/clang-ti/verified = ti-t163): 5841 pass, 0 fail, 57 unsupported (adds Parser/address-of-label-outside-body.cpp). MSVC-triple run 675 pass. MSVC header check 0 errors. clangd --check corpus: files=655, crashes=0, timeouts=0. The crash reproduction (/opt/clang-ti/scratch/crash-repro/r1.cmd) no longer crashes.
+**Verified tag: `ti-t163` = `d154f909fc3a`** (published; /opt/clang-ti/verified = ti-t163): 5841 pass, 0 fail, 57 unsupported (adds Parser/address-of-label-outside-body.cpp). MSVC-triple run 675 pass. MSVC header check 0 errors. clangd --check corpus: files=655, crashes=0, timeouts=0. The crash reproduction (/opt/clang-ti/scratch/crash-repro/r1.cmd) no longer crashes.
 - Land d154f909fc3a (clang-fe): address of a label outside a function body is rejected instead of crashing (upstream-fixes.md entry 26). Not a header batch.
 - First attempt with all of clang/test/Parser in the tag tests: 1 failure, Parser/backtrack-off-by-one.cpp at -std=c++98 -- passes on upstream 300a2bcecfda, fails on ti-t162 too: a fork defect, sent to clang-fe. Re-tagged with only the new Parser test; Parser joins the tag tests when fixed.
 

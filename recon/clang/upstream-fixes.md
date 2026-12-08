@@ -296,6 +296,21 @@ to the PR's review.
   function's label; Clang now rejects it.
 - **Commit.** ti/main d154f909fc3a (ti-t163). **Test.** Parser/address-of-label-outside-body.cpp.
 
+### 27. Tokens lost when the tentative parse in isConstructorDeclarator reverts (before C++17)
+
+- **Upstream behavior.** In `isConstructorDeclarator`'s reverting tentative parse, `A<int>` is annotated starting at the
+  parser's current token. On backtrack upstream restores `Tok = 'A'` but resumes the token cache after the annotation,
+  so `<int>` disappears: for `template <typename T> class B : T  A<int> { };` the AST has `VarDecl A 'int'` with the
+  `{}` as initializer. Upstream's own test `Parser/backtrack-off-by-one.cpp` encodes this in its pre-C++17
+  expectations ("expected ';' after top level declarator", "a type specifier is required").
+- **Why the fork differs.** The fork keeps the current token inside the backtrack window
+  (`EnableBacktrackAtCurrentToken`, needed for token injection), so the annotation survives and `A<int>` is one type in
+  every mode, giving "expected unqualified-id" -- upstream's own C++17 expectation.
+- **Test.** `Parser/backtrack-off-by-one.cpp` now expects the C++17 result in all modes (all RUN lines kept), with a
+  comment saying why. Accepted by the main session on 2026-12-07 as the fix of a clear upstream defect, not an
+  exclusion.
+- **Commit.** ti/main dc51366304ed (ti-t164).
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
