@@ -1971,7 +1971,7 @@ native module sql;
 std::vector<column> read_columns(std::string path, std::string table) { /* sqlite3_open ... */ }
 
 // src/main.cpp: the program
-import sql;                 // the target version; the compiler builds sql's native version too
+import sql;                 // the target version; the build also builds sql's native version
 consteval {
   for (auto& c : columns_of("app.db", "users"))   // runs natively (4.3)
     queue_injection(^^{ /* a member per column */ });
