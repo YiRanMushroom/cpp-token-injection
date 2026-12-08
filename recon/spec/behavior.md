@@ -2011,7 +2011,10 @@ build system merges from the libraries it links).
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
 of the same name, so a toolchain file can set them) give these options, per target. Modules of every version are listed
-as ordinary module sources of the program's targets; no other configuration is needed.
+as ordinary module sources of the program's targets; no other configuration is needed. Native versions are linked
+with the target's ordinary `target_link_libraries`, resolved for the native target: the native build has its
+own options and its own configuration for that target, so `find_package` and platform-specific libraries pick
+what the native target needs.
 
 ```cmake
 add_executable(app src/main.cpp)
