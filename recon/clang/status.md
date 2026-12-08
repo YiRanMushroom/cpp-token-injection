@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 17:30 PST (generative-cpp release for ti-t162, Windows smoke green).
+Last updated: 2026-12-07 18:20 PST (ti-t165 verified and published; NativeLibrary.cmake packaged).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t164` = `dc51366304ed` (published; ti-t162 has the latest Windows package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t162. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-07):** latest verified tag `ti-t165` = `6cc9a313223e` (published; Windows package built). Both packages ship lib/cmake/token-injection/NativeLibrary.cmake (component token-injection-cmake) from ti-t165. clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t165 (5949373, CI running). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,17 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t165 (2026-12-07 18:20 PST)
+
+**Latest verified tag: `ti-t165` = `6cc9a313223e`** (published; fork token-injection at 21e5c76cadad): 6269 pass, 0 fail, 58 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors. No compiler code changed (clang-native: packaging of NativeLibrary.cmake, spec 4.1 "Build systems", requested by the main session).
+
+- New distribution component `token-injection-cmake` (clang/CMakeLists.txt) installs `<prefix>/lib/cmake/token-injection/NativeLibrary.cmake`; in build-win.sh stage 2 and in generative-cpp docker/clang-linux.Dockerfile COMPONENTS. README-token-injection.md (Windows package) has a section "CMake: native code".
+- smoke-win.ps1 now configures and builds clang/utils/token-injection/example from the installed prefix and checks it prints 12. Local Windows package (329.7 MB): file at lib/cmake/token-injection/NativeLibrary.cmake, smoke 46/46 incl. the cmake example.
+- generative-cpp: CLANG_REF ti-t162 -> ti-t165 plus the Dockerfile component (5949373).
+
 ### ti-t164 (2026-12-07 16:20 PST)
 
-**Latest verified tag: `ti-t164` = `dc51366304ed`** (published; /opt/clang-ti/verified = ti-t164): 6269 pass, 0 fail, 58 unsupported (all of clang/test/Parser added to the tag tests). Test-only land: compiler identical to ti-t163 (MSVC-triple, header check and corpus as there).
+**Verified tag: `ti-t164` = `dc51366304ed`** (published; /opt/clang-ti/verified = ti-t164): 6269 pass, 0 fail, 58 unsupported (all of clang/test/Parser added to the tag tests). Test-only land: compiler identical to ti-t163 (MSVC-triple, header check and corpus as there).
 - Land dc51366304ed (clang-fe): Parser/backtrack-off-by-one.cpp expects the C++17 result in all modes; upstream's pre-C++17 expectation encodes tokens lost on backtrack (upstream-fixes.md entry 27). Accepted by the main session as the fix of a clear upstream defect, not an exclusion; rule recorded in INTEGRATION.md.
 
 ### ti-t163 (2026-12-07 16:15 PST)
