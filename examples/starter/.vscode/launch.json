@@ -1,0 +1,21 @@
+{
+  // F5 runs the target selected in the CMake Tools status bar, under the
+  // Visual Studio debugger, after building it. Nothing here names a target,
+  // so new targets in CMakeLists.txt need no change.
+  //
+  // The preset "default" (MSVC ABI) writes PDB debug information, which this
+  // debugger reads. Programs of the preset "mingw" carry DWARF debug
+  // information instead, which it cannot read; the package has no gdb.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug selected target",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.launchTargetPath}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

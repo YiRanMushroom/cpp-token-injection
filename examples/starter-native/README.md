@@ -79,3 +79,11 @@ a build with no change recompiles nothing.
 As in `../starter`: configuring writes `.vscode/settings.json` for the
 package's clangd. clangd runs the native code too, so `port` and the other
 constants injected from `config.txt` are known in the editor.
+
+Debugging: `.vscode/launch.json` has one configuration that runs the target
+selected in the CMake Tools status bar (`${command:cmake.launchTargetPath}`),
+so new targets need no change. Press F5; CMake Tools builds the target first.
+It uses the Visual Studio debugger of the C/C++ extension, which reads the PDB
+files of the preset `default` (MSVC ABI); programs of the preset `mingw` carry
+DWARF, which it cannot read. `.vscode/extensions.json` lists the three
+extensions used.

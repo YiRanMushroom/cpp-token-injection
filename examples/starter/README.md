@@ -34,6 +34,7 @@ says in its comments how to write another preset.
 | `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. Also makes `find_package(gcpp)` work, and links MinGW programs statically. |
 | `CMakePresets.json` | to add configurations | The configurations: `cmake --preset default` means `cmake -S . -B build -G Ninja --toolchain cmake/toolchain.cmake -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_BUILD_TYPE=Debug`. `release` builds into `build-release/`, `mingw` (the compiler's own target) into `build-mingw/`. Its comments say how to write another. |
 | `cmake/vscode-settings.json.in` | no | Template that `CMakeLists.txt` copies to `.vscode/settings.json` at configure time, with the path of the package's clangd filled in. |
+| `.vscode/launch.json`, `.vscode/extensions.json` | no | Debugging the selected target with F5, and the recommended extensions (see Editor). |
 | `.gitignore` | no | Keeps `build/`, `.env` and the generated `.vscode/settings.json` out of git. |
 
 Generated, never edited: `build/` (including `build/compile_commands.json`,
@@ -51,6 +52,14 @@ which:
   flags;
 - turns off the Microsoft C++ extension's IntelliSense, which does not know
   the syntax either.
+
+Debugging: `.vscode/launch.json` has one configuration that runs the target
+selected in the CMake Tools status bar (`${command:cmake.launchTargetPath}`),
+so new targets need no change. Press F5; CMake Tools builds the target first.
+It uses the Visual Studio debugger of the C/C++ extension, which reads the PDB
+files of the preset `default` (MSVC ABI); programs of the preset `mingw` carry
+DWARF, which it cannot read. `.vscode/extensions.json` lists the three
+extensions used.
 
 If a dependency adds its own `-std=` flag (Qt adds `-std=c++17`), put a
 `.clangd` file next to `CMakeLists.txt` to remove it for headers:

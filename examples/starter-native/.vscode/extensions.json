@@ -1,0 +1,10 @@
+{
+  // clangd: editing (the package's clangd, set in settings.json at configure time).
+  // CMake Tools: presets, build, target selection for launch.json.
+  // C/C++: only its debugger is used (its IntelliSense is off in settings.json).
+  "recommendations": [
+    "llvm-vs-code-extensions.vscode-clangd",
+    "ms-vscode.cmake-tools",
+    "ms-vscode.cpptools"
+  ]
+}
