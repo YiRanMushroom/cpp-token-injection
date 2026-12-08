@@ -1385,6 +1385,12 @@ target_native_libraries(app PRIVATE native_code::geo)    # app is compiled with 
 
 A change in the native project rebuilds it and recompiles the targets that use it.
 
+By default the native project is configured with the same compiler and its default target. Any other
+configuration is a preset of the native project (`native/CMakePresets.json`), chosen with
+`add_native_project(native_code SOURCE_DIR native PRESET msvc)`. The native code may be built for any target that
+runs on the machine that compiles; on Windows, for example, MinGW or MSVC, so native code can use libraries built
+with MSVC.
+
 ### 4.2 `wire<T>`: which types can cross
 
 Values are copied between the compiler and the native code. What goes over is always a `wire_data`: one
