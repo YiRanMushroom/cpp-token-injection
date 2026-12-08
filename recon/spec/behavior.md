@@ -1908,7 +1908,9 @@ native target module db:types;          // an implementation partition in both v
 A global module fragment is introduced with the same words as the unit's declaration (`native module;`,
 `native target module;`), so the build that skips the unit knows it from the first line. A unit of a version the module does not have is an error (a `native` unit of a target-only module). A unit is
 compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
-dependency scanning treats it as empty), so all units are listed with the sources as usual.
+dependency scanning treats it as empty), so all units are listed with the sources as usual. A dependency
+scan reports as requirements only imports of its own build's version; the other version a unit imports
+(`native import` in the target build, `import` in native code) is built by the compiler itself, as below.
 
 **Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
 program; asking for a version that does not exist is an error that says which versions `m` has. The words
