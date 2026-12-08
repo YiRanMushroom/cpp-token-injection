@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 18:20 PST (ti-t165 verified and published; NativeLibrary.cmake packaged).
+Last updated: 2026-12-07 18:55 PST (ti-t166 verified and published; gcpp names).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t165` = `6cc9a313223e` (published; Windows package built). Both packages ship lib/cmake/token-injection/NativeLibrary.cmake (component token-injection-cmake) from ti-t165. clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t165 (5949373, CI running). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-07):** latest verified tag `ti-t166` = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166 (a363982, gcpp package and release names; CI running); ti-t165 run 47969163285 also running. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,17 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t166 (2026-12-07 18:55 PST)
+
+**Latest verified tag: `ti-t166` = `f6c06205d092`** (published; fork token-injection at c2a067d4a6e6): 6269 pass, 0 fail, 58 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors. No compiler code changed. Three clang-native lands since ti-t165: CMake native code as a separate native project (2872100916d8), configured by its own preset (be785baa0bff), and the gcpp names (f6c06205d092). The first two were held at the main session's request (user ruling, spec 7335fb5) and verified but not tagged on their own.
+
+- User decision: the project's user-facing name is "Generative C++", short gcpp. Component gcpp-package (replaces token-injection-cmake) installs lib/cmake/gcpp (gcppConfig.cmake, gcppNativeProject.cmake, gcppNativeLibrary.cmake; find_package(gcpp)) and README-gcpp.md.
+- Windows package gcpp-clang-win64-ucrt.zip (329.6 MB, top directory gcpp-clang-win64-ucrt, no hash in the name): smoke 47/47, including the cmake example for x86_64-pc-windows-msvc (preset default) and for mingw (preset mingw).
+- generative-cpp a363982: CLANG_REF ti-t166; packages renamed gcpp-clang-linux-x86_64.tar.xz, gcpp-clang-win64-ucrt.zip, gcpp-gcc-linux-x86_64.tar.xz, gcpp-gcc-win64-ucrt.zip (top directories the same; Linux ones unpack to /opt/<name>); release title "Generative C++ (gcpp) <tag>"; README and BUILDING.md renamed. Unchanged: tags, branches, repository names, GCC pkgversion and share/token-injection.
+
 ### ti-t165 (2026-12-07 18:20 PST)
 
-**Latest verified tag: `ti-t165` = `6cc9a313223e`** (published; fork token-injection at 21e5c76cadad): 6269 pass, 0 fail, 58 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors. No compiler code changed (clang-native: packaging of NativeLibrary.cmake, spec 4.1 "Build systems", requested by the main session).
+**Verified tag: `ti-t165` = `6cc9a313223e`** (published; fork token-injection at 21e5c76cadad): 6269 pass, 0 fail, 58 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors. No compiler code changed (clang-native: packaging of NativeLibrary.cmake, spec 4.1 "Build systems", requested by the main session).
 
 - New distribution component `token-injection-cmake` (clang/CMakeLists.txt) installs `<prefix>/lib/cmake/token-injection/NativeLibrary.cmake`; in build-win.sh stage 2 and in generative-cpp docker/clang-linux.Dockerfile COMPONENTS. README-token-injection.md (Windows package) has a section "CMake: native code".
 - smoke-win.ps1 now configures and builds clang/utils/token-injection/example from the installed prefix and checks it prints 12. Local Windows package (329.7 MB): file at lib/cmake/token-injection/NativeLibrary.cmake, smoke 46/46 incl. the cmake example.
