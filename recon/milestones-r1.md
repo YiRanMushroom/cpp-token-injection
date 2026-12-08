@@ -1147,3 +1147,12 @@ User answers: "1.暂时可以维持现状 ... 3应该报错 4都算 5这不是�
 6. Operator macros are never used for rewritten comparisons (`a != b` does not use an `operator==` macro) (3.6).
 Main session's own rulings, same review, also in the spec: namespaces and namespace aliases may be decorated (7.5); `@d typedef struct { } TS;` is an error.
 - Enumerators may be decorated (user: "允许", after I explained it: per-enumerator decorator with ^^e; annotate/replace/discard as for other declarations). Spec 7.5.
+
+## 2026-12-07: gtl helpers from the scenario runs (main session decision)
+
+Five scenario projects (macro DSL, JSON, schema via native, decorator framework, FastAPI-like HTTP) all hand-wrote
+token-parsing and member-walking helpers. Per the standing rule that library ergonomics are gtl (user: gtl is
+wheels for library authors), spec chapter 17 (db9b3a6) adds `<gtl/tokens>` (token_cursor, find/split_top_level,
+spelling_of, literal_value), `<gtl/reflect>` (fields_of, is_specialization_of, annotation_of, decl_name) and
+`<gtl/text>` (to_string, cat). Owners: tokens -> clang-fe; reflect and text -> clang-native.
+Open question to the user: `std::meta::error_in_file(path, line, column, message)` for errors in non-C++ inputs.
