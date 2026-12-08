@@ -2053,8 +2053,12 @@ template <class T> @same T tf(T);    // after the template-head: runs for each s
 ### 7.5 What can be decorated
 
 Classes (definitions and declarations), enumerations, functions, variables, aliases (`using A = T;`, also at
-block scope), concepts, namespaces and namespace aliases; members of all these kinds; templates of them;
-explicit specializations.
+block scope), concepts, namespaces and namespace aliases, enumerators; members of all these kinds; templates of
+them; explicit specializations.
+
+```cpp
+enum class Color { red, @label("light green") green, blue };   // label(^^Color::green) runs
+```
 
 A structured binding declaration (`@d auto [a, b] = f();`) is decorated as the variable that holds the
 initializer: the decorator receives the reflection of that unnamed variable. (This may change.)

@@ -1146,3 +1146,4 @@ User answers: "1.暂时可以维持现状 ... 3应该报错 4都算 5这不是�
 5. ADL through a macro receiver: already settled; I should not have asked.
 6. Operator macros are never used for rewritten comparisons (`a != b` does not use an `operator==` macro) (3.6).
 Main session's own rulings, same review, also in the spec: namespaces and namespace aliases may be decorated (7.5); `@d typedef struct { } TS;` is an error.
+- Enumerators may be decorated (user: "允许", after I explained it: per-enumerator decorator with ^^e; annotate/replace/discard as for other declarations). Spec 7.5.
