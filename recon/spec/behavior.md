@@ -1329,11 +1329,11 @@ The whole feature is three things:
   `@native_consteval_implementation` on the function in the native code (4.3).
 - asking the compiler from native code (4.4);
 - modules of the program that are native code too, built by the compiler itself: `native` and `target`
-  modules, `import native` (4.5).
+  modules, `native import` (4.5).
 
 ### 4.1 Telling the compiler where the native code is
 
-On the command line, or by `import native` of a module of the program (4.5).
+On the command line, or by `native import` of a module of the program (4.5).
 
 ```
 -fnative-module-file=geo.pcm           a compiled module file of the native code (may be given several times)
@@ -1864,10 +1864,10 @@ consteval {
 }
 ```
 
-### 4.5 Native modules: `native` and `target` modules, `import native`
+### 4.5 Native modules: `native` and `target` modules, `native import`
 
 A module of the program can be native code too, with no project of its own: it says so in its module
-declaration, and the compiler builds it for itself when it is imported with `import native`. The native
+declaration, and the compiler builds it for itself when it is imported with `native import`. The native
 project (4.1) stays for native code that needs other libraries or a build of its own; both can be used
 together.
 
@@ -1875,12 +1875,14 @@ In short:
 
 - A module declaration says which versions the module has: `target` (the program's; the default when nothing
   is written), `native` (code for the compiler), or both (`native target`, in either order).
-- `import m;` imports the target version of `m`; `import native m;` imports the native version.
-- `import native m;` is for the program's own modules: `m` is a module of the program declared `native`, which
+- `import m;` imports the target version of `m` (or an ordinary module); `native import m;` imports the
+  native version. This holds everywhere, in the program's code and in native code alike.
+- `native import m;` is for the program's own modules: `m` is a module of the program declared `native`, which
   the compiler builds as native code itself and adds to the native libraries. Native libraries given to the
   compiler (4.1) are not imported by the program; they are called through `@native_consteval` (4.3).
-- Code of a native version is the native library's own code: there a plain `import x;` imports `x` as that
-  build sees it, the native version of a module of the program or a native library given (4.1).
+- In native code, a library of the native project is an ordinary dependency: `import lib;`.
+- `export import m;` re-exports the target version, `export native import m;` the native version: the words
+  written decide, in every unit.
 - In a module with both versions, `__GCPP_NATIVE__` (a predefined macro) and `std::meta::is_native_module()` (a
   consteval function) tell which version is being compiled.
 - `@gtl::native_eval` on a function in a module with both versions: in the native version, importers see a
@@ -1908,12 +1910,23 @@ A global module fragment is introduced with the same words as the unit's declara
 compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
 dependency scanning treats it as empty), so all units are listed with the sources as usual.
 
-**Importing.** `import m;` needs a target version, `import native m;` a native version of a module of the
-program; asking for a version that does not exist is an error that says which versions `m` has. In the native
-build everything is native already: a plain `import x;` there gets the native version of the program's module
-`x`, or a native library given to the compiler (4.1) that has `x`; a library of the native project is just a
-dependency of this code. `import native x;` there means the same as `import x;`. `export import native m;`
-re-exports the native version.
+**Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
+program; asking for a version that does not exist is an error that says which versions `m` has. The words
+decide in native code too: there `import x;` is still the target version of the program's module `x` (for
+example to use macros it wraps; it is compiled for the machine that compiles), `native import x;` its native
+version, and `import lib;` a library of the native project or another native library given (4.1), an ordinary
+dependency of this code. `native` is a contextual keyword before `import`.
+
+```cpp
+export native module gen;
+import macros;              // the target version: macros wrapped there
+native import sql;          // the native version of the program's module sql
+import extlib;              // a library of the native project
+```
+
+`export import m;` re-exports the target version of `m` and `export native import m;` the native version,
+whatever version the exporting unit is in. A module with both versions that wants each importer to get the
+matching version writes the matching re-export in each (under `__GCPP_NATIVE__`).
 
 ```cpp
 // src/sql.cppm: native only
@@ -1929,7 +1942,7 @@ native module sql;
 std::vector<column> columns_of(std::string path, std::string table) { /* sqlite3_open ... */ }
 
 // src/main.cpp
-import native sql;
+native import sql;
 @std::meta::native_consteval consteval std::vector<column> columns_of(std::string, std::string);   // 4.3
 consteval {
   for (auto& c : columns_of("app.db", "users"))
@@ -1970,7 +1983,7 @@ export @gtl::native_eval std::string read_upper(std::string path) {   // written
 }
 
 // src/main.cpp
-import native text;
+native import text;
 constexpr auto banner = std::define_static_string(read_upper("banner.txt"));   // OK: runs natively
 
 // src/other.cpp
@@ -2024,8 +2037,8 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 
 | situation | error |
 |---|---|
-| `import native m;` in the program, and `m` is not a module of the program declared `native` | names `m`; if a native library given has `m`, says to call it through `@native_consteval` |
-| `import m;` / `import native m;` of a version `m` does not have | says which versions `m` has |
+| `native import m;` in the program, and `m` is not a module of the program declared `native` | names `m`; if a native library given has `m`, says to call it through `@native_consteval` |
+| `import m;` / `native import m;` of a version `m` does not have | says which versions `m` has |
 | a unit of a version its module does not have | says so |
 | the native build of `m` fails | the errors of that build, at the `import` |
 
