@@ -1414,8 +1414,9 @@ template <> struct wire<geo::point> {
 
 **The rule.** `T` crosses exactly when `wire<T>` is defined and has these two static member functions (a type
 with only `to` can be sent in one direction, see `translate_wire` below). `T` is
-always a type without reference and without top-level `const` or `volatile`. A pointer type crosses only as an
-argument, through `translate_wire` (below); it is never read back as a pointer.
+a type without top-level `const` or `volatile`, and without reference except as said next. A reference type or a
+pointer type crosses only as an argument, through `translate_wire` (below): the value is sent, and it is never read
+back as a reference or a pointer.
 `wire` and `wire_data` are in `std::meta`.
 
 **What the library defines.** `wire<T>` for:
@@ -1594,10 +1595,23 @@ static_assert(count("abcd") == 4);
 @native_consteval consteval const char* name();                       // error: a pointer cannot be returned
 ```
 
+A reference type is sent the same way, so that a parameter can be written `const T&` and passed by value. The
+library defines none:
+
+```cpp
+template <> struct std::meta::wire<const shape&> {
+  static constexpr wire_data to(const shape& s) { return wire<shape>::to(s); }
+};
+template <> struct std::meta::translate_wire<const shape&> { using type = shape; };
+
+@native_consteval consteval double len(const shape& s);               // compiler side
+@native_consteval_implementation double len(shape s);                 // native side
+```
+
 Which `translate_wire<T>` is used is decided where the compiler forms the native call: for a call in a
-template, at the instantiation. A specialization exported by any of the module files given with
-`-fnative-module-file=` is visible there as well. If two different ones can be found for the same `T`, the
-program is ill-formed.
+template, at the instantiation. `translate_wire` is used only there, on the compiler's side; the native code
+does not need it. A specialization of `translate_wire` is an ordinary class template specialization: one
+definition in the program, as for any other.
 
 **How `@wire` is declared.** What is written after `@` is a library macro `std::meta::wire` (13.3). It exists
 next to the class template `wire<T>`: macros and other names do not hide each other (3.5). A macro, because
@@ -1664,12 +1678,11 @@ The two metafunctions are implemented by the compiler. Together they do the whol
 @native_consteval consteval double bad(shape) { return 0; }         // error: it has a body
 ```
 
-Values are copied, so every parameter is passed by value. A parameter of reference type, a reference as return
-type (`const T&` included) are errors, and so is a pointer except a parameter whose type has a `translate_wire`
-(4.2). References are not supported for now.
+Values are copied. A parameter of reference or pointer type is an error unless its type has a `translate_wire`
+(4.2); then its value is sent. A reference or a pointer as return type is an error.
 
 ```cpp
-@native_consteval consteval double len(const shape&);               // error: a reference parameter
+@native_consteval consteval double len(const shape&);               // error: const shape& has no translate_wire
 @native_consteval consteval int& first(std::vector<int>);           // error: returns a reference
 @native_consteval consteval std::vector<int> filled();              // OK
 ```
