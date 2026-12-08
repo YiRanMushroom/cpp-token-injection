@@ -1355,16 +1355,35 @@ program is compiled for.
 A module whose exported compile-time functions need native code does not carry it along: whoever imports the
 module passes the same options.
 
-**Build systems.** The native code is a library of its own: a target in the build, for which the user says
-how it is compiled, like for any library. Its compiled module files and its binary must have the ABI of the
-machine that compiles (the host), whatever the program itself is compiled for. The project provides the CMake
-support for this: one command to declare such a library, one to make a target use it (which builds the
-library first and passes the options above).
+**Build systems.** The native code is a project of its own, with its own `CMakeLists.txt`, configured and
+built separately for the machine that compiles (the host), whatever the program itself is compiled for. Inside
+it, everything is ordinary CMake: the native libraries are shared libraries whose modules are given with
+`target_sources(... FILE_SET CXX_MODULES ...)`, and they may use one another (and ordinary libraries) with
+`target_link_libraries`. The project provides the CMake support: one command inside the native project to mark
+a library as native code, one in the program's project to build the native project, and one to make a target
+use a native library (which builds it first and passes the options above, for that library and the libraries
+it uses).
 
 ```cmake
-add_native_library(geo_native FILES geo.cppm)       # built for the host; the usual target_* commands apply
-target_native_libraries(app PRIVATE geo_native)     # app is compiled with geo_native as its native code
+# native/CMakeLists.txt: the native project
+cmake_minimum_required(VERSION 3.28)
+project(geo_native CXX)
+find_package(TokenInjectionNative REQUIRED)               # provides native_library()
+
+add_library(mathlib SHARED)
+target_sources(mathlib PUBLIC FILE_SET CXX_MODULES FILES mathlib.cppm)
+
+add_library(geo SHARED)
+target_sources(geo PUBLIC FILE_SET CXX_MODULES FILES geo.cppm)   # geo.cppm may import mathlib
+target_link_libraries(geo PRIVATE mathlib)
+native_library(geo)                                      # geo is native code for the compiler
+
+# CMakeLists.txt: the program
+add_native_project(native_code SOURCE_DIR native)        # configures and builds native/ for the host
+target_native_libraries(app PRIVATE native_code::geo)    # app is compiled with geo (and mathlib) as its native code
 ```
+
+A change in the native project rebuilds it and recompiles the targets that use it.
 
 ### 4.2 `wire<T>`: which types can cross
 

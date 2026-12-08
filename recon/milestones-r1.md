@@ -1118,3 +1118,10 @@ Claude's choices.)
 Found by clang-fe's coverage audit (`template<class T> @rep using A = T;` accepted, replace without effect; spec
 silent). User: "应该按照变量模板处理". The decorator runs when A<X> is first formed and may replace it with an
 alias of the same name.
+
+### 2026-12-08: CMake support for native code is a separate native project
+
+The user proposed: "这个cmake能不能自己设计一下，应该是native库有自己的CMakeLists.txt配置和编译，外部的应该target_native_libs声明用到哪些。在那个内部的cmake其可以用target sources，然后target是lib". Ruling: "按这个方案做".
+
+- Spec 4.1 "Build systems" rewritten: the native code is a project of its own (own CMakeLists.txt), configured and built separately for the host (ExternalProject: one CMake build has one compiler target, and the native code must have the compiler's ABI). Inside it, ordinary CMake: SHARED libraries, modules by `target_sources(FILE_SET CXX_MODULES)`, native libraries using one another by `target_link_libraries`. Commands: `native_library(t)` inside, `add_native_project(name SOURCE_DIR dir)` and `target_native_libraries(target PRIVATE name::t)` outside. Replaces `add_native_library(FILES ...)`.
+- Implementation (main session's decision): the inner build installs module files (CXX_MODULES_BMI), the DLL and a response file with the -fnative-* options; the outer target gets `@<rsp>`; relinks/recompiles on change.
