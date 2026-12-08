@@ -1879,10 +1879,15 @@ In short:
   is written), `native` (code for the compiler), or both (`native target`, in either order).
 - `import m;` imports the target version of `m` (or an ordinary module); `native import m;` imports the
   native version.
-- `native import` is written only in native code (a unit of a native version), to use the program's own
-  native modules there. The program's code (target units) never writes it and does not call the program's
-  native modules: a module says which declarations it exports in its target version and which in its native
-  version.
+- What is compiled follows the importer, which version follows the words: four cases. A target importer
+  compiles what it imports for the program's target, a native importer for the native target; `import` takes
+  the target version, `native import` the native version. The only difference a native version makes is that
+  `__GCPP_NATIVE__` and `is_native_module()` are defined in it.
+- `native import` is for native code using the program's own native modules. A target unit may write it, but
+  that is mostly wrong: a program that imports both versions of a module with the same declarations violates
+  the one-definition rule. A module says which declarations it exports in its target version and which in its
+  native version; a function the program calls natively is declared in both (the target version declares it
+  `@native_consteval`).
 - When the program imports the target version of a module that also has a native version, the compiler builds
   the native version and adds it to the native libraries; the target version's `@native_consteval`
   declarations (4.3) are found there. Native libraries given to the compiler (4.1) are called the same way.
@@ -1920,8 +1925,9 @@ of a module the program imports, a target version imported in native code) is bu
 as below.
 
 **Importing.** `import m;` needs a target version, `native import m;` a native version of a module of the
-program; asking for a version that does not exist is an error that says which versions `m` has. `native
-import` is written only in units of a native version; in a target unit it is an error. In native code: there `import x;` is still the target version of the program's module `x` (for
+program; asking for a version that does not exist is an error that says which versions `m` has. The imported
+version is compiled for the importer's target: in a target unit for the program's, in native code for the
+native target. In native code: there `import x;` is still the target version of the program's module `x` (for
 example to use macros it wraps; it is compiled for the machine that compiles), `native import x;` its native
 version, and `import lib;` a library of the native project or another native library given (4.1), an ordinary
 dependency of this code. `native` is a contextual keyword before `import`.
@@ -1962,12 +1968,11 @@ consteval {
   for (auto& c : columns_of("app.db", "users"))   // runs natively (4.3)
     queue_injection(^^{ /* a member per column */ });
 }
-native import sql;          // error: native import in the program's code
+native import sql;          // ill-formed: both versions of sql declare column and columns_of (ODR)
 ```
 
-A unit of native code may import both versions of a module. They are different modules: the usual rules apply
-to what they declare, and declarations that clash or violate the one-definition rule make the program
-ill-formed.
+A unit may import both versions of a module. They are different modules: the usual rules apply to what they
+declare, and declarations that clash or violate the one-definition rule make the program ill-formed.
 
 **`__GCPP_NATIVE__` and `is_native_module()`.** In a module with both versions, the same source is compiled
 twice. The macro is defined in the native build, for the preprocessor (`#include` of host-only headers);
@@ -2010,9 +2015,9 @@ Within a module its own code is in one version, so the native version's own comp
 `@gtl::native_eval` functions natively (they are ordinary functions there): call them under
 `!is_native_module()` or not at all.
 
-**Cross compilation.** The native version is compiled only for the native target and the target version only
-for the program's, so headers that exist only on the machine that compiles may be used in any native unit
-(under `__GCPP_NATIVE__` in a unit of both versions).
+**Cross compilation.** A version is compiled for its importer's target, and the native version built into the
+native libraries for the native target. Headers that exist only on the machine that compiles belong under
+`__GCPP_NATIVE__` or in native implementation units.
 
 **Options of the native build.**
 
@@ -2051,7 +2056,6 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 
 | situation | error |
 |---|---|
-| `native import m;` in a target unit | says that only native code imports native versions; to call native code, declare it with `@native_consteval` |
 | `native import m;` in native code, and `m` is not a module of the program declared `native` | names `m`; a native library given is imported with plain `import` |
 | `import m;` / `native import m;` of a version `m` does not have | says which versions `m` has |
 | a unit of a version its module does not have | says so |
