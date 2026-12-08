@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 16:40 PST (ti-t164 verified and published).
+Last updated: 2026-12-07 17:30 PST (generative-cpp release for ti-t162, Windows smoke green).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t164` = `dc51366304ed` (published; ti-t162 has the latest Windows package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-07):** latest verified tag `ti-t164` = `dc51366304ed` (published; ti-t162 has the latest Windows package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t162. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -59,7 +59,7 @@ The specification `recon/spec/behavior.md` is the single source of truth (user, 
 
 **Verified tag: `ti-t162` = `b9fc62f5ea13`** (published; /opt/clang-ti/verified = ti-t162): 5840 pass, 0 fail, 57 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors (gtl/native_eval no longer skipped: it was a stale file in the verifier build, deleted in source by 794e29d900be on 2026-12-04; ti-verify now deletes the generated include/gtl and include/cxx before each build; no released package carried it). check-clangd 1614 pass. clangd --check corpus: files=655, crashes=0, timeouts=0 -- passes. Windows package built.
 - Land b9fc62f5ea13 (clang-fe): completion and signature help in macro-call arguments; clangd hover shows the macro declaration as written; SwapBinaryOperands not offered across a macro-call expansion; std::meta::macro in export blocks no longer writes export twice. Not a header batch. No upstream entries.
-- generative-cpp: CLANG_REF ti-t158 -> ti-t162 (84e454f).
+- generative-cpp: CLANG_REF ti-t158 -> ti-t162 (84e454f). Run 47949927560 green: all builds, clang-windows-smoke (5m40s, msvc-abi.cpp passes now), release gcc-ae23e41720e-clang-ti-t162 (Clang Linux 150.1 MB, Clang Windows 329.6 MB).
 
 ### ti-t161 (2026-12-07 15:21 PST)
 
