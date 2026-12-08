@@ -2302,6 +2302,19 @@ Several decorators and attributes may be mixed in any order. Decorators stand be
 export @same int m2();         // error
 ```
 
+`export` (and `extern "C"` without braces) is not part of the decorated declaration: it stays where it was
+written, and what replaces the declaration is parsed inside it. A decorator does not see it, and a replacement
+does not write it:
+
+```cpp
+consteval decorator_result rep(info) { return replace(^^{ int g(); }); }
+@rep export int g() { return 1; }        // g is exported
+@make_static export int c = 0;           // make_static (13.2) receives  int c = 0;  c is exported
+```
+
+Declarations put after the entity (`define_outside`) are not inside it: they are exported only if written with
+`export`, or if the decorated declaration is inside `export { }`.
+
 One declaration, one declarator:
 
 ```cpp
