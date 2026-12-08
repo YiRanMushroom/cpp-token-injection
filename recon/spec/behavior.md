@@ -2310,7 +2310,8 @@ does not write it:
 ```cpp
 consteval decorator_result rep(info) { return replace(^^{ int g(); }); }
 @rep export int g() { return 1; }        // g is exported
-@make_static export int c = 0;           // make_static (13.2) receives  int c = 0;  c is exported
+consteval decorator_result make_inline(seq d) { return replace(^^{ inline \(d) }); }
+@make_inline export int c = 0;           // make_inline receives  int c = 0;  c is exported
 ```
 
 Declarations put after the entity (`define_outside`) are not inside it: they are exported only if written with
