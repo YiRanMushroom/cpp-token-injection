@@ -1934,7 +1934,6 @@ matching version writes the matching re-export in each (under `__GCPP_NATIVE__`)
 // src/sql.cppm: native only
 export native module sql;
 import std;
-#include <gtl/native>
 @std::meta::wire export struct column { std::string name; std::string type; };
 std::vector<column> read_columns(std::string path, std::string table);   // in sql_impl.cpp
 @gtl::native_eval export std::vector<column> columns_of(std::string path, std::string table) {
