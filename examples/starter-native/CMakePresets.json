@@ -41,8 +41,8 @@
     },
     {
       "name": "mingw",
-      "displayName": "Debug, MinGW (the compiler's own target, no Visual Studio)",
-      "$comment": "An example of another configuration: the target is left empty.",
+      "displayName": "Debug, MinGW",
+      "$comment": "An example of another configuration: the target is left empty, which is the compiler's own target (MinGW); no Visual Studio needed.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-mingw",
       "cacheVariables": {

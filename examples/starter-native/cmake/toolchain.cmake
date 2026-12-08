@@ -31,7 +31,7 @@ if(NOT GCPP_ROOT)
   message(FATAL_ERROR "GCPP_ROOT is not set: copy .env.example to .env and edit it")
 endif()
 file(TO_CMAKE_PATH "${GCPP_ROOT}" GCPP_ROOT)
-set(GCPP_ROOT "${GCPP_ROOT}" CACHE PATH "top directory of the Generative C++ (gcpp) package" FORCE)
+set(GCPP_ROOT "${GCPP_ROOT}" CACHE PATH "top directory of the gcpp package" FORCE)
 # CMake runs this file again for its compiler checks (try_compile); they need
 # the same values.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES GCPP_ROOT CMAKE_CXX_COMPILER_TARGET)

@@ -24,7 +24,8 @@
     },
     {
       "name": "mingw",
-      "displayName": "Native code, MinGW (the compiler's own target)",
+      "displayName": "Native code, MinGW",
+      "$comment": "The compiler's own target: the target is left empty.",
       "inherits": "default",
       "cacheVariables": { "CMAKE_CXX_COMPILER_TARGET": "" }
     }
