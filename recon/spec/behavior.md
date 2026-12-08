@@ -3088,6 +3088,10 @@ template <> @d struct Box2<char> { };        // only d, as on an ordinary class
 template <> int E<char>::m();                // an explicit specialization of a member: the same
 ```
 
+The ordinary rule on order holds: an explicit specialization must come before the first use that would have
+instantiated it implicitly; after such a use it is an error (as without decorators). Instantiating the
+enclosing class is not such a use for a member template's specialization that was not used yet.
+
 Partial specializations and decorators do not go together at all:
 
 ```cpp
@@ -3638,7 +3642,9 @@ In short:
 
 ### 17.1 `<gtl/tokens>`
 
-Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given.
+Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given. A spelling to look
+for may be several tokens (`"=>"` is `=` then `>`); it matches those tokens in a row, and the result is the
+index of the first.
 
 ```cpp
 #include <gtl/tokens>
@@ -3647,7 +3653,7 @@ using namespace std::meta;
 constexpr token_sequence t = ^^{ f(a, b), [c, d], e => g };
 static_assert(gtl::split_top_level(t, ",").size() == 3);        // f(a, b) | [c, d] | e => g
 static_assert(gtl::find_top_level(t, "=>") == 14);              // index of the token; t.size() when absent
-static_assert(gtl::find_top_level(^^{ (a => b) }, "=>") == 5);  // inside brackets: not found (size 5)
+static_assert(gtl::find_top_level(^^{ (a => b) }, "=>") == 6);  // inside brackets: not found (size 6)
 ```
 
 `gtl::spelling_of(tok)` is the spelling of one token as written, also for a token that came from an argument,
@@ -3656,7 +3662,7 @@ from interpolation or from `tokenize`; it never throws for a single token. `disp
 ```cpp
 static_assert(gtl::spelling_of(^^{ 3.5 }[0]) == "3.5");
 static_assert(gtl::spelling_of(^^{ 0x10 }[0]) == "0x10");
-static_assert(gtl::spelling_of(^^{ "a\n" }[0]) == "\"a\n\"");
+static_assert(gtl::spelling_of(^^{ "a\n" }[0]) == R"("a\n")");          // as written: backslash and n
 ```
 
 `gtl::literal_value<T>(tok)` is the value of a literal token: `T` integral, floating, `bool`, `char` or
