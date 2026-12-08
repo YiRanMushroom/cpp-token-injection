@@ -1996,7 +1996,9 @@ native libraries for the native target. Headers that exist only on the machine t
 With the same target, a native build takes all of the program's options. With another target it takes the
 language and preprocessor options (`-std`, language `-f` options, `-D`, `-U`, include directories) and none of
 the target or code-generation options (`--target`, `--sysroot`, `-m...`, `-O...`, runtime library choice).
-`-Xnative` arguments come last, so they can add or override anything, libraries to link included.
+`-Xnative` arguments come last, so they can add or override anything, libraries to link included. Libraries
+the program links are not options: native code links only what is declared for native builds (`-Xnative`, or
+in CMake the `target_native_*` commands below). The scanner reports native compilations with these options.
 
 ```
 clang++ --target=aarch64-linux-gnu --sysroot=/sdk/arm64 ... main.cpp              # native code: for this machine
@@ -2039,7 +2041,6 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 |---|---|
 | `import m;` / `native import m;` of a version `m` does not have | says which versions `m` has |
 | a unit of a version its module does not have | says so |
-| the native build of `m` fails | the errors of that build, at the `import` |
 
 ## 5. Modules
 
