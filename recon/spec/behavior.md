@@ -1368,7 +1368,7 @@ it uses).
 # native/CMakeLists.txt: the native project
 cmake_minimum_required(VERSION 3.28)
 project(geo_native CXX)
-find_package(TokenInjectionNative REQUIRED)               # provides native_library()
+find_package(gcpp REQUIRED)                              # provides native_library()
 
 add_library(mathlib SHARED)
 target_sources(mathlib PUBLIC FILE_SET CXX_MODULES FILES mathlib.cppm)
@@ -1379,6 +1379,7 @@ target_link_libraries(geo PRIVATE mathlib)
 native_library(geo)                                      # geo is native code for the compiler
 
 # CMakeLists.txt: the program
+find_package(gcpp REQUIRED)                              # add_native_project, target_native_libraries, gcpp::gcpp
 add_native_project(native_code SOURCE_DIR native)        # configures and builds native/ for the host
 target_native_libraries(app PRIVATE native_code::geo)    # app is compiled with geo (and mathlib) as its native code
 ```
@@ -1714,6 +1715,7 @@ they are known under (4.2).
 Either decorator may be given a qualified name. It says under which name *this* function is known, not which
 function on the other side to look for, and it declares that name as another name for the function. A name that is the
 function's own qualified name is the same as no name: nothing more is declared.
+A leading `::` changes nothing: `::geo::area` and `geo::area` are the same name.
 
 ```cpp
 namespace geo {
