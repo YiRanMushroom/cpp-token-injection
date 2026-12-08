@@ -1323,7 +1323,7 @@ compiled code, which the compiler loads and calls while it compiles. It runs on 
 
 The whole feature is three things:
 
-- options that tell the compiler where the native code is (4.1);
+- where the native code comes from: native versions of modules, compiled by the build system (4.1);
 - `wire<T>`, which says how a value of type `T` is copied across (4.2);
 - two built-in decorators: `@native_consteval` on a declaration in the program, and
   `@native_consteval_implementation` on the function in the native code (4.3).
@@ -1331,13 +1331,15 @@ The whole feature is three things:
 - modules of the program that are native code too, built like the program's other modules: `native` and `target`
   modules, `native import` (4.5).
 
-### 4.1 Telling the compiler where the native code is
+### 4.1 Where the native code comes from
 
-On the command line, or by a module of the program that has a native version (4.5).
+Native code is always the native version of modules (4.5), of the program or of libraries it uses; there are
+no separately built native binaries. The build system compiles those versions and gives them to the compiler,
+with options it writes itself (not by hand):
 
 ```
--fnative-module-file=geo.pcm           a compiled module file of the native code (may be given several times)
--fnative-macro-lib=./libgeo.so         the built code of those modules (may be given several times)
+-fnative-module-file=geo.pcm           a compiled module file of a native version (may be given several times)
+-fnative-macro-lib=./libgeo.so         a native library built from those versions (may be given several times)
 -fnative-cache-path=dir                where generated code is kept; how is up to the implementation
 ```
 
@@ -1346,62 +1348,22 @@ What the compiler does with them:
 1. It generates one translation unit that imports every module file given. The native code is what is visible
    there. So a native function, and every type named in a call, is found in that translation unit by its
    qualified name under the ordinary rules; in particular it has to be exported from its module.
-2. The code generated from that translation unit is linked with the libraries given, and loaded. This happens
+2. The code generated from that translation unit is linked with the native libraries, and loaded. This happens
    at most once in a compilation, the first time a native function is called.
 3. A specialization of a template is instantiated in that translation unit the first time it is needed (4.3).
    What is generated for it is kept in the cache directory and used again by later compilations.
 
 An error while generating code from the module files is an error of the translation unit being compiled.
 
-The module files and libraries must be built for the machine that compiles, which need not be the machine the
-program is compiled for.
+**Linking and loading.** A native library is linked with what its modules' native versions need: the libraries
+named in its native options (`-Xnative -lsqlite3`, `GCPP_NATIVE_OPTIONS`) and the native versions of modules
+of other libraries it imports. Shared libraries it depends on are found when the compiler loads it: the build
+system passes their locations (as run paths where the system has them; on Windows the compiler adds their
+directories to the places it loads libraries from). A library that cannot be loaded is an error naming it and
+the library that needs it.
 
-A module whose exported compile-time functions need native code does not carry it along: whoever imports the
-module passes the same options.
-
-**Build systems.** The native code is a project of its own, with its own `CMakeLists.txt`, configured and
-built separately for the machine that compiles (the host), whatever the program itself is compiled for. Inside
-it, everything is ordinary CMake: the native libraries are shared libraries whose modules are given with
-`target_sources(... FILE_SET CXX_MODULES ...)`, and they may use one another (and ordinary libraries) with
-`target_link_libraries`. The project provides the CMake support: one command inside the native project to mark
-a library as native code, one in the program's project to build the native project, and one to make a target
-use a native library (which builds it first and passes the options above, for that library and the libraries
-it uses).
-
-```cmake
-# native/CMakeLists.txt: the native project
-cmake_minimum_required(VERSION 3.28)
-project(geo_native CXX)
-find_package(gcpp REQUIRED)                              # provides native_library()
-
-add_library(mathlib SHARED)
-target_sources(mathlib PUBLIC FILE_SET CXX_MODULES FILES mathlib.cppm)
-
-add_library(geo SHARED)
-target_sources(geo PUBLIC FILE_SET CXX_MODULES FILES geo.cppm)   # geo.cppm may import mathlib
-target_link_libraries(geo PRIVATE mathlib)
-native_library(geo)                                      # geo is native code for the compiler
-
-# CMakeLists.txt: the program
-find_package(gcpp REQUIRED)                              # add_native_project, target_native_libraries, gcpp::gcpp
-add_native_project(native_code SOURCE_DIR native)        # configures and builds native/ for the host
-target_native_libraries(app PRIVATE native_code::geo)    # app is compiled with geo (and mathlib) as its native code
-```
-
-A change in the native project rebuilds it and recompiles the targets that use it.
-
-The native project is configured by its own presets (`native/CMakePresets.json`): the compiler, the target and
-anything else about its build are said there, exactly as for `cmake --preset` run by hand in `native/`.
-`add_native_project` chooses the preset, `default` unless `PRESET` names another, and passes nothing about the
-compiler.
-
-```cmake
-add_native_project(native_code SOURCE_DIR native)                 # native/CMakePresets.json, preset "default"
-add_native_project(native_code SOURCE_DIR native PRESET msvc)     # preset "msvc"
-```
-
-The native code may be built for any target that runs on the machine that compiles; on Windows, for example,
-MinGW or MSVC, so native code can use libraries built with MSVC.
+Code built by another compiler, or available only as a binary, is used from a native module like any library:
+the module declares its functions (for example `extern "C"`) and links it.
 
 ### 4.2 `wire<T>`: which types can cross
 
@@ -1869,9 +1831,7 @@ consteval {
 A module of the program can be native code too, with no project of its own: it says so in its module
 declaration. Its native version and its target version are two unrelated modules that share a name; the one
 link is that when the program uses the target version of `m`, the native version of `m` is built too and added
-to the native libraries. The native
-project (4.1) stays for native code that needs other libraries or a build of its own; both can be used
-together.
+to the native libraries.
 
 In short:
 
@@ -1890,8 +1850,7 @@ In short:
   `@native_consteval`).
 - When the program imports the target version of a module that also has a native version, the native version
   is built too and added to the native libraries; the target version's `@native_consteval`
-  declarations (4.3) are found there. Native libraries given to the compiler (4.1) are called the same way.
-- In native code, a library of the native project is an ordinary dependency: `import lib;`.
+  declarations (4.3) are found there.
 - `export import m;` re-exports the target version, `export native import m;` the native version: the words
   written decide, in every unit.
 - In a module with both versions, `__GCPP_NATIVE__` (a predefined macro) and `std::meta::is_native_module()` (a
@@ -1937,14 +1896,13 @@ program; asking for a version that does not exist is an error that says which ve
 version is compiled for the importer's target: in a target unit for the program's, in native code for the
 native target. In native code: there `import x;` is still the target version of the program's module `x` (for
 example to use macros it wraps; it is compiled for the machine that compiles), `native import x;` its native
-version, and `import lib;` a library of the native project or another native library given (4.1), an ordinary
-dependency of this code. `native` is a contextual keyword before `import`.
+version; modules of other libraries likewise. `native` is a contextual keyword before `import`.
 
 ```cpp
 export native module gen;
 import macros;              // the target version: macros wrapped there
 native import sql;          // the native version of the program's module sql
-import extlib;              // a library of the native project
+import extlib;              // the target version of a library's module, compiled for the native target
 ```
 
 `export import m;` re-exports the target version of `m` and `export native import m;` the native version,
@@ -2049,8 +2007,7 @@ clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...  
 A library can provide the native and the target version of a module as well, under the same rules; importing
 across libraries works as within one. A library's modules are compiled with that library's own options: its
 native versions with its own native options, its target versions with its options as usual (with what the
-build system merges from the libraries it links). Native code built elsewhere stays a native project (4.1),
-given to the compiler.
+build system merges from the libraries it links).
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
 of the same name, so a toolchain file can set them) give these options, per target. Modules of every version are listed
@@ -2065,7 +2022,6 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 
 | situation | error |
 |---|---|
-| `native import m;` in native code, and `m` is not a module of the program declared `native` | names `m`; a native library given is imported with plain `import` |
 | `import m;` / `native import m;` of a version `m` does not have | says which versions `m` has |
 | a unit of a version its module does not have | says so |
 | the native build of `m` fails | the errors of that build, at the `import` |
