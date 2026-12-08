@@ -1681,7 +1681,15 @@ under the same name and has the same parameter types and return type, the types 
 they are known under (4.2).
 
 Either decorator may be given a qualified name. It says under which name *this* function is known, not which
-function on the other side to look for, and it declares that name as another name for the function.
+function on the other side to look for, and it declares that name as another name for the function. A name that is the
+function's own qualified name is the same as no name: nothing more is declared.
+
+```cpp
+namespace geo {
+  @native_consteval_implementation(geo::area)       // the same as @native_consteval_implementation:
+  double area(shape s);                             //   geo::area is not declared a second time
+}
+```
 
 ```cpp
 namespace fast {
