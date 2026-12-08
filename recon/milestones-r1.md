@@ -1188,3 +1188,4 @@ User: "我认为import和import native行为完全相同，除了这几点，第
 @native_eval is consteval everywhere, callable at compile time only when its module is used as native code;
 `native module m;` / `native module;` units exist only in native builds (empty in the program's build), no
 `export native module`, native partitions imported only by native units.
+@native_eval corrected (user): "@native_eval就是如果时import native就把实现换成native call那个，不是native import就保留实现。" — consteval native call only in TUs that import the module natively (both imports: native); elsewhere the ordinary function. A module's own code sees the ordinary function.
