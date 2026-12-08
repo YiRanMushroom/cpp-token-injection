@@ -2046,12 +2046,14 @@ clang++ ... -Xnative -lsqlite3 -Xnative -L/opt/sqlite/lib main.cpp              
 clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...   # program MSVC, native MinGW
 ```
 
-All modules built natively for one target are built with the same options. Native code that
-needs other options is a library of its own (a native project, 4.1): it is given to the compiler, so it is
-found first.
+A library can provide the native and the target version of a module as well, under the same rules; importing
+across libraries works as within one. A library's modules are compiled with that library's own options: its
+native versions with its own native options, its target versions with its options as usual (with what the
+build system merges from the libraries it links). Native code built elsewhere stays a native project (4.1),
+given to the compiler.
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
-of the same name, so a toolchain file can set them) give these options. Modules of every version are listed
+of the same name, so a toolchain file can set them) give these options, per target. Modules of every version are listed
 as ordinary module sources of the program's targets; no other configuration is needed.
 
 ```cmake
