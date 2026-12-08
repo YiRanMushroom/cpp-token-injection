@@ -1175,3 +1175,4 @@ implementation-marked functions consteval; `@native_eval` = both in one (plain i
 target: language/preprocessor options only); CMake GCPP_NATIVE_TARGET / GCPP_NATIVE_OPTIONS. Native projects stay.
 Correction (user): "我认为可以是优先从我们pass的native lib中找，如果想要不同的，重新定义一个target就行了" — lookup order is
 native module files given first, then the program's modules (built by the compiler). Different options = another target.
+Both imports (user): "import native影响的就是那个判断和编译器工作，如果一个既import 又import native，就正常计算，他们denote的实体如果是相同是可以的。在我们上面的例子不行因为他们是同名并且ambiguous而且不是同一实体。" — no merging; a marked function under both imports is ambiguous. Main session: same module in both places -> warning (given library used).

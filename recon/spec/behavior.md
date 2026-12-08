@@ -1892,8 +1892,7 @@ export @std::meta::native_consteval_implementation
 std::vector<entry> load(std::string path) { std::ifstream in(path); /* ... */ }
 
 // src/main.cpp
-import native cfg;      // cfg built as native code; here load is consteval and runs natively
-import cfg;             // optional, the same module at run time (entry, other functions)
+import native cfg;      // cfg used as native code; here load is consteval and runs natively
 consteval {
   for (auto& e : load("config.txt"))
     queue_injection(^^{ constexpr int \(std::meta::id(e.key)) = \(e.value); });
@@ -1902,6 +1901,18 @@ consteval {
 
 No `@native_consteval` declaration is written in the program: it comes from the module, with the types.
 `@native_consteval` declarations (4.3) still work, for native code given on the command line.
+
+**Both imports.** A module may be imported both ways in one translation unit. Nothing is merged: a name
+denotes what it denotes under each import, by the ordinary rules. Where both give the same entity (`entry`,
+a function that is not marked) that is fine; a marked function is a consteval function under `import native`
+and an ordinary one under `import`, two different entities, so using its name is ambiguous.
+
+```cpp
+import cfg;
+import native cfg;
+entry e{"a", 1};                          // OK: the same entity under both
+constexpr auto v = load("config.txt");    // error: ambiguous (the consteval load, the ordinary load)
+```
 
 **The syntax.** `native` is a contextual keyword after `import` when a module name follows: `import native;`
 imports a module named `native`. `export import native m;` makes the consteval functions visible to the
@@ -1980,6 +1991,7 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 | situation | error |
 |---|---|
 | `import native m;` finds `m` neither among the native module files nor the program's modules | names `m` |
+| `m` is among both | a warning that the given native library is used, naming both |
 | the native build of `m` fails | the errors of that build, at the `import` (or the first call of a `@native_eval` function) |
 | a `@native_eval` function is used where it is not a constant expression | as for any consteval function |
 
