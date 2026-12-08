@@ -3597,6 +3597,8 @@ template <std::string_view S> struct Name {
 };
 
 static_assert(Name<"abc">::len == 3);                      // OK: a string literal may be the argument
+static_assert(Name<std::string("abc")>::len == 3);         // OK: converted to string_view, contents copied
+                                                           // in the same evaluation; the temporary may then go
 static_assert(std::is_same_v<Name<"abc">, Name<std::string_view("abcd", 3)>>);   // same contents
 
 constexpr int a3[] = {1, 2, 3};
