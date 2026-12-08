@@ -1,6 +1,6 @@
 # Clang port: status
 
-Last updated: 2026-12-07 18:55 PST (ti-t166 verified and published; gcpp names).
+Last updated: 2026-12-08 (ti-t167 held: Windows SEH 0x6BA crash in the cmake example; state saved before shutdown).
 
 **Where it stands (2026-12-07):** latest verified tag `ti-t166` = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t166 (run 47974312560; title "Generative C++ (gcpp) ..."; clang-windows-smoke 46/47: mingw cmake example fails, libc++.modules.json shipped without share/libc++/v1, sent to clang-native). ti-t165: release step HTTP 403, left unreleased (superseded). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
@@ -43,6 +43,11 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 ## Spec phase (from 2026-12-05): implementing recon/spec/behavior.md
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
+
+### ti-t167 candidates (held, 2026-12-08)
+
+- 1cab5628c338 and 14682309fdbc (clang-native: mingw share/libc++/v1, native load copy, clangd NativeWatcher, spec 4.2/4.3, isolated native calls by default, references through translate_wire): Linux clean (lit 6273, MSVC run 679, header check 0, check-clangd 1614, corpus 0 crashes). Not tagged: on the Windows package both cmake example paths crash with SEH 0x6BA (RPC_S_SERVER_UNAVAILABLE); clang-native traces it to CrashRecoveryContext treating informational SEH codes as crashes. ti-t167 = clang-native's next hash with that fix.
+- User (2026-12-08): every verified tag is released through generative-cpp CI (INTEGRATION.md).
 
 ### ti-t166 (2026-12-07 18:55 PST)
 
