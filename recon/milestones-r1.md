@@ -1156,3 +1156,12 @@ wheels for library authors), spec chapter 17 (db9b3a6) adds `<gtl/tokens>` (toke
 spelling_of, literal_value), `<gtl/reflect>` (fields_of, is_specialization_of, annotation_of, decl_name) and
 `<gtl/text>` (to_string, cat). Owners: tokens -> clang-fe; reflect and text -> clang-native.
 Open question to the user: `std::meta::error_in_file(path, line, column, message)` for errors in non-C++ inputs.
+
+## 2026-12-07: native code asks the compiler (spec 4.4, 861fed2)
+
+User: "我认为最终还是要考虑native.h中的那些和编译器通信……感觉就是meta那一套但是可以在native那边调用。" Proposal accepted
+("我认为可以", then "好的" to the naming): `std::meta::native` mirrors the read-only `std::meta` API with a
+per-call `native::info` handle (crosses via wire); `access_context::current()` is the call site; new in both
+namespaces: `lookup(scope, name|tokens)`, `depends_on(path)`, `error_in_file(path, line, col, msg)`, plus
+`error_at(info, msg)`; no mutations from native; nested native calls work. This also answers the open
+error_in_file question.
