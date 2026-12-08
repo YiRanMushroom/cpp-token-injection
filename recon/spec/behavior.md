@@ -1328,7 +1328,8 @@ The whole feature is three things:
 - two built-in decorators: `@native_consteval` on a declaration in the program, and
   `@native_consteval_implementation` on the function in the native code (4.3).
 - asking the compiler from native code (4.4);
-- modules of the program built as native code by the compiler itself: `import native`, `@native_eval` (4.5).
+- modules of the program built as native code by the compiler itself: `import native`, `@native_eval`,
+  `native module` (4.5).
 
 ### 4.1 Telling the compiler where the native code is
 
@@ -1863,7 +1864,7 @@ consteval {
 }
 ```
 
-### 4.5 Native modules of the program: `import native`, `@native_eval`
+### 4.5 Native modules of the program: `import native`, `@native_eval`, `native module`
 
 A module of the program can be native code too, with no project of its own: the compiler builds it for itself
 when it is imported with `import native`. The native project (4.1) stays for native code that needs other
@@ -1871,57 +1872,57 @@ libraries or a build of its own; both can be used together.
 
 In short:
 
-- `import native m;` uses module `m` as native code. `m` is looked for first among the native module files
-  given (4.1); if it is not there, among the program's modules (the ones an ordinary `import` would find),
-  which the compiler then builds as native code itself, with the modules they import.
-- What `import native m;` makes visible is what `import m;` does, except that a function marked
-  `@native_consteval_implementation` is a consteval function there, whose calls run natively.
-- `@native_eval` on a function in a module is both at once: the importer (with a plain `import`) and the module
-  itself see a consteval function of that name, run natively; the native build has the ordinary function.
-- `std::meta::is_imported_natively()` is true while a module is compiled as native code.
+- `import native m;` is `import m;` plus one thing: the compiler also uses `m` as native code. Everything
+  visible, and every rule of lookup, is exactly as for `import m;`.
+- `m` as native code is looked for first among the native module files given (4.1); if it is not there, the
+  compiler builds the program's module `m` (and the modules it imports) as native code itself.
+- `@native_eval` on a function in a module declares a consteval function that runs natively. It is consteval
+  for everyone (the module itself and every importer, whichever import they write); the native build has the
+  ordinary function.
+- An implementation unit that begins with `native module` exists only in the native build; in the program's
+  build the file is empty.
+- `std::meta::is_imported_natively()` is true in a native build, false in the program's build.
 - Native builds take the program's options; `-fnative-target` and `-Xnative` change them, which covers cross
   compilation.
 
 ```cpp
-// src/cfg.cppm: a module of the program
-export module cfg;
+// src/db.cppm: the interface, compiled for the program and as native code
+export module db;
 import std;
-export @std::meta::wire struct entry { std::string key; int value; };
+export @std::meta::wire struct column { std::string name; std::string type; };
+export @std::meta::native_eval std::vector<column> columns_of(std::string path, std::string table);
 
-export @std::meta::native_consteval_implementation
-std::vector<entry> load(std::string path) { std::ifstream in(path); /* ... */ }
+// src/db_native.cpp: only in the native build
+native module;
+#include <sqlite3.h>                 // a header the program's build need not have
+native module db;
+std::vector<column> columns_of(std::string path, std::string table) { /* sqlite3_open ... */ }
 
 // src/main.cpp
-import native cfg;      // cfg used as native code; here load is consteval and runs natively
+import native db;                    // as `import db;`, and db is also built as native code
 consteval {
-  for (auto& e : load("config.txt"))
-    queue_injection(^^{ constexpr int \(std::meta::id(e.key)) = \(e.value); });
+  for (auto& c : columns_of("app.db", "users"))
+    queue_injection(^^{ /* a member per column */ });
 }
+int main() { columns_of("app.db", "users"); }   // error: columns_of is consteval
 ```
 
-No `@native_consteval` declaration is written in the program: it comes from the module, with the types.
-`@native_consteval` declarations (4.3) still work, for native code given on the command line.
+**`import native`.** It changes nothing about what the importer sees, so `import m;` and `import native m;` in
+one translation unit are fine and mean the same entities. Because the importer sees what `import m;` shows,
+the interface of `m` has to compile in the program's build too; what only native code has goes into native
+implementation units, or under `is_imported_natively()`. A native library that the program cannot import is
+called through `@native_consteval` declarations (4.3), without an import.
 
-**Both imports.** A module may be imported both ways in one translation unit. Nothing is merged: a name
-denotes what it denotes under each import, by the ordinary rules. Where both give the same entity (`entry`,
-a function that is not marked) that is fine; a marked function is a consteval function under `import native`
-and an ordinary one under `import`, two different entities, so using its name is ambiguous.
-
-```cpp
-import cfg;
-import native cfg;
-entry e{"a", 1};                          // OK: the same entity under both
-constexpr auto v = load("config.txt");    // error: ambiguous (the consteval load, the ordinary load)
-```
-
-**The syntax.** `native` is a contextual keyword after `import` when a module name follows: `import native;`
-imports a module named `native`. `export import native m;` makes the consteval functions visible to the
-importers of the exporting module. `import native` of a module that has nothing marked is allowed and loads it
-(its `@native_eval` functions are visible through a plain import anyway).
+`native` is a contextual keyword after `import` when a module name follows: `import native;` imports a module
+named `native`. `export import native m;` re-exports `m` and makes the importers of the exporting module use
+`m` as native code as well.
 
 **`@native_eval`** is declared in `std::meta` like the decorators of 4.3, and allows what
 `@native_consteval_implementation` allows (namespace-scope functions and function templates whose parameter
-and return types cross).
+and return types cross). The program's build generates no code for it; its definition, if the program's build
+sees one, is not evaluated by the constant evaluator. Calling it at compile time needs the module as native
+code: an importer that wrote only `import m;` gets an error at the call that `m` is not used as native code
+(unless it is, through another `import native` in the translation unit or a native library given).
 
 ```cpp
 // src/text.cppm
@@ -1934,31 +1935,30 @@ export @std::meta::native_eval std::string read_upper(std::string path) {   // w
 }
 
 // src/main.cpp
-import text;                                    // a plain import
+import native text;
 constexpr auto banner = std::define_static_string(read_upper("banner.txt"));   // OK: runs natively
-int main() { return read_upper("x").size(); }   // error: read_upper is consteval here
 ```
 
-The program's build of `text` generates no code for `read_upper`; its body is compiled only in the native
-build. Inside `text` itself, `read_upper` is consteval too.
+A function marked `@native_consteval_implementation` in such a module is an ordinary function for the program,
+as without `native`; it is called at compile time through a `@native_consteval` declaration (4.3).
 
-In the native build of a module, its `@native_eval` and marked functions are ordinary functions, not
-`constexpr`; nothing else is done about them. So the module's own compile-time code calling them fails in the
-native build with the ordinary error, unless it is written under `!is_imported_natively()`.
+**`native module`.** `native module m;` and `native module m:part;` begin implementation units (and
+implementation partitions) that exist only in the native build; a file that begins with `native module;` has
+a global module fragment and is such a unit too. In the program's build such a file is empty: it is not
+preprocessed, generates nothing, and dependency scanning treats it as empty, so it is listed with the other
+sources. An interface unit cannot be native (`export native module` is an error). A native partition can be
+imported only by native units.
 
 ```cpp
-export module text;
-export @std::meta::native_eval std::string read_upper(std::string path) { /* ... */ }
-
-consteval {
-  if (!std::meta::is_imported_natively())                                  // OK: only in the program's build
-    queue_injection(^^{ constexpr char banner[] = \(std::meta::reflect_constant_string(read_upper("b.txt"))); });
-}
-consteval { auto s = read_upper("b.txt"); }   // error in the native build: a non-constexpr function is called
+native module db:impl;               // a native implementation partition
+module db;                           // an ordinary implementation unit, in both builds
+import :impl;                        // error: a native partition imported by a unit of the program's build
 ```
 
-**`is_imported_natively()`.** The same source is compiled for the program and as native code; this tells
-which, so generated code can differ.
+**`is_imported_natively()`.** The same interface is compiled for the program and as native code; this tells
+which, so generated code can differ. In a native unit it is always true. In the native build of a module, its
+`@native_eval` functions are ordinary functions, not `constexpr`, so the module's own compile-time code calls
+them only under `!is_imported_natively()`; otherwise the native build gives the ordinary error.
 
 ```cpp
 export module reg;
@@ -2007,8 +2007,10 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 |---|---|
 | `import native m;` finds `m` neither among the native module files nor the program's modules | names `m` |
 | `m` is among both | a warning that the given native library is used, naming both |
-| the native build of `m` fails | the errors of that build, at the `import` (or the first call of a `@native_eval` function) |
+| the native build of `m` fails | the errors of that build, at the `import` |
+| a `@native_eval` function is called at compile time but its module is not used as native code | says so, at the call |
 | a `@native_eval` function is used where it is not a constant expression | as for any consteval function |
+| `export native module`, or a native partition imported by a unit of the program's build | says so |
 
 ## 5. Modules
 

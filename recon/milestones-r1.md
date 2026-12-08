@@ -1180,3 +1180,11 @@ Stage restriction (user: "我认为可以"): a module's own compile-time code ma
 !is_imported_natively(); otherwise the native build reports why.
 Revised (user): "我认为那个native自己不能调用自己包里面的，是还好的问题不大。我认为不需要编译器做什么。如果在native里面就维持不是constexpr的就行。" — no special diagnostic; in the native build they are ordinary non-constexpr functions.
 read_file (user): "我认为不需要……标准不喜欢这样的东西。我认为可以还是把这个决策给用户" — no std::meta::read_file; users write a @native_eval reader if they want one.
+
+## 2026-12-08: 4.5 simplified; native module (user)
+
+User: "我认为import和import native行为完全相同，除了这几点，第一，在模块内部is import natively是true，第二就是如果有import natively就是提醒编译器以native方式构建这个模块并且加到native lib里面。其他都是相同的" and "能不能再定义一个新的语法，如果写native module db就是native时的实现单元，不写就是一般的。" Then: "我认为可以。这个设计合理很多".
+4.5 rewritten: import native = import + use as native code (no consteval transformation, no ambiguity section);
+@native_eval is consteval everywhere, callable at compile time only when its module is used as native code;
+`native module m;` / `native module;` units exist only in native builds (empty in the program's build), no
+`export native module`, native partitions imported only by native units.
