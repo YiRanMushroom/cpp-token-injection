@@ -62,7 +62,8 @@ consteval {
 static_assert(port == 8080);
 ```
 
-That is `examples/starter-native`: one constant per line of `config.txt`. A change to the file
+That is `examples/starter-native`, except that its `cfg.cppm` writes `load` once with
+`@gtl::native_eval` (below): one constant per line of `config.txt`. A change to the file
 recompiles `main.cpp`, because `CMakeLists.txt` lists it in `OBJECT_DEPENDS`.
 
 The two versions are two modules with one name. The native one defines the function

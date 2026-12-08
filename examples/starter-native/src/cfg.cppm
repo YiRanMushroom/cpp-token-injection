@@ -4,20 +4,20 @@
 // The native version is ordinary code, so it can do what the constant
 // evaluator cannot, such as reading a file.
 native target module;
-#include <meta>
+#include <gtl/native>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
-#ifdef __GCPP_NATIVE__
-#include <fstream>
-#endif
 export native target module cfg;
 
 namespace cfg {
 
-#ifdef __GCPP_NATIVE__
-// Native version: the name = value lines of a file; # starts a comment.
-@std::meta::native_consteval_implementation
+// The name = value lines of a file; # starts a comment.
+// @gtl::native_eval writes both versions from this one function: in the
+// native version the function as written, in the target version a consteval
+// function of the same name whose calls run the native one.
+@gtl::native_eval
 export std::vector<std::pair<std::string, int>> load(std::string path) {
   std::vector<std::pair<std::string, int>> entries;
   std::ifstream in(path);
@@ -34,10 +34,5 @@ export std::vector<std::pair<std::string, int>> load(std::string path) {
   }
   return entries;
 }
-#else
-// Target version: a call at compile time runs the native version.
-@std::meta::native_consteval
-export consteval std::vector<std::pair<std::string, int>> load(std::string path);
-#endif
 
 } // namespace cfg

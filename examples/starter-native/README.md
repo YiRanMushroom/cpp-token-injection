@@ -37,28 +37,39 @@ version, which the compiler runs. `src/cfg.cppm` declares both:
 
 ```cpp
 native target module;                 // the global module fragment of both versions
-#include <meta>
+#include <gtl/native>
 ...
 export native target module cfg;
 
 namespace cfg {
-#ifdef __GCPP_NATIVE__                // defined only in the native version
+@gtl::native_eval
+export std::vector<std::pair<std::string, int>> load(std::string path) { ... }
+}
+```
+
+The two versions are separate modules with one name. `@gtl::native_eval`
+writes `load` into both from this one function: in the native version the
+function as written, in the target version a consteval function of the same
+name and type whose calls run the native one. `src/main.cpp` writes
+`import cfg;` (the target version) and calls `cfg::load` in a `consteval`
+block. Do not also write `native import cfg;` in the program: both versions
+declare `cfg::load`, so the program would have two definitions of it.
+
+Written by hand, the same module uses `__GCPP_NATIVE__`, defined only in the
+native version:
+
+```cpp
+#ifdef __GCPP_NATIVE__
 @std::meta::native_consteval_implementation
 export std::vector<std::pair<std::string, int>> load(std::string path) { ... }
 #else
 @std::meta::native_consteval
 export consteval std::vector<std::pair<std::string, int>> load(std::string path);
 #endif
-}
 ```
 
-The two versions are separate modules with one name. The native one defines
-`load` as ordinary code (`@std::meta::native_consteval_implementation`); the
-target one declares a consteval `load` (`@std::meta::native_consteval`)
-whose calls run the native one. `src/main.cpp` writes `import cfg;` (the
-target version) and calls `cfg::load` in a `consteval` block. Do not also
-write `native import cfg;` in the program: both versions declare `cfg::load`,
-so the program would have two definitions of it.
+That form is needed when the two versions differ, for example when the
+target version takes a `std::string_view` (docs/guide/05-native-code.md).
 
 ## The build
 
