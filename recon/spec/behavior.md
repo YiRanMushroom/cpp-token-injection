@@ -1876,9 +1876,11 @@ In short:
 - A module declaration says which versions the module has: `target` (the program's; the default when nothing
   is written), `native` (code for the compiler), or both (`native target`, in either order).
 - `import m;` imports the target version of `m`; `import native m;` imports the native version.
-- For `import native m;` the compiler takes a native library given to it that has `m` (4.1), else the program's
-  module `m` declared `native`, which it builds as native code itself (with the modules it imports, each in its
-  native version) and adds to the native libraries.
+- `import native m;` is for the program's own modules: `m` is a module of the program declared `native`, which
+  the compiler builds as native code itself and adds to the native libraries. Native libraries given to the
+  compiler (4.1) are not imported by the program; they are called through `@native_consteval` (4.3).
+- Code of a native version is the native library's own code: there a plain `import x;` imports `x` as that
+  build sees it, the native version of a module of the program or a native library given (4.1).
 - In a module with both versions, `__GCPP_NATIVE__` (a predefined macro) and `std::meta::is_native_module()` (a
   consteval function) tell which version is being compiled.
 - `@gtl::native_eval` on a function in a module with both versions: in the native version, importers see a
@@ -1906,10 +1908,12 @@ A global module fragment is introduced with the same words as the unit's declara
 compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
 dependency scanning treats it as empty), so all units are listed with the sources as usual.
 
-**Importing.** `import m;` needs a target version, `import native m;` a native version; asking for a version
-that does not exist is an error that says which versions `m` has. Inside a version, imports of other modules
-are in the same version: the native version of `db` importing `sql` gets the native `sql`. `export import
-native m;` re-exports the native version.
+**Importing.** `import m;` needs a target version, `import native m;` a native version of a module of the
+program; asking for a version that does not exist is an error that says which versions `m` has. In the native
+build everything is native already: a plain `import x;` there gets the native version of the program's module
+`x`, or a native library given to the compiler (4.1) that has `x`; a library of the native project is just a
+dependency of this code. `import native x;` there means the same as `import x;`. `export import native m;`
+re-exports the native version.
 
 ```cpp
 // src/sql.cppm: native only
@@ -2020,8 +2024,7 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 
 | situation | error |
 |---|---|
-| `import native m;`: `m` neither among the native libraries given nor a `native` module of the program | names `m` |
-| `m` is both a given native library and a `native` module of the program | a warning that the given library is used, naming both |
+| `import native m;` in the program, and `m` is not a module of the program declared `native` | names `m`; if a native library given has `m`, says to call it through `@native_consteval` |
 | `import m;` / `import native m;` of a version `m` does not have | says which versions `m` has |
 | a unit of a version its module does not have | says so |
 | the native build of `m` fails | the errors of that build, at the `import` |

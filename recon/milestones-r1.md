@@ -1198,3 +1198,4 @@ import = target version, import native = native version; lookup: given native li
 modules declared native; __GCPP_NATIVE__ + std::meta::is_native_module() (replaces is_imported_natively);
 @native_eval becomes the library decorator @gtl::native_eval (main session decision); same entities merge across
 versions, differing ones are ambiguous; cross builds compile the native interface for the target too.
+Correction (user): "这种情况依然应该只用import，而不是import native。import native唯一的用处是我在一个native实现里面需要使用我自己在native模块里面实现的东西，因为如果外部对于这个还有lib，就算对于我这个native lib，依然算是target的" — import native only for the program's own native modules; given native libraries are not imported by the program; in native code a plain import gets native program modules or given native libraries.
