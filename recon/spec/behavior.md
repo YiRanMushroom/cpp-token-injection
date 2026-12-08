@@ -1942,10 +1942,9 @@ int main() { return read_upper("x").size(); }   // error: read_upper is consteva
 The program's build of `text` generates no code for `read_upper`; its body is compiled only in the native
 build. Inside `text` itself, `read_upper` is consteval too.
 
-A module's own compile-time code may call its `@native_eval` functions (and, under `import native` of itself
-through another module, its marked functions), but the native build compiles the same source, where they are
-ordinary functions and cannot be called in a constant expression. So such a call is written under
-`is_imported_natively()`; written without it, the native build gives an error that says why.
+In the native build of a module, its `@native_eval` and marked functions are ordinary functions, not
+`constexpr`; nothing else is done about them. So the module's own compile-time code calling them fails in the
+native build with the ordinary error, unless it is written under `!is_imported_natively()`.
 
 ```cpp
 export module text;
@@ -1955,8 +1954,7 @@ consteval {
   if (!std::meta::is_imported_natively())                                  // OK: only in the program's build
     queue_injection(^^{ constexpr char banner[] = \(std::meta::reflect_constant_string(read_upper("b.txt"))); });
 }
-consteval { auto s = read_upper("b.txt"); }   // error in the native build of text: read_upper is not consteval
-                                             // there; call it under !is_imported_natively()
+consteval { auto s = read_upper("b.txt"); }   // error in the native build: a non-constexpr function is called
 ```
 
 **`is_imported_natively()`.** The same source is compiled for the program and as native code; this tells

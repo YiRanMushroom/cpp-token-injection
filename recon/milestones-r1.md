@@ -1178,3 +1178,5 @@ native module files given first, then the program's modules (built by the compil
 Both imports (user): "import native影响的就是那个判断和编译器工作，如果一个既import 又import native，就正常计算，他们denote的实体如果是相同是可以的。在我们上面的例子不行因为他们是同名并且ambiguous而且不是同一实体。" — no merging; a marked function under both imports is ambiguous. Main session: same module in both places -> warning (given library used).
 Stage restriction (user: "我认为可以"): a module's own compile-time code may call its @native_eval functions only under
 !is_imported_natively(); otherwise the native build reports why.
+Revised (user): "我认为那个native自己不能调用自己包里面的，是还好的问题不大。我认为不需要编译器做什么。如果在native里面就维持不是constexpr的就行。" — no special diagnostic; in the native build they are ordinary non-constexpr functions.
+read_file (user): "我认为不需要……标准不喜欢这样的东西。我认为可以还是把这个决策给用户" — no std::meta::read_file; users write a @native_eval reader if they want one.
