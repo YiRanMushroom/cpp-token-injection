@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 15:40 PST (ti-t160 verified and published; MSVC header check added).
+Last updated: 2026-12-07 16:30 PST (ti-t161, ti-t162 verified and published; generative-cpp bumped to ti-t162).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t160` = `09c452bc9b6b` (published). Open defect: __meta/structural.h (chapter 16, since ti-t158) names locals `__out`, a sal.h macro, so <meta> fails for the MSVC target after Windows headers; the generative-cpp Windows smoke job of run 47928127391 (ti-t158 release, published) failed msvc-abi.cpp for it; clang-native is renaming; generative-cpp bump waits for that fix. New tag step from ti-t160: msvc-headers-check.sh (real MSVC/SDK headers; fails today only on that defect). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158. Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md.
+**Where it stands (2026-12-07):** latest verified tag `ti-t162` = `b9fc62f5ea13` (published; Windows package built). generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). ti-t163 (clang-fe d154f909fc3a, upstream crash fix for address-of-label outside a function body) running. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,21 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t162 (2026-12-07 15:35 PST)
+
+**Latest verified tag: `ti-t162` = `b9fc62f5ea13`** (published; /opt/clang-ti/verified = ti-t162): 5840 pass, 0 fail, 57 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors (gtl/native_eval no longer skipped: it was a stale file in the verifier build, deleted in source by 794e29d900be on 2026-12-04; ti-verify now deletes the generated include/gtl and include/cxx before each build; no released package carried it). check-clangd 1614 pass. clangd --check corpus: files=655, crashes=0, timeouts=0 -- passes. Windows package built.
+- Land b9fc62f5ea13 (clang-fe): completion and signature help in macro-call arguments; clangd hover shows the macro declaration as written; SwapBinaryOperands not offered across a macro-call expansion; std::meta::macro in export blocks no longer writes export twice. Not a header batch. No upstream entries.
+- generative-cpp: CLANG_REF ti-t158 -> ti-t162 (84e454f).
+
+### ti-t161 (2026-12-07 15:21 PST)
+
+**Verified tag: `ti-t161` = `28274ec76c8d`** (published): 5839 pass, 0 fail. MSVC-triple run 674 pass. MSVC header check: 0 errors. clangd --check corpus: files=654, crashes=0, timeouts=0.
+- Land 28274ec76c8d (clang-native): __meta/structural.h renames its local `__out` (a sal.h macro) to `__res`. Header batch.
+- Crash seen while setting up the header check: reproduced and reduced (`#include <windows.h>` not found, then MSVC `<ranges>`), crashes upstream 300a2bcecfda too (Sema::ActOnPopScope assertion); sent to clang-fe, fixed in d154f909fc3a (ti-t163).
+
 ### ti-t160 (2026-12-07 15:09 PST)
 
-**Latest verified tag: `ti-t160` = `09c452bc9b6b`** (published; /opt/clang-ti/verified = ti-t160): 5839 pass, 0 fail, 57 unsupported. MSVC-triple run 674 pass. clangd --check corpus: files=654, crashes=0, timeouts=0 -- passes. New MSVC header check (msvc-headers-check.sh): fails, 20 errors, all in __meta/structural.h (`__out`, defect from ti-t158, not this land).
+**Verified tag: `ti-t160` = `09c452bc9b6b`** (published; /opt/clang-ti/verified = ti-t160): 5839 pass, 0 fail, 57 unsupported. MSVC-triple run 674 pass. clangd --check corpus: files=654, crashes=0, timeouts=0 -- passes. New MSVC header check (msvc-headers-check.sh): fails, 20 errors, all in __meta/structural.h (`__out`, defect from ti-t158, not this land).
 - Land 09c452bc9b6b (clang-fe): replace on enum, concept and decorated friend; alias template specializations run after-head decorators (spec 12.4); P2996 extract of anonymous-union/struct members and through a reference to a static temporary; new diag err_ti_alias_specialization_result. Not a header batch. No upstream entries. clang-fe's 28 tool-related local failures pass in the verifier build.
 - generative-cpp run 47928127391 (ti-t158): release published; clang-windows-smoke 44/45 (msvc-abi.cpp: structural.h `__out` vs sal.h).
 - gtl/native_eval fails to compile on every target (stale API); skipped by the header check; reported to the main session.
