@@ -3092,6 +3092,24 @@ The ordinary rule on order holds: an explicit specialization must come before th
 instantiated it implicitly; after such a use it is an error (as without decorators). Instantiating the
 enclosing class is not such a use for a member template's specialization that was not used yet.
 
+Instantiating a class runs the decorators of its members then (12.4), since they may change the class. An
+explicit specialization of a member written after that is still allowed where C++ allows it, and runs only its
+own decorators; what the template's decorators already did stays. A member template is different: its
+decorators run on each of its specializations when that is formed, so an explicit specialization written
+before one is formed means the template's decorators never run for it.
+
+```cpp
+consteval decorator_result boom(info) { throw 1; }
+template <class T> struct E {
+  @boom static int s;
+  @boom template <class U> struct MT { };
+};
+E<char> e;                                         // error: boom runs on E<char>::s here
+template <class T> struct F { @boom template <class U> struct MT { }; };
+F<char> f;                                         // OK: no specialization of MT formed yet
+template <> template <class U> struct F<char>::MT { };   // OK: boom never runs for F<char>::MT
+```
+
 Partial specializations and decorators do not go together at all:
 
 ```cpp
