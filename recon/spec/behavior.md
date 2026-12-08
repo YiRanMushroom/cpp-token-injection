@@ -1934,21 +1934,23 @@ matching version writes the matching re-export in each (under `__GCPP_NATIVE__`)
 // src/sql.cppm: native only
 export native module sql;
 import std;
+#include <gtl/native>
 @std::meta::wire export struct column { std::string name; std::string type; };
-export std::vector<column> columns_of(std::string path, std::string table);
+std::vector<column> read_columns(std::string path, std::string table);   // in sql_impl.cpp
+@gtl::native_eval export std::vector<column> columns_of(std::string path, std::string table) {
+  return read_columns(path, table);
+}
 
 // src/sql_impl.cpp: sqlite exists only on the machine that compiles
 native module;
 #include <sqlite3.h>
 native module sql;
-@std::meta::native_consteval_implementation                        // 4.3: callable from the compiler
-std::vector<column> columns_of(std::string path, std::string table) { /* sqlite3_open ... */ }
+std::vector<column> read_columns(std::string path, std::string table) { /* sqlite3_open ... */ }
 
 // src/main.cpp
 native import sql;
-@std::meta::native_consteval consteval std::vector<column> columns_of(std::string, std::string);   // 4.3
 consteval {
-  for (auto& c : columns_of("app.db", "users"))
+  for (auto& c : columns_of("app.db", "users"))   // consteval here: runs natively
     queue_injection(^^{ /* a member per column */ });
 }
 import sql;                             // error: sql has no target version
