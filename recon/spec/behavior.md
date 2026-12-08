@@ -1778,6 +1778,89 @@ name. Otherwise the call is an error of the compiler, which no handler can catch
 // native:  throw std::runtime_error("..."); -> error: an exception that cannot cross left the native function
 ```
 
+### 4.4 Asking the compiler from native code: `std::meta::native`
+
+During a native call, native code can ask the compiler about the program, using the same names as
+`std::meta`. The names are in `namespace std::meta::native`, from `<meta>`.
+
+In short:
+
+- `std::meta::native::info` is a handle to a reflection, valid only during the native call in which it was
+  obtained; using it later throws `native::exception`. It is comparable and hashable, and `wire<info>` exists,
+  so a native function may take reflections: the program passes `^^T`, the native side gets the handle.
+- Every read-only function of `std::meta` exists in `native` under the same name and with the same meaning,
+  taking and returning `native::info`; `std::vector<info>` for ranges, `std::string` for text, a `native::`
+  `access_context` (`current()`, `unchecked()`, `.scope()`) for access. `current()` is the place of the call.
+- `extract<T>(r)` works for a `T` that crosses; `substitute` works as in `std::meta`.
+- Three functions are new, and exist in both `std::meta` and `std::meta::native`: `lookup`, `depends_on`,
+  `error_in_file`. `error_at` taking a reflection is added as well.
+- What the compiler shows is what a consteval call at the same place sees: declarations above the call.
+- Nothing that changes the program (`queue_injection`, `define_aggregate`, annotations, ...) exists in `native`:
+  native code returns what it wants generated, and the consteval caller injects it.
+- A native call may happen inside a native call (the compiler evaluates code that calls another native
+  function while answering); this works.
+- `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
+  thrown at the call as a `std::meta::exception` with that message, at `where()`.
+
+```cpp
+// native/gen.cppm
+@std::meta::native_consteval_implementation
+std::string fields_csv(std::string type_name) {
+  using namespace std::meta::native;
+  auto here = access_context::current();
+  info t = lookup(here.scope(), type_name);           // what the name means at the call
+  if (t == info{}) throw exception("no type " + type_name, here.scope());
+  std::string out;
+  for (info m : nonstatic_data_members_of(t, here))
+    out += identifier_of(m) + ",";
+  return out;
+}
+
+// src/main.cpp
+struct Row { int id; std::string name; };
+@std::meta::native_consteval consteval std::string fields_csv(std::string);
+static_assert(fields_csv("Row") == "id,name,");      // OK
+constexpr auto e = fields_csv("Nope");               // error: no type Nope (at the call)
+```
+
+```cpp
+// native: a reflection as a parameter
+@std::meta::native_consteval_implementation
+std::string return_of(std::meta::native::info f) { return display_string_of(return_type_of(f)); }
+
+// program
+@std::meta::native_consteval consteval std::string return_of(std::meta::info);
+double area(int);
+static_assert(return_of(^^area) == "double");        // OK
+```
+
+**`lookup(scope, name)`** looks `name` up at `scope` by ordinary unqualified lookup, as if written there; a
+qualified name (`"std::vector"`) is looked up as written. The result is `info{}` when nothing is found; an
+ambiguous or overloaded result throws (`lookup` gives one entity). `lookup(scope, tokens)` in `std::meta`
+(text in `native`) takes a type-id or an id-expression, `std::vector<int>` included.
+
+```cpp
+namespace app { struct Config {}; consteval { static_assert(std::meta::lookup(^^app, "Config") == ^^Config); } }
+static_assert(std::meta::lookup(^^::, "Nope") == std::meta::info{});
+static_assert(std::meta::lookup(^^::, ^^{ std::vector<int> }) == ^^std::vector<int>);
+```
+
+**`depends_on(path)`** records that this compilation read the file: it is written to the dependency output
+(`-MD`), so the build system recompiles when the file changes, and clangd checks again. A relative path is
+relative to the directory of the source file of the call.
+
+**`error_in_file(path, line, column, message)`** reports an error located in that file (for a file read at
+compile time); **`error_at(r, message)`** reports at the declaration `r`. Both are like `error_at` on tokens:
+the program is ill-formed, evaluation goes on.
+
+```cpp
+consteval {
+  auto m = schema::load("schema.db");
+  for (auto& e : m.errors)
+    std::meta::error_in_file(e.file, e.line, e.column, e.text);   // schema.db:7:10: error: unknown type 'strng'
+}
+```
+
 ## 5. Modules
 
 ### 5.1 What importers see
