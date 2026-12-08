@@ -1871,9 +1871,9 @@ libraries or a build of its own; both can be used together.
 
 In short:
 
-- `import native m;` builds module `m` (and the modules it imports) as native code and loads it. `m` is looked
-  for first among the program's modules (the ones an ordinary `import` would find), then among the native
-  module files given (4.1).
+- `import native m;` uses module `m` as native code. `m` is looked for first among the native module files
+  given (4.1); if it is not there, among the program's modules (the ones an ordinary `import` would find),
+  which the compiler then builds as native code itself, with the modules they import.
 - What `import native m;` makes visible is what `import m;` does, except that a function marked
   `@native_consteval_implementation` is a consteval function there, whose calls run natively.
 - `@native_eval` on a function in a module is both at once: the importer (with a plain `import`) and the module
@@ -1961,8 +1961,9 @@ clang++ ... -Xnative -lsqlite3 -Xnative -L/opt/sqlite/lib main.cpp              
 clang++ --target=x86_64-pc-windows-msvc -fnative-target=x86_64-w64-mingw32 ...   # program MSVC, native MinGW
 ```
 
-All modules imported natively in one compilation are built with the same options; a module that needs other
-options belongs in a native project (4.1). What a native build produces is kept in the cache directory
+All modules the compiler builds natively in one compilation are built with the same options. Native code that
+needs other options is a library of its own (a native project, 4.1): it is given to the compiler, so it is
+found first. What a native build produces is kept in the cache directory
 (`-fnative-cache-path`), keyed by the sources and the options, and used again while they are unchanged.
 
 In CMake, the target properties `GCPP_NATIVE_TARGET` and `GCPP_NATIVE_OPTIONS` (initialized from the variables
@@ -1978,7 +1979,7 @@ set_target_properties(app PROPERTIES GCPP_NATIVE_OPTIONS "-lsqlite3")   # only i
 
 | situation | error |
 |---|---|
-| `import native m;` finds `m` neither among the program's modules nor the native module files | names `m` |
+| `import native m;` finds `m` neither among the native module files nor the program's modules | names `m` |
 | the native build of `m` fails | the errors of that build, at the `import` (or the first call of a `@native_eval` function) |
 | a `@native_eval` function is used where it is not a constant expression | as for any consteval function |
 

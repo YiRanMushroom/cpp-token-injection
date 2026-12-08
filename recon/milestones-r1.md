@@ -1173,3 +1173,5 @@ Spec 4.5: `import native m;` (program modules first, then -fnative-module-file);
 implementation-marked functions consteval; `@native_eval` = both in one (plain import sees consteval);
 `std::meta::is_imported_natively()`; `-fnative-target`, `-Xnative` (same target: all program options; other
 target: language/preprocessor options only); CMake GCPP_NATIVE_TARGET / GCPP_NATIVE_OPTIONS. Native projects stay.
+Correction (user): "我认为可以是优先从我们pass的native lib中找，如果想要不同的，重新定义一个target就行了" — lookup order is
+native module files given first, then the program's modules (built by the compiler). Different options = another target.
