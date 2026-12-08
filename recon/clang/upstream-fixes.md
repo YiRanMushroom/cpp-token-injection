@@ -279,6 +279,23 @@ to the PR's review.
 - **Fix.** Log only when prerequisites are required.
 - **Commit.** ti/main 5359525c650d (land 44, ti-t156).
 
+### 26. Address of a label outside a function body crashes (Sema::ActOnPopScope assertion)
+
+- **Upstream behavior.** A member's exception specification is parsed after the class is complete, inside a temporary
+  function scope (`ParseScope FnScope(this, Scope::FnScope)`, no DeclScope). The GNU address-of-label `&&e` passes the
+  parser's "inside a function" check (`getFnParent`), `LookupOrCreateLabel` declares the label in that scope, and
+  `ActOnPopScope` asserts "Scope shouldn't contain decls!". A local-class member's default argument
+  (`void f(void *p = &&e)`) or initializer (`int x = sizeof(&&e)`) gives the label the class as its context and hits
+  the AS_none access assertion.
+- **How it shows.** `struct D { void f() noexcept(&&e); };` crashes. In practice: MSVC `<ranges>` (14.50) after a
+  failed `#include <windows.h>`: a failed earlier operand leaves `&& is_nothrow_...` parsed as `&&label` inside
+  `std::ranges::chunk_view`.
+- **Fix.** `ParseExpr.cpp`, `tok::ampamp`: `err_address_of_label_outside_fn` also when the function scope holds no
+  declarations, or when `CurContext` (outside expansion statements) is not a function. GCC also rejects the
+  namespace-scope class case. Divergence: GCC accepts a local-class member's `noexcept(&&e)` as the enclosing
+  function's label; Clang now rejects it.
+- **Commit.** ti/main d154f909fc3a (ti-t163). **Test.** Parser/address-of-label-outside-body.cpp.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)

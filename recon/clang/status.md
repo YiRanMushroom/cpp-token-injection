@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-07 16:30 PST (ti-t161, ti-t162 verified and published; generative-cpp bumped to ti-t162).
+Last updated: 2026-12-07 16:25 PST (ti-t163 verified and published).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t162` = `b9fc62f5ea13` (published; Windows package built). generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). ti-t163 (clang-fe d154f909fc3a, upstream crash fix for address-of-label outside a function body) running. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-07):** latest verified tag `ti-t163` = `d154f909fc3a` (published; ti-t162 has the latest Windows package). Open: Parser/backtrack-off-by-one.cpp fails at -std=c++98 on the fork (passes upstream 300a2bcecfda), a fork defect, sent to clang-fe; clang/test/Parser joins the tag tests once fixed. generative-cpp CLANG_REF = ti-t162 (CI running; carries the structural.h `__out` fix). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t158 (Windows smoke failed msvc-abi.cpp). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,15 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
+### ti-t163 (2026-12-07 16:15 PST)
+
+**Latest verified tag: `ti-t163` = `d154f909fc3a`** (published; /opt/clang-ti/verified = ti-t163): 5841 pass, 0 fail, 57 unsupported (adds Parser/address-of-label-outside-body.cpp). MSVC-triple run 675 pass. MSVC header check 0 errors. clangd --check corpus: files=655, crashes=0, timeouts=0. The crash reproduction (/opt/clang-ti/scratch/crash-repro/r1.cmd) no longer crashes.
+- Land d154f909fc3a (clang-fe): address of a label outside a function body is rejected instead of crashing (upstream-fixes.md entry 26). Not a header batch.
+- First attempt with all of clang/test/Parser in the tag tests: 1 failure, Parser/backtrack-off-by-one.cpp at -std=c++98 -- passes on upstream 300a2bcecfda, fails on ti-t162 too: a fork defect, sent to clang-fe. Re-tagged with only the new Parser test; Parser joins the tag tests when fixed.
+
 ### ti-t162 (2026-12-07 15:35 PST)
 
-**Latest verified tag: `ti-t162` = `b9fc62f5ea13`** (published; /opt/clang-ti/verified = ti-t162): 5840 pass, 0 fail, 57 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors (gtl/native_eval no longer skipped: it was a stale file in the verifier build, deleted in source by 794e29d900be on 2026-12-04; ti-verify now deletes the generated include/gtl and include/cxx before each build; no released package carried it). check-clangd 1614 pass. clangd --check corpus: files=655, crashes=0, timeouts=0 -- passes. Windows package built.
+**Verified tag: `ti-t162` = `b9fc62f5ea13`** (published; /opt/clang-ti/verified = ti-t162): 5840 pass, 0 fail, 57 unsupported. MSVC-triple run 675 pass. MSVC header check: 0 errors (gtl/native_eval no longer skipped: it was a stale file in the verifier build, deleted in source by 794e29d900be on 2026-12-04; ti-verify now deletes the generated include/gtl and include/cxx before each build; no released package carried it). check-clangd 1614 pass. clangd --check corpus: files=655, crashes=0, timeouts=0 -- passes. Windows package built.
 - Land b9fc62f5ea13 (clang-fe): completion and signature help in macro-call arguments; clangd hover shows the macro declaration as written; SwapBinaryOperands not offered across a macro-call expansion; std::meta::macro in export blocks no longer writes export twice. Not a header batch. No upstream entries.
 - generative-cpp: CLANG_REF ti-t158 -> ti-t162 (84e454f).
 
