@@ -1,0 +1,5 @@
+# Read at compile time by the native function cfg::load (native/cfg.cppm).
+# Each line name = value becomes constexpr int name = value; in src/main.cpp.
+max_users = 64
+port      = 8080
+retries   = 3

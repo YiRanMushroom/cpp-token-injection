@@ -51,5 +51,5 @@ CompileFlags:
   Remove: [-std=c++17]
 ```
 
-See `../qt-counter` for a larger project: Qt with the MSVC ABI, C++ modules,
+See `../starter-native` for native compile-time code (a library run by the compiler), and `../qt-counter` for a larger project: Qt with the MSVC ABI, C++ modules,
 and macros imported from the preprocessor.

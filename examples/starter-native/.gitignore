@@ -1,0 +1,5 @@
+build/
+build-release/
+.cache/
+.env
+.vscode/settings.json
