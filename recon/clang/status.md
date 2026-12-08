@@ -1,8 +1,8 @@
 # Clang port: status
 
-Last updated: 2026-12-08 (ti-t167 held: Windows SEH 0x6BA crash in the cmake example; state saved before shutdown).
+Last updated: 2026-12-08 (ti-t167 verified, published, CLANG_REF bumped).
 
-**Where it stands (2026-12-07):** latest verified tag `ti-t166` = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t166 (run 47974312560; title "Generative C++ (gcpp) ..."; clang-windows-smoke 46/47: mingw cmake example fails, libc++.modules.json shipped without share/libc++/v1, sent to clang-native). ti-t165: release step HTTP 403, left unreleased (superseded). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
+**Where it stands (2026-12-08):** latest verified tag `ti-t167` = `8cc86fd56fbf` (published; Windows smoke 50/0/1 with both cmake example paths). generative-cpp CLANG_REF = ti-t167 (c5dd2f6, CI run 48030089841). Earlier: ti-t166 = `f6c06205d092` (published; Windows package gcpp-clang-win64-ucrt.zip built). From ti-t166 the packages are named Generative C++ (gcpp): CMake package gcpp at lib/cmake/gcpp and README-gcpp.md (component gcpp-package). clang/test/Parser is in the tag tests from ti-t164. generative-cpp CLANG_REF = ti-t166. Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t166 (run 47974312560; title "Generative C++ (gcpp) ..."; clang-windows-smoke 46/47: mingw cmake example fails, libc++.modules.json shipped without share/libc++/v1, sent to clang-native). ti-t165: release step HTTP 403, left unreleased (superseded). Latest generative-cpp release: gcc-ae23e41720e-clang-ti-t162 (run 47949927560 green, Windows smoke job passed). Standing tag steps: /opt/clang-ti/scratch/coord/INTEGRATION.md (now including msvc-headers-check.sh; ti-verify deletes the generated include/gtl and include/cxx before each build).
 
 Plan: `recon/clang-port-plan.md` (v3). Architecture: `recon/clang/architecture.md`. C++26 milestone:
 `recon/clang/c++26-milestone.md`. Spike write-ups: `recon/clang/spikes/`. Injection roadmap:
@@ -44,9 +44,12 @@ for SPIKE-B; T3-INST for SPIKE-C; T3-DEPMAC for SPIKE-D.
 
 The specification `recon/spec/behavior.md` is the single source of truth (user, 2026-12-05); earlier sections of this file describe superseded designs. Two workers: w4 front end (chapters 1-3, 5-15), w8 native (chapter 4, then front end). Questions go to the main session; rulings land in the spec. Worker hand-overs: /opt/clang-ti/scratch/w4/HANDOVER-SPEC.md, /opt/clang-ti/scratch/w8/HANDOVER-SPEC.md.
 
-### ti-t167 candidates (held, 2026-12-08)
+### ti-t167 (2026-12-08 01:30 PST)
 
-- 1cab5628c338 and 14682309fdbc (clang-native: mingw share/libc++/v1, native load copy, clangd NativeWatcher, spec 4.2/4.3, isolated native calls by default, references through translate_wire): Linux clean (lit 6273, MSVC run 679, header check 0, check-clangd 1614, corpus 0 crashes). Not tagged: on the Windows package both cmake example paths crash with SEH 0x6BA (RPC_S_SERVER_UNAVAILABLE); clang-native traces it to CrashRecoveryContext treating informational SEH codes as crashes. ti-t167 = clang-native's next hash with that fix.
+**Latest verified tag: `ti-t167` = `8cc86fd56fbf`** (published; fork token-injection at 09dccdbecbf9): lit 6276 pass, 0 fail. MSVC-triple run 682 pass. MSVC header check: 0 errors. check-clangd 1614 pass. clangd --check corpus: 655 files, 0 crashes, 0 timeouts. Three clang-native lands since ti-t166: 1cab5628c338 (native load copies, clangd re-checks, import std, spec 4.2/4.3 names and pointers, mingw share/libc++/v1), 14682309fdbc (native calls isolated by default; reference parameters through translate_wire), 8cc86fd56fbf (review fixes ch4/5/6/16; Windows crash recovery no longer treats informational SEH codes such as 0x6BA RPC_S_SERVER_UNAVAILABLE as crashes).
+
+- Windows package gcpp-clang-win64-ucrt.zip (329.8 MB, /opt/clang-ti/win/gcpp-clang-win64-ucrt-t167.zip): smoke-win.ps1 50 pass, 0 fail, 1 skipped, including the cmake example for x86_64-pc-windows-msvc (preset default) and for mingw (preset mingw); no SEH 0x6BA.
+- generative-cpp c5dd2f6: CLANG_REF ti-t166 -> ti-t167; CI run 48030089841.
 - User (2026-12-08): every verified tag is released through generative-cpp CI (INTEGRATION.md).
 
 ### ti-t166 (2026-12-07 18:55 PST)
