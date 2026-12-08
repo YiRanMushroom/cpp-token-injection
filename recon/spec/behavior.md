@@ -1941,6 +1941,7 @@ export std::vector<column> columns_of(std::string path, std::string table);
 native module;
 #include <sqlite3.h>
 native module sql;
+@std::meta::native_consteval_implementation                        // 4.3: callable from the compiler
 std::vector<column> columns_of(std::string path, std::string table) { /* sqlite3_open ... */ }
 
 // src/main.cpp
