@@ -1,24 +1,51 @@
 {
-  "version": 6,
+  "version": 10,
+  "$comment": [
+    "Configurations of this project; `cmake --preset <name>` picks one.",
+    "default and release compile for the MSVC ABI (x86_64-pc-windows-msvc):",
+    "programs link libraries built with Visual Studio (Qt's MSVC binaries,",
+    "say). Visual Studio must be installed; Clang finds it itself.",
+    "",
+    "Another configuration is another preset. To write one, copy a preset,",
+    "give it a new name and binaryDir, and change its cacheVariables:",
+    "  - another target: CMAKE_CXX_COMPILER_TARGET (mingw below leaves it",
+    "    empty, which is the compiler's own target, MinGW with the package's",
+    "    standard library: no Visual Studio needed);",
+    "  - another build type: CMAKE_BUILD_TYPE;",
+    "  - any other -D option of the project.",
+    "A preset can inherit another (\"inherits\") and change only what differs."
+  ],
   "configurePresets": [
     {
-      "name": "debug",
-      "displayName": "Debug: token-injection Clang",
+      "name": "default",
+      "displayName": "Debug, MSVC ABI",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "toolchainFile": "${sourceDir}/cmake/toolchain.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER_TARGET": "x86_64-pc-windows-msvc",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "release",
-      "displayName": "Release: token-injection Clang",
-      "inherits": "debug",
+      "displayName": "Release, MSVC ABI",
+      "inherits": "default",
       "binaryDir": "${sourceDir}/build-release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "mingw",
+      "displayName": "Debug, MinGW (the compiler's own target, no Visual Studio)",
+      "$comment": "An example of another configuration: the target is left empty.",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-mingw",
+      "cacheVariables": { "CMAKE_CXX_COMPILER_TARGET": "" }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "default", "configurePreset": "default" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "mingw", "configurePreset": "mingw" }
   ]
 }

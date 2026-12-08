@@ -1,4 +1,4 @@
-# Starter: a new project with the token-injection Clang
+# Starter: a new Generative C++ (gcpp) project
 
 A minimal CMake project to copy when starting something new. `src/main.cpp`
 uses each extension once: reflection (the name of an enumerator), a macro
@@ -8,17 +8,21 @@ uses each extension once: reflection (the name of an enumerator), a macro
 ## Start a project from it
 
 1. Copy this directory.
-2. Copy `.env.example` to `.env` and set `TI_CLANG_BIN` to the `bin` directory
-   of the compiler package.
+2. Copy `.env.example` to `.env` and set `GCPP_ROOT` to the top directory of
+   the gcpp package.
 3. Build:
    ```powershell
-   cmake --preset debug
+   cmake --preset default
    cmake --build build
    build\app.exe
    ```
 4. Open the directory in VS Code with the clangd extension installed.
 
-CMake (3.28 or newer) and Ninja are needed. Visual Studio is not.
+CMake (3.31 or newer: the presets file has comments) and Ninja are needed.
+The preset `default` compiles for the MSVC ABI, so programs can link libraries
+built with Visual Studio; it needs Visual Studio installed. The preset `mingw`
+uses the compiler's own target and needs no Visual Studio. `CMakePresets.json`
+says in its comments how to write another preset.
 
 ## What you edit, what you leave
 
@@ -26,9 +30,9 @@ CMake (3.28 or newer) and Ninja are needed. Visual Studio is not.
 |---|---|---|
 | `CMakeLists.txt` | **yours** | An ordinary CMakeLists.txt: your targets and sources. Link `token_injection` to every target that uses the extensions; it carries the flags. |
 | `src/` | **yours** | Your code. |
-| `.env` | once | The one path of your machine (`TI_CLANG_BIN`). Not committed (`.gitignore`). `.env.example` is the committed template. |
-| `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. Also links programs statically and makes `add_native_library` available. Its comments say how to switch to the MSVC ABI if you link MSVC-built libraries. |
-| `CMakePresets.json` | rarely | Saves typing: `cmake --preset debug` means `cmake -S . -B build -G Ninja --toolchain cmake/toolchain.cmake -DCMAKE_BUILD_TYPE=Debug`. The preset `release` builds into `build-release/`. Add a preset here if you want another configuration. |
+| `.env` | once | The one path of your machine (`GCPP_ROOT`). Not committed (`.gitignore`). `.env.example` is the committed template. |
+| `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. Also makes `find_package(gcpp)` work, and links MinGW programs statically. |
+| `CMakePresets.json` | to add configurations | The configurations: `cmake --preset default` means `cmake -S . -B build -G Ninja --toolchain cmake/toolchain.cmake -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_BUILD_TYPE=Debug`. `release` builds into `build-release/`, `mingw` (the compiler's own target) into `build-mingw/`. Its comments say how to write another. |
 | `cmake/vscode-settings.json.in` | no | Template that `CMakeLists.txt` copies to `.vscode/settings.json` at configure time, with the path of the package's clangd filled in. |
 | `.gitignore` | no | Keeps `build/`, `.env` and the generated `.vscode/settings.json` out of git. |
 
@@ -37,7 +41,7 @@ which clangd reads) and `.vscode/settings.json`.
 
 ## Editor (VS Code)
 
-Configure once (`cmake --preset debug`); that writes `.vscode/settings.json`,
+Configure once (`cmake --preset default`); that writes `.vscode/settings.json`,
 which:
 
 - points the clangd extension at the package's `clangd.exe` (a stock clangd

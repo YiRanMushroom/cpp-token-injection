@@ -3,7 +3,7 @@
   // .vscode/ (it is overwritten). The template is cmake/vscode-settings.json.in.
 
   // The clangd of the compiler package: a stock clangd does not know the syntax.
-  "clangd.path": "@TI_CLANGD_NATIVE@",
+  "clangd.path": "@GCPP_CLANGD@",
   // Use build/compile_commands.json for every file, also for headers outside
   // the project (go-to-definition into a library header would otherwise parse
   // it without C++26 and reflection, and show errors).

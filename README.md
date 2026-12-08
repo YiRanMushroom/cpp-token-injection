@@ -1,6 +1,6 @@
-# cpp-token-injection
+# Generative C++ (gcpp)
 
-**Code generation in C++ with token injection** — a research project on how C++ could generate code at compile time, built as an experimental fork of GCC on top of C++26 reflection (P2996).
+**Code generation in C++** with token injection, macros, decorators and native compile-time code — a research project on how C++ could generate code at compile time, built as an experimental fork of GCC on top of C++26 reflection (P2996).
 
 The draft paper is the best place to start: [`paper/token-injection.tex`](paper/token-injection.tex) (PDF on the [releases page](https://github.com/YiRanMushroom/cpp-token-injection/releases)).
 

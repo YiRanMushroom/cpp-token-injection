@@ -2,7 +2,7 @@
 # else (compiler, linking, editor) is set up by the files in cmake/ and
 # CMakePresets.json; see README.md.
 #
-#   cmake --preset debug       configure into build/
+#   cmake --preset default     configure into build/ (MSVC ABI; see CMakePresets.json)
 #   cmake --build build        build
 #   build\app.exe
 cmake_minimum_required(VERSION 3.28)   # 3.28: C++ modules, if you use them
@@ -24,8 +24,8 @@ target_link_libraries(app PRIVATE token_injection)
 
 # Editor support: writes .vscode/settings.json so the VS Code clangd extension
 # uses the package's clangd. Keep this block as it is.
-if(TI_CLANG_BIN)
-  file(TO_NATIVE_PATH "${TI_CLANG_BIN}/clangd.exe" TI_CLANGD_NATIVE)
-  string(REPLACE "\\" "\\\\" TI_CLANGD_NATIVE "${TI_CLANGD_NATIVE}")
+if(GCPP_ROOT)
+  file(TO_NATIVE_PATH "${GCPP_ROOT}/bin/clangd.exe" GCPP_CLANGD)
+  string(REPLACE "\\" "\\\\" GCPP_CLANGD "${GCPP_CLANGD}")
   configure_file(cmake/vscode-settings.json.in "${CMAKE_SOURCE_DIR}/.vscode/settings.json" @ONLY)
 endif()
