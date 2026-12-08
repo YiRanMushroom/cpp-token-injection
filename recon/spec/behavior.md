@@ -3267,7 +3267,9 @@ struct std::meta::structural_interface<Celsius> {
   static constexpr int     to_structural(const Celsius &c) { return c.tenths(); }
   static constexpr Celsius from_structural(int r)          { return Celsius(r); }
   static consteval std::string display(const Celsius &c) {
-    return std::to_string(c.tenths() / 10) + "." + std::to_string(c.tenths() % 10) + "C";
+    std::string s;                                             // std::to_string is not constexpr
+    for (int n = c.tenths() / 10; n; n /= 10) s.insert(s.begin(), char('0' + n % 10));
+    return (s.empty() ? "0" : s) + "." + char('0' + c.tenths() % 10) + "C";
   }
 };
 // Thermostat<Celsius(215)> is printed Thermostat<21.5C>
