@@ -1934,7 +1934,7 @@ matching version writes the matching re-export in each (under `__GCPP_NATIVE__`)
 // src/sql.cppm: native only
 export native module sql;
 import std;
-export @std::meta::wire struct column { std::string name; std::string type; };
+@std::meta::wire export struct column { std::string name; std::string type; };
 export std::vector<column> columns_of(std::string path, std::string table);
 
 // src/sql_impl.cpp: sqlite exists only on the machine that compiles
@@ -1979,7 +1979,7 @@ function is as written, with its implementation.
 // src/text.cppm
 export native target module text;
 import std;
-export @gtl::native_eval std::string read_upper(std::string path) {   // written once
+@gtl::native_eval export std::string read_upper(std::string path) {   // written once
   std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
   for (char& c : s) c = std::toupper(c);
   return s;
