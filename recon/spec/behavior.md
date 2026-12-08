@@ -3382,3 +3382,125 @@ static_assert(std::is_same_v<Field<std::tuple(1, "x"sv)>, Field<std::tuple(1, st
 
 Inside `Name<"abc">`, `S.data()` points to the static copy, not to the literal. `std::span<T>` with a
 non-const `T` has no specialization: it is not a view of a value.
+
+## 17. gtl helpers for library authors
+
+The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
+one could be written by a user with the features of chapters 1-16. They are here because every library that
+parses tokens or walks members wrote them again.
+
+In short:
+
+- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::spelling_of`,
+  `gtl::literal_value<T>`.
+- `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
+- `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
+
+### 17.1 `<gtl/tokens>`
+
+Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given.
+
+```cpp
+#include <gtl/tokens>
+using namespace std::meta;
+
+constexpr token_sequence t = ^^{ f(a, b), [c, d], e => g };
+static_assert(gtl::split_top_level(t, ",").size() == 3);        // f(a, b) | [c, d] | e => g
+static_assert(gtl::find_top_level(t, "=>") == 14);              // index of the token; t.size() when absent
+static_assert(gtl::find_top_level(^^{ (a => b) }, "=>") == 5);  // inside brackets: not found (size 5)
+```
+
+`gtl::spelling_of(tok)` is the spelling of one token as written, also for a token that came from an argument,
+from interpolation or from `tokenize`; it never throws for a single token. `display_string_of` stays for people.
+
+```cpp
+static_assert(gtl::spelling_of(^^{ 3.5 }[0]) == "3.5");
+static_assert(gtl::spelling_of(^^{ 0x10 }[0]) == "0x10");
+static_assert(gtl::spelling_of(^^{ "a\n" }[0]) == "\"a\n\"");
+```
+
+`gtl::literal_value<T>(tok)` is the value of a literal token: `T` integral, floating, `bool`, `char` or
+`std::string` (a string literal, unescaped). A token that is not such a literal, or a value that does not fit
+`T`, is an error (exception).
+
+```cpp
+static_assert(gtl::literal_value<int>(^^{ 0x10 }[0]) == 16);
+static_assert(gtl::literal_value<double>(^^{ 3.5 }[0]) == 3.5);
+static_assert(gtl::literal_value<std::string>(^^{ "a\n" }[0]) == "a\n");
+constexpr int e1 = gtl::literal_value<int>(^^{ x }[0]);             // error (exception): not a literal
+constexpr char e2 = gtl::literal_value<char>(^^{ 300 }[0]);         // error (exception): does not fit
+```
+
+`gtl::token_cursor` walks a sequence for a hand-written parser. `error_here` reports at the current token
+(as `error_at`) and evaluation goes on, so the parser can still return placeholder tokens.
+
+```cpp
+struct token_cursor {
+  consteval explicit token_cursor(token_sequence s);
+  consteval bool at_end() const;
+  consteval token peek(size_t ahead = 0) const;      // past the end: an empty token_sequence's end, is() false
+  consteval token next();
+  consteval bool is(std::string_view spelling, size_t ahead = 0) const;
+  consteval bool accept(std::string_view spelling);  // next() if is(spelling)
+  consteval bool expect(std::string_view spelling, std::string_view msg);   // accept, else error_here(msg)
+  consteval token_sequence until_top_level(std::string_view spelling);     // up to it, not taking it
+  consteval void error_here(std::string_view msg) const;
+};
+```
+
+```cpp
+consteval token_sequence pair_impl(token_sequence args) {   // pair!(k => v)
+  gtl::token_cursor c(args);
+  auto k = c.until_top_level("=>");
+  if (!c.expect("=>", "pair!: expected '=>'")) return ^^{ 0 };
+  auto v = c.until_top_level(",");
+  return ^^{ std::pair(\(k), \(v)) };
+}
+```
+
+### 17.2 `<gtl/reflect>`
+
+```cpp
+#include <gtl/reflect>
+struct P { int x; private: double y; static int s; };
+static_assert(gtl::fields_of(^^P).size() == 2);   // non-static data members, any access, declaration order
+```
+
+`gtl::fields_of(cls)` returns a `std::span<const info>` of static storage, so it can drive `template for`
+directly: `template for (constexpr info m : gtl::fields_of(^^T))`.
+
+```cpp
+static_assert(gtl::is_specialization_of(^^std::optional<int>, ^^std::optional));
+static_assert(gtl::is_specialization_of(^^const std::vector<int>&, ^^std::vector));   // aliases, cv, references removed
+static_assert(!gtl::is_specialization_of(^^int, ^^std::optional));
+```
+
+`gtl::annotation_of<Tag>(r)` is the last annotation of type `Tag` on `r`, as `std::optional<Tag>`.
+
+```cpp
+struct rename_as { std::string_view name; };
+struct U { [[=rename_as{"full_name"}]] int name; int age; };
+static_assert(gtl::annotation_of<rename_as>(gtl::fields_of(^^U)[0])->name == "full_name");
+static_assert(!gtl::annotation_of<rename_as>(gtl::fields_of(^^U)[1]));
+```
+
+`gtl::decl_name(r)` is the name to write in tokens that redeclare `r` (`replace`, `define_outside`): the
+identifier, or for a specialization of a class or variable template the template's identifier.
+
+```cpp
+template <class T> struct Box {};
+static_assert(gtl::decl_name(^^Box<int>) == "Box");
+static_assert(gtl::decl_name(^^P) == "P");
+```
+
+### 17.3 `<gtl/text>`
+
+```cpp
+#include <gtl/text>
+static_assert(gtl::to_string(-42) == "-42");
+static_assert(gtl::to_string(2.5) == "2.5");                 // shortest form that reads back the same
+static_assert(gtl::cat("line ", 7, ": ", std::string_view("bad")) == "line 7: bad");
+```
+
+`gtl::cat` takes strings, string views, character pointers, characters and arithmetic values, and returns a
+`std::string`.
