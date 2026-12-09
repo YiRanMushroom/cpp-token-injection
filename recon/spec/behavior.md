@@ -2306,7 +2306,10 @@ some functions into immediate functions when their body needs it: lambdas, defau
 function template specializations. Here every `constexpr` function does: a `constexpr` function whose body
 contains a call to a consteval function that is not a constant expression, or uses a consteval-only value (a
 `std::meta::info`, a token sequence) where it is not a constant, is an immediate function, as if declared
-`consteval`. Member functions of non-template classes included.
+`consteval`. Member functions of non-template classes and constructors included. Functions the compiler
+declares (a lambda's conversion to a function pointer, its static invoker) are not covered, so converting a
+consteval lambda to a run-time function pointer stays an error; defaulted members escalate as in P2564.
+Whether a function escalated is part of what a module exports: importers see it as consteval.
 
 ```cpp
 using seq = std::meta::token_sequence;
