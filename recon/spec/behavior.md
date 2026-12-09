@@ -4003,3 +4003,38 @@ static_assert(gtl::cat("line ", 7, ": ", std::string_view("bad")) == "line 7: ba
 
 `gtl::cat` takes strings, string views, character pointers, characters and arithmetic values, and returns a
 `std::string`.
+
+## 18. Editor support (clangd)
+
+In short:
+- Code completion inside a token sequence literal `^^{ ... }` works in two layers.
+- Without a recorded injection, names are completed in the scope where the literal is written.
+- When an earlier full parse recorded where the token sequence was injected, names are completed as if the
+  cursor stood at that injection point; with several injection points, the first one.
+- Inside `\( ... )` the expression is completed as an ordinary expression in the scope where it is written.
+- Declarations made by `replace` (chapter 11) and by injection are offered like written ones; the written
+  declaration that `replace` threw away, and a discarded declaration, are not offered.
+
+User ruling 2026-12-09: "可以，就按照这样实现" (to the two-layer design: like a header, which is analyzed
+through a file that includes it, a token sequence is completed through a place that injects it).
+
+### 18.1 Completion in a token sequence
+
+```cpp
+namespace app { int port = 8080; }
+
+consteval info make(info scope) {
+  return ^^{ int copy = app::po/*cursor*/; };     // definition scope: offers app::port
+}
+
+struct S {
+  int width;
+  consteval { queue_injection(^^{ int area() { return wid/*cursor*/; } }); }
+};
+// The block injects into S, recorded by the last full parse: completion at the cursor offers width,
+// as if the cursor stood inside S. Before any full parse recorded the injection, only names of the
+// scope where the literal is written are offered.
+```
+
+The tokens between `\(` and `)` are an expression of the scope where the literal is written: completion there
+is ordinary expression completion (`\(ma` offers a variable `max_users` of that scope).
