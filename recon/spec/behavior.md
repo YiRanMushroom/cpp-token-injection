@@ -58,7 +58,13 @@ constexpr seq v6 = ^^{ \(id("get_", "x", 1)) };              // OK: == ^^{ get_x
 constexpr seq v7 = ^^{ \(id("1x")) };                        // error: not a valid identifier
 constexpr seq v8 = ^^{ \(tokenize("a + ", 3, "ull")) };      // OK: == ^^{ a + 3ull }; text is lexed once
 constexpr seq v9 = ^^{ \(a, b) };                            // error: one expression; parenthesize a comma
+constexpr seq v10 = tokenize("f(", ^^n, ") + 1");             // OK: == ^^{ f(\(^^n)) + 1 }
 ```
+
+A piece of `tokenize` may also be a reflection (user, 2026-12-08: "我认为可以支持这个"): it becomes one token, the
+same token `\(r)` inserts. The strings around it are still lexed once, and the reflection's token stands between
+their tokens; it does not join them. The same holds for `std::meta::native::tokenize` with a `native::info`
+(4.4), which is how native code, having no literal, makes such a token.
 
 A reflection becomes one token that means what `[: r :]` means at that place (no name lookup, no access check):
 
