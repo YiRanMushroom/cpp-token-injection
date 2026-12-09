@@ -1939,7 +1939,10 @@ native import sql;          // ill-formed: both versions of sql declare column a
 ```
 
 A unit may import both versions of a module. They are different modules: the usual rules apply to what they
-declare, and declarations that clash or violate the one-definition rule make the program ill-formed.
+declare, and declarations that clash or violate the one-definition rule make the program ill-formed. Their
+entities are distinct entities, the module initializer and entities with module linkage included, so one
+program can contain both versions of a module, compiled for the same target, when their declarations do not
+clash.
 
 **`__GCPP_NATIVE__` and `is_native_module()`.** In a module with both versions, the same source is compiled
 twice. The macro is defined in the native build, for the preprocessor (`#include` of host-only headers);
