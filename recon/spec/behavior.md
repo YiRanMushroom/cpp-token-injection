@@ -174,6 +174,19 @@ static_assert(display_string_of(^^{ a + b }).size() > 0);     // OK: for people;
 // std::meta::stringize does not exist.
 ```
 
+**`is_joint(tok)`** (user, 2026-12-08: "我认为可以"): true when the token is directly followed by the next token
+of its sequence, with no whitespace or comment between them. Tokens are still lexed by maximal munch, so
+`^^{ a >> b }` has one `>>` token and `^^{ a > > b }` two `>` tokens, and the two sequences stay unequal;
+`is_joint` is what tells `>` `>` written together apart from `> >`. For tokens from source it follows the
+source; for `tokenize` it follows the string; where two sequences are joined with `+`, or around a token from
+interpolation, it is false. It exists in `std::meta::native` too (4.4).
+
+```cpp
+static_assert(^^{ a >> b }.size() == 3 && ^^{ a > > b }.size() == 4);
+static_assert(is_joint(^^{ x>y }[0]) && !is_joint(^^{ x > y }[0]));
+static_assert(!is_joint((^^{ > } + ^^{ > })[0]));
+```
+
 ### 1.6 Token reflections (`-ftoken-reflections`)
 
 ```cpp
@@ -3823,6 +3836,20 @@ constexpr token_sequence t = ^^{ f(a, b), [c, d], e => g };
 static_assert(gtl::split_top_level(t, ",").size() == 3);        // f(a, b) | [c, d] | e => g
 static_assert(gtl::find_top_level(t, "=>") == 14);              // index of the token; t.size() when absent
 static_assert(gtl::find_top_level(^^{ (a => b) }, "=>") == 6);  // inside brackets: not found (size 6)
+```
+
+**Compound punctuators.** gtl matches punctuators by their characters, not by how they were lexed, so `>>`,
+`>=`, `>>=` and `::` are handled as library authors need: a spelling to look for may match the first part of a
+compound punctuator (`">"` matches the first `>` of `>>`), and it may match several punctuator tokens that are
+joint (`is_joint`) in a row (`">>"` matches `>` `>` written together, not `> >`). `gtl::token_cursor` does the
+same when it accepts or expects a punctuator: accepting `">"` at a `>>` consumes half of it and leaves `>`
+current, the way the parser closes `V<V<int>>`. Matching stays at top level by `()`, `[]`, `{}` only: `<` and
+`>` are never brackets here, because only the parser of the code knows which `<` opens a template argument list.
+
+```cpp
+static_assert(gtl::find_top_level(^^{ x >> y }, ">") == 1);      // the first half of >>
+static_assert(gtl::find_top_level(^^{ x >>= y }, ">>") == 1);
+static_assert(gtl::find_top_level(^^{ x > > y }, ">>") == 4);    // not joint: not found (size 4)
 ```
 
 `gtl::spelling_of(tok)` is the spelling of one token as written, also for a token that came from an argument,
