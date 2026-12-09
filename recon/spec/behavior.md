@@ -3890,6 +3890,9 @@ joint (`is_joint`) in a row (`">>"` matches `>` `>` written together, not `> >`)
 same when it accepts or expects a punctuator: accepting `">"` at a `>>` consumes half of it and leaves `>`
 current, the way the parser closes `V<V<int>>`. Matching stays at top level by `()`, `[]`, `{}` only: `<` and
 `>` are never brackets here, because only the parser of the code knows which `<` opens a template argument list.
+An alternative token spelled with letters (`and`, `bitand`, ...) is matched by its spelling as a whole word, not
+as the characters of its primary token: `"&&"` does not find `and`, though the two are equal as tokens (user,
+2026-12-08: "我认为暂时不需要，这种情况可以手动处理").
 
 ```cpp
 static_assert(gtl::find_top_level(^^{ x >> y }, ">") == 1);      // the first half of >>
