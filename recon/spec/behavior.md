@@ -1963,9 +1963,19 @@ functions and function templates whose parameter and return types cross). On a f
 versions:
 
 - in the native version, the function is as written, with its implementation, and is marked
-  `@native_consteval_implementation`;
+  `@native_consteval_implementation`; it is always exported, whether `export` is written or not, since
+  the compiler uses it (user, 2026-12-08: "如果是native就一定导出");
 - in the target version, the function is a consteval function of the same name and type, declared
-  `@native_consteval`: its calls run the native version's function.
+  `@native_consteval`: its calls run the native version's function. It is exported as written;
+  `@gtl::native_eval({.export_from_target = false})` declares it without `export` ("target可以设置为不导出"),
+  for a helper only the module's own code calls.
+
+```cpp
+@gtl::native_eval({.export_from_target = false})
+export std::string c_fmt_impl(std::string fmt, auto... args);   // exported natively, not from the target version
+export template <class... Args>
+constexpr std::string c_fmt(const char* fmt, const Args&... args);  // the public API; calls c_fmt_impl
+```
 
 So it writes what the sql example writes by hand. Each version is an ordinary module: whoever imports the
 target version gets the consteval function, whoever imports the native version the ordinary one.
