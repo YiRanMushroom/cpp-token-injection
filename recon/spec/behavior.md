@@ -703,6 +703,48 @@ template <class T> consteval first<T*>!(std::vector<T*>) = first_ptr<T>;   // er
 
 A macro cannot be reflected, and cannot be named by a splice.
 
+### 3.3a The place of the expansion, and types not deduced yet
+
+**The place.** A macro's implementation is a consteval function called at the expansion. A default argument
+`access_context ctx = access_context::current()` is evaluated there, so `ctx.scope()` is the function (or
+class, namespace) the macro is expanded in. `access_context::current()` written in the implementation's body is
+the implementation itself.
+
+```cpp
+consteval token_sequence ret_impl(token_sequence, token_sequence args,
+                                  access_context ctx = access_context::current()) {
+  info f = ctx.scope();                        // the function the macro is expanded in
+  ...
+}
+consteval ret!(auto... args) = ret_impl;
+```
+
+**Placeholder types** (user, 2026-12-08: "可以", on: `auto` is a type; once deduced, the deduced type is
+returned). `auto` and `decltype(auto)` are types, placeholder types. `auto&`, `const auto&`, `auto&&`, `auto*`
+are the usual compound types over them, and the type functions of `std::meta` take them apart as for any type.
+
+- `is_placeholder(t)`: `t` is a placeholder type, ignoring cv (`auto`, `const auto`, `decltype(auto)`,
+  `std::integral auto`); `auto&` and `auto*` are not (they are a reference and a pointer: take them apart
+  first, with `remove_cvref`, `remove_pointer`).
+- `is_decltype_auto(t)`: `t` is `decltype(auto)`.
+- Operations that need a concrete type (`size_of`, `alignment_of`, members, ...) throw for a placeholder type.
+- A constrained placeholder (`std::integral auto`) is a placeholder type different from `auto`; its constraint
+  cannot be queried for now.
+
+**Not deduced yet.** Where a declared type contains a placeholder that is not deduced yet, `type_of` and
+`return_type_of` give the type as declared, with the placeholder, instead of throwing. Once it is deduced (for a
+function, at its first `return`), they give the deduced type. This holds for functions and variables alike.
+
+```cpp
+auto&& f1() { return ret!(x); }                  // return_type_of(f) == auto&&; type_of(f): auto&&()
+decltype(auto) f2() { return ret!(x); }          // is_decltype_auto(return_type_of(f))
+auto f3(bool b) { if (b) return 1L; return ret!(x); }   // long: deduced at the first return
+auto f4() -> long { return ret!(x); }            // long
+auto v = make!();                                // in the initializer: type_of(^^v) == auto
+```
+
+These functions exist in `std::meta::native` too (4.4).
+
 ### 3.4 Parameters: which declaration is chosen
 
 Declarations of one name overload each other. Parameters say for which argument types a declaration is meant:
