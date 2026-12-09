@@ -3802,6 +3802,9 @@ In short:
 
 ### 17.1 `<gtl/tokens>`
 
+Every helper here works on both `std::meta` and `std::meta::native` token types (4.4), with the same meaning:
+`gtl::spelling_of(tok)` is how native code gets a token's spelling as written.
+
 Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given. A spelling to look
 for may be several tokens (`"=>"` is `=` then `>`); it matches those tokens in a row, and the result is the
 index of the first.
