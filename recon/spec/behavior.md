@@ -2280,6 +2280,33 @@ void g() {
 }
 ```
 
+## 6a. A constexpr function becomes consteval when it must
+
+(User, 2026-12-08: "我认为应该relax语言定义，就是依然允许声明为constexpr可以自动升级".) Standard C++ (P2564) turns only
+some functions into immediate functions when their body needs it: lambdas, defaulted special members, and
+function template specializations. Here every `constexpr` function does: a `constexpr` function whose body
+contains a call to a consteval function that is not a constant expression, or uses a consteval-only value (a
+`std::meta::info`, a token sequence) where it is not a constant, is an immediate function, as if declared
+`consteval`. Member functions of non-template classes included.
+
+```cpp
+using seq = std::meta::token_sequence;
+constexpr seq twice(seq s) { return s + s; }        // OK: becomes consteval (before: error, s is not a constant)
+constexpr std::size_t count(seq s) { return s.size(); }   // OK: consteval
+constexpr int sq(int x) { return x * x; }           // unchanged: an ordinary constexpr function
+static_assert(count(twice(^^{ a })) == 2);           // OK
+int f(int i) { return sq(i); }                       // OK
+```
+
+What follows is the standard's rule for immediate functions: calling one outside an immediate context must be a
+constant expression, and its address cannot reach run time (chapter 6). A function that escalates once its
+definition is seen, after a use that needed it to be an ordinary function (its address taken at run time, a
+call that is not a constant expression), makes the program ill-formed, diagnosed at the definition.
+
+This is what code shared by the two versions of a module (4.5) needs: written once as `constexpr`, the function
+is consteval in the target version, where its types are consteval-only, and ordinary in the native version,
+where they are `std::meta::native` types.
+
 ## 7. Decorators: syntax
 
 ### 7.1 What a decorator is
