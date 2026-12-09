@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-06 15:27.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-08 23:11.
 
-Tickets: blocked 1, claimed 10, done 326, dropped 11, open 34, review 2.
+Tickets: blocked 1, claimed 10, done 326, dropped 11, open 39, review 2.
 
 ## Workers
 
@@ -415,6 +415,11 @@ Tickets: blocked 1, claimed 10, done 326, dropped 11, open 34, review 2.
   - FIX-T004-EFFDIAG  [done @w2] ti-t004: infra/effects-diagnostics.cpp: static_assert good<int> (line 27) and sizeof(D)==sizeof(int) (1 == 4, line 29) fail (INF-DIAGCKPT-HOOK)
   - FIX-T004-LOC  [done @w2] ti-t004: infra/loc-notes.cpp (error column 50 vs expected 11 at line 10/11) and loc-pch.cpp (note h.h:1:9 deprecated-here not where expected) (INF-LOC)
   - FIX-T005-DIAGSIZE  [done @w3] ti-t005 DOES NOT COMPILE: DiagnosticIDs.cpp static_assert NUM_BUILTIN_AST_DIAGNOSTICS < DIAG_START_COMMENT: the AST diagnostic component outgrew DIAG_SIZE_AST (300) after R10A + R12-HDR added AST diagnostics; raise DIAG_SIZE_AST in DiagnosticIDs.h (clang-wide)
+  - FIX-BC-POTENTIAL-CONST  [open] READY ByteCode default interpreter: the C++11-20 'constexpr function/constructor never produces a constant expression' check misses a non-constexpr constructor in a mem-initializer, a read of a non-const global, and a non-literal argument type: struct L { constexpr L() {} explicit L(int); }; struct B : L { constexpr B(char) : L(0) {} }; and int ng; constexpr int f(int n) { return n + ng; } are not diagnosed (CXX/dcl.dcl/dcl.spec/dcl.constexpr p4 L250, p5 L43-80, p6 L45; cwg6xx cwg647). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-FAILED-INIT-REUSED  [open] READY ByteCode default interpreter accepts non-constant code: a constexpr variable whose initializer was rejected is later read as if constant: constexpr void *p = nullptr; constexpr int *q = static_cast<int *>(p); /* error, right */ static_assert(q == nullptr, ""); passes silently (classic: initializer of 'q' is not a constant expression) (CXX/drs/cwg28xx.cpp cwg2819). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-SUBARRAY-PTR-EQ  [open] READY ByteCode default interpreter rejects valid code: the one-past-the-end pointer of a subarray does not compare equal to the first element of the next: struct A { int n[2][2]; }; constexpr A a = {}; static_assert(&a.n[1][0] == &a.n[0][2], ""); fails (classic: passes) (CXX/expr/expr.const/p2-0x.cpp L224). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-PSEUDO-DTOR-LIFETIME  [open] READY ByteCode default interpreter accepts non-constant code: a pseudo-destructor call ends a parameter's lifetime and the object is destroyed again at the end of the call: typedef int I; constexpr int f(int a = 1) { return (a.~I(), 0); } static_assert(f() == 0, ""); passes in C++20 (classic: destroying object 'a' whose lifetime has already ended); in C++11 the note is the pseudo-destructor one instead (CXX/expr/expr.const/p2-0x.cpp L456-461). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-NEW-FOLDING-NOTES  [open] READY ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 - WIN  [epic] Windows host (later; design now)
   - WIN-DESIGN  [done @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
   - WIN-BUILD  [open] READY Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
@@ -3888,12 +3893,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **open**, branch `w7`
 - layer: 2
 - files: `clang/lib/AST/ByteCode`
-  - 2026-12-03 19:53 ?: Coordinator 2026-12-04: upstream bytecode-interpreter limitation (also fails on upstream base with bytecode default), not a port defect; parked as a known baseline failure (tag filter known-fail-filter.txt). Pick up only when bytecode work is idle.
   - 2026-12-03 19:53 coordinator: status open
   - 2026-12-04 03:53 ?: status claimed
   - 2026-12-04 03:54 ?: 2026-12-04 w7: temp_arg_nontype_cxx20.cpp and _cxx2c.cpp: bytecode output byte-identical on upstream 300a2bcecfda (/opt/clang-ti/build) and ti-t063; both pass with -fno-experimental-new-constant-interpreter. Upstream bytecode behaviour, not ours. Not one shared spot: cxx20 l.34-41 out-of-bounds/one-past pointer args (the p1.cpp OffsetHelper case), l.237, l.264 and cxx2c l.67/74 pointer to temporary rejected as not-constant before Sema can say not allowed in a template argument, l.276-277 string-literal subobject, l.287-288 type_info, l.303-304 __func__. Common pattern: classic folds and lets Sema CheckTemplateArgument give the specific diagnostic; bytecode fails evaluation first. A fix means several interpreter changes (the ticket plan for out-of-bounds pointers plus EvaluationResult/global-pointer checks for temporaries, string literals, typeid, predefined exprs). Recommendation: keep the known-fail filter.
   - 2026-12-04 03:54 ?: status open
   - 2026-12-04 03:54 ?: Coordinator: confirmed upstream bytecode behaviour (5 separate interpreter gaps); known-fail filter kept; not scheduled.
+  - 2026-12-08 23:11 ?: w4 2026-12-09: CXX/temp/temp.arg/temp.arg.nontype/p1.cpp now runs with -fno-experimental-new-constant-interpreter (main's ruling); the ByteCode gap (C++11/14: int i = 42; template <int *> struct X0 {}; X0<&i + 2> x; says 'is not a constant expression' instead of 'does not refer to any declaration') stays this ticket
 
 #### FIX-BC-CONSTPTR-FOLD — MISCOMPILE: bytecode interpreter folds if(!p) on a mutable global/thread_local const T *p = nullptr to true at CodeGen even at -O0 (repro /opt/clang-ti/scratch/w8/tls/min.cpp: const int *r = nullptr; int h(){ if(!r) return 1; return 2; } gives ret i32 1). Upstream base folds the same; our fork defaults to the bytecode interpreter, so user programs are miscompiled. Suspect CheckConstant in clang/lib/AST/ByteCode/Interp.cpp (~688): T->isPointerOrReferenceType() lets a non-constant pointer with const pointee be read in C++11; should match the classic evaluator (references only). Blocks NAT-EXAMPLE (tin::run).
 
@@ -4615,6 +4620,46 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-02 20:23 w3: status review: landed cd95cbb09c5c (99315b7): DIAG_SIZE_AST 400; ti-check-td DiagnosticIDs.cpp ok
   - 2026-12-02 20:40 ?: status done
   - 2026-12-02 20:40 ?: verified at ti-t006
+
+#### FIX-BC-POTENTIAL-CONST — ByteCode default interpreter: the C++11-20 'constexpr function/constructor never produces a constant expression' check misses a non-constexpr constructor in a mem-initializer, a read of a non-const global, and a non-literal argument type: struct L { constexpr L() {} explicit L(int); }; struct B : L { constexpr B(char) : L(0) {} }; and int ng; constexpr int f(int n) { return n + ng; } are not diagnosed (CXX/dcl.dcl/dcl.spec/dcl.constexpr p4 L250, p5 L43-80, p6 L45; cwg6xx cwg647). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+
+- status: **open**
+- layer: ByteCode
+- files: `clang/lib/AST/ByteCode/*`
+- done when: the repros are diagnosed by default as with the classic evaluator
+  - 2026-12-08 23:11 w4: added
+
+#### FIX-BC-FAILED-INIT-REUSED — ByteCode default interpreter accepts non-constant code: a constexpr variable whose initializer was rejected is later read as if constant: constexpr void *p = nullptr; constexpr int *q = static_cast<int *>(p); /* error, right */ static_assert(q == nullptr, ""); passes silently (classic: initializer of 'q' is not a constant expression) (CXX/drs/cwg28xx.cpp cwg2819). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+
+- status: **open**
+- layer: ByteCode
+- files: `clang/lib/AST/ByteCode/*`
+- done when: the static_assert is an error by default
+  - 2026-12-08 23:11 w4: added
+
+#### FIX-BC-SUBARRAY-PTR-EQ — ByteCode default interpreter rejects valid code: the one-past-the-end pointer of a subarray does not compare equal to the first element of the next: struct A { int n[2][2]; }; constexpr A a = {}; static_assert(&a.n[1][0] == &a.n[0][2], ""); fails (classic: passes) (CXX/expr/expr.const/p2-0x.cpp L224). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+
+- status: **open**
+- layer: ByteCode
+- files: `clang/lib/AST/ByteCode/*`
+- done when: the static_assert passes by default
+  - 2026-12-08 23:11 w4: added
+
+#### FIX-BC-PSEUDO-DTOR-LIFETIME — ByteCode default interpreter accepts non-constant code: a pseudo-destructor call ends a parameter's lifetime and the object is destroyed again at the end of the call: typedef int I; constexpr int f(int a = 1) { return (a.~I(), 0); } static_assert(f() == 0, ""); passes in C++20 (classic: destroying object 'a' whose lifetime has already ended); in C++11 the note is the pseudo-destructor one instead (CXX/expr/expr.const/p2-0x.cpp L456-461). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+
+- status: **open**
+- layer: ByteCode
+- files: `clang/lib/AST/ByteCode/*`
+- done when: the static_assert is an error by default in C++20
+  - 2026-12-08 23:11 w4: added
+
+#### FIX-BC-NEW-FOLDING-NOTES — ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+
+- status: **open**
+- layer: ByteCode
+- files: `clang/lib/AST/ByteCode/*`
+- done when: both notes by default
+  - 2026-12-08 23:11 w4: added
 
 ### WIN — Windows host (later; design now)
 
