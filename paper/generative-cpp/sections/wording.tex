@@ -1,0 +1,749 @@
+%======================================================================
+\section{Proposed wording}
+\label{sec:wording}
+
+\subsection{Conventions}
+
+The changes below are relative to the C++ working draft that contains
+P2996 (reflection), P3289 (consteval blocks), P3394 (annotations) and P1306
+(expansion statements). Clauses are named by their stable names. Because
+paragraph numbers change between drafts, a changed paragraph is identified by
+its stable name and its opening words; new paragraphs are numbered within the
+new subclause that contains them. Inserted text is \ins{green and
+underlined}, deleted text is \del{red and struck out}, and longer insertions
+are set in green with a bar in the margin. Editing instructions are in
+italics. Drafting notes explain a change and are not part of the wording.
+
+The wording covers the core language and the parts of the library that the
+core language depends on. Native compile-time code and native and target
+versions of modules are given in the same form, but the build-system side of
+them (how native libraries are produced and passed to the implementation) is
+implementation-defined, as the build of modules is today. The library
+metafunctions of Sections~\ref{sec:tokens} to \ref{sec:gtl} are listed in the
+synopsis of \code{<meta>} with their meaning summarized; their full
+specifications follow the style of [meta.reflection] and are not repeated
+here. \code{gtl} is not proposed for standardization.
+
+%----------------------------------------------------------------------
+\subsection{Lexical conventions}
+
+\instr{Modify [lex.pptoken], the paragraph beginning ``If the input stream has
+been parsed into preprocessing tokens up to a given character'', by adding a
+bullet:}
+
+\begin{insblock}
+\noindent --- Otherwise, if the next character is \bs{} and the preprocessing
+tokens so far end with an unmatched \hh{}\code{\{} that begins a
+\nt{token-sequence-literal} [expr.prim.tokseq], the characters \bs{} and any
+immediately following \code{\^{}} characters form an
+\nt{interpolation-introducer} when the next character after them is
+\code{(}.
+\end{insblock}
+
+\edin{Outside a token sequence literal, \bs{} is not a preprocessing token
+of its own and the program is ill-formed, as today. Within one, the
+interpolation introducer is recognized only before \code{(}.}
+
+%----------------------------------------------------------------------
+\subsection{Types}
+
+\instr{Modify [basic.types.general], the paragraph that defines
+consteval-only type, by adding a note at its end:}
+
+\begin{insblock}
+\stdnote{The class \code{std::meta::token\_sequence} [meta.tokens] has a
+non-static data member of type \code{std::meta::info}; it is therefore a
+consteval-only type.}
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Expressions}
+
+\instr{In [expr.prim.general], add to the grammar of \nt{primary-expression}:}
+
+\begin{bnf}
+\nt{primary-expression}:\\
+\>\nt{literal}\\
+\>\ldots\\
+\>\nt{splice-expression}\\
+\>\ins{\nt{token-sequence-literal}}
+\end{bnf}
+
+\instr{Insert a new subclause after [expr.prim.splice]:}
+
+\begin{insblock}
+\stdclause{Token sequence literals}{expr.prim.tokseq}
+\begin{bnf}
+\nt{token-sequence-literal}:\\
+\>\hh{} \code{\{} \nt{token-sequence-body}\opt{} \code{\}}\\[2pt]
+\nt{token-sequence-body}:\\
+\>\nt{token-sequence-element}\\
+\>\nt{token-sequence-body} \nt{token-sequence-element}\\[2pt]
+\nt{token-sequence-element}:\\
+\>\code{\{} \nt{token-sequence-body}\opt{} \code{\}}\\
+\>\nt{interpolation}\\
+\>any \nt{preprocessing-token} other than \code{\{}, \code{\}}, \code{\#}, \code{\#\#}\\[2pt]
+\nt{interpolation}:\\
+\>\nt{interpolation-introducer} \code{(} \nt{expression} \code{)}\\
+\>\nt{interpolation-introducer} \code{(} \nt{expression} \code{...} \code{)}\\
+\>\nt{interpolation-introducer} \code{(} \nt{expression} \code{...} \code{;} \nt{assignment-expression} \code{)}
+\end{bnf}
+
+\pnum A \nt{token-sequence-literal} is a prvalue of type
+\code{std::meta::token\_sequence}. Its value is the sequence of tokens of its
+\nt{token-sequence-body}, each \nt{preprocessing-token} converted to a token
+[lex.token], in which each \nt{interpolation} that belongs to this literal
+(see below) is replaced by the tokens it designates. No name in the body is
+looked up and no part of it other than the expressions of interpolations that
+belong to this literal is analyzed. \stdnote{Round and square brackets in the
+body need not be balanced; braces are balanced by the grammar.}
+
+\pnum The \emph{level} of an \nt{interpolation} is the number of \code{\^{}}
+characters in its \nt{interpolation-introducer}. An \nt{interpolation} of
+level $n$ belongs to the $n$-th enclosing \nt{token-sequence-literal}
+counted outward from the innermost one that contains it, the innermost being
+the 0-th, where only literals that are evaluated as expressions are counted.
+If no such literal exists, the program is ill-formed. Within the literal it
+belongs to, an \nt{interpolation} of level $n > 0$ is replaced by the same
+\nt{interpolation} with level $n - 1$.
+
+\pnum The \nt{expression} of an \nt{interpolation} that belongs to the literal
+is a manifestly constant-evaluated expression, looked up and evaluated in the
+context of the literal. It shall be of type \code{std::meta::token\_sequence},
+\code{std::meta::token}, or \code{std::meta::info}. A token sequence is
+replaced by its tokens; a token by itself; a reflection $r$ by a single
+\emph{reflection token} that, where it is parsed, has the meaning that
+\code{[:} $r$ \code{:]} would have there, without name lookup and without
+access checking, except that it never declares a name.
+
+\pnum In the forms with \code{...}, the \nt{expression} shall contain an
+unexpanded pack; the \nt{interpolation} is replaced by the replacements of the
+elements of the expansion, in order, separated by a comma token, or by the
+tokens of the \nt{assignment-expression}, which shall be of type
+\code{std::meta::token\_sequence}. An empty expansion is replaced by no
+tokens.
+
+\stdexample
+\begin{lstlisting}
+using std::meta::token_sequence, std::meta::id;
+consteval token_sequence mk(int i) { return ^^{ x \(id("_", i)) }; }
+static_assert(mk(3) == ^^{ x _3 });
+constexpr int n = 1;
+constexpr auto bad = ^^{ \(n) };   // error: an int is not tokens
+\end{lstlisting}
+\stdendexample
+\end{insblock}
+
+\instr{Modify [expr.const], the paragraph beginning ``An
+\emph{immediate-escalating} function is'', as follows:}
+
+\noindent An \emph{immediate-escalating} function is
+\begin{itemize}
+\item the call operator of a lambda that is not declared with the
+  \code{consteval} specifier,
+\item a defaulted special member function that is not declared with the
+  \code{consteval} specifier, or
+\item a function \del{that results from the instantiation} \del{of a templated}
+  \del{entity defined}\ins{declared} with the \code{constexpr} specifier\ins{, other}
+  \ins{than a function} \ins{that is implicitly declared}.
+\end{itemize}
+
+\instr{Add a new paragraph after the paragraph beginning ``An
+\emph{immediate function} is'':}
+
+\begin{insblock}
+\pnum If a function becomes an immediate function because of its function
+body, and before that function body a use of the function occurred that would
+be ill-formed for an immediate function, the program is ill-formed; the
+diagnostic is issued at the function body. Whether a function is an immediate
+function is part of what is reachable from the declarations of the function
+in other translation units [module.reach].
+\end{insblock}
+
+\edin{P2564 limited escalation to templated entities to limit the effect on
+existing code. Section~\ref{sec:escalation} gives the reasons for the general
+rule.}
+
+\instr{Add a new paragraph after the paragraph that defines \emph{constant
+expression}:}
+
+\begin{insblock}
+\pnum Notwithstanding the above, the initializer of a \code{constexpr}
+variable may be a constant expression whose value is, or has a constituent
+value that is, a pointer to an immediate function or a pointer to member
+function designating an immediate function. Such a variable is a
+\emph{consteval-only variable}. An expression that names a consteval-only
+variable shall be in an immediate function context or be part of a
+manifestly constant-evaluated expression, and its value shall not be the value
+of an object that is not itself a consteval-only variable or a template
+parameter object. A function call through such a value is an immediate
+invocation.
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Injection}
+
+\instr{Modify [dcl.pre], the paragraph that describes the evaluation of a
+\nt{consteval-block-declaration}, by adding at its end:}
+
+\begin{insblock}
+\pnum The evaluation may queue token sequences for injection
+[meta.inject]. After the evaluation has completed, the queued sequences are
+injected [dcl.inject] at the position immediately following the
+\nt{consteval-block-declaration}, in the order in which they were queued,
+except that a sequence queued with a namespace as target is parsed as a
+\nt{declaration-seq} in that namespace instead.
+\end{insblock}
+
+\instr{Insert a new subclause after [dcl.pre]:}
+
+\begin{insblock}
+\stdclause{Token injection}{dcl.inject}
+
+\pnum To \emph{inject} a token sequence at a position is to continue
+translation as if the tokens of the sequence had appeared in the source at
+that position, immediately followed by the tokens that follow that position.
+The injected tokens are not subject to preprocessing. Names in them are
+looked up as for tokens written at that position, except for reflection tokens
+[expr.prim.tokseq].
+
+\pnum A \emph{parenthesized consteval block} has the form
+\begin{bnf}
+\>\code{(} \code{consteval} \nt{compound-statement} \code{)}
+\end{bnf}
+and may appear wherever a token may appear outside a
+\nt{token-sequence-literal}. When translation reaches it, the
+\nt{compound-statement} is evaluated as for a
+\nt{consteval-block-declaration}; then the parenthesized consteval block is
+removed and the token sequences it queued are injected in its place. In a
+templated entity, if the \nt{compound-statement} is value-dependent or
+type-dependent, the evaluation and injection take place at instantiation
+[temp.inject].
+
+\pnum For each pair of matching brackets \code{( )}, \code{[ ]}, \code{\{ \}}
+written in the source, the closing bracket that matches the opening bracket
+shall be the same whether or not the tokens injected between them are taken
+into account; no diagnostic is required. \stdnote{An injected bracket can only
+pair with another injected bracket within the same pair of source brackets.}
+
+\pnum An injected token sequence shall not contain a \nt{module-declaration}
+or a \nt{module-import-declaration}. Injection nested to a depth greater than
+an implementation-defined limit is ill-formed.
+
+\pnum The value of \code{std::source\_location::current()} appearing in
+injected tokens is unspecified.
+
+\stdexample
+\begin{lstlisting}
+int x = 1 + (consteval { std::meta::queue_injection(^^{ 2 * 3 }); });
+// equivalent to: int x = 1 + 2 * 3;
+\end{lstlisting}
+\stdendexample
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Macros}
+
+\instr{In [dcl.pre], add to the grammar of \nt{block-declaration} and of
+\nt{member-declaration} [class.mem.general]:}
+
+\begin{bnf}
+\nt{block-declaration}:\\
+\>\ldots\\
+\>\ins{\nt{macro-declaration}}
+\end{bnf}
+
+\instr{Insert a new subclause after [dcl.inject]:}
+
+\begin{insblock}
+\stdclause{Macro declarations}{dcl.macro}
+\begin{bnf}
+\nt{macro-declaration}:\\
+\>\nt{template-head}\opt{} \tm{friend}\opt{} \tm{consteval} \nt{macro-declarator} \tm{=} \nt{id-expression} \tm{;}\\[2pt]
+\nt{macro-declarator}:\\
+\>\nt{nested-name-specifier}\opt{} \nt{macro-name} \nt{template-argument-list-clause}\opt{} \tm{!} \tm{(} \nt{macro-parameter-list}\opt{} \tm{)}\\
+\>\tm{operator} \nt{overloadable-operator} \tm{(} \nt{macro-parameter-list}\opt{} \tm{)}\\[2pt]
+\nt{macro-name}:\\
+\>\nt{identifier}\\[2pt]
+\nt{macro-parameter-list}:\\
+\>\tm{...}\\
+\>\nt{parameter-declaration-list}\\
+\>\nt{parameter-declaration-list} \tm{,} \tm{...}
+\end{bnf}
+
+\pnum A \nt{macro-declaration} declares a \emph{macro}. A macro is not an
+object, function, type or template and is not named by any expression; the
+names of macros are in a space of names separate from that of other entities,
+so that a macro name neither hides nor is hidden by the name of an entity that
+is not a macro. A macro cannot be reflected or named by a splice.
+
+\pnum The \nt{id-expression} shall designate a consteval function, or a
+specialization of a consteval function template, with two parameters of type
+\code{std::meta::token\_sequence} not counting parameters that have default
+arguments, and return type \code{std::meta::token\_sequence}; it is the
+\emph{implementation} of the macro. In a \nt{macro-declaration} with a
+\nt{template-head}, the \nt{id-expression} may use the template parameters.
+
+\pnum The first parameter may be an explicit object parameter
+[dcl.fct]; the macro then has the \emph{receiver form}. An operator macro
+shall not have the receiver form, shall have the number of parameters the
+operator requires [over.oper], at least one of which has class or enumeration
+type, and shall be declared at namespace scope or as a friend. \tm{...} is
+permitted in an operator macro only for \tm{operator[]} and \tm{operator()}.
+
+\pnum Two \nt{macro-declaration}s of the same name in the same scope with the
+same parameter types and template-heads declare the same macro; a program
+that gives two such declarations different implementations is ill-formed. An
+explicit specialization of a macro template has the form of an explicit
+specialization of a function template; a macro template shall not be
+partially specialized.
+
+\pnum A \nt{macro-declaration} preceded by \tm{export} [module.interface]
+exports the macro.
+
+\stdclause{Macro invocations}{dcl.macro.call}
+\begin{bnf}
+\nt{macro-invocation}:\\
+\>\nt{receiver}\opt{} \nt{nested-name-specifier}\opt{} \nt{macro-name} \nt{template-argument-list-clause}\opt{} \tm{!} \nt{macro-argument-group}\\[2pt]
+\nt{receiver}:\\
+\>\nt{postfix-expression} \tm{.}\\
+\>\nt{postfix-expression} \tm{->}\\[2pt]
+\nt{macro-argument-group}:\\
+\>\tm{(} \nt{balanced-token-seq}\opt{} \tm{)}\\
+\>\tm{[} \nt{balanced-token-seq}\opt{} \tm{]}\\
+\>\tm{\{} \nt{balanced-token-seq}\opt{} \tm{\}}
+\end{bnf}
+
+\pnum A \nt{macro-invocation} may appear wherever a token may appear outside
+a \nt{token-sequence-literal}. Its \emph{argument tokens} are the tokens of
+the \nt{balanced-token-seq}, or none; its \emph{receiver tokens} are the tokens
+of the \nt{postfix-expression} of the \nt{receiver}, or none.
+
+\pnum A \nt{macro-invocation} $M$ is equivalent to the parenthesized
+consteval block [dcl.inject]
+\begin{bnf}
+\>\tm{( consteval \{ std::meta::queue\_injection(}$F$\tm{(}$R$\tm{,} $A$\tm{)); \} )}
+\end{bnf}
+where $R$ and $A$ are prvalues of type \code{std::meta::token\_sequence}
+whose values are the receiver tokens and the argument tokens, and $F$ is the
+implementation of the macro declaration selected for $M$ [over.match.macro].
+Default arguments of the implementation are evaluated at $M$.
+
+\pnum An expression whose operator would, by [over.match.oper], be
+interpreted using a user-declared operator function is first checked for
+operator macros of that operator found by [over.match.macro]; if one is
+selected, the expression, with its operands, is a macro invocation whose
+argument tokens are the tokens of the right or inner operand and whose
+receiver tokens are the tokens of the left or only operand. An operator macro
+is used only for its own operator; no rewritten candidates are formed.
+
+\pnum The implementation may be evaluated more than once for one invocation;
+a program whose behavior depends on the number of evaluations is ill-formed,
+no diagnostic required.
+\end{insblock}
+
+\instr{Insert a new subclause after [over.match.oper]:}
+
+\begin{insblock}
+\stdclause{Selecting a macro declaration}{over.match.macro}
+
+\pnum The candidate macro declarations for a \nt{macro-invocation} are found
+by lookup of the \nt{macro-name} considering only macros: unqualified lookup
+[basic.lookup.unqual] and argument-dependent lookup [basic.lookup.argdep] for
+an unqualified name, using as arguments the argument expressions determined
+below, or qualified lookup in the scope nominated by the
+\nt{nested-name-specifier}. The class of a receiver is not searched.
+
+\pnum For each candidate with $N$ parameters before a trailing \tm{...}, or
+$N$ parameters and no \tm{...}, the argument tokens are split at commas not
+enclosed in brackets into $k$ \emph{arguments}. The candidate is
+\emph{viable} if $k = N$ (no \tm{...}) or $k \ge N$ (with \tm{...}), each of
+the first $N$ arguments can be parsed as an \nt{assignment-expression} that
+is implicitly convertible to the type of the corresponding parameter, and, for
+the receiver form, the receiver is so convertible to the explicit object
+parameter. Template arguments of a macro template are deduced as for a
+function template [temp.deduct.call]. The argument expressions are
+unevaluated operands; they are not converted.
+
+\pnum Among viable candidates, $F_1$ is better than $F_2$ if, position by
+position (the receiver, if any, being the first position), no conversion for
+$F_1$ is worse than for $F_2$ by [over.ics.rank] and one is better, where a
+position covered by \tm{...} is worse than any parameter; or, if no position
+distinguishes them, $F_1$ has no \tm{...} and $F_2$ has one; or the tie-breakers
+of [over.match.best] for non-template versus template and for constraints
+apply. If there is a unique best candidate it is selected; otherwise the
+invocation is ill-formed.
+\end{insblock}
+
+\instr{Insert a new subclause after [temp.dep.candidate]:}
+
+\begin{insblock}
+\stdclause{Macro invocations and injection in templates}{temp.inject}
+
+\pnum A \nt{macro-invocation} or parenthesized consteval block that appears in
+the function body or the class body of a templated entity is a \emph{waiting
+construct}. The statement or \nt{member-declaration} that contains it and all
+tokens after it up to the closing brace of the innermost enclosing
+\nt{compound-statement} or \nt{member-specification} form a \emph{waiting
+region}, which is not analyzed until the template is instantiated. A class
+with a waiting region has members not yet known, as if it had a dependent
+base class.
+
+\pnum Elsewhere in a template declaration, a \nt{macro-invocation} is expanded
+at the point of definition unless the selection of a macro or the evaluation
+depends on a template parameter; then, if it appears where an
+\nt{expression} is expected, it is type-dependent and expanded at
+instantiation, and otherwise the macro is selected at the point of definition
+treating each dependent argument as plain tokens, accepted only by
+\tm{...}.
+
+\pnum At instantiation, the macro is selected from the candidates found at the
+point of definition, a dependent argument being considered convertible to any
+parameter during lookup and its actual type used in selection. Only if no such
+candidate is viable is lookup repeated from the point of instantiation. A
+macro invocation whose \nt{nested-name-specifier} denotes a dependent type
+that is not the current instantiation is looked up only from the point of
+instantiation. If lookup from different points of instantiation would select
+different macros, the program is ill-formed, no diagnostic required.
+
+\pnum Names in the tokens of a waiting region and in injected tokens are
+looked up as for a template definition at the beginning of the region
+[temp.res], with argument-dependent lookup at the point of instantiation.
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Decorators}
+
+\instr{Modify [dcl.pre], the grammar of \nt{declaration} and of
+\nt{member-declaration} [class.mem.general], by allowing a
+\nt{decorator-seq} before the \nt{attribute-specifier-seq} of each kind of
+declaration listed in [dcl.decorator], and insert a new subclause after
+[dcl.attr]:}
+
+\begin{insblock}
+\stdclause{Decorators}{dcl.decorator}
+\begin{bnf}
+\nt{decorator-seq}:\\
+\>\nt{decorator-seq}\opt{} \nt{decorator}\\[2pt]
+\nt{decorator}:\\
+\>\tm{@} \nt{nested-name-specifier}\opt{} \nt{identifier} \nt{template-argument-list-clause}\opt{}\\
+\>\tm{@} \nt{nested-name-specifier}\opt{} \nt{identifier} \nt{template-argument-list-clause}\opt{} \tm{!}\opt{} \nt{macro-argument-group}\\
+\>\tm{@} \nt{simple-type-specifier} \nt{braced-init-list}\\
+\>\tm{@} \tm{(} \nt{expression} \tm{)}
+\end{bnf}
+
+\pnum A \nt{decorator} appertains to the declaration that follows it. It may
+appear on the declaration of a class, enumeration, function, variable,
+type alias, concept, namespace, namespace alias or enumerator, on a member
+of any of these kinds, on a template declaration of these, on an explicit
+specialization, and on a friend declaration that declares a function or
+class. The declaration shall have exactly one declarator. A \nt{decorator}
+shall not appear before \tm{export}; \tm{export} and a
+\nt{linkage-specification} without braces are not part of the decorated
+declaration. A partial specialization shall not be decorated, and a template
+whose declaration is decorated after its \nt{template-head} shall not be
+partially specialized.
+
+\pnum If the \nt{identifier} names a macro, the \nt{decorator} is a macro
+invocation [dcl.macro.call] whose argument tokens are those of the
+\nt{macro-argument-group}, or none; the resulting tokens are placed before the
+declaration. Otherwise the \nt{decorator} designates the value $D$ of the
+expression formed by its tokens after \tm{@}, which shall be callable either
+with one argument of type \code{std::meta::info} (a \emph{reflection
+decorator}) or with one argument of type \code{std::meta::token\_sequence}
+(a \emph{token decorator}), but not both, and the call shall have type
+\code{std::meta::decorator\_result}.
+
+\pnum The decorators of a declaration are applied in this order: macro
+invocations; token decorators; reflection decorators; within each kind, in
+the order written. A decorator introduced by a \code{then} result is applied
+immediately after the decorator that introduced it, subject to the same order
+of kinds.
+
+\pnum A token decorator is invoked before the declaration is parsed, with the
+tokens of the declaration excluding its decorators and attributes. A
+reflection decorator is invoked with a reflection of the declared entity:
+for a class definition, at the closing brace before the class is complete;
+for a function definition, before its function body is parsed; for a
+variable, before its initializer is parsed; for a member, after its
+\nt{member-declaration}; otherwise after the declaration. For a template
+declared with the \nt{decorator} after its \nt{template-head}, a reflection
+decorator is invoked for each specialization when it is instantiated (for a
+class template and function template) or first formed (for a variable or
+alias template).
+
+\pnum The result of the call is applied as specified in [meta.decorator].
+Only a decorator of an entity may replace or discard it, only at its first
+declaration, and only if no name lookup outside its own declaration has found
+it. If a construct depends on an entity that is later changed by a decorator
+or a hook so that it would mean something else if analyzed again, the program
+is ill-formed, no diagnostic required.
+
+\pnum Member functions, member function templates, static data members, nested
+classes and friends added to a class by injection or by a decorator have the
+linkage they would have if written in the class definition; if the class is
+attached to the global module, the implementation shall ensure that such
+members added with different token sequences in different translation units
+denote distinct entities.
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Templates}
+
+\instr{Modify [temp.param], the paragraph beginning ``A \emph{structural
+type} is one of the following'', as follows:}
+
+\noindent A \emph{structural type} is one of the following:
+\begin{itemize}
+\item a scalar type, or
+\item an lvalue reference type, or
+\item a literal class type with the following properties:
+  \begin{itemize}
+  \item all base classes and non-static data members are public and
+    non-mutable and
+  \item the types of all base classes and non-static data members are
+    structural types or (possibly multidimensional) array thereof\del{.}\ins{, or}
+  \end{itemize}
+\item \ins{a class type \tm{T} for which \tm{std::meta::structural\_interface<T>}}\\
+  \ins{is a complete type whose \tm{to\_structural} returns a structural type.}
+\end{itemize}
+
+\instr{Add a new paragraph to [temp.arg.nontype]:}
+
+\begin{insblock}
+\pnum If the type \tm{T} of a constant template argument value $v$ is a
+structural type only by its structural interface, the template argument is
+determined by \tm{r = std::meta::structural\_interface<T>::to\_structural(}$v$\tm{)}:
+two such template arguments are the same if their values $r$ are the same.
+The template parameter object has the value
+\tm{std::meta::structural\_interface<T>::from\_structural(r)}. If
+\tm{to\_structural(from\_structural(r))} is not template-argument-equivalent
+to \tm{r}, the program is ill-formed. This applies also where a value of such
+a type is a subobject of a template argument.
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Modules}
+
+\instr{Modify [module.unit], the grammar of \nt{module-declaration} and of
+\nt{module-keyword}, as follows:}
+
+\begin{bnf}
+\nt{module-declaration}:\\
+\>\nt{export-keyword}\opt{} \ins{\nt{module-version-seq}\opt{}} \nt{module-keyword} \nt{module-name} \nt{module-partition}\opt{} \nt{attribute-specifier-seq}\opt{} \tm{;}\\[2pt]
+\ins{\nt{module-version-seq}:}\\
+\>\ins{\nt{module-version}}\\
+\>\ins{\nt{module-version} \nt{module-version}}\\[2pt]
+\ins{\nt{module-version}:}\\
+\>\ins{\tm{native}}\\
+\>\ins{\tm{target}}
+\end{bnf}
+
+\instr{Add new paragraphs at the end of [module.unit]:}
+
+\begin{insblock}
+\pnum \tm{native} and \tm{target} are identifiers with special meaning
+[lex.name] in a \nt{module-version}. A \nt{module-version-seq} shall not
+contain the same \nt{module-version} twice. A module unit without a
+\nt{module-version-seq} is a unit of the target version only.
+
+\pnum A named module has a \emph{target version}, a \emph{native version}, or
+both, according to the \nt{module-version-seq}s of its primary module
+interface unit. The target version and the native version of a module are
+distinct modules with the same name; a module unit belongs to the versions
+named in its declaration. It is ill-formed for a module unit to name a
+version its module does not have. A translation unit that is translated for
+a version it does not belong to is translated as an empty translation unit.
+
+\pnum The native version of a module is translated for the implementation's
+own use in evaluating native compile-time functions [meta.native]. When a
+program contains a translation unit that imports the target version of a
+module that has a native version, the native version is made available to the
+implementation in an implementation-defined manner.
+
+\pnum A global module fragment of a unit that names versions is introduced by
+the same \nt{module-version-seq} followed by \tm{module ;}.
+\end{insblock}
+
+\instr{Modify [module.import], the grammar of \nt{module-import-declaration},
+as follows:}
+
+\begin{bnf}
+\nt{module-import-declaration}:\\
+\>\ins{\tm{native}\opt{}} \nt{import-keyword} \nt{module-name} \nt{attribute-specifier-seq}\opt{} \tm{;}\\
+\>\ins{\tm{native}\opt{}} \nt{import-keyword} \nt{module-partition} \nt{attribute-specifier-seq}\opt{} \tm{;}\\
+\>\nt{import-keyword} \nt{header-name} \nt{attribute-specifier-seq}\opt{} \tm{;}
+\end{bnf}
+
+\begin{insblock}
+\pnum A \nt{module-import-declaration} without \tm{native} imports the target
+version of the named module; with \tm{native}, the native version. It is
+ill-formed to import a version the module does not have.
+\end{insblock}
+
+\instr{Add to the list in [cpp.predefined] of conditionally-defined macros:}
+
+\begin{insblock}
+\noindent\tm{\_\_GCPP\_NATIVE\_\_}\\
+Defined as the integer literal \tm{1} in a translation unit that belongs to the
+native version of a module, and not defined otherwise.
+\end{insblock}
+
+%----------------------------------------------------------------------
+\subsection{Library}
+
+\instr{In [meta.syn], add to the synopsis of \tm{<meta>}:}
+
+\begin{insblock}
+\begin{lstlisting}
+namespace std::meta {
+  // [meta.tokens], token sequences
+  class token;                                      // one token
+  class token_sequence;                             // consteval-only
+  consteval token_sequence tokenize(/* string pieces or reflections */ auto&&...);
+  consteval token id(/* string pieces and integers */ auto&&...);
+  consteval token str_lit(auto&& s);
+  consteval vector<token_sequence> split_commas(const token_sequence&, split_options = {});
+  consteval string_view source_text_of(const token_sequence&);
+  consteval bool is_joint(const token&);
+  consteval token_sequence access_specifier(access_kind);
+  consteval access_kind current_access();
+
+  // [meta.inject], injection
+  consteval void queue_injection(token_sequence);
+  consteval void queue_injection(info ns_or_class, token_sequence);
+  consteval void at_runtime(token_sequence, bool allow_duplicates = true);
+  consteval void queue_meta_function(info entity, info metafunction);
+
+  // [meta.tokrefl], token reflections
+  consteval info function_body_of(info);
+  consteval token_sequence body_tokens_of(info body);
+  consteval vector<pair<info, token_sequence>> member_initializers_of(info body);
+  consteval token_sequence default_argument_of(info parameter);
+  consteval token_sequence default_initializer_of(info member);
+
+  // [meta.decorator], decorators
+  class decorator_result;
+  consteval decorator_result keep();
+  consteval decorator_result add_members(token_sequence);
+  consteval decorator_result define_outside(token_sequence, info ns = {});
+  consteval decorator_result on_finalize(info fn);
+  consteval decorator_result on_definition(info fn);
+  consteval decorator_result on_class_completing(info fn);
+  consteval decorator_result on_derived(info fn);
+  consteval decorator_result on_instantiation(info fn);
+  consteval decorator_result on_substitution(info fn);
+  consteval decorator_result replace(token_sequence);
+  consteval decorator_result discard();
+  consteval decorator_result then(auto&& decorator);
+  consteval void annotate(info entity, info value);
+  consteval void remove(info annotation);
+  consteval void add_base(info cls, info base);
+  consteval void set_body(info fn, token_sequence);
+  consteval void set_initializer(info var_or_param, token_sequence);
+  consteval bool is_open(info);
+  // the library macro used as @std::meta::macro(...)
+
+  // [meta.types.placeholder], placeholder types
+  consteval bool is_placeholder(info type);
+  consteval bool is_decltype_auto(info type);
+
+  // [meta.module], modules
+  consteval info current_module();
+  consteval void add_module_export(info);
+  consteval bool is_exported(info);
+  consteval bool is_native_module();
+
+  // [meta.pp], preprocessor contexts
+  consteval info current_preprocessor_context();
+  consteval info macro_definitions_of(info context);
+  consteval info translation_unit_of(info context);
+  consteval info evaluation_place_of(info context);
+  consteval vector<pair<string_view, string_view>> preprocessor_definitions(info);
+  consteval token_sequence preprocess(info defs, info tu, info place, token_sequence);
+
+  // [meta.lookup], lookup and diagnostics
+  consteval info lookup(info scope, string_view name);
+  consteval info lookup(info scope, token_sequence);
+  consteval void depends_on(string_view path);
+  consteval void error_in_file(string_view path, size_t line, size_t column, string_view msg);
+  consteval void error_at(info entity, string_view msg);
+
+  // [meta.native], native compile-time code
+  class wire_data;
+  class bad_wire;
+  template <class T> struct wire;
+  template <class T> struct translate_wire;
+  consteval decorator_result native_consteval_as(info fn, string_view name);
+  consteval decorator_result native_consteval_implementation_as(info fn, string_view name);
+  consteval decorator_result wire_as(info cls, string_view name);
+  // the library macros used as @std::meta::native_consteval,
+  // @std::meta::native_consteval_implementation and @std::meta::wire
+
+  // [meta.structural], structural interfaces
+  template <class T> struct structural_interface;
+}
+namespace std::meta::native {
+  class info;  class token;  class token_sequence;  class access_context;
+  class exception;
+  // every read-only function of std::meta, with the same name and meaning,
+  // taking and returning native::info, native::token and native::token_sequence
+}
+\end{lstlisting}
+\end{insblock}
+
+\instr{Add a new subclause after [meta.reflection]:}
+
+\begin{insblock}
+\stdclause{Native compile-time code}{meta.native}
+
+\pnum A \emph{native compile-time function} is a function declared with the
+decorator \tm{@std::meta::native\_consteval}. It shall be a consteval function
+or function template at namespace scope without a function body; the decorator
+defines it. Each of its parameter types and its return type shall be a
+\emph{wire type}: a type \tm{T} for which \tm{std::meta::wire<T>} is complete
+and has static member functions \tm{to} and \tm{from}, or, for a parameter
+type only, a type \tm{T} for which \tm{wire<T>} has \tm{to} and
+\tm{translate\_wire<T>::type} is a wire type. \tm{void} is permitted as return
+type.
+
+\pnum A \emph{native implementation} is a function declared with the decorator
+\tm{@std::meta::native\_consteval\_implementation} in a translation unit
+that belongs to the native version of a module. Each function is
+\emph{known as} its qualified name, or as the name given as argument of its
+decorator.
+
+\pnum An invocation of a native compile-time function $F$ evaluates each
+argument with \tm{wire<P>::to}, where \tm{P} is the parameter type, and then
+evaluates, in an implementation-defined execution environment, the native
+implementation known as the same name with the same template arguments,
+parameter types and return type, types being compared by the names they are
+known as, whose arguments are obtained with \tm{wire<P'>::from}, where
+\tm{P'} is \tm{P} or \tm{translate\_wire<P>::type}. The result is converted
+with \tm{wire<R>::to} in that environment and \tm{wire<R>::from} in the
+invoking evaluation, and is the value of the invocation. If no such native
+implementation is available, the invocation is not a constant expression.
+
+\pnum During the evaluation of a native implementation, the functions of
+\tm{std::meta::native} have the meaning of the functions of the same name in
+\tm{std::meta}, evaluated at the point of the invocation; values of type
+\tm{native::info}, \tm{native::token} and \tm{native::token\_sequence} are
+valid only during that evaluation.
+
+\pnum An exception that leaves the native implementation is thrown at the
+invocation if its type is a wire type, as an object of the type known as the
+same name; a \tm{native::exception} is thrown as a
+\tm{std::meta::exception}; otherwise the invocation is not a constant
+expression.
+\end{insblock}
+
+\instr{Add to [version.syn]:}
+
+\begin{insblock}
+\begin{lstlisting}[language={}]
+#define __cpp_token_injection     20XXXXL   // also in <meta>
+#define __cpp_decorators          20XXXXL
+#define __cpp_native_consteval    20XXXXL
+#define __cpp_structural_interface 20XXXXL
+\end{lstlisting}
+\end{insblock}

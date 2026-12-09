@@ -1,0 +1,110 @@
+%======================================================================
+\fussy
+\section{Discussion}
+\label{sec:discussion}
+
+This section collects the places where we think the design is weak or where
+we made a choice that others may make differently.
+
+\subsection{Tokens mean nothing until parsed}
+
+A token sequence carries no meaning of its own. A generator that receives
+\lstinline|^^{ a < b > c }| cannot know whether \code{a} is a template; a
+macro that receives an expression cannot ask its type without having it
+parsed somewhere. gcpp gives three partial answers: overload resolution on
+macro parameters (the compiler parses the arguments to find types), reflection
+tokens (which name an entity independently of where they land), and
+\code{lookup} on a token sequence. None of them turns arbitrary tokens into
+meaning. We think this is the right trade (principle P1): every other
+representation must follow the grammar, and a generator that needs meaning can
+ask for it. But it makes some generators harder to write than they would be
+with a tree, and errors in generated code are reported where the tokens are
+read, which may be far from the generator that produced them. Source locations
+that follow tokens through injection mitigate the second problem.
+
+\subsection{Giving up part of two-phase checking}
+
+A macro call in a function template makes the rest of its block wait until
+instantiation (Section~\ref{sec:macro-templates}). Errors in that part are not
+reported for a template that is never instantiated, and names in it are bound
+later than in ordinary template code. The lookup mark restores the
+definition-point view for ordinary lookup, so the meaning is the same as for a
+two-phase lookup, but the diagnostics are not. We do not see an alternative
+that keeps macros able to declare names used later in the block. A macro
+author can limit the cost by keeping calls at the end of a block, or by
+putting the call inside its own braces.
+
+\subsection{Ill-formed, no diagnostic required}
+
+Several rules end with ``ill-formed, no diagnostic required'': a program that
+depends on when a specialization was instantiated (because of what its
+decorators injected), a class in which a name means different things where it
+was parsed and in the complete class, a replacement after the entity was
+looked at, different macro choices at different points of instantiation.
+Each mirrors an existing rule of C++ (the point-of-instantiation rules,
+[class.member.lookup], the one-definition rule). They are not new kinds of
+risk, but metaprogramming makes them easier to hit. Implementations can
+diagnose many cases; the Clang implementation diagnoses replacement after
+lookup and the bracket rule.
+
+\subsection{Order dependence}
+
+Decorators and injection make the order of declarations matter more than it
+did. A member added by a decorator exists from the closing brace on; a
+consteval block sees only what comes before it; a native call sees
+declarations above the call. These are the rules C++ already has for
+declarations, applied to generated ones. We considered a model in which
+generators run after the whole translation unit is parsed and rejected it: it
+would make generated declarations unusable in the same file, which is most of
+their use.
+
+\subsection{Hygiene}
+
+There is none beyond reflection tokens. A macro that expands to
+\lstinline|{ int tmp = ...; }| can capture a user's \code{tmp}. We considered
+gensym-style renaming and rejected it for C++ (Section~\ref{sec:tokens}). In
+practice macro authors use \code{id} with a counter, or reflection tokens for
+everything that must not be captured. A library could offer a gensym helper
+built on \code{\_\_COUNTER\_\_} through \code{preprocess}.
+
+\subsection{Native code}
+
+Native code runs with the rights of the compiler process, on the machine that
+compiles. Compiling untrusted code already runs arbitrary code in build
+systems, but it does not usually run it inside the compiler; with native code
+it does. The isolated helper limits the damage a crash can do, not what code
+can do. A build that compiles untrusted sources should disable native calls
+(\code{-fnative-calls=none}).
+
+Native calls also make compilation depend on the host. A generator that reads
+a file makes the build depend on that file; \code{depends\_on} records it, but
+nothing forces a generator to call it. Reproducible builds are a matter of
+discipline, as they are for code generators today.
+
+\subsection{Tooling}
+
+Tools that do not run compile-time code see only the source as written. The
+bracket rule guarantees that they still see the structure (which function,
+class or namespace a line belongs to), but not the members a decorator adds
+or the expansion of a macro. A language server that runs the compiler (clangd)
+sees everything, at the cost of running generators, including native ones, on
+every edit.
+
+\subsection{Packs}
+
+A parameter pack has no token-level form after instantiation:
+\lstinline|\(^^T...)| gives a reflection token per element, but there is no
+way to write tokens that expand the pack again inside generated code. This
+limits macros that generate variadic templates. Reflection tokens cover most
+uses; the rest remain open.
+
+\subsection{What stands between this and a proposal}
+
+The core (token sequences, injection, macros, decorators) is specified and
+implemented, and we consider its design stable. Native code and module
+versions are newer and depend on build-system support beyond what the
+standard specifies today; the standard would need to say how a module's
+versions relate, and that the build provides the native libraries.
+Section~\ref{sec:wording} gives the language changes in standard form, and
+deliberately leaves out the build-system parts, which belong to the tooling
+ecosystem rather than to the core language.

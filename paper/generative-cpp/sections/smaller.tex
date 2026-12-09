@@ -1,0 +1,120 @@
+%======================================================================
+\section{Smaller changes}
+\label{sec:smaller}
+
+\subsection{A constexpr function becomes consteval when it must}
+\label{sec:escalation}
+
+C++23 (P2564 \paper{P2564}) makes some functions \emph{immediate-escalating}:
+lambdas, defaulted special members, and function template specializations
+become immediate functions when their body contains an immediate invocation
+that is not a constant expression. gcpp extends this to every \code{constexpr}
+function,\wip{} member functions of ordinary classes and constructors included:
+
+\begin{lstlisting}
+constexpr seq twice(seq s) { return s + s; }          // OK: becomes consteval
+constexpr std::size_t count(seq s) { return s.size(); }   // OK: consteval
+constexpr int sq(int x) { return x * x; }             // unchanged
+static_assert(count(twice(^^{ a })) == 2);
+int f(int i) { return sq(i); }                        // OK
+\end{lstlisting}
+
+Functions the compiler declares (a lambda's conversion to a function pointer)
+are not covered, and defaulted members escalate as in P2564. Whether a
+function escalated is part of what a module exports. A function that escalates
+after a use that needed it to be ordinary (its address taken at run time) makes
+the program ill-formed, diagnosed at the definition.
+
+\paragraph{Why} Before, a helper taking a token sequence had to be declared
+\code{consteval}, so the same helper could not be shared with native code,
+where the argument is a \code{native::token\_sequence} and the function must
+be ordinary. With escalation, a function is written once as \code{constexpr}
+and is consteval exactly where its types require it. The restriction of P2564
+to templates was there to limit the effect on existing code; in a dialect
+built around consteval-only types the general rule is what users expect.
+
+\subsection{The address of a consteval function in a constexpr variable}
+
+Standard C++ does not let the address of a consteval function be stored
+anywhere. In gcpp a \code{constexpr} variable may hold it; such a variable
+exists only at compile time, like a variable of type \code{info}. Calling
+through it is the same as calling the function, and it may be a template
+argument, but it cannot reach run time:
+
+\begin{lstlisting}
+consteval int plus1(int x) { return x + 1; }
+constexpr auto b = plus1;            // OK
+static_assert(b(1) == 2);
+template <auto F> int call() { return F(1); }
+int v = call<b>();                   // OK: 2
+auto bad = plus1;                    // error: only a constexpr variable may hold it
+void g() { take(b); }                // error: passed to a run-time function
+\end{lstlisting}
+
+This lets tables of generators and implementations (a macro implementation
+chosen from a map, a decorator stored in a constant) be written as values.
+
+\subsection{\texttt{at\_runtime}}
+
+\code{at\_runtime(tokens)} queues statements that run at program start, during
+the dynamic initialization of the translation unit that queued them. It may be
+called wherever compile-time code may have side effects. Names are looked up at
+the end of the translation unit, in the namespace of the declaration the call
+belongs to; a reflection token needs no lookup. With \code{false} as second
+argument, a sequence equal to one already queued is not queued again. In a
+template, each specialization that runs the call queues once.
+
+\begin{lstlisting}
+consteval decorator_result reg(info d) {
+  at_runtime(^^{ registry().push_back(\(str_lit(display_string_of(d)))); });
+  return keep();
+}
+@reg struct Widget { };              // at program start:  registry().push_back("Widget");
+\end{lstlisting}
+
+Registries (plugins, tests, serializers, Qt types) are the most common reason
+for static-initialization tricks; \code{at\_runtime} makes them one line in a
+decorator.
+
+\subsection{Non-structural types as template arguments}
+
+A value can be a template argument only if its type is structural, which a
+class with a private member is not. The trait
+\code{std::meta::structural\_interface<T>} lets such a type say which
+structural value stands for it. It is part of reflection
+(\code{-freflection}), not of token injection.
+
+\begin{lstlisting}
+class Celsius {
+  int tenths_;
+public:
+  constexpr explicit Celsius(int t) : tenths_(t) {}
+  constexpr int tenths() const { return tenths_; }
+};
+template <> struct std::meta::structural_interface<Celsius> {
+  static constexpr int     to_structural(const Celsius& c) { return c.tenths(); }
+  static constexpr Celsius from_structural(int r)          { return Celsius(r); }
+};
+template <Celsius C> struct Thermostat { static constexpr int t = C.tenths(); };
+static_assert(Thermostat<Celsius(215)>::t == 215);
+\end{lstlisting}
+
+The template is specialized on \code{r = to\_structural(v)}; inside it the
+parameter is a constant object with value \code{from\_structural(r)}, so
+\code{to\_structural} decides what ``the same argument'' means (a fraction in
+lowest terms). \code{to\_structural(from\_structural(r)) == r} is checked for
+each argument. The parameter object exists at run time, so it may not hold
+memory allocated at compile time: \code{std::string} and \code{std::vector}
+cannot be given a working interface. The library provides interfaces for
+\code{basic\_string\_view} and \code{span<const T>} (by contents, through
+\code{define\_static\_string} and \code{define\_static\_array}), \code{tuple},
+and \code{access\_context}, so \code{template <std::string\_view S>} accepts
+\code{"abc"}. An optional \code{display} function says how the argument is
+printed in diagnostics; without it the form is \code{Celsius-int\{215\}}, so
+that the type is always visible.
+
+\paragraph{Why} Decorators and macros pass configuration as template
+arguments (names, option structs, access contexts). The standard rule forces
+every such type to expose its representation. The interface keeps the
+representation private and makes equality of arguments a decision of the type,
+while the check keeps it sound.

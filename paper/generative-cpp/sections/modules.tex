@@ -1,0 +1,169 @@
+%======================================================================
+\section{Modules, and native and target versions}
+\label{sec:modules}
+
+\subsection{What importers see}
+
+Everything in this paper crosses a module boundary like ordinary C++: an
+importer sees completed classes with their added members, bases and
+annotations, exported token sequences, exported macros and exported
+decorators. \code{reflect\_module!(a.b)} reflects an imported module and
+\code{current\_module()} the current one; \code{add\_module\_export(r)}
+exports an entity of the current module interface as if declared with
+\code{export} (or, given an imported module, re-exports it); and
+\code{is\_exported(r)} says whether an entity is exported. These let
+decorators such as \code{@std::meta::macro} and \code{@gtl::native\_eval}
+carry the export of the declaration they decorate over to what they generate.
+
+\subsection{Two versions of a module}
+
+A module of the program can be native code too, with no project of its own:
+it says so in its module declaration. Its native version and its target
+version are two distinct modules that share a name. The one link between them
+is that when the program uses the target version of \code{m}, the native
+version of \code{m} is built too and added to the native libraries.
+
+\begin{lstlisting}
+export module app_util;                 // target only (the default)
+export native module sql;               // native only: never compiled for the program
+export native target module db;         // both versions (either order)
+native module db;                       // an implementation unit, native version only
+native target module db:types;          // an implementation partition in both versions
+\end{lstlisting}
+
+\code{import m;} imports the target version, \code{native import m;} the
+native version. What is compiled follows the importer and which version
+follows the words: a target unit compiles what it imports for the program's
+target, native code for the native target. In native code, \code{import x;}
+is still the target version of the program's module \code{x} (for example to
+use macros it wraps), compiled for the machine that compiles. \code{export
+import} and \code{export native import} re-export the version written. In a
+module with both versions, the predefined macro \code{\_\_GCPP\_NATIVE\_\_}
+and \code{std::meta::is\_native\_module()} tell which version is being
+compiled: the macro for host-only \code{\#include}s, the function for
+compile-time code that decides what to generate. A unit is compiled only for
+the versions it names; in the other build it is empty, so all units are listed
+with the sources as usual, and a global module fragment repeats the words
+(\code{native module;}) so the build that skips the unit knows from the first
+line.
+
+\begin{lstlisting}
+// src/sql.cppm: both versions; each exports what its side needs
+export native target module sql;
+import std;
+@std::meta::wire export struct column { std::string name; std::string type; };
+#ifdef __GCPP_NATIVE__
+std::vector<column> read_columns(std::string path, std::string table);   // in sql_impl.cpp
+@std::meta::native_consteval_implementation
+export std::vector<column> columns_of(std::string path, std::string table)
+  { return read_columns(path, table); }
+#else
+@std::meta::native_consteval
+export consteval std::vector<column> columns_of(std::string, std::string);
+#endif
+
+// src/sql_impl.cpp: sqlite exists only on the machine that compiles
+native module;
+#include <sqlite3.h>
+native module sql;
+std::vector<column> read_columns(std::string path, std::string table) { /* sqlite3_open ... */ }
+
+// src/main.cpp
+import sql;                 // the target version; the build also builds the native version
+consteval {
+  for (auto& c : columns_of("app.db", "users"))   // runs natively
+    queue_injection(^^{ /* a member per column */ });
+}
+\end{lstlisting}
+
+A unit may import both versions of a module; they are different modules, and
+declarations that clash make the program ill-formed under the ordinary rules.
+Their entities are distinct, the module initializer and module-linkage
+entities included, so one program can contain both versions compiled for the
+same target. Importing a version a module does not have is an error that says
+which versions it has.
+
+\subsection{Library decorators for the two versions}
+
+\code{@gtl::native\_eval} (from \code{<gtl/native>}) writes, from one
+function, what the \code{sql} example writes by hand. In the native version
+the function stays as written and is marked
+\code{@native\_consteval\_implementation}; it is always exported, because the
+compiler uses it. In the target version it becomes a consteval function of the
+same name and type declared \code{@native\_consteval}, exported unless
+\lstinline|@gtl::native_eval({.export_from_target = false})| says otherwise.
+\code{export} need not be written: the decorator decides it.
+
+\begin{lstlisting}
+export native target module text;
+import std;
+@gtl::native_eval std::string read_upper(std::string path) { /* read and upcase */ }
+
+import text;                                                // the program
+constexpr auto banner = std::define_static_string(read_upper("banner.txt"));  // native
+int main() { return read_upper("x").size(); }   // error: consteval in the target version
+\end{lstlisting}
+
+\code{@gtl::native\_only} and \code{@gtl::target\_only} keep a declaration in
+one version only. The dropped declaration is as if not written: lookup does
+not find it, and its unparsed parts (a body, an initializer) are never parsed,
+so they may use what exists only in the other version.
+
+\begin{lstlisting}
+export native target module cppsyn;
+export namespace cppsyn {
+@gtl::target_only token_stream from(std::meta::token_sequence s) { ... }
+@gtl::native_only token_stream from_text(std::string_view text) { ... }
+}
+\end{lstlisting}
+
+Code shared by both versions is written once as \code{constexpr}; with the
+escalation rule of Section~\ref{sec:escalation} it is consteval in the target
+version, where its types are consteval-only, and ordinary in the native
+version, where they are \code{std::meta::native} types.
+
+\subsection{Building}
+
+The build system gives all of a target's sources to the dependency scanner,
+as for any modules. The scanner works out every compilation the four cases
+call for (a version of a unit, for the program's target or the native target)
+and reports them with their order and options; the build system compiles them
+like any other modules. Each version is built only when something needs it,
+and its compiled module file records the version and target, which the
+compiler checks on import. Run directly on files, the compiler is given the
+compiled module files, as for any named modules.
+
+Native builds take the program's options. \code{-fnative-target=<triple>}
+selects the native target (default: the program's target if it runs on the
+machine that compiles), and \code{-Xnative <arg>} adds an argument. With
+another target, only language and preprocessor options carry over. Libraries
+the program links are not linked into native code; native code links only
+what is declared for native builds. In CMake the property
+\code{GCPP\_NATIVE\_TARGET} and the commands
+\code{target\_native\_link\_libraries}, \code{target\_native\_compile\_options},
+\code{target\_native\_compile\_definitions},
+\code{target\_native\_include\_directories} and
+\code{target\_native\_link\_options} declare native requirements, with
+\code{PRIVATE}, \code{PUBLIC} and \code{INTERFACE} propagating as usual:
+
+\begin{lstlisting}[language={}]
+add_library(native_cfg INTERFACE)
+target_native_link_libraries(native_cfg INTERFACE SQLite::SQLite3)
+add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/sql.cppm src/sql_impl.cpp)
+target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
+\end{lstlisting}
+
+\paragraph{Why two versions of one module rather than two projects} The
+earlier design built native code as a separate shared library, with its own
+project, flags and copy of shared types. Keeping the two in step was the main
+cost of using it. With versions, a type used on both sides is declared once,
+the code generator and the program share their sources, the dependency
+scanner already knows how to order module builds, and cross compilation is a
+matter of which target each version is compiled for.
+
+\paragraph{Why the version is part of the module declaration} The build must
+know, before preprocessing, which builds a unit belongs to; a macro or an
+attribute inside the unit would be too late. Contextual keywords in the
+module declaration (and its global module fragment) are visible to the
+scanner on the first line.

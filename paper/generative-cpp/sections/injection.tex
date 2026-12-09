@@ -1,0 +1,158 @@
+%======================================================================
+\section{Injection}
+\label{sec:injection}
+
+\subsection{Consteval blocks and \texttt{queue\_injection}}
+
+A \code{consteval} block runs when the parser reaches it.
+\code{queue\_injection(tokens)} only records tokens. When the block has
+finished, the recorded tokens are put into the source at the position of the
+block, in the order of the calls, and the parser continues from them as if
+they had been written there.
+
+\begin{lstlisting}
+consteval {
+  queue_injection(^^{ constexpr int first = 1; });
+  queue_injection(^^{ constexpr int second = first + 1; });
+}
+static_assert(second == 2);                         // OK
+
+consteval {
+  queue_injection(^^{ constexpr int q = 1; });
+  constexpr int r = q;                              // error: q does not exist yet
+}
+\end{lstlisting}
+
+The tokens go where the block stands, whatever kind of place that is: a
+namespace, a class body, a function body. Because they are simply put into
+the source, they need not be complete; what follows the block continues them:
+
+\begin{lstlisting}
+struct P { consteval { queue_injection(^^{ int a; }); } int b; };   // members a, b
+int g() { int r = 1; consteval { queue_injection(^^{ r = 7; }); } return r; }   // 7
+consteval { queue_injection(^^{ int fine }); };     // OK: the same as `int fine ;`
+\end{lstlisting}
+
+Only code that runs as part of a consteval block (the block itself or a
+function it calls) may call \code{queue\_injection}. An exception that leaves
+the block is an error. An error in injected tokens is reported at the token
+inside the literal, with a note pointing at the block.
+
+\paragraph{Why injection is deferred to the end of the block} If tokens took
+effect at once, a block would observe the program changing under it while it
+runs, and the order of evaluation inside a constant expression would become
+observable. Deferring to the end of the block keeps constant evaluation free of
+such effects: the block computes, then the program grows. P2996's
+\code{define\_aggregate} works the same way.
+
+\subsection{Injecting into a namespace}
+
+\code{queue\_injection(ns, tokens)} parses the tokens as complete declarations
+in the namespace \code{ns}, with names looked up from that namespace:
+
+\begin{lstlisting}
+namespace A { }
+struct Host {
+  static constexpr int hm = 1;
+  consteval { queue_injection(^^A, ^^{ struct Made { int v = 1; }; }); }
+  A::Made made;                                           // OK: complete here
+  consteval { queue_injection(^^A, ^^{ int k = hm; }); }  // error: hm is not visible from A
+};
+\end{lstlisting}
+
+Any namespace may be the target, including \code{std}, the global namespace and
+a namespace alias. A class as the target is possible only in the decorators of
+that class and its members (Section~\ref{sec:decorators}).
+
+\subsection{Injecting into classes and templates}
+
+While a class is being defined, a block in its body may inject any kind of
+member. A member declaration only sees what comes before it, as in ordinary
+C++; member function bodies see everything, because they are parsed when the
+class is complete. Access is the access in effect where the block stands. An
+access-specifier inside the injected tokens stays in effect after them,
+exactly as if written; \code{current\_access()} and
+\code{access\_specifier(kind)} let a generator restore it:
+
+\begin{lstlisting}
+class K2 {
+public:
+  consteval {
+    auto saved = current_access();                  // access_kind::public_
+    queue_injection(^^{ private: int hidden; \(access_specifier(saved)) });
+  }
+  int shown;                                        // public, as written
+};
+\end{lstlisting}
+
+In a template, a block runs at each instantiation, never at the definition,
+even when it depends on no template parameter. Names in its tokens are looked
+up as in any template: what was visible at the definition, plus
+argument-dependent lookup at the point of instantiation. A block of a class
+template may inject into a namespace; it does so when the specialization is
+instantiated, and a program that depends on when that is is ill-formed, no
+diagnostic required. An injection that fails at instantiation is a hard error,
+not a substitution failure.
+
+\paragraph{Why at instantiation only} A block that does not depend on a
+template parameter could be run at the definition. Running it at every
+instantiation instead gives one rule, independent of a dependence analysis the
+programmer cannot see, and it is what generators of members (one set of
+members per specialization) need.
+
+\subsection{The bracket rule}
+\label{sec:bracket}
+
+Injected tokens may not change the structure of the source around them. Take
+any pair of brackets written in the source: \code{( )}, \code{[ ]} or
+\code{\{ \}}. The closing bracket that matches the opening one must be the
+same whether the tokens introduced between them by consteval blocks and
+macros are counted or not. Otherwise the program is ill-formed, no diagnostic
+required; implementations report the cases they detect.
+
+\begin{lstlisting}
+void ok() {
+  consteval { queue_injection(tokenize("{")); }    // opens a block
+  int z = 0;
+  consteval { queue_injection(tokenize("}")); }    // closes it: the introduced braces pair
+}                                                  // OK: ok() still ends here
+void bad1() {
+  consteval { queue_injection(tokenize("}")); }    // ill-formed: would end bad1 early
+}
+\end{lstlisting}
+
+\paragraph{Why} Every tool that reads C++ without running compile-time code
+(editors, indexers, the compiler's own error recovery, a human reader) relies
+on brackets to know where a function, class or namespace ends. The bracket rule
+keeps that knowledge valid: generated code can add anything inside a pair of
+brackets but can never move where the pair ends. It is also what lets an
+implementation skip a template body whose macro calls wait for instantiation
+(Section~\ref{sec:macro-templates}): the end of the waiting part is known
+without expanding anything.
+
+Injected tokens may not contain module or import declarations; an
+\code{export} declaration is fine in a module interface unit. Injected
+declarations are ordinary declarations, subject to the one-definition rule.
+
+\subsection{A block anywhere}
+\label{sec:block-anywhere}
+
+A consteval block in round brackets may stand anywhere in the program, also
+in the middle of a declaration or an expression. It runs when the compiler
+reaches it; then the whole construct, brackets included, is replaced by the
+tokens it queued, and reading continues from the first of them.
+
+\begin{lstlisting}
+int x = 1 + (consteval { queue_injection(^^{ 2 * 3 }); });   // int x = 1 + 2 * 3;
+(consteval { queue_injection(^^{ unsigned }); }) long y;     // unsigned long y;
+\end{lstlisting}
+
+The round brackets only mark the construct; they are not an expression, and
+\code{1 + 2 * 3} above is not \code{1 + (2 * 3)} by grouping but by precedence.
+This construct is the definition of a macro call (Section~\ref{sec:macros}).
+P4380's \code{immediate\_injection} is not part of the design: this construct
+does the same job with the one injection mechanism.
+
+What \code{std::source\_location::current()} gives inside injected tokens is
+unspecified: there is no single place such tokens are ``at''. The location of
+an entity is available as \code{source\_location\_of(r)}.

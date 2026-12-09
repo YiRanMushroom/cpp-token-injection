@@ -1,0 +1,344 @@
+%======================================================================
+\section{Decorators}
+\label{sec:decorators}
+
+\subsection{What a decorator is}
+
+A decorator is written with \code{@} in front of a declaration. In its basic
+form it is a \code{consteval} function with one parameter of type
+\code{info}, the reflection of the decorated entity, that returns
+\code{std::meta::decorator\_result}:
+
+\begin{lstlisting}
+consteval decorator_result same(info target) { return keep(); }
+@same int a();                 // same(^^a) runs when a has been declared
+\end{lstlisting}
+
+Three things may follow \code{@}, told apart by what the name is. A macro of
+that name is looked for first; only if there is none is the name an ordinary
+expression, whose value must be callable with an \code{info} (a decorator
+after parsing) or with a token sequence (a decorator before parsing). A name
+whose overloads include both kinds is an error. A function that does not
+return \code{decorator\_result} is not a decorator.
+
+\paragraph{Arguments} A decorator has no further parameters. Arguments are
+given by writing an expression whose value is the decorator: an object with a
+suitable \code{operator()}, a lambda, or the result of a function. When the
+name denotes an overload set, overload resolution with the \code{info} picks
+the decorator, so a decorator and a function that makes decorators may share a
+name:
+
+\begin{lstlisting}
+namespace qt {
+  consteval decorator_result property(info m);                 // @qt::property
+  consteval auto property(std::string_view name) {             // @qt::property("count")
+    return [=](info m) consteval -> decorator_result { /* ... */ return keep(); };
+  }
+}
+@make(4) int d();              // make(4) is evaluated; its result is the decorator
+@Maker{ .k = 6 } int f();      // a braced initializer
+@(cond ? same : other) int h();   // any other expression: in parentheses
+\end{lstlisting}
+
+After \code{@} may stand a name, a qualified name, a name with template
+arguments, a call or a braced initializer; anything else needs parentheses.
+Decorators and attributes mix in any order. Decorators stand before
+\code{export}, and \code{export} (and \code{extern "C"} without braces) is not
+part of the decorated declaration: a replacement is parsed inside it.
+
+\paragraph{What can be decorated} Classes, enumerations, functions,
+variables, aliases, concepts, namespaces and namespace aliases, enumerators,
+members of all these kinds, templates of them, explicit specializations, and
+friend declarations that declare a function or class. One declaration has one
+declarator. A decorator never stands on an expression, and never where it
+would be unclear what is decorated (\lstinline|@d struct S { } s;|, a
+using-declaration, an explicit instantiation).
+
+\paragraph{Why \texttt{@}} An attribute (\lstinline|[[...]]|) may be ignored
+by an implementation that does not know it; a decorator changes the program
+and must never be ignored. Annotations (\lstinline|[[= v]]|) attach values but
+do nothing by themselves. A separate syntax says plainly that code runs here.
+
+\subsection{When decorators run}
+
+The decorators of a declaration run as early as the entity exists, before the
+parts that are parsed later:
+
+\medskip
+\begin{tabular}{@{}L{0.27\textwidth}L{0.27\textwidth}L{0.4\textwidth}@{}}
+\toprule
+Decorated & Its decorators run & State of the entity then\\
+\midrule
+class definition & at the closing \code{\}} & open: written members declared; no layout; member function bodies and default member initializers not parsed\\
+function definition & after the declarator & body not parsed\\
+variable & after the declarator & initializer not parsed; \code{auto} not deduced\\
+member & after its member-declaration & the class is open\\
+declaration only & after the declaration & \\
+\bottomrule
+\end{tabular}
+\medskip
+
+For a class \code{C}: (1) each member's decorators as the member is parsed;
+(2) at \code{\}}, \code{C}'s own decorators in order; (3) the work queue
+(\code{on\_class\_completing}, \code{on\_derived}); (4) \code{C} is complete;
+(5) \code{C}'s \code{on\_finalize} hooks, then its members'.
+
+\begin{lstlisting}
+consteval decorator_result add_x(info c) { return add_members(^^{ int x; }); }
+consteval decorator_result count(info c) {
+  int n = nonstatic_data_members_of(c, access_context::unchecked()).size();
+  return add_members(^^{ static constexpr int n = \(reflect_constant(n)); });
+}
+@add_x @count struct A { };          // A::n == 1: count sees the x that add_x added
+@count @add_x struct B { };          // B::n == 0
+@count struct P { int x, y; int get() { return n; } };   // OK: the body is parsed afterwards
+\end{lstlisting}
+
+\paragraph{The queue} All decorators of one declaration wait in one queue,
+and the first in this order always runs next: macros after \code{@}; then
+decorators taking tokens; then decorators taking \code{info}; within a kind,
+in the order written. A decorator brought in by \code{then(d)} takes the place
+right after the one that brought it in, and the queue is looked at again after
+every step, so one of an earlier kind runs before what was still waiting.
+Every hook belongs to a moment; an entry added for a moment that has passed
+runs as soon as the step that added it finishes. Nothing is refused for coming
+late; an entry is an error only if what it does is forbidden when it runs.
+
+\paragraph{Who may change what} Only an entity's own decorators may change or
+remove it. Other code working on a class (its members' decorators, hooks,
+consteval blocks inside it) can only add to it. A member's decorator adds to
+its class with \code{queue\_injection(parent\_of(m), tokens)}.
+
+\paragraph{Why this schedule} Running at the closing brace, before
+completion, is the one moment at which a decorator can see every written
+member and still add members, bases and layout. Running before bodies are
+parsed lets bodies use what was added. The single queue with kinds in a fixed
+order makes the result independent of how decorators bring each other in.
+
+\subsection{Results}
+
+What a decorator returns says what is done to the entity. Several results are
+joined with \code{.with\_next} and applied in order.
+
+\medskip
+\begin{tabular}{@{}L{0.42\textwidth}L{0.53\textwidth}@{}}
+\toprule
+Result & Meaning\\
+\midrule
+\code{keep()} & nothing\\
+\code{add\_members(tokens)} & parse the tokens as members at the end of the class\\
+\code{define\_outside(tokens[, ns])} & parse declarations after the entity\\
+\code{on\_finalize(\^{}\^{}fn)} & run \code{fn} when the entity is settled\\
+\code{on\_definition(\^{}\^{}fn)} & run \code{fn} when the entity gets its definition\\
+\code{on\_class\_completing(\^{}\^{}fn)} & run \code{fn} at the class's \code{\}}, while open\\
+\code{on\_derived(\^{}\^{}fn)} & run \code{fn} as a decorator on every derived class\\
+\code{on\_instantiation}, \code{on\_substitution} & templates (Section~\ref{sec:dec-templates})\\
+\code{replace(tokens)}, \code{discard()} & replace or hide the entity\\
+\code{then(d)} & \code{d} runs next, as if \code{@(d)} were written after\\
+\bottomrule
+\end{tabular}
+\medskip
+
+\code{add\_members} tokens get the access of the class-key (public in a
+\code{struct}, private in a \code{class}), not whatever access the body ended
+with. \code{define\_outside} puts declarations in the scope of the entity; for
+a nested class, in the namespace of the outermost class after it is complete.
+In a decorator, \code{queue\_injection(cls, t)} for the decorated class means
+\code{add\_members(t)}, and \code{queue\_injection(t)} means
+\code{define\_outside(t)}.
+
+\begin{lstlisting}
+namespace n {
+  consteval decorator_result fac(info c) {
+    return define_outside(^^{ \(c) \(id("make_", identifier_of(c)))(); });
+  }
+  @fac struct W { };                 // right after W:  W make_W();
+}
+consteval decorator_result root(info) { return on_derived(^^reg); }
+@root struct Base { };
+struct D1 : Base { };                // reg(^^D1) at the } of D1
+\end{lstlisting}
+
+\subsection{Operations called directly}
+
+A decorator may also call functions that take effect at once:
+\code{annotate(e, v)} adds an annotation, as if \lstinline|[[= v]]| were
+written (any code with side effects may annotate any entity; an equal
+annotation is not added twice); \code{remove(a)} removes an annotation (only a
+decorator of the annotated entity); \code{add\_base(c, b)} adds a base while
+the class is open (any code working on the open class may);
+\code{set\_body(f, tokens)} gives a function its body (only its own decorator,
+before a body is parsed; the written body is then never parsed);
+\code{set\_initializer(v, tokens)} gives a variable its initializer or a
+parameter its default argument. \code{is\_open}, \code{has\_definition} and
+\code{is\_inline} are queries.
+
+\begin{lstlisting}
+consteval decorator_result fwd(info f) {
+  info p = parameters_of(f)[0];
+  set_body(f, ^^{ { return \(p) + 1; } });     // a parameter may be unnamed
+  return keep();
+}
+@fwd int inc(int);               // inc(2) == 3
+\end{lstlisting}
+
+Adding a base does not change members that have already been parsed; a class
+in which a name means one thing where it was parsed and another in the
+completed class is ill-formed, no diagnostic required, which is the rule C++
+already has for class member lookup.
+
+\subsection{Replace and discard}
+
+\code{replace(tokens)} throws away the written declaration as a whole and
+parses the tokens in its place. Unparsed parts of the old declaration are
+never parsed. The tokens must begin with a declaration of an entity of the
+same name and kind; further declarations may follow.
+
+\begin{lstlisting}
+consteval decorator_result empty(info c) { return replace(^^{ struct \(id(identifier_of(c))) { }; }); }
+@empty struct N { int ignored; void f() { this is never parsed } };   // N is: struct N { };
+\end{lstlisting}
+
+\code{@a @b @c D} where \code{b} returns \code{replace(D2)} behaves exactly as
+if \code{@c D2} had been written, with everything \code{a} attached (hooks,
+\code{define\_outside} results, annotations) now attached to \code{D2}.
+Members and bases added before the replacement are part of the declaration as
+it is now, so the replacing decorator sees them and decides whether they stay.
+
+Only an entity's own decorator may replace it, only at its first declaration,
+and not after the entity has been found by name lookup anywhere. The general
+rule behind this: if something in the program depends on a definition that a
+metafunction later changes, so that it would mean something else when looked
+at again, the program is ill-formed, no diagnostic required.
+
+\code{discard()} first processes the entity completely, then hides it: name
+lookup no longer finds it, but it still exists and remains usable through its
+reflection. It is not available where removal would change a class's layout
+or leave a hole (a non-static data member, a virtual function, a namespace).
+
+\begin{lstlisting}
+consteval decorator_result alias_old(info c) {
+  return define_outside(^^{ using Old = \(c); }).with_next(discard());
+}
+@alias_old struct B { int v; };
+struct B : Old { };                  // OK: the name B is free again
+\end{lstlisting}
+
+\paragraph{Why replace is so restricted} Replacement is the most powerful
+result and the most dangerous: anything that saw the old entity would now see
+something else. Allowing it only before any lookup has found the entity means
+nothing can have seen it. Members cannot be removed by \code{remove} for the
+same reason; removing is done by replacing the whole declaration.
+
+\subsection{Decorators before parsing}
+\label{sec:dec-tokens}
+
+A decorator whose parameter is a token sequence runs before the declaration is
+parsed and receives its tokens as written, up to its \code{;} or the
+\code{\}} of a function body, without the other decorators and attributes.
+\code{keep()} parses the tokens as they are, \code{replace} parses others,
+\code{discard} parses nothing, and other results apply once the declaration is
+parsed.
+
+\begin{lstlisting}
+consteval decorator_result make_static(seq decl) { return replace(^^{ static inline \(decl) }); }
+struct S { @make_static int counter = 0; };   // parsed as: static inline int counter = 0;
+consteval decorator_result entity(seq decl) {
+  return then(^^strip_final)          // now, still before parsing
+        .with_next(then(^^add_id));   // later, on the parsed class
+}
+\end{lstlisting}
+
+The other direction works too: an \code{info} decorator may bring in a token
+decorator with \code{then}; it receives the tokens of the declaration as it is
+now, including what earlier decorators added, and its \code{replace} or
+\code{discard} has the conditions above.
+
+\paragraph{Why both kinds} Some transformations are about meaning (add a
+getter per data member) and need the parsed entity; others are about syntax
+(remove \code{final}, add \code{static inline}, accept a declaration that is
+not valid C++ yet) and need the tokens. Being able to pass from one to the
+other through \code{then} means a library offers one decorator name for both.
+
+\subsection{Macros after \texttt{@}}
+\label{sec:dec-macro}
+
+\lstinline|@m{args}| is the macro call \lstinline|m!{args}| at that place; the
+\code{!} may be left out, and \code{@m} alone is \lstinline|m!()|. The returned
+tokens stand in front of the declaration. Macros are expanded first, so what
+they return is in place before any metafunction runs. This is how
+\code{@std::meta::macro(true)} and \lstinline|@std::meta::wire(geo::point)|
+take arguments that are not expressions.
+
+\subsection{Templates}
+\label{sec:dec-templates}
+
+The position relative to the template-head decides what is decorated. Before
+the head, the decorator runs once on the template: \code{add\_members} adds
+template code, \code{replace} replaces the template, and
+\code{on\_instantiation} or \code{on\_substitution} attach a function for each
+specialization. After the head, the decorator runs on each specialization when
+it is instantiated, while it is open, and everything works as for an ordinary
+class.
+
+\begin{lstlisting}
+@d template <class T> struct Box { T v; };    // d runs once, on the template
+template <class T> @d struct Box2 { T v; };   // d runs on every instantiated specialization
+\end{lstlisting}
+
+\code{on\_substitution(\^{}\^{}fn)} runs \code{fn} when a specialization is
+first formed (named or produced by substitution), before and without
+instantiating it, for every kind of template. What it injects takes effect at
+once, even in the middle of the declaration that formed the specialization.
+This is what is needed to specialize \code{std::hash} for every specialization
+of a class template: by the time \code{Box<int>} is instantiated,
+\code{std::hash<Box<int>>} may already have been instantiated from the primary
+template.
+
+\begin{lstlisting}
+consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
+@hashable template <class T> struct Box { T v; };
+std::unordered_set<Box<int>> s;   // mk_hash(^^Box<int>) runs when Box<int> is formed
+\end{lstlisting}
+
+For a function template the decorator runs after overload resolution on each
+specialization and may give it a body but not replace it. For variable and
+alias templates it runs when a specialization is first formed and may replace
+it. An explicit specialization runs only its own decorators. Partial
+specialization and decorators do not mix: a template with decorators cannot
+be partially specialized, and a partial specialization cannot be decorated,
+since the decorators of the primary template would otherwise apply to some
+specializations and not others depending on which template was selected.
+
+\subsection{Later changes}
+\label{sec:later}
+
+A complete class can still get members, but only from its own side: the
+\code{on\_finalize} and \code{on\_definition} functions of its decorators and
+of its members' decorators, and metafunctions applied with
+\code{queue\_meta\_function}. Only what leaves the layout and existing meaning
+alone is allowed: non-virtual member functions and templates, static members,
+nested types, aliases, enumerators and friends; not data members, bases,
+virtual functions or special members.
+
+\code{queue\_meta\_function(r, \^{}\^{}fn)} applies a decorator to an entity
+after the fact, from anywhere, also to somebody else's class or template. The
+entity counts as complete, so the same limits apply; on a template, functions
+attached with \code{on\_substitution} also run for specializations formed
+before the call.
+
+\begin{lstlisting}
+namespace third { struct F { int x; }; }                 // not ours to change
+consteval decorator_result with_tag(info c) {
+  return add_members(^^{ static constexpr const char* tag = \(str_lit(identifier_of(c))); });
+}
+consteval { queue_meta_function(^^third::F, ^^with_tag); }
+static_assert(third::F::tag[0] == 'F');
+\end{lstlisting}
+
+\paragraph{Linkage of added members} Two translation units may add different
+members to the same class. Added non-virtual member functions, member
+templates, hidden friends, static data members and nested types have external
+linkage, and their symbol names carry a hash of the added tokens
+(\code{[abi:inj...]}): different content does not clash, equal content merges.
+In a named module there is no hash, since the members belong to the module.

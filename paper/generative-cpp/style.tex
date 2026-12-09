@@ -1,0 +1,72 @@
+% Shared style for the gcpp paper.
+
+\definecolor{codebg}{gray}{0.96}
+\definecolor{codecomment}{gray}{0.38}
+\definecolor{insgreen}{rgb}{0.0,0.45,0.0}
+\definecolor{delred}{rgb}{0.70,0.0,0.0}
+\definecolor{notebar}{gray}{0.55}
+
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\bfseries,
+  commentstyle=\color{codecomment},
+  backgroundcolor=\color{codebg},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=none,
+  xleftmargin=0.6em,
+  aboveskip=0.8em,
+  belowskip=0.6em,
+  morekeywords={consteval,constexpr,decltype,concept,requires,co_await,co_return,char8_t,nullptr,noexcept,static_assert,alignas,override,final,module,import,export}
+}
+\lstdefinestyle{plain}{language={},keywordstyle={},commentstyle={}}
+
+\newcommand{\code}[1]{{\ttfamily\def\_{\textunderscore\allowbreak}\def\:{\allowbreak}#1}}
+\emergencystretch=3em
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\paper}[1]{[#1]}
+\newcommand{\spec}[1]{\textsuperscript{\,[spec~#1]}}
+% Marks a feature whose implementation is in progress (see the status section).
+\newcommand{\wip}{\textsuperscript{\textdagger}}
+\setlist{itemsep=0.2em,topsep=0.4em}
+
+\titleformat{\paragraph}[runin]{\normalfont\bfseries}{}{0pt}{}[.]
+
+% ---------------------------------------------------------------------
+% Standard wording
+% ---------------------------------------------------------------------
+% Short inserted / deleted text (does not break across lines).
+\makeatletter
+\newcommand{\@markrule}[2]{\setbox0\hbox{#2}\rlap{\raisebox{#1}{\rule{\wd0}{0.45pt}}}\box0}
+\newcommand{\ins}[1]{\textcolor{insgreen}{\@markrule{-0.35ex}{#1}}}
+\newcommand{\del}[1]{\textcolor{delred}{\@markrule{0.55ex}{#1}}}
+\makeatother
+% Long inserted text: green, with a bar on the left.
+\newenvironment{insblock}%
+  {\par\begingroup\color{insgreen}%
+   \def\FrameCommand{{\color{insgreen}\vrule width 2pt}\hspace{8pt}}%
+   \MakeFramed{\advance\hsize-\width\FrameRestore}}%
+  {\endMakeFramed\endgroup\par}
+% Editing instruction.
+\newif\ifnumbered
+\newcommand{\instr}[1]{\numberedfalse\par\medskip\noindent{\color{black}\textit{#1}}\par\smallskip}
+% Clause heading in wording: title and stable name.
+\newcounter{pnum}
+\newcommand{\stdclause}[2]{\par\medskip\noindent\textbf{#1}\hfill\textbf{[#2]}\par\setcounter{pnum}{0}\numberedtrue\smallskip}
+\newcommand{\pnum}{\par\noindent\ifnumbered\stepcounter{pnum}{\scriptsize\textbf{\arabic{pnum}}}\enspace\fi}
+% Grammar.
+\newcommand{\nt}[1]{\textit{#1}}
+\newcommand{\tm}[1]{\code{#1}}
+\newcommand{\opt}{\ensuremath{_{\mathit{opt}}}}
+\newenvironment{bnf}{\par\smallskip\begin{tabbing}\hspace*{2em}\=\hspace*{2em}\=\kill}{\end{tabbing}}
+\newcommand{\stdnote}[1]{\par\noindent[\,\textit{Note:} #1\,\textit{--- end note}\,]\par}
+\newcommand{\stdexample}{\par\noindent[\,\textit{Example:}}
+\newcommand{\stdendexample}{\textit{--- end example}\,]\par}
+\newcommand{\edin}[1]{\par\smallskip\noindent[\,\textit{Drafting note:} #1\,]\par\smallskip}
+\newcommand{\hh}{\texttt{\^{}\^{}}}
+\newcommand{\bs}{\texttt{\textbackslash}}

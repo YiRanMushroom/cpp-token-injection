@@ -1,0 +1,36 @@
+%======================================================================
+\section{Status}
+\label{sec:status}
+
+As of 8 December 2026 the latest verified and released build is
+\code{ti-t182} (release \code{clang-ti-t182}). Everything in this paper not
+marked \wip{} is implemented in it and covered by tests.
+
+The following were decided on 8 December 2026 and are being implemented. All
+of them have landed on the development branch; none is in a verified release
+yet.
+
+\medskip
+\begin{tabular}{@{}L{0.52\textwidth}L{0.43\textwidth}@{}}
+\toprule
+Feature & State\\
+\midrule
+Escalation of every \code{constexpr} function (Section~\ref{sec:escalation}) & landed; in the next candidate build\\
+\code{native::token\_sequence}, \code{native::token} (Section~\ref{sec:native-meta}) & landed; in the next candidate build\\
+\code{tokenize} with a reflection piece (Section~\ref{sec:tokens}) & landed; in the next candidate build\\
+\code{is\_joint}, matching punctuators by characters in \code{gtl} & landed after that candidate\\
+Placeholder types (\code{is\_placeholder}, \code{type\_of} before deduction) & landed after that candidate\\
+\bottomrule
+\end{tabular}
+\medskip
+
+\code{@gtl::native\_eval} with its export defaults, and
+\code{@gtl::native\_only} and \code{@gtl::target\_only}, were decided the same
+day and are already in \code{ti-t182}.
+
+Known gaps of the implementation: the build of a different native target
+reruns a step on every build; two CMake targets that list the same module
+source share one module output directory and can collide; CMake's module map
+lists only direct imports. \code{reflect\_module!} of a header unit, native
+member functions, and classes holding \code{info} as wire types are later
+work in the specification itself.

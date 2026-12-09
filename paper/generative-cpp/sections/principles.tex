@@ -1,0 +1,64 @@
+%======================================================================
+\section{Principles}
+\label{sec:principles}
+
+The design was guided by a handful of principles. Each later section refers
+back to them.
+
+\paragraph{P1: Tokens, read where they land} Generated code is tokens, not a
+tree. A token sequence means nothing until the compiler reads it, and it is
+read exactly as if it had been written where it is injected: names are looked
+up there, and the tokens need not form a complete construct on their own.
+Tokens are the representation programmers already know, they survive every
+change of the grammar, and they let generated code use every part of the
+language, including parts added after the generator was written. The price is
+that a generator cannot know what its tokens mean before they are read
+(Section~\ref{sec:discussion}).
+
+\paragraph{P2: One mechanism} Every feature is defined by reduction to
+injection. A macro call \lstinline|r.m!(a)| \emph{means}
+\lstinline|(consteval { queue_injection(impl(^^{ r }, ^^{ a })); })|. A
+decorator's results are defined as injections at stated places. A native call
+is an ordinary \code{consteval} call whose value is computed elsewhere. This
+gives every feature a precise meaning that does not depend on the
+implementation, and it means that interactions (a macro inside injected
+tokens, a decorator inside a macro's result) need no rules of their own.
+
+\paragraph{P3: Ordinary C++ for the generator} Code that generates code is
+ordinary C++: \code{consteval} functions, values, overload resolution, name
+lookup, modules, templates. There is no second language for macros and no
+special scope for them. A macro is a declaration that is found by the same
+lookup as a function; a decorator is a function, or an object with a call
+operator; native compile-time code is a module of the program.
+
+\paragraph{P4: The open entity} An entity can be changed while it is
+\emph{open}: a class between its opening brace and its completion, a function
+before its body is parsed, a variable before its initializer. Once something
+in the program has depended on an entity, the entity is not changed in a way
+that would change what that dependency saw. Decorators run as early as the
+entity exists, so they can still change it, and before the parts that are
+parsed later, so those parts can use what was added.
+
+\paragraph{P5: Native code is part of the build} Constant evaluation cannot
+read files, call libraries, or run fast. Rather than extend the constant
+evaluator, gcpp lets compile-time code be compiled code. The native code is
+the native version of the program's own modules, built by the same build
+system from the same sources; values cross by a user-specializable mapping to
+a small wire format; and the compiler, not the user, does the translation.
+
+\paragraph{P6: The language supplies mechanisms, libraries supply policies}
+New rules are added only where a library cannot do the job. Conveniences for
+library authors (a token cursor, top-level search, field lists, a constexpr
+\code{to\_string}) go into the support library \code{gtl}, written with the
+language features, not into the language. Even \code{@std::meta::macro},
+\code{@std::meta::wire} and \code{@gtl::native\_eval} are library code written
+with the features they serve.
+
+\paragraph{P7: No restriction without a reason} An implementation finds some
+things hard. Such difficulties are not written into the language as
+restrictions. Where the specification does restrict something, the reason is
+given, and it is a reason about the meaning of programs (an entity that was
+already looked at, a layout that is already fixed), not about the
+implementation. Where the meaning would depend on an order the
+implementation chooses, the program is ill-formed, no diagnostic required,
+as C++ already does for comparable cases.

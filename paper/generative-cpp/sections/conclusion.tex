@@ -1,0 +1,17 @@
+%======================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+Generative C++ adds to C++26 reflection the ability to generate code, with
+one mechanism: tokens read where they are injected. Macros, decorators and
+native compile-time code are defined by that mechanism, follow the ordinary
+rules of the language for lookup, overload resolution, templates and modules,
+and are implemented and tested in Clang. The examples show that common
+generators (enumerator names, serializers, registries, \code{std::hash}
+specializations, a Qt meta-object, code from a database schema) become library
+code that runs inside the compiler. The weaknesses we know of are real: tokens
+have no meaning before they are parsed, part of two-phase checking is given up
+for macros in templates, and native code runs on the machine that compiles. We
+think they are the price of a model that can generate anything the language
+can express, and we offer the design, its implementation and its proposed
+wording for discussion.

@@ -1,0 +1,59 @@
+%======================================================================
+\section{The support library \texttt{gtl}}
+\label{sec:gtl}
+
+The helpers in \code{gtl} are ordinary library code. They add no language
+rule; each could be written by a user with the features above. They exist
+because every library that parses tokens or walks members wrote them again
+(principle P6). Every token helper works on both \code{std::meta} and
+\code{std::meta::native} token types.
+
+\paragraph{\texttt{<gtl/tokens>}} \code{find\_top\_level} and
+\code{split\_top\_level} search at bracket depth zero, where brackets are
+\code{()}, \code{[]} and \code{\{\}}; \code{<} and \code{>} are never brackets,
+because only the parser of the code knows which \code{<} opens a template
+argument list. Punctuators are matched by their characters, not by how they
+were lexed:\wip{} \code{">"} matches the first half of \code{>>}, and
+\code{"=>"} matches \code{=} \code{>} when they are joint, but not \code{= >}.
+Alternative tokens spelled with letters (\code{and}) are matched as whole
+words. \code{token\_cursor} walks a sequence for a hand-written parser;
+accepting \code{">"} at a \code{>>} consumes half of it, as the parser closes
+\code{V<V<int>>}, and \code{error\_here} reports at the current token while
+evaluation continues. \code{spelling\_of} gives a token's spelling as written
+and \code{literal\_value<T>} the value of a literal token.
+
+\begin{lstlisting}
+constexpr token_sequence t = ^^{ f(a, b), [c, d], e => g };
+static_assert(gtl::split_top_level(t, ",").size() == 3);
+static_assert(gtl::find_top_level(^^{ x >>= y }, ">>") == 1);
+static_assert(gtl::find_top_level(^^{ a = > b }, "=>") == 4);   // not joint: not found
+static_assert(gtl::literal_value<int>(^^{ 0x10 }[0]) == 16);
+
+consteval token_sequence pair_impl(token_sequence args) {       // pair!(k => v)
+  gtl::token_cursor c(args);
+  auto k = c.until_top_level("=>");
+  if (!c.expect("=>", "pair!: expected '=>'")) return ^^{ 0 };
+  auto v = c.until_top_level(",");
+  return ^^{ std::pair(\(k), \(v)) };
+}
+\end{lstlisting}
+
+\paragraph{\texttt{<gtl/reflect>}} \code{fields\_of(cls)} returns the
+non-static data members as a span of static storage, ready for
+\lstinline|template for|; \code{is\_specialization\_of},
+\code{annotation\_of<Tag>} and \code{decl\_name} (the name to write in tokens
+that redeclare an entity) cover the other common cases.
+
+\paragraph{\texttt{<gtl/text>}} \code{to\_string} and \code{cat} are
+\code{constexpr}, which \code{std::to\_string} and \code{std::format} are not.
+
+\paragraph{\texttt{<gtl/native>}} \code{@gtl::native\_eval},
+\code{@gtl::native\_only} and \code{@gtl::target\_only}
+(Section~\ref{sec:modules}) and \code{gtl::implement\_wire}.
+
+\paragraph{Why matching by characters} Maximal munch makes \code{>>} one token
+and \code{=>} two. A library that parses its own syntax wants the opposite in
+both cases: to close two template argument lists at \code{>>}, and to treat
+\code{=>} as one operator without accepting \code{= >}. \code{is\_joint}
+provides the information; \code{gtl} uses it so that every library does not
+have to.

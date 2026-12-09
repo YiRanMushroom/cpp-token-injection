@@ -1,0 +1,96 @@
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Reflection as adopted for C++26 \paper{P2996} lets a constant expression ask
+questions about the program: the members of a class, the parameters of a
+function, the enumerators of an enumeration. It offers few ways to answer
+them with code. \code{define\_aggregate} can complete a class with data
+members. A member function, a wrapper, a \code{switch} over enumerators, a
+specialization of \code{std::hash}, a class derived from another: each of
+these still has to be written by hand, produced by templates, or produced by
+the preprocessor.
+
+Generative C++ (gcpp) is a dialect of C++26 that fills this gap. It is built
+on one idea, taken from the token sequence proposals \paper{P3294,P4380}: a
+fragment of source text can be captured as a value, a \emph{token sequence};
+values computed at compile time can be put into it; sequences can be joined,
+stored, passed and returned; and finally a sequence is \emph{injected}: the
+compiler reads it at a chosen place as if it had been written there. Every
+other feature of the dialect is defined in terms of that one operation.
+
+\begin{itemize}
+\item A \emph{macro} (Section~\ref{sec:macros}) is a \code{consteval}
+  function that receives the tokens of a call and returns tokens. A call
+  \lstinline|name!(args)| means: run the function, inject the result at the
+  call. Macros are found by name lookup, can be members and friends, can be
+  overloaded on the types of their arguments, and can be operators.
+\item A \emph{decorator} (Section~\ref{sec:decorators}) is a
+  \code{consteval} function written with \code{@} in front of a declaration.
+  It receives the declaration, as a reflection after it has been parsed or as
+  tokens before, and may add members, give a body, add bases, replace the
+  declaration, or hide it.
+\item \emph{Native compile-time code} (Section~\ref{sec:native}) is ordinary
+  compiled C++ that the compiler loads and calls while it compiles: a
+  \code{consteval} function whose calls run a natively compiled function. It
+  can read files, use libraries and run at the speed of compiled code, and it
+  can ask the compiler about the program through \code{std::meta::native}.
+\item A module may have a \emph{native} and a \emph{target} version
+  (Section~\ref{sec:modules}), compiled from the same sources; the native
+  version is what the compiler loads. The program's compile-time code is
+  therefore part of the program's own build, with no second project.
+\end{itemize}
+
+A few smaller changes (Section~\ref{sec:smaller}) make the pieces fit: a
+\code{constexpr} function becomes \code{consteval} when its body needs it, the
+address of a \code{consteval} function may be stored in a \code{constexpr}
+variable, \code{at\_runtime} queues code for program start, and a class with
+private members can say which structural value stands for it as a template
+argument. A support library, \code{gtl}, collects helpers that every library
+author would otherwise write again (Section~\ref{sec:gtl}).
+
+\paragraph{What this paper is} It is a description of a design, with the
+reasons for each decision, for readers who know C++ and have read at least the
+outline of P2996. It is meant to introduce the dialect to people who did not
+take part in its design. It covers all of the dialect: the design, how it is
+implemented, examples, the weaknesses we know of, and the changes to the
+standard, written as amendments to the working draft
+(Section~\ref{sec:wording}). It does not repeat the reflection facilities of
+P2996, which it takes as given.
+
+\paragraph{How it relates to our earlier paper} An earlier paper
+\paper{GCC-TI} described an implementation of the same ideas in GCC, as an
+experiment, with measurements and a long list of weaknesses. Since then the
+design has been rewritten as one specification, and the implementation has
+moved to Clang. The main changes are: the meaning of a macro call is now
+defined exactly as an injection at the call (the earlier \emph{expression
+macros}, which spliced arguments into a parsed tree, are gone); macros are
+declared with their own declaration form and chosen by overload resolution on
+argument types; decorators have a precise schedule and a fixed set of results;
+native code is no longer a separate shared library called through an opaque
+interface but the native version of the program's own modules, with values
+copied by a user-specializable \code{wire<T>}; and several earlier
+restrictions that existed only because they were convenient to implement have
+been removed.
+
+\paragraph{How to read this paper} Section~\ref{sec:tour} is a short tour by
+example. Section~\ref{sec:principles} states the principles behind the design.
+Sections~\ref{sec:tokens} to \ref{sec:gtl} describe the dialect piece by
+piece, each with its rules, its examples and the reasons for the choices made.
+Section~\ref{sec:examples} shows larger examples. Section~\ref{sec:impl}
+describes the implementation in Clang, Section~\ref{sec:discussion} discusses
+weaknesses and open problems, Section~\ref{sec:status} the state of the
+implementation, and Section~\ref{sec:wording} gives the proposed wording.
+Features that are specified and being implemented at the time of writing are
+marked \wip; everything unmarked is implemented and tested.
+
+\paragraph{Conventions} In examples, \code{seq} is
+\code{std::meta::token\_sequence}, and \lstinline|using namespace std::meta;|
+is assumed. A comment \code{// OK} means the code is accepted (with the value
+where it matters) and \code{// error} that it is rejected; \code{error
+(exception)} means that a \code{std::meta::exception} is thrown during
+constant evaluation, which makes the enclosing construct ill-formed unless the
+exception is caught. Every limit of 256 in this paper (nesting of expansion
+and injection, replacements in a row, rounds of a work queue) is a default
+that \code{-fexpansion-depth=N} changes, as \code{-fconstexpr-depth} does for
+constant evaluation.

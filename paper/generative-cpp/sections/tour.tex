@@ -1,0 +1,84 @@
+%======================================================================
+\section{A short tour}
+\label{sec:tour}
+
+\medskip\noindent\textbf{Code is a value, and injection puts it into the program.}
+\begin{lstlisting}
+struct Point {
+  int x, y;
+  consteval {                                   // runs while Point is being defined
+    for (info m : nonstatic_data_members_of(^^Point, access_context::current()))
+      queue_injection(^^{
+        auto \(id("get_", identifier_of(m)))() const { return \(m); }
+      });
+  }
+};                                              // Point has get_x() and get_y()
+\end{lstlisting}
+
+\medskip\noindent\textbf{A macro is a function from tokens to tokens.}
+\begin{lstlisting}
+@std::meta::macro
+consteval seq twice(seq receiver, seq args) { return ^^{ (\(args)) * 2 }; }
+
+int x = twice!(3) + 1;                          // reads as:  int x = (3) * 2 + 1;
+\end{lstlisting}
+
+\medskip\noindent\textbf{Macros are found by lookup and chosen by argument types.}
+\begin{lstlisting}
+consteval show!(int)    = show_int;             // implementations are consteval functions
+consteval show!(double) = show_double;
+show!(1);                                       // show_int
+show!(1.5);                                     // show_double
+std::string s;
+auto n = s.len!();                              // a receiver: `s` is passed as tokens
+consteval operator+(W, W) = add_w;              // an operator macro: w1 + w2 is expanded
+\end{lstlisting}
+
+\medskip\noindent\textbf{A decorator receives a declaration and changes it while it is open.}
+\begin{lstlisting}
+consteval decorator_result with_id(info c) { return add_members(^^{ int id = 0; }); }
+@with_id struct Widget { };                     // Widget has a member id
+
+consteval decorator_result make_static(seq decl) { return replace(^^{ static inline \(decl) }); }
+struct S { @make_static int counter = 0; };     // parsed as: static inline int counter = 0;
+
+@qt::object class Counter : public QObject {    // a complete Qt meta-object, no moc
+  @qt::property int m_value = 0;
+  @qt::signal   void overflowed();
+};
+\end{lstlisting}
+
+\medskip\noindent\textbf{Compile-time code can be native code.}
+\begin{lstlisting}
+// src/text.cppm: one module, compiled for the program and for the compiler
+export native target module text;
+import std;
+@gtl::native_eval std::string read_upper(std::string path) {
+  std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
+  for (char& c : s) c = std::toupper(c);
+  return s;
+}
+
+// src/main.cpp
+import text;
+constexpr auto banner = std::define_static_string(read_upper("banner.txt"));  // runs natively
+\end{lstlisting}
+
+\medskip\noindent\textbf{Existing code can be read as tokens.}
+\begin{lstlisting}
+int compute(int x, int y = 10) { int r = x * y; return r + 1; }
+static_assert(default_argument_of(parameters_of(^^compute)[1]) == ^^{ 10 });
+static_assert(body_tokens_of(function_body_of(^^compute))
+              == ^^{ { int r = x * y; return r + 1; } });
+\end{lstlisting}
+
+\medskip\noindent\textbf{A header's preprocessor macros can be exported from a module.}
+\begin{lstlisting}
+module;
+#include <legacy.h>               // #define DECLARE_HANDLE(T) struct T##_handle { ... };
+export module legacy;
+constexpr auto legacy_macros = macro_definitions_of(current_preprocessor_context());
+consteval { queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE",
+                                              "declare_handle", true)); }
+// an importer:   import legacy;  declare_handle!(Window)
+\end{lstlisting}

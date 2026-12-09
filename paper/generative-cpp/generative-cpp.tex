@@ -1,0 +1,84 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\DisableLigatures{encoding = T1, family = tt*}  % keep >> and << as two characters in code
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{framed}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\input{style}
+
+\title{Generative C++\\[0.4em]
+\large Token sequences, macros, decorators and native compile-time code:\\
+design, rationale, an implementation in Clang, and proposed wording\\[0.4em]
+\normalsize Draft for discussion, 8 December 2026}
+\author{Yiran Wang \and Claude\thanks{Claude is an AI model made by Anthropic.
+The language design and every decision recorded here are the first author's;
+the compiler code, the tests and most of this text were written by Claude
+sessions working under that direction (Section~\ref{sec:method}).}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+C++26 reflection lets a program inspect itself, but it can generate very
+little of itself. Generative C++ (gcpp) is a dialect of C++26 that adds the
+missing half. Code is built as a value, a \emph{token sequence}, and handed
+back to the compiler, which reads it as if it had been written at a chosen
+place. On top of that one mechanism the dialect defines \emph{macros}, which
+are \code{consteval} functions from tokens to tokens, found by name lookup and
+chosen by overload resolution; \emph{decorators}, which are \code{consteval}
+functions that receive a declaration, as a reflection or as tokens, and add to
+it, change it or replace it while it is still open; and \emph{native
+compile-time code}, ordinary compiled C++ that the compiler loads and calls
+while it compiles, so that compile-time code can read files, use libraries and
+run at full speed. A module can have a native and a target version, built from
+the same sources, so that the native code is part of the program's own build.
+A few smaller changes make this work as a whole: every \code{constexpr}
+function becomes \code{consteval} when it must, the address of a
+\code{consteval} function may be kept in a \code{constexpr} variable, and a
+class with private members can say which structural value stands for it as a
+template argument.
+
+This paper describes the design and the reasons for each decision, shows
+examples, describes the implementation in a fork of Clang, discusses the
+weaknesses we know of, and gives the changes to the standard in
+standard-style wording. It replaces our earlier paper on an implementation in
+GCC \paper{GCC-TI}; the design has changed in many places since.
+\end{abstract}
+
+\tableofcontents
+
+\input{sections/intro}
+\input{sections/tour}
+\input{sections/background}
+\input{sections/principles}
+\input{sections/tokens}
+\input{sections/injection}
+\input{sections/macros}
+\input{sections/decorators}
+\input{sections/native}
+\input{sections/modules}
+\input{sections/smaller}
+\input{sections/gtl}
+\input{sections/examples}
+\input{sections/implementation}
+\input{sections/discussion}
+\input{sections/status}
+\input{sections/wording}
+\input{sections/conclusion}
+\input{sections/references}
+
+\end{document}

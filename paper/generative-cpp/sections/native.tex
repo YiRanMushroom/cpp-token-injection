@@ -1,0 +1,225 @@
+%======================================================================
+\section{Native compile-time code}
+\label{sec:native}
+
+Compile-time code normally runs in the compiler's constant evaluator. That
+evaluator cannot open a file, call a library, or run quickly; generating code
+from a schema, a database or a protocol description therefore needs an
+external generator. gcpp lets compile-time code be compiled code that the
+compiler loads and calls while it compiles, on Linux and Windows hosts.
+
+The feature has five parts: where the native code comes from; \code{wire<T>},
+which says how a value crosses; two built-in decorators,
+\code{@native\_consteval} on the declaration in the program and
+\code{@native\_consteval\_implementation} on the function in the native code;
+\code{std::meta::native}, with which native code asks the compiler about the
+program; and native and target versions of modules
+(Section~\ref{sec:modules}).
+
+\subsection{Where the native code comes from}
+
+Native code is always the native version of modules, of the program or of
+libraries it uses; there are no separately built binaries. The build system
+compiles those versions and passes them with options it writes itself:
+\code{-fnative-module-file=} (a compiled module file of a native version),
+\code{-fnative-macro-lib=} (a native library built from those versions) and
+\code{-fnative-cache-path=}. The compiler then (1) generates one translation
+unit that imports every module file given, so that a native function and every
+type named in a call is found there by its qualified name under the ordinary
+rules; (2) generates code for it, links it with the native libraries and loads
+it, at most once per compilation, the first time a native function is called;
+(3) instantiates a template specialization in that translation unit the first
+time it is needed, keeping the result in the cache for later compilations. A
+native library links what its modules' native versions need (libraries named
+in its native options and the native versions of modules it imports); shared
+libraries it depends on are found through run paths, or on Windows through
+directories the compiler adds to its search.
+
+\subsection{\texttt{wire<T>}: which types can cross}
+
+What crosses between the compiler and the native code is always a
+\code{wire\_data}: one arithmetic value, one string, or a list of
+\code{wire\_data}. Whether a type \code{T} crosses is decided by one class
+template:
+
+\begin{lstlisting}
+template <class T> struct wire;          // not defined: T cannot cross
+template <> struct wire<geo::point> {
+  static constexpr wire_data  to(const geo::point& p) {
+    return wire_data::list({ wire<double>::to(p.x), wire<double>::to(p.y) });
+  }
+  static constexpr geo::point from(const wire_data& d) {
+    return { wire<double>::from(d[0]), wire<double>::from(d[1]) };
+  }
+};
+\end{lstlisting}
+
+The library defines \code{wire} for arithmetic and enumeration types,
+\code{std::string}, the standard containers, \code{pair}, \code{tuple},
+\code{optional} and \code{expected} when their elements cross. For a class,
+the decorator \code{@wire} writes the specialization by taking the class apart
+like a structured binding (all members public); \code{gtl::implement\_wire<T>!()}
+does the same for a class that cannot be changed.
+
+\begin{lstlisting}
+namespace geo {
+  @wire struct point { double x, y; };
+  @wire struct shape { std::string name; std::vector<point> pts; };
+  @wire struct handle { void* p; };          // error: wire<void*> is not defined
+  @wire template <class T> struct tagged { T value; int tag; };   // per specialization
+}
+\end{lstlisting}
+
+\code{wire\_data::as<T>()} for an arithmetic \code{T} gives the value if
+\code{T} represents it exactly, whatever type it was made from; a \code{long}
+that does not fit the other side's \code{long} is an error, not a wrong value.
+Misuse throws \code{std::meta::bad\_wire}. A \code{wire\_data} owns memory and
+lives only inside one evaluation.
+
+\paragraph{Types read as other types} A view (\code{string\_view},
+\code{span}) or a pointer can be written to a \code{wire\_data} but would
+point at nothing on the other side. For such a type \code{wire<T>} has only
+\code{to}, and \code{translate\_wire<T>::type} names the type the native code
+receives instead: the library maps \code{string\_view} to \code{string} and
+\code{span<T>} to \code{vector<T>}. Users may do the same for \code{const
+char*} or for \code{const T\&}. Such types can be parameters but never results.
+
+\paragraph{Names} The two sides are matched by name: a type on one side
+corresponds to the type with the same qualified name on the other. Usually it
+is the same class, because both sides import it. \lstinline|@wire(geo::point)|
+says under which name \emph{this} class is known and declares that name as an
+alias.
+
+\paragraph{Why a wire format and a trait} The compiler and the native code
+may differ in architecture, standard library and ABI (Section~\ref{sec:modules}
+allows cross compilation), so memory cannot be shared. A tiny self-describing
+format of numbers, strings and lists can be produced by constant evaluation
+on one side and read by ordinary code on the other, and checked for range
+when the machines differ. A trait that the user specializes, rather than a
+fixed list of types, keeps the language rule to one sentence and lets library
+types join. Matching by qualified name rather than by layout is what lets the
+two sides be compiled separately.
+
+\subsection{\texttt{@native\_consteval}}
+
+In the program, the function is declared without a body; calling it at
+compile time runs the function of the same name in the native code:
+
+\begin{lstlisting}
+namespace geo { @native_consteval consteval double area(shape); }   // the program
+static_assert(geo::area(tri) == 6.0);                                // runs native geo::area
+
+export namespace geo {                                               // the native code
+  @native_consteval_implementation double area(shape s) { /* ordinary code */ }
+}
+\end{lstlisting}
+
+A call converts every argument with \code{wire<P>::to}, finds the native
+function (loading native code if needed), rebuilds the arguments with
+\code{wire<P>::from} there, runs the function, and brings the result back the
+same way. Every evaluation runs the function again; results are not
+remembered. Both decorators accept only namespace-scope functions and function
+templates for now; parameter and result types must cross, and references and
+pointers only as parameters through \code{translate\_wire}.
+
+Matching is by qualified name, parameter types and result type, types being
+compared by the names they are known under. Either decorator may be given a
+name under which \emph{this} function is known (\lstinline|@native_consteval_implementation(geo::area)|
+on \code{fast::area\_impl}), and the native function is found by ordinary
+lookup, so using-declarations and inline namespaces count. For templates all
+template arguments are passed along: a type argument is looked up by name in
+the native code, a value argument is sent like a function argument, and the
+native specialization is instantiated when first needed.
+
+\begin{lstlisting}
+@native_consteval template <class... Args>
+consteval std::string const_fmt(std::string fmt, Args... args);
+static_assert(const_fmt("{} {}", 1, 2.5) == "1 2.5");   // the native const_fmt<int, double>
+\end{lstlisting}
+
+A native function that can fail returns \code{std::expected}. An exception
+that leaves it crosses only if its type does, and is then thrown at the call;
+otherwise the call is an error that no handler can catch. Errors at a call
+(no native code given, no such function, a mismatched signature, a type
+missing on the native side, a failed instantiation, \code{bad\_wire}) are
+reported at the call being evaluated.
+
+\paragraph{Why the compiler does the translation} In the GCC design, native
+functions were \code{extern "C"} entry points taking and returning an opaque
+result type, and the user wrote the marshalling. That made every native
+function a small foreign-function interface. Now the user provides only
+\code{wire<T>} for the types; the two built-in metafunctions generate both
+ends of every call, and the declarations on both sides are ordinary C++
+declarations that can be read and checked.
+
+\subsection{Asking the compiler from native code}
+\label{sec:native-meta}
+
+During a native call, native code can ask the compiler about the program
+through \code{std::meta::native}, using the same names as \code{std::meta}:
+
+\begin{itemize}
+\item \code{native::info} is a handle to a reflection, valid only during the
+  native call that obtained it; using it later throws
+  \code{native::exception}. It is comparable and hashable, and
+  \code{wire<info>} exists, so the program can pass \code{\^{}\^{}T} and the
+  native side receives the handle.
+\item Every read-only function of \code{std::meta} exists in \code{native}
+  with the same name and meaning, taking and returning \code{native::info},
+  with \code{std::vector} for ranges and \code{std::string} for text.
+  \code{access\_context::current()} is the place of the call.
+\item Three functions are new, in both namespaces: \code{lookup(scope, name)}
+  (ordinary lookup as if written at \code{scope}), \code{depends\_on(path)}
+  (records a file in the dependency output, so the build recompiles when it
+  changes) and \code{error\_in\_file(path, line, column, message)}, plus
+  \code{error\_at} taking a reflection.
+\item Nothing that changes the program exists in \code{native}: native code
+  returns what it wants generated, and the consteval caller injects it. A
+  native call may happen inside a native call.
+\end{itemize}
+
+\code{native::token\_sequence} and \code{native::token}\wip{} are the native
+counterparts of token sequences: valid during the call, with every read-only
+operation and every builder that does not change the program (\code{+},
+\code{tokenize}, \code{id}, \code{str\_lit}, \code{split\_commas},
+\code{source\_text\_of}, \code{is\_joint}). \code{wire<token\_sequence>}
+crosses in both directions and keeps source locations, so \code{error\_at} on
+the native side reports at the user's token.
+
+\begin{lstlisting}
+// native version
+@std::meta::native_consteval_implementation
+std::meta::native::token_sequence getters(std::meta::native::token_sequence fields) {
+  using namespace std::meta::native;
+  token_sequence out;
+  for (auto f : split_commas(fields))
+    out = out + tokenize("auto get_" + source_text_of(f) + "() const { return ")
+              + f + tokenize("; }");
+  return out;
+}
+// program
+@std::meta::native_consteval consteval std::meta::token_sequence getters(std::meta::token_sequence);
+struct P { int x, y; consteval { queue_injection(getters(^^{ x, y })); } };
+\end{lstlisting}
+
+\begin{lstlisting}
+@std::meta::native_consteval_implementation             // native
+std::string fields_csv(std::string type_name) {
+  using namespace std::meta::native;
+  auto here = access_context::current();
+  info t = lookup(here.scope(), type_name);
+  if (t == info{}) throw exception("no type " + type_name, here.scope());
+  std::string out;
+  for (info m : nonstatic_data_members_of(t, here)) out += identifier_of(m) + ",";
+  return out;
+}
+struct Row { int id; std::string name; };                 // program
+@std::meta::native_consteval consteval std::string fields_csv(std::string);
+static_assert(fields_csv("Row") == "id,name,");
+\end{lstlisting}
+
+\paragraph{Why read-only} If native code could inject, the order of native
+calls and the moment at which the program changed would depend on native
+control flow that the compiler cannot see. Keeping all changes on the
+consteval side preserves the rule that the program grows only at the end of a
+consteval block or through a decorator's result.

@@ -1,0 +1,239 @@
+%======================================================================
+\section{Implementation}
+\label{sec:impl}
+\sloppy
+
+gcpp is implemented in a fork of Clang, based on upstream llvm-project of
+2 December 2026 and its C++26 reflection implementation (P2996, P3394, P3289,
+P1306 and related papers). This section describes how the pieces are built.
+File and class names refer to the fork.
+
+\subsection{Structure}
+
+The changes are layered so that the fork can follow upstream. A hook layer
+adds named entry points to core files of the parser and Sema, each a guarded
+one-line call (\code{if (getLangOpts().TokenInjection)}); the features live in
+files of their own: \code{ParseTokenSequence.cpp},
+\code{ParseTokenInjection.cpp}, \code{ParseMacroCall.cpp},
+\code{ParseDecorator.cpp} in the parser; \code{SemaTokenInjection*.cpp},
+\code{SemaMacroCall.cpp}, \code{SemaDecorator.cpp},
+\code{SemaOpenEntity.cpp}, \code{SemaAddedMembers.cpp},
+\code{SemaNative.cpp}, \code{SemaNativeQuery.cpp},
+\code{SemaStructuralInterface.cpp} in Sema. Metafunctions are implemented in
+an evaluator-independent core (\code{AST/Meta/}) with thin adapters for the
+bytecode interpreter. The library parts of \code{<meta>} are headers in
+\code{lib/Headers/cxx/\_\_meta/} and \code{gtl} is in
+\code{lib/Headers/gtl/}. Diagnostics have a component of their own. The
+options are \code{-ftoken-injection} (which implies \code{-freflection}),
+\code{-fdecorators}, \code{-ftoken-reflections} and the native options of
+Section~\ref{sec:native}.
+
+\paragraph{Effects during constant evaluation} The constant evaluator never
+changes the AST itself. Builtins such as \code{queue\_injection},
+\code{annotate} and \code{add\_base} ask Sema through upstream's
+per-evaluation Sema proxy. Effects are recorded in a journal owned by the
+outermost evaluation that the language requires; they are undone in reverse
+order if the evaluation fails, and refused where no effect is allowed
+(checking a potential constant expression, speculative evaluation).
+
+\paragraph{The constant evaluator} All constant evaluation uses Clang's
+bytecode interpreter, which the fork enables by default. We measured it at
+parity with the tree-walking evaluator on every feature we use, and several
+times faster on large arrays; new work is implemented and tested only on it.
+Constexpr exceptions come from an upstream patch, cherry-picked with fixes.
+About thirty upstream defects found along the way (in the bytecode
+interpreter, Sema, and clangd) were fixed in the fork and are recorded for
+upstreaming.
+
+\subsection{Token sequences}
+
+A \code{TokenSequence} is an immutable view of a prefix of an append-only
+token buffer allocated in the \code{ASTContext}. Concatenation appends in
+place when the left operand is the newest view of its buffer, so building a
+sequence in a loop with \code{+=} is linear. An \code{APValue} holds a pointer
+to the sequence; \code{std::meta::token\_sequence} is a library class that
+wraps one such reflection value.
+
+The parser stores the tokens of a literal unparsed. Each interpolation becomes
+a slot token, and Sema lowers the literal to a library call taking the raw
+tokens and the interpolated operands, which a metafunction fills into the
+slots. After the parser, interpolation is therefore ordinary calls, and
+templates and packs need nothing special. An interpolated constant becomes an
+annotation token holding a \code{ConstantExpr}: an \emph{entity token} if its
+type is \code{info}, otherwise a \emph{value token}. Equality compares
+identifiers and keywords by spelling, numeric literals by type and value,
+other literals by spelling and bound tokens by value. A flag on each token
+records whether it is joint with the next.
+
+Every run of consecutive spelled tokens in an injection gets an expansion
+entry in the source manager, so injected tokens keep the locations where they
+were written and diagnostics carry ``in tokens injected here'' notes, which
+the test harness sees. Token sequences and bound tokens serialize into
+precompiled headers and module files.
+
+\subsection{Injection}
+
+There are two mechanisms. A \emph{nested parse} parses a complete unit of
+tokens at a position (statements, members, declarations, an expression, an
+initializer, a function body): a scope object saves the parser state (the
+current token behind an end marker, bracket counts, template-id annotations,
+the stack of classes being parsed), rebuilds the scope chain of the injection
+site, and enters the tokens with macro expansion disabled. It is used for
+consteval blocks, \code{queue\_injection} into a namespace or class, and
+decorator results. A \emph{splice} puts tokens back into the token stream,
+for \lstinline|(consteval { })| and macro calls, whose results need not be
+complete.
+
+The bracket rule is checked in the parser: a closing bracket is matched
+against its opening one and diagnosed when exactly one of the two lies in an
+injection expansion. In templates, placeholder statement and expression nodes
+keep tokens to be parsed at each instantiation, with a recorded scope chain
+for names.
+
+\subsection{Macros}
+
+The declaration \lstinline|consteval name!(params) = impl;| is parsed into a
+declaration in a namespace of its own that records the parameters and the
+implementation. A call collects the receiver and argument tokens, parses the
+arguments as expressions only to obtain their types, runs overload
+resolution over the visible macro declarations, evaluates the implementation
+once, and splices the result into the token stream. The expansion stays in the
+stream whatever a tentative parse decides. Operator macros are selected by
+Sema's operator overload resolution once both operands are parsed, and the
+operand tokens are taken from the source range of the parsed operands.
+
+In a template, a call opens a waiting region: the rest of the block is stored
+as tokens in a statement node, with the bindings and scope frames needed to
+parse it at instantiation. Elsewhere a waiting call is an expression node that
+records name, qualifier, receiver and raw arguments, which also gives it a
+stable mangling. Step 1 of lookup is implemented with a \emph{lookup mark}: a
+position in the order of declarations, taken where the waiting tokens start,
+against which visibility is checked when they are parsed later;
+argument-dependent lookup at instantiation is unrestricted.
+
+\subsection{Decorators}
+
+The parser attaches decorators to the declaration and calls Sema at the
+moments of Section~\ref{sec:decorators} (start, closing brace before the class
+is completed, before a body or initializer, at instantiation, at the first
+formation of a specialization). Sema runs the queue and applies
+\code{decorator\_result}, a chain of structural values each holding an action,
+a payload (tokens, a metafunction, a namespace) and the rest. Changes to an
+open entity go through one interface (\code{SemaOpenEntity}: add members,
+replace, set a body or an initializer). A token decorator receives the
+declaration's tokens, collected by bracket matching before parsing, or, when
+brought in after parsing, the tokens of the declaration as it now is.
+
+Added members of a class attached to the global module keep external linkage,
+with an ABI tag \code{inj} followed by 16 hexadecimal digits of the FNV-1a hash
+of the canonical spelling of the added tokens. The Itanium mangler uses its
+ordinary ABI tag mangling; the Microsoft mangler writes the tag as an extra
+scope.
+
+\subsection{Native calls}
+
+\paragraph{The generated unit} For each native function or specialization
+needed, the compiler writes a translation unit that imports every native
+module file given, names template arguments through aliases (so that a type
+missing on the native side is reported by its name), and defines an exported
+\code{extern "C"} entry point that decodes the arguments, calls the function
+and encodes the result. The result starts with a tag: a value, an exception
+whose type crosses (type name and value), or a \code{native::exception}.
+
+\paragraph{Build and load} The unit is compiled and linked by running the
+driver as a subprocess, with response files for long command lines, and
+cached on disk keyed by a hash of its inputs (the cache layout and locking are
+compatible with the earlier GCC implementation, so one cache serves both). The
+library is loaded from a copy in the cache, so that the build can replace the
+original while a compiler holds it. On Windows the directories of dependent
+libraries are added to the search path, and a load failure names the library
+that could not be found.
+
+\paragraph{The wire format} A \code{wire\_data} is encoded as a tag byte and a
+payload: a signed or unsigned 8-byte little-endian integer, a floating-point
+value (\code{long double} crosses exactly), a string with an 8-byte length, or
+a list with an 8-byte count. \code{as<T>()} checks representability on
+decoding. The format is private to the headers and versioned.
+
+\paragraph{Isolation} By default native code does not run inside the compiler
+process. A helper process, \code{clang-native-helper}, loads the libraries and
+runs calls; it talks to the compiler over its standard input and output with
+length-prefixed messages (load, call, quit; ask and answer for queries).
+A crash or a hang in user code is therefore an error of the call, not of the
+compiler, and native output does not mix with the compiler's. In-process calls
+remain available (\code{-fnative-calls=in-process}).
+
+\paragraph{Queries from native code} \code{std::meta::native} is generated
+from one table of query names. A native query sends the name and the encoded
+arguments to the compiler, which looks up the \code{std::meta} function of
+that name, calls it at the place of the native call, and encodes the result.
+Queries are served re-entrantly, so a query may evaluate code that makes a
+further native call. Reflections cross as per-call handles; a handle from a
+finished call is rejected. Native token sequences\wip{} cross the same way,
+with their locations.
+
+\subsection{Native and target modules}
+
+The module declaration records which versions a unit belongs to, and a unit
+not in the current build is empty. The version and target are recorded in the
+compiled module file, which is checked on import. Entities of a native version
+mangle distinctly: the Itanium mangler adds a module-name component
+\code{\_\_native} (\code{\_ZW1mW8\_\_native1g}), the Microsoft mangler an
+outermost scope \code{\_\_native}. This is what lets one program contain both
+versions of a module.
+
+\paragraph{Scanning and building} \code{clang-scan-deps} reports, in the
+P1689 format CMake consumes, one entry per version and target of each module
+(logical names such as \code{m}, \code{m@native}, \code{m@native.for-target}),
+derived from a project-wide import graph. The driver reads CMake's module map
+and turns each provided version into a compile job. A unit with several
+versions compiles its extra versions to bitcode and links them into the main
+version's compilation, so every target gets one object file per source,
+as the build system expects.
+
+\paragraph{The CMake package} \code{find\_package(gcpp)} provides the
+interface target \code{gcpp::gcpp}. At the end of configuration, each target
+that links it gets a \emph{twin} target that builds the native versions of its
+modules into the native library, with the requirements declared by the
+\code{target\_native\_*} commands. For a different native target, the native
+part is a sub-build (a custom command with a dependency file under Ninja).
+
+\subsection{Tooling}
+
+clangd works on gcpp code: hover and go-to-definition on injected members land
+in the token sequence literal, macro names and decorators have hover,
+completion and signature help work inside macro arguments, and module support
+is on by default. Native calls in clangd use the isolated helper, and an
+editor session continues if the helper is missing. A corpus of 663 source
+files is checked with \code{clangd --check} on each verified build (no
+crashes); a remaining limitation is token reflections of entities that come
+from a preamble or a module.
+
+\subsection{How it is tested and released}
+
+The test suite has about 720 test files of its own (550 of them converted from
+the GCC implementation's tests, the rest written against the specification),
+run together with Clang's reflection, parser, lexer, module, code completion
+and driver tests: about 6450 tests per build, plus the Driver suite, a run on
+the MSVC target, a check that the headers compile against the MSVC standard
+library, the clangd tests and the clangd corpus. Every verified build is
+tagged \code{ti-tNNN} and published as Linux and Windows packages
+(\code{gcpp-clang-linux-x86\_64.tar.xz}, \code{gcpp-clang-win64-ucrt.zip})
+on the project's GitHub releases (\code{clang-ti-tNNN}). The Windows package
+targets MinGW by default and the Microsoft ABI with
+\code{--target=x86\_64-pc-windows-msvc}; a Windows smoke test builds the CMake
+examples for both, including a case whose native target differs from the
+program's.
+
+\subsection{How the work was done}
+\label{sec:method}
+
+The design is the first author's. Questions of language design were decided by
+the first author, and the decisions were written into one specification at
+once, with examples; implementation decisions were made by Claude sessions and
+reported. The implementation was written by Claude sessions working in
+parallel, each on one area of the code (front end; native code and build), with
+an integrator session that verified each candidate build with the full test
+run and published it. The specification, not any implementation, is the
+reference: where the GCC and Clang implementations differed, the one that
+contradicted the specification was fixed.

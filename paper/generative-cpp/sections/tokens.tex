@@ -1,0 +1,216 @@
+%======================================================================
+\section{Token sequences}
+\label{sec:tokens}
+
+\subsection{The literal and the type}
+
+A token sequence literal is \lstinline|^^{ ... }|. Its content is a sequence
+of preprocessing tokens after preprocessing; nothing in it is parsed or looked
+up. Round and square brackets need not balance; braces must, because the
+literal ends at the first unmatched \code{\}}.
+
+\begin{lstlisting}
+constexpr seq a = ^^{ int x = 1; };          // OK: tokens only
+constexpr seq b = ^^{ ) ] not C++ at all };  // OK: any tokens; ( ) and [ ] need not balance
+constexpr seq c = ^^{ { } };                 // OK: braces balance
+constexpr seq d = ^^{ } };                   // error: the literal ended at the first }
+#define TWO 2
+constexpr seq f = ^^{ TWO };                 // OK: == ^^{ 2 }; the preprocessor has already run
+constexpr seq g = ^^{ # };                   // error: # and ## cannot be tokens of a sequence
+constexpr seq h = ^^{ ^^{ x } };             // OK: the inner literal is tokens of the outer one
+static_assert(^^{ a + b }.size() == 3);      // a literal is a primary-expression
+\end{lstlisting}
+
+\code{std::meta::token\_sequence} is a consteval-only type, like
+\code{std::meta::info}: it exists only during constant evaluation, so a
+variable of that type is \code{constexpr} or lives in an immediate function.
+Sequences are values: \code{+} concatenates, and every copy is independent.
+Equality ignores whitespace, comments and source locations. Indexing out of
+range throws \code{std::meta::exception}.
+
+\begin{lstlisting}
+consteval seq g2(seq p) { return p + ^^{ z }; }
+static_assert(^^{ a  +  b } == ^^{ a + /*c*/ b });
+static_assert(^^{ a b c }.subseq(1, 1) == ^^{ b });
+int main() { auto t = ^^{ a }; }             // error: consteval-only type
+\end{lstlisting}
+
+\paragraph{Why tokens after preprocessing} The preprocessor is the first
+phase of translation and is not changed. A sequence is what the parser would
+have seen, so a sequence can be injected anywhere the parser can be. Code that
+wants preprocessing of tokens it built asks for it explicitly
+(Section~\ref{sec:pp}). \code{\#} and \code{\#\#} are excluded so that a
+sequence can never contain a directive.
+
+\paragraph{Why a consteval-only type} A sequence may contain tokens that stand
+for reflections (below), which have no meaning at run time. Making the type
+consteval-only gives it the same lifetime rules as \code{info} and needs no
+new rules.
+
+\subsection{Interpolation}
+
+\lstinline|\(e)| inserts the value of \code{e} into the literal. \code{e}
+must be a token sequence (inserted token by token), a single token, or a
+reflection (inserted as one token). A plain value is not tokens and is
+rejected: values become tokens explicitly, through
+\code{reflect\_constant}, \code{str\_lit}, \code{id} or \code{tokenize}.
+
+\begin{lstlisting}
+consteval seq wrap(seq body) { return ^^{ { \(body) } }; }
+constexpr int n = 42;
+constexpr seq v1 = ^^{ \(n) };                          // error: a value is not tokens
+constexpr seq v2 = ^^{ \(reflect_constant(n)) };        // OK: one token standing for 42
+constexpr seq v4 = ^^{ \(str_lit("text")) };            // OK: == ^^{ "text" }
+constexpr seq v6 = ^^{ \(id("get_", "x", 1)) };         // OK: == ^^{ get_x1 }, one identifier
+constexpr seq v8 = ^^{ \(tokenize("a + ", 3, "ull")) }; // OK: == ^^{ a + 3ull }; lexed once
+constexpr seq v10 = tokenize("f(", ^^n, ") + 1");        // OK: == ^^{ f(\(^^n)) + 1 }
+\end{lstlisting}
+
+The operand is an ordinary expression, looked up and evaluated where the
+literal is evaluated. Only operands are substituted: a plain token \code{T} in
+the literal stays the token \code{T} even inside a template whose parameter is
+named \code{T}.
+
+\begin{lstlisting}
+consteval seq mk(int i) { return ^^{ x \(id("_", i)) }; }
+static_assert(mk(3) == ^^{ x _3 });      // two tokens: nothing is pasted to x
+template <class T> consteval seq tt() { return ^^{ T \(^^T) }; }
+static_assert(tt<int>() == ^^{ T \(^^int) });
+\end{lstlisting}
+
+\paragraph{Reflection tokens} A reflection becomes one token that means what
+\lstinline|[: r :]| means at that place, without name lookup and without an
+access check. It is never the name being declared; a declared name is made
+with \code{id}.
+
+\begin{lstlisting}
+namespace ns { int v = 3; int fn(int x) { return x; } template <class T> struct Box { T t; }; }
+consteval { queue_injection(^^{
+  \(^^int) a1 = 1;              // typename [: ^^int :] a1 = 1;
+  int a3 = \(^^ns::fn)(2);      // 2
+  \(^^ns::Box)<int> a4{4};      // OK
+  int a5 = \(^^ns)::v;          // OK
+  int \(^^ns::v) = 0;           // error: a reflection is never the name being declared
+}); }
+\end{lstlisting}
+
+A piece of \code{tokenize} may also be a reflection: it becomes the same token
+\lstinline|\(r)| inserts, standing between the tokens of the strings around
+it.\wip{} This is how native code, which has no literal, makes such a token
+(Section~\ref{sec:native-meta}).
+
+\paragraph{Packs} Inside \lstinline|\( )| a pack expansion may stand, as
+P4380 proposes. \lstinline|\(e...)| inserts every element with a comma
+between them, \lstinline|\(e...; sep)| with \code{sep} between them.
+
+\begin{lstlisting}
+template <class... T> consteval seq list() { return ^^{ f(\(^^T...)) }; }
+static_assert(list<int, long>() == ^^{ f(\(^^int), \(^^long)) });
+template <class... T> consteval seq plus() { return ^^{ \(^^T...; ^^{ + }) }; }
+static_assert(list<>() == ^^{ f() });
+\end{lstlisting}
+
+\paragraph{Why interpolation is restricted to tokens and reflections} An
+implicit conversion from values to tokens would have to choose a spelling
+(\code{42}, \code{42u}, \code{'*'}?) and would silently turn a string into a
+string literal where the author meant an identifier, or the reverse. The
+explicit helpers make the choice visible. A reflection token, on the other
+hand, is the one form that names an entity independently of where the tokens
+end up, which is the only hygiene the design offers (below).
+
+\subsection{Nested literals}
+
+A literal inside a literal is only tokens until those tokens are parsed.
+\lstinline|\(e)| belongs to the nearest enclosing literal, \lstinline|\^(e)|
+to the literal one level further out, \lstinline|\^^(e)| two levels further
+out. This is needed when generated code itself generates code:
+
+\begin{lstlisting}
+consteval seq make_maker(seq field) {
+  return ^^{
+    consteval seq getter(seq name) {
+      return ^^{ int \(name)() { return \^(field); } };
+    }   //  \(name): filled in later, when getter runs;  \^(field): filled in now
+  };
+}
+constexpr seq bad = ^^{ \^(x) };   // error: there is no literal one level out
+\end{lstlisting}
+
+Levels are counted where the tokens are finally parsed, not where they were
+written.
+
+\subsection{Names, and the absence of hygiene}
+
+A plain name in a sequence is only a token. It means what it means where the
+tokens are read:
+
+\begin{lstlisting}
+int x = 1;
+constexpr seq use_x  = ^^{ x };
+constexpr seq use_gx = ^^{ \(^^::x) };
+namespace other {
+  int x = 2;
+  int y = (consteval { queue_injection(use_x); });    // 2: looked up here
+  int z = (consteval { queue_injection(use_gx); });   // 1: a reflection keeps its entity
+}
+\end{lstlisting}
+
+There is no hygiene beyond reflection tokens. Hygienic macro systems rename
+the generator's local names so that they cannot capture or be captured. In
+C++ that would require knowing, for every name in a sequence, whether it is
+meant to bind at the call or at the generator, which is unknowable until the
+tokens are parsed (principle P1). The design leaves the choice to the author:
+a name meant to be resolved at the generator is written as a reflection.
+
+\subsection{Helpers}
+
+\code{split\_commas} splits at top-level commas (with an option to treat
+\code{< >} as brackets); \code{source\_text\_of} gives the text as written for
+one stretch of source; \code{display\_string\_of} gives a spelling for people.
+There is deliberately no \code{stringize}: a sequence assembled from pieces
+has no single spelling.
+
+\code{is\_joint(tok)}\wip{} is true when a token is directly followed by the
+next token of its sequence, with no whitespace or comment between them. Tokens
+are still lexed by maximal munch, so \lstinline|^^{ a >> b }| has one \code{>>}
+token and \lstinline|^^{ a > > b }| two \code{>} tokens, and the two sequences
+remain unequal. \code{is\_joint} is what tells \code{=} \code{>} written
+together, as \code{=>}, apart from \code{= >}, so that a macro's own syntax can
+use operators that C++ does not have. For tokens joined with \code{+}, or
+around an interpolated token, it is false.
+
+\begin{lstlisting}
+static_assert(^^{ a >> b }.size() == 3 && ^^{ a > > b }.size() == 4);
+static_assert(is_joint(^^{ x>y }[0]) && !is_joint(^^{ x > y }[0]));
+static_assert(!is_joint((^^{ > } + ^^{ > })[0]));
+\end{lstlisting}
+
+\subsection{Token reflections}
+\label{sec:tokrefl}
+
+With \code{-ftoken-reflections}, parts of written declarations can be read
+back as tokens: default arguments, default member initializers, function
+bodies, and the member initializers of a constructor. A body is available as
+soon as the member has been written, also before its class is complete.
+Tokens of requires-clauses and noexcept-specifiers, template parameters, and
+members of uninstantiated templates are not available.
+
+\begin{lstlisting}
+struct Base { Base(int); };
+struct W : Base { int a; int b; W(int x) : Base(x), a(x + 1), b{2} { run(); } };
+consteval {
+  info body = function_body_of(/* reflection of W::W(int) */);
+  auto inits = member_initializers_of(body);  // { ^^Base, ^^{ (x) } }, { ^^W::a, ^^{ (x + 1) } },
+                                              // { ^^W::b, ^^{ {2} } }
+  // body_tokens_of(body) == ^^{ { run(); } }
+}
+template <class T> T twice(T t) { return t + t; }
+static_assert(body_tokens_of(function_body_of(^^twice<int>)) == ^^{ { return t + t; } });
+\end{lstlisting}
+
+\paragraph{Why tokens rather than a semantic tree} A semantic representation
+of statements and expressions (as in P4395 \paper{P4395}) is precise but is a
+second, large interface that has to follow every change of the language.
+Tokens cost nothing to specify, and they are exactly what a generator needs to
+copy a body into a wrapper or to rewrite it. A function template's body is the
+pattern as written, since the instantiated body has no token form.

@@ -1,0 +1,383 @@
+%======================================================================
+\section{Macros}
+\label{sec:macros}
+
+\subsection{What a macro is}
+
+A macro declaration gives a name, a parameter list and an implementation:
+
+\begin{lstlisting}
+consteval seq twice_impl(seq receiver, seq args) { return ^^{ (\(args)) * 2 }; }
+consteval twice!(...) = twice_impl;      // no return type, no body
+\end{lstlisting}
+
+The implementation is a \code{consteval} function that takes two token
+sequences and returns one. The parameter list says which calls the
+declaration accepts (Section~\ref{sec:macro-overload}); \code{...} alone
+accepts every call without a receiver.
+
+\paragraph{The meaning of a call} The call \lstinline|r.m!(a)|, receiver
+included, means exactly
+\begin{lstlisting}
+(consteval { queue_injection(impl(^^{ r }, ^^{ a })); })
+\end{lstlisting}
+(Section~\ref{sec:block-anywhere}), where \code{impl} is the implementation of
+the chosen declaration. So the returned tokens are read as if written at the
+call: names are looked up there, and the tokens need not be complete:
+
+\begin{lstlisting}
+int x = twice!(3) + 1;        // int x = (3) * 2 + 1;
+
+consteval seq begin_decl_impl(seq, seq name) { return ^^{ int \(name) = }; }
+consteval begin_decl!(...) = begin_decl_impl;
+void f() {
+  begin_decl!(k) 5;           // int k = 5;
+  k++;                        // OK
+}
+\end{lstlisting}
+
+If the inserted tokens contain macro calls, they are expanded in turn. An
+implementation that calls \code{queue\_injection} itself adds to the same
+block, so those tokens come before the returned ones. An implementation may
+run more than once for one call; a program must not depend on how often.
+
+A call may stand anywhere the inserted tokens make sense: as a type, a
+template argument, a member declaration, a namespace-scope declaration, a
+statement, inside an expression, inside an annotation. The bracket rule
+applies, and module and import declarations cannot come from a macro.
+
+\paragraph{Why a macro is defined as an injection} The earlier GCC design had
+two kinds of macro: raw-token macros, which spliced tokens, and expression
+macros, which parsed their arguments and spliced trees. The second kind gave
+better diagnostics but needed rules of its own for parsing arguments twice,
+for lookup, and for templates, and it was the part of that design we liked
+least. Defining every call as an injection at the call gives one meaning,
+which a reader can apply by hand, and which the implementation cannot get
+subtly wrong without contradicting the rest of the language.
+
+\paragraph{Why a separate declaration form} The implementation is an ordinary
+function, testable and callable on its own. The declaration
+\lstinline|consteval name!(params) = impl;| adds the things only a macro has:
+a name in the macro namespace, parameters for overload resolution, and
+\code{export}. Keeping the two apart lets one implementation serve several
+declarations and lets a macro template name a specialization of a function
+template.
+
+\subsection{\texttt{@std::meta::macro}}
+
+The usual short form is the library decorator \code{@std::meta::macro},
+itself a macro used after \code{@} (Section~\ref{sec:dec-macro}). On a
+consteval function taking two sequences and returning one, it declares the
+macro of the same name that accepts every call. Its argument chooses the call
+forms:
+
+\begin{lstlisting}
+@std::meta::macro
+consteval seq twice(seq receiver, seq args) { return ^^{ (\(args)) * 2 }; }
+// the same as:  consteval twice!(...) = twice;
+
+@std::meta::macro        consteval seq a(seq, seq);   // a!(x) and r.a!(x)
+@std::meta::macro(true)  consteval seq b(seq, seq);   // r.b!(x) only
+@std::meta::macro(false) consteval seq c(seq, seq);   // c!(x) only
+\end{lstlisting}
+
+Without it, a function is only a function: \lstinline|plain!(1)| is an error.
+A static member function may be an implementation; the macro then belongs to
+the class (\lstinline|M::m!(1)|).
+
+\subsection{What the implementation receives}
+
+\code{args} is everything between the brackets of the call, as written: not
+split at commas, not parsed, not evaluated. Round, square and curly brackets
+are interchangeable. \code{receiver} is the expression written before
+\code{.} or \code{->}, empty when there is none; \code{->} is only spelling,
+and the macro decides what it means.
+
+\begin{lstlisting}
+twice!(1 + 2)          // args = `1 + 2`;  twice![1 + 2] and twice!{1 + 2} are the same
+show!(a, b; int c)     // args = `a, b; int c`  (need not be C++; brackets inside must pair)
+auto n2 = make().name.len!();    // receiver = `make().name`
+auto n3 = -s.len!();             // receiver = `s`: the minus is not part of it
+\end{lstlisting}
+
+A macro may be a template: template arguments are deduced from argument types
+as for a function template, or written at the call. A requires-clause
+constrains it, and the more constrained declaration wins. A macro template may
+be explicitly specialized but not partially specialized. A macro cannot be
+reflected or named by a splice.
+
+\begin{lstlisting}
+template <class T> consteval first!(std::vector<T>) = first_impl<T>;
+auto f1 = first!(v);                 // T deduced from v
+auto f2 = first<int>!(v);            // written
+template <class T> requires std::integral<T> consteval half!(T) = half_int<T>;
+template <class T>                           consteval half!(T) = half_any<T>;
+auto h1 = half!(8);                  // half_int<int>: more constrained
+\end{lstlisting}
+
+\paragraph{The place of the expansion} An implementation can find out where
+it is expanded through a default argument
+\lstinline|access_context ctx = access_context::current()|, which is
+evaluated at the expansion; \code{ctx.scope()} is the function, class or
+namespace the macro is expanded in. A macro that generates a \code{return}
+needs the enclosing function's return type, which may not be deduced yet.
+Therefore \code{auto} and \code{decltype(auto)} are reflected as
+\emph{placeholder types}:\wip{} \code{is\_placeholder(t)} and
+\code{is\_decltype\_auto(t)} identify them, \code{auto\&} and \code{auto*} are
+ordinary compound types over them, operations that need a concrete type throw,
+and \code{type\_of} and \code{return\_type\_of} give the declared type, with the
+placeholder, until it is deduced, and the deduced type afterwards.
+
+\begin{lstlisting}
+consteval seq ret_impl(seq, seq args, access_context ctx = access_context::current()) {
+  info f = ctx.scope();                          // the function the macro is expanded in
+  info r = return_type_of(f);                    // may be a placeholder
+  ...
+}
+consteval ret!(auto... args) = ret_impl;
+auto&& f1() { return ret!(x); }                  // return_type_of(f1) is auto&&
+auto f3(bool b) { if (b) return 1L; return ret!(x); }   // long: deduced at the first return
+\end{lstlisting}
+
+\paragraph{Why untyped arguments} P4380 gives macro parameters types and
+passes each argument as a value of that type. We pass tokens instead, and use
+the parameter types only to choose a declaration
+(Section~\ref{sec:macro-overload}). A macro typically wants the argument as
+written, to put it into generated code; a value is the wrong thing, and a
+reflection of an expression has no form that can be put back into tokens.
+Tokens also allow syntax that is not C++ (\lstinline|lambda!{ a, b => a + b }|),
+which is a large part of what macros are for.
+
+\subsection{Choosing a declaration}
+\label{sec:macro-overload}
+
+Declarations of one name overload each other. Parameters say for which
+argument types a declaration is meant. The arguments are parsed as
+expressions only to find their types; nothing is evaluated or converted, and
+the implementation receives the tokens as written.
+
+\begin{lstlisting}
+consteval show!(int)    = show_int;
+consteval show!(double) = show_double;
+show!(1);        // show_int:     print_int(1)
+show!(1.5);      // show_double:  print_double(1.5)
+show!("text");   // error: no show! accepts a string
+consteval pass!(long) = show_int;
+pass!(1);        // OK: int -> long counts for choosing; the tokens `1` are inserted
+\end{lstlisting}
+
+A first parameter marked \code{this} declares the receiver form, callable only
+as \lstinline|obj.name!(...)|. The last parameter may be \code{...}: after the
+parameters before it, the call either ends or continues with a comma and then
+anything at all, which is not parsed.
+
+A declaration with $N$ parameters before \code{...} accepts a call when the
+first $N$ comma-separated arguments are expressions convertible to the
+parameter types, and there are exactly $N$ arguments (without \code{...}) or
+at least $N$ (with). Among the accepting declarations the best is found as for
+functions: position by position by the ranking of implicit conversion
+sequences, a position that falls into \code{...} being worse than any
+parameter; when all positions are equal, the declaration without \code{...}
+wins (an addition to the function rules, so that a catch-all never collides
+with an exact declaration); otherwise the call is ambiguous. The receiver is
+one more position, in front.
+
+\begin{lstlisting}
+consteval pick!(int, ...)      = impl_a;
+consteval pick!(int, int, ...) = impl_b;
+consteval pick!(int, int)      = impl_c;
+pick!(1, x y z);             // impl_a: only it accepts
+pick!(1, 2, x y z);          // impl_b
+pick!(1, 2);                 // impl_c: equal to impl_b in every position, and no `...`
+\end{lstlisting}
+
+\paragraph{Why overload resolution} A macro that formats, serializes or
+compares values needs a different expansion for each kind of argument. With
+untyped macros, every such macro would carry its own dispatch on reflected
+types. Reusing overload resolution makes the dispatch declarative and makes
+macros extensible from outside: a user adds \lstinline|show!(MyType)| next to
+the library's declarations, and argument-dependent lookup finds it.
+
+\subsection{Lookup}
+
+Lookup of \lstinline|name!| finds macro declarations only. A variable or
+function called \code{name} neither hides a macro nor is hidden by one. Among
+macro declarations the ordinary rules hold: an inner scope hides outer ones, a
+qualified name looks in the named scope, and argument-dependent lookup adds
+macros declared in the namespaces of the argument types. A macro may be a
+member of a class, named through the class, or a friend, found through
+arguments of that class. The receiver's class takes part only through a
+\code{this} parameter; \lstinline|obj.name!()| does not look into the class of
+\code{obj}.
+
+\begin{lstlisting}
+namespace lib {
+  struct Pt { int x; };
+  consteval show!(Pt) = show_pt;
+  @std::meta::macro consteval seq len(seq r, seq) { return ^^{ (\(r)).size() }; }
+}
+lib::Pt p{1};
+show!(p);                    // OK: found through the type of p
+int show = 0;  show!(p);     // still OK
+auto a = s.len!();           // error: no macro len is visible
+auto b = s.lib::len!();      // OK: qualified
+\end{lstlisting}
+
+\paragraph{Why a namespace of its own} If macros shared names with functions,
+every macro would hide or be hidden by functions with the same name, and the
+common pattern of a macro \code{len!} next to a member function \code{len}
+would not work. The \code{!} already tells the reader which one is meant.
+
+\subsection{Operator macros}
+
+A macro declaration may name an operator. The call is the ordinary operator
+expression, without \code{!}:
+
+\begin{lstlisting}
+struct W { int v; };
+consteval seq add_w(seq left, seq right) { return ^^{ W{ (\(left)).v + (\(right)).v } }; }
+consteval operator+(W, W) = add_w;
+W w3 = w1 + w2;          // W{ (w1).v + (w2).v }
+int i = 1 + 2;           // never a macro
+\end{lstlisting}
+
+The rules are those of operator overloading: the same operators and operand
+requirements, never for built-in types alone. Operator macros are tried before
+operator functions; if none accepts the operands, the expression means what it
+means without macros. An operator macro is used only for its own operator (no
+rewritten \code{!=} from \code{==}). Every operand is a written parameter, so
+an operator macro is declared at namespace scope or as a friend. Because the
+operands arrive as tokens and nothing is evaluated first, \code{\&\&} and
+\code{||} macros can short-circuit. Operator macros exist for unary and binary
+operators, compound assignment, \code{[]}, \code{()}, postfix \code{++} and
+\code{--} and the comma; \code{...} is allowed for \code{[]} and \code{()},
+where a closing bracket ends the operands (\lstinline|w1[from 1 to 3]|).
+
+\subsection{Macros in templates}
+\label{sec:macro-templates}
+
+A macro call cannot be expanded before the types it depends on are known, and
+its result cannot be parsed before it is expanded. In a function body or a
+class body of a template, a call therefore \emph{waits}: the statement (or
+member-declaration) containing it waits, and so does everything after it up to
+the \code{\}} of the innermost enclosing block (or of the class). That part is
+read only at instantiation.
+
+\begin{lstlisting}
+template <class T>
+int g(T t) {
+  int before = 1;          // ordinary template code, checked now
+  t.decl_from!(k);         // from here ...
+  return k + before;       // ... to the closing brace waits; k exists when it is read
+}
+\end{lstlisting}
+
+A class with a waiting part counts as having members that are not known yet,
+as a class with a dependent base does; a member declared in the waiting part
+cannot be defined outside the class. A call in the declaration of a template
+itself (its return type, an alias) is expanded at the definition when it can
+be, since a macro works on tokens; where it cannot, it waits if it stands
+where an expression stands, and is otherwise chosen at the definition from
+declarations that accept plain tokens.
+
+\paragraph{Finding the macro} takes two steps. Step 1 uses the declarations
+visible at the template definition; an argument that depends on a template
+parameter is taken to fit any parameter, and at instantiation the best of
+these declarations is chosen with the actual types. Only if step 1 has no
+declaration that accepts the call does step 2 look again from the point of
+instantiation. A call whose macro name is qualified by a dependent type that
+is not the current instantiation (\lstinline|T::name!(t)|) is
+\emph{necessarily dependent} and has only step 2. Operators go through four
+steps: macros at the definition, functions at the definition (and the built-in
+meaning), macros from the instantiation, functions from the instantiation.
+
+\begin{lstlisting}
+consteval show!(int) = show_int;         // before the template
+template <class T> void dump(T t) { show!(t); }
+struct Pt2 { int x; };
+consteval show!(Pt2) = show_pt2;         // after the template
+dump(1);          // step 1: show!(int)
+dump(Pt2{2});     // step 1 accepts nothing; step 2: show!(Pt2)
+\end{lstlisting}
+
+\paragraph{Why the waiting part extends to the end of the block} A macro may
+declare names that later statements use (\code{k} above), so the statements
+after a call cannot be parsed before it is expanded. This gives up two-phase
+checking for the rest of the block; Section~\ref{sec:discussion} discusses the
+cost. The bracket rule is what makes the waiting part well defined: its end is
+the matching bracket in the source, which no expansion can move.
+
+\paragraph{Why two steps} Step 1 alone would make templates unable to use
+macros declared for types defined later, which is the main way macros are
+extended. Step 2 alone would make the meaning of a template depend on what
+happens to be visible at each instantiation even when the definition already
+had a good answer. The two-step rule mirrors what C++ does for functions:
+ordinary lookup at the definition, argument-dependent lookup at the
+instantiation.
+
+\subsection{Modules}
+
+A macro is exported by writing \code{export} on its declaration (before the
+template-head for a template). \code{@std::meta::macro} on an exported
+function exports the macro too, because the decorator asks
+\code{is\_exported}. The preprocessor runs before all of this: a macro call
+may come out of a \code{\#define}, and tokens returned by a macro are never
+preprocessed again, unless code passes them to \code{preprocess}.
+
+\subsection{Preprocessor macros from code}
+\label{sec:pp}
+
+A named module exports no preprocessor macros. Libraries that offer part of
+their interface as \code{\#define}s (handles, logging, platform wrappers) are
+therefore hard to use from modules. gcpp lets code take a \emph{preprocessor
+context} at a point of the program and have the preprocessor expand tokens
+with it, there or later anywhere else. A context has three parts, each a
+reflection (an \code{info}), that never change once taken: the macro
+definitions at the point, the translation unit (which owns
+\code{\_\_COUNTER\_\_}), and the place (file and line).
+
+\begin{lstlisting}
+namespace std::meta {
+  consteval info current_preprocessor_context();
+  consteval info macro_definitions_of(info context);
+  consteval info translation_unit_of(info context);
+  consteval info evaluation_place_of(info context);
+  consteval vector<pair<string_view, string_view>> preprocessor_definitions(info definitions);
+  consteval token_sequence preprocess(info definitions, info translation_unit,
+                                      info place, token_sequence);
+}
+\end{lstlisting}
+
+\code{preprocess} performs macro replacement exactly as for tokens in a source
+file (arguments, \code{\#}, \code{\#\#}, \code{\_\_VA\_OPT\_\_}, rescanning),
+with \code{\_\_LINE\_\_} and \code{\_\_FILE\_\_} from the place and
+\code{\_\_COUNTER\_\_} from the translation unit, which advances. It changes no
+other preprocessor state and carries out no pragma: a \code{\_Pragma} stays a
+token and acts where the result is injected; a pragma that would change macros
+(\code{push\_macro}, poisoning) is an error there. \code{info\{\}} means
+``none'' everywhere.
+
+A macro that forwards to \code{preprocess} takes the definitions from where
+the library saw the header and the translation unit and place from its own
+call, so the result is what the preprocessor macro would give at that call.
+\code{gtl::import\_macro} writes such a forwarding macro:
+
+\begin{lstlisting}
+#define WHERE __FILE__ ":" STR(__LINE__)
+constexpr auto lib = current_preprocessor_context();          // say line 7 of lib.h
+@std::meta::macro
+consteval seq where(seq, seq) {
+  auto user = current_preprocessor_context();                 // the call of where!
+  return preprocess(macro_definitions_of(lib), translation_unit_of(user),
+                    evaluation_place_of(user), tokenize("WHERE"));
+}
+const char *w = where!();      // "main.cpp" ":" "20" when written on line 20 of main.cpp
+consteval { queue_injection(gtl::import_macro(macro_definitions_of(lib), "WHERE", "where2")); }
+\end{lstlisting}
+
+\paragraph{Why contexts are values} A context taken once can be kept in a
+module and used by importers, after an \code{\#undef}, or in another
+translation unit, and it always means the same thing. Splitting it into three
+parts lets a forwarding macro combine the library's definitions with the
+caller's counter and location, which is exactly what a header macro used at
+the call would see.

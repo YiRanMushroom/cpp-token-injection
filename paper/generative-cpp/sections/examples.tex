@@ -1,0 +1,216 @@
+%======================================================================
+\section{Examples}
+\label{sec:examples}
+
+The examples below are condensed from the repository's examples
+(\code{examples/}, \code{cppsyn/}) and its guide (\code{docs/guide/}).
+
+\subsection{Enumerator names}
+
+Plain reflection, no extension, for comparison:
+
+\begin{lstlisting}
+template <class E> requires std::is_enum_v<E>
+constexpr std::string_view to_string(E e) {
+  template for (constexpr info en : define_static_array(enumerators_of(^^E)))
+    if (e == [:en:]) return identifier_of(en);
+  return "<unnamed>";
+}
+\end{lstlisting}
+
+With injection the same function becomes a \code{switch}, generated once per
+enumeration by a decorator:
+
+\begin{lstlisting}
+consteval decorator_result named(info e) {
+  seq cases;
+  for (info en : enumerators_of(e))
+    cases += ^^{ case \(en): return \(str_lit(identifier_of(en))); };
+  return define_outside(^^{
+    constexpr std::string_view to_string(\(e) v) { switch (v) { \(cases) } return "?"; }
+  });
+}
+@named enum class Color { red, green, blue };
+static_assert(to_string(Color::green) == "green");
+\end{lstlisting}
+
+\subsection{A Rust-style \texttt{println!}}
+\label{sec:ex-println}
+
+\code{cppsyn} is a small parsing library for macro arguments, modelled on
+Rust's \code{syn}. It turns an argument sequence into typed nodes
+(identifiers, literals, expressions, named arguments) with error messages at
+the offending token, and every node converts back to tokens. With it, a
+\code{println!} with named fields is a page of ordinary code:
+
+\begin{lstlisting}
+//   println!("{a:>8} {b} {}", x)   ->  std::println("{1:>8} {2} {0}", x, a, b)
+consteval auto println(seq, seq args) -> seq {
+  syn::parse_stream in(args, ^^println);           // errors start with "println!: "
+  if (!in.peek<syn::lit_str>()) return ^^{ std::println(\(args)) };
+  std::string fmt = in.parse<syn::lit_str>().value();
+  std::vector<syn::expr> positional;  std::vector<syn::named_arg> named;
+  while (in.consume(syn::punctuator::comma))
+    if (in.peek<syn::named_arg>()) named.push_back(in.parse<syn::named_arg>());
+    else positional.push_back(in.parse<syn::expr>());
+  // ... rewrite {name} fields to indices, appending the named values or the
+  //     caller's variables of that name as extra arguments ...
+  return ^^{ std::println(\(str_lit(out)) \(rest) \(extra)) };
+}
+consteval println!(...) = println;
+int a = 1, b = 2;
+println!("{a} + {b} = {}", a + b);
+\end{lstlisting}
+
+The caller's variables \code{a} and \code{b} are found because the returned
+tokens are read at the call (principle P1). The same \code{cppsyn} sources are
+compiled in both versions of a module, with \code{@gtl::target\_only} and
+\code{@gtl::native\_only} on the few entry points that differ, so a macro can
+parse its arguments natively when that is faster.
+
+\subsection{Code generation from a schema file}
+
+Native code parses a schema file and returns a result that carries errors;
+the program reports them at the file's lines and generates a struct, column
+metadata and an \code{insert\_sql} function per table:
+
+\begin{lstlisting}
+// src/schema.cppm: the types in both versions, load native
+native target module;
+#include <gtl/native>
+export native target module schema;
+import std;
+export namespace schema {
+@std::meta::wire struct column { std::string name, type; bool optional; };
+@std::meta::wire struct table  { std::string name; std::vector<column> columns; };
+@std::meta::wire struct result { std::vector<table> tables; std::vector<std::string> errors; };
+}
+namespace schema { @gtl::native_eval result load(std::string path) { /* parse the file */ } }
+
+// src/main.cpp
+import schema;
+consteval {
+  schema::result r = schema::load(SCHEMA_FILE);
+  for (const std::string& e : r.errors) std::constexpr_error_str("schema", e);
+  for (const schema::table& t : r.tables) {
+    seq members, values;
+    for (const schema::column& c : t.columns) {
+      members += ^^{ \(cpp_type(c)) \(id(c.name)){}; };
+      values  += ^^{ s += sep; s += ::sql_value(row.\(id(c.name))); sep = ", "; };
+    }
+    queue_injection(^^{
+      struct \(id(t.name)) { \(members) };
+      inline std::string insert_sql(const \(id(t.name))& row) {
+        std::string s = \(str_lit("INSERT INTO " + t.name + " VALUES (")), sep;
+        \(values)
+        return s + ");";
+      }
+    });
+  }
+}
+\end{lstlisting}
+
+\code{depends\_on} (or the build's own dependency on the file) makes the build
+recompile \code{main.cpp} when the schema changes. In CMake, \code{schema.cppm}
+is simply one of the target's module sources.
+
+\subsection{A Qt object without moc}
+\label{sec:ex-qt}
+
+\code{examples/qt-counter} generates a complete \code{QObject} meta-object
+(\code{staticMetaObject}, \code{qt\_metacall}, signal bodies, property
+accessors) from decorators:
+
+\begin{lstlisting}
+@qt::object
+class Counter : public QObject {
+public:
+  explicit Counter(QObject *parent = nullptr);
+  @qt::property int m_value = 0;        // value() / setValue(int) / valueChanged(int)
+  @qt::property(limit) int m_max = 10;  // limit() / setLimit(int) / limitChanged(int)
+  @qt::slot void increment() { setValue(value() + 1); if (value() == limit()) overflowed(); }
+  @qt::signal void overflowed();        // the decorator gives the signal its body
+  @qt::signal void stepped(int, int);   // unnamed parameters: passed on by reflection
+};
+\end{lstlisting}
+
+The techniques are general. Member decorators only annotate. The class
+decorator collects members by annotation, adds accessors with
+\code{add\_members}, and attaches \code{on\_finalize} for what needs the
+complete class. \lstinline|@qt::property(limit)| takes a bare name, so
+\code{property} is a macro that expands to a decorator object:
+
+\begin{lstlisting}
+struct property_decorator {
+  const char* name;
+  consteval decorator_result operator()(info m) const {
+    std::string n = *name ? name : std::string(identifier_of(m));
+    if (n.starts_with("m_")) n = n.substr(2);
+    annotate(m, reflect_constant(property_tag{define_static_string(n)}));
+    return keep();
+  }
+};
+consteval seq property_macro(seq, seq args) {
+  std::string name = args.empty() ? "" : std::string(display_string_of(args));
+  return ^^{ @(::qt::property_decorator{\(str_lit(name))}) };
+}
+consteval property!(...) = property_macro;
+
+consteval decorator_result signal(info f) {
+  annotate(f, reflect_constant(signal_tag{}));
+  list_builder args(^^{ , });
+  for (info p : parameters_of(f)) args += ^^{ \(p) };      // works for unnamed parameters
+  set_body(f, ^^{ { this->fire(::qt::signal_index(\(reflect_constant(f))), {\(args)}); } });
+  return keep();
+}
+\end{lstlisting}
+
+The signal's index is computed by a consteval call written into the generated
+body: bodies are parsed after the class is complete, so the call sees every
+signal.
+
+\subsection{\texttt{std::hash} for every specialization}
+
+\begin{lstlisting}
+consteval void mk_hash(info spec) {
+  queue_injection(^^std, ^^{
+    template <> struct hash<\(spec)> {
+      std::size_t operator()(const \(spec)& v) const noexcept { /* combine the fields */ }
+    };
+  });
+}
+consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
+@hashable template <class T> struct Box { T v; };
+std::unordered_set<Box<int>> s;          // std::hash<Box<int>> exists before it is needed
+
+namespace third { template <class T> struct Pair { T a, b; }; }     // not ours
+consteval { queue_meta_function(^^third::Pair, ^^hashable); }        // the same, from outside
+\end{lstlisting}
+
+\subsection{A macro that reports errors at the user's token}
+
+\begin{lstlisting}
+consteval seq pair_impl(seq, seq args) {          // pair!(k => v)
+  gtl::token_cursor c(args);
+  auto k = c.until_top_level("=>");
+  if (!c.expect("=>", "pair!: expected '=>'"))    // reported at the user's token
+    return ^^{ 0 };                               // evaluation goes on: parse continues
+  return ^^{ std::pair(\(k), \(c.until_top_level(","))) };
+}
+consteval pair!(...) = pair_impl;
+auto p = pair!(1 => "one");
+auto q = pair!(1, "one");      // error: pair!: expected '=>'  (pointing at the comma)
+\end{lstlisting}
+
+\subsection{A registry filled at program start}
+
+\begin{lstlisting}
+std::vector<std::string>& registry() { static std::vector<std::string> r; return r; }
+consteval decorator_result registered(info d) {
+  at_runtime(^^{ registry().push_back(\(str_lit(display_string_of(d)))); });
+  return keep();
+}
+@registered struct PluginA { };
+@registered struct PluginB { };
+int main() { for (auto& n : registry()) std::println("{}", n); }   // PluginA, PluginB (any order)
+\end{lstlisting}

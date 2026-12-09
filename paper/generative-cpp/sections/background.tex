@@ -1,0 +1,53 @@
+%======================================================================
+\section{Background and related work}
+\label{sec:background}
+
+\paragraph{Reflection} P2996 \paper{P2996} provides the reflection operator
+\lstinline|^^|, the type \code{std::meta::info}, splices
+\lstinline|[: r :]|, the query functions in \code{<meta>}, and, with P3289
+\paper{P3289}, \code{consteval} blocks. Annotations \paper{P3394} attach
+values to declarations, and expansion statements (\lstinline|template for|)
+\paper{P1306} iterate over them. gcpp assumes all of these and changes none
+of them.
+
+\paragraph{Token sequences} P3294 \paper{P3294} compares the possible models
+for code injection (strings, fragments of parsed code, an AST interface,
+token sequences) and argues for tokens. P4380 \paper{P4380}, its successor,
+specifies token sequence literals, interpolation, \code{queue\_injection}, and
+a macro facility with typed parameters. gcpp starts from P4380's literals and
+injection. It departs from P4380 for macros (Section~\ref{sec:macros}), and it
+adds decorators, native code and module versions, which P4380 does not have.
+
+\paragraph{Metaclasses} P0707 \paper{P0707} proposes metaclass functions: a
+class is written as a prototype, and a compile-time function produces the
+real class from it. gcpp's decorators apply a compile-time function to any
+kind of declaration, not only classes, and do not use a prototype: the
+function works on the real entity while it is open, through a fixed set of
+results, or on the tokens of the declaration before it is parsed.
+
+\paragraph{Rust} Rust's procedural macros \paper{RustRef} were the main point
+of comparison. A procedural macro is a function from a token stream to a token
+stream, compiled ahead of time for the machine that compiles and loaded by the
+compiler as a dynamic library. It sees only tokens, never types. Rust has three
+forms: function-like (\lstinline|name!(...)|), attribute and derive. gcpp's
+macros are close to the function-like form and its decorators to the
+attribute and derive forms; the parsing library \code{cppsyn}
+(Section~\ref{sec:ex-println}) is modelled on Rust's \code{syn}. Three
+differences matter. gcpp's macros normally run in the constant evaluator,
+which needs no separate build; they run inside a compiler that has
+reflection, so they can ask what an argument's type is and what a class
+contains; and when they do run natively, the native code is part of the
+program's build rather than a separate crate.
+
+\paragraph{Qt's moc} The Qt meta-object compiler \paper{Qt} is the best-known
+example of a code generator that C++ programs depend on because the language
+cannot do the job. It reads class definitions marked with macros and writes a
+second source file. Section~\ref{sec:ex-qt} shows the same meta-object
+produced by decorators, inside the compiler, with no extra build step.
+
+\paragraph{The C preprocessor} gcpp's macros insert tokens at the call as C
+macros do, and inherit their best-known hazard: the result is read where it
+is inserted, so names in it mean what they mean there. Unlike C macros they
+are scoped and found by name lookup, are written in C++, can be overloaded,
+and can see types through reflection. The preprocessor itself is unchanged
+and runs first; Section~\ref{sec:pp} shows how code can call it.
