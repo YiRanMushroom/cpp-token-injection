@@ -2004,6 +2004,23 @@ native import text;
 std::string g() { return read_upper("x"); }     // OK: the ordinary function of the native version
 ```
 
+**`@gtl::native_only` and `@gtl::target_only`** (from `<gtl/native>`) are library decorators that keep a
+declaration in one version only (user, 2026-12-08: "在gtl里面可以考虑加上@native_only和@target_only如果不是对应的会直接把
+不对的给discard掉"). Where `is_native_module()` is true, `@gtl::target_only` declarations are dropped; where it is
+false, `@gtl::native_only` declarations are dropped. A dropped declaration is as if it were not written: name
+lookup does not find it, and its parts not yet parsed when the decorator runs (8.2: a function body, an
+initializer, member function bodies) are never parsed, so they may use what exists only in the other version.
+The kept declaration is unchanged. They apply in every module and outside modules (a unit that is not a native
+module has `is_native_module()` false).
+
+```cpp
+export native target module cppsyn;
+export namespace cppsyn {
+@gtl::target_only token_stream from(std::meta::token_sequence s) { ... }   // the program's version only
+@gtl::native_only token_stream from_text(std::string_view text) { ... }    // the native version only
+}
+```
+
 **Cross compilation.** A version is compiled for its importer's target, and the native version built into the
 native libraries for the native target. Headers that exist only on the machine that compiles belong under
 `__GCPP_NATIVE__` or in native implementation units.
