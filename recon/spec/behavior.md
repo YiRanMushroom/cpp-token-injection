@@ -3850,7 +3850,13 @@ current, the way the parser closes `V<V<int>>`. Matching stays at top level by `
 static_assert(gtl::find_top_level(^^{ x >> y }, ">") == 1);      // the first half of >>
 static_assert(gtl::find_top_level(^^{ x >>= y }, ">>") == 1);
 static_assert(gtl::find_top_level(^^{ x > > y }, ">>") == 4);    // not joint: not found (size 4)
+static_assert(gtl::find_top_level(^^{ a => b }, "=>") == 1);     // = and > are two tokens, joint
+static_assert(gtl::find_top_level(^^{ a = > b }, "=>") == 4);    // not joint: not found (size 4)
 ```
+
+Since lexing is maximal munch, joint punctuator tokens that are not one token are the operators C++ does not
+have: `=>`, `:=`, `..`, `|>`, `<-`. `is_joint` is what lets a macro's own syntax use them without accepting
+`= >`.
 
 `gtl::spelling_of(tok)` is the spelling of one token as written, also for a token that came from an argument,
 from interpolation or from `tokenize`; it never throws for a single token. `display_string_of` stays for people.
