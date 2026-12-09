@@ -727,7 +727,10 @@ are the usual compound types over them, and the type functions of `std::meta` ta
   `std::integral auto`); `auto&` and `auto*` are not (they are a reference and a pointer: take them apart
   first, with `remove_cvref`, `remove_pointer`).
 - `is_decltype_auto(t)`: `t` is `decltype(auto)`.
-- Operations that need a concrete type (`size_of`, `alignment_of`, members, ...) throw for a placeholder type.
+- Operations that need a concrete type throw for a placeholder type: `size_of`, `alignment_of`, members, and
+  the traits that ask about the type itself (trivially copyable, constructible, assignable, convertible, base
+  of, aggregate, structural, ...). Type categories, cv, `is_same_type` still answer; `is_complete_type` is false.
+- A class template argument deduction placeholder not deduced yet is a placeholder type too.
 - A constrained placeholder (`std::integral auto`) is a placeholder type different from `auto`; its constraint
   cannot be queried for now.
 
