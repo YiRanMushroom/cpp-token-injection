@@ -1400,9 +1400,9 @@ side. It can be sent as an argument through `translate_wire` (below), and never 
 For every other type the user defines it: by hand, with `@wire` on the class, or with `implement_wire<T>!()`
 for a class that cannot be changed.
 
-**Types that exist only at compile time** do not cross, for now: `std::meta::info`, token sequences, and classes
-that hold them. The native code has no such types. So a native function receives no reflection and no tokens;
-text goes over as a string.
+**Types that exist only at compile time** cross only through their native counterparts: `std::meta::info` as
+`std::meta::native::info` and token sequences as `std::meta::native::token_sequence` (4.4), each valid only
+during the native call. Classes that hold them do not cross, for now.
 
 **`std::meta::wire_data`.** An opaque type. Unlike `info` it is an ordinary type: the native code uses it at run
 time. Its size and alignment are those of `void*`.
@@ -1766,6 +1766,41 @@ In short:
   function while answering); this works.
 - `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
   thrown at the call as a `std::meta::exception` with that message, at `where()`.
+
+**Token sequences in native code** (user, 2026-12-08: "我认为可以，你先按照这个方向"; "大概就是meta在native侧的对应").
+`std::meta::native::token_sequence` and `std::meta::native::token` are the native counterparts of chapter 1's
+types, the way `native::info` is the counterpart of `info`:
+
+- They are valid only during the native call in which they were obtained, like `native::info`; using one later
+  throws `native::exception`.
+- Every read-only operation of `std::meta::token_sequence` and `std::meta::token` exists with the same name and
+  meaning (size, indexing, `subseq`, equality, iteration, a token's kind, spelling and value, `split_commas`,
+  `source_text_of`, `display_string_of`), and so do the functions that build sequences without changing the
+  program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.5.
+- A token that holds an entity or a value (from interpolation or `tokenize`) gives that entity as a
+  `native::info`.
+- `wire<token_sequence>` exists in both directions: the program passes `^^{ ... }`, and the native function
+  receives a `native::token_sequence`; a native function returns a `native::token_sequence`, and the program
+  receives a `std::meta::token_sequence` that it can inject. The tokens keep their source locations, so
+  `error_at` on a token works on the native side and reports at that token.
+- As for the rest of `native`, nothing changes the program: native code returns tokens, and the consteval caller
+  injects them.
+
+```cpp
+// native version
+@std::meta::native_consteval_implementation
+std::meta::native::token_sequence getters(std::meta::native::token_sequence fields) {
+  using namespace std::meta::native;
+  token_sequence out;
+  for (auto f : split_commas(fields))
+    out = out + tokenize("auto get_" + source_text_of(f) + "() const { return ") + f + tokenize("; }");
+  return out;
+}
+
+// program
+@std::meta::native_consteval consteval std::meta::token_sequence getters(std::meta::token_sequence);
+struct P { int x, y; consteval { queue_injection(getters(^^{ x, y })); } };   // P::get_x(), P::get_y()
+```
 
 ```cpp
 // native/gen.cppm
