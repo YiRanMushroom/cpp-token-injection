@@ -1963,16 +1963,19 @@ functions and function templates whose parameter and return types cross). On a f
 versions:
 
 - in the native version, the function is as written, with its implementation, and is marked
-  `@native_consteval_implementation`; it is always exported, whether `export` is written or not, since
-  the compiler uses it (user, 2026-12-08: "如果是native就一定导出");
+  `@native_consteval_implementation`; it is always exported, since the compiler uses it (user, 2026-12-08:
+  "如果是native就一定导出");
 - in the target version, the function is a consteval function of the same name and type, declared
-  `@native_consteval`: its calls run the native version's function. It is exported as written;
-  `@gtl::native_eval({.export_from_target = false})` declares it without `export` ("target可以设置为不导出"),
-  for a helper only the module's own code calls.
+  `@native_consteval`: its calls run the native version's function. It is exported unless
+  `@gtl::native_eval({.export_from_target = false})` says otherwise, for a helper only the module's own code
+  calls.
+
+`export` need not be written on the function: `@gtl::native_eval` decides it (user: "最终是我这个不用写export，
+不指定不在target导出就默认导出，如果写不导出再不导出").
 
 ```cpp
 @gtl::native_eval({.export_from_target = false})
-export std::string c_fmt_impl(std::string fmt, auto... args);   // exported natively, not from the target version
+std::string c_fmt_impl(std::string fmt, auto... args);          // exported natively, not from the target version
 export template <class... Args>
 constexpr std::string c_fmt(const char* fmt, const Args&... args);  // the public API; calls c_fmt_impl
 ```
@@ -1984,7 +1987,7 @@ target version gets the consteval function, whoever imports the native version t
 // src/text.cppm
 export native target module text;
 import std;
-@gtl::native_eval export std::string read_upper(std::string path) {   // written once
+@gtl::native_eval std::string read_upper(std::string path) {   // written once; exported by default
   std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
   for (char& c : s) c = std::toupper(c);
   return s;
