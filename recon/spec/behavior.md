@@ -2389,16 +2389,18 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 | `native import` in a target unit or outside modules | says it is allowed only in native code |
 | a unit of a version its module does not have | says so |
 
+### 4.6" up to (not including) "## 5. Modules". Base: P3294 c10aa01. -->
+
 ### 4.6 Building: the interface for build systems
 
 User, 2026-12-10: "这个应该规范一下，我认为cmake也应该采用这种通用的接口。总之就是要思路明确，设计的好一些"; "可以依赖一个模块扫描器去处理
-这些"; "可以只支持clang和附属工具链 ... 但是对于具体实现行为需要合理可以记录复现". Design by clang-native, reviewed by the main
-session.
+这些"; "可以只支持clang和附属工具链 ... 但是对于具体实现行为需要合理可以记录复现"; "这个native这个构建工具的问题，能不能交给模块扫描器去做？". Design
+by clang-native, reviewed by the main session.
 
-A gcpp program is built with Clang's ordinary compile, scan and link commands, plus one documented step that
-works out which compiles the program needs: the **plan**. Every step below gives its command line, inputs,
-outputs and file formats, so it can be rerun by hand and gives the same files. The gcpp CMake package uses
-nothing else.
+A gcpp program is built with Clang's ordinary compile, scan and link commands, plus one documented step, the
+**plan step**. It works out which compiles native code needs and writes them, with the native libraries'
+links, as a Ninja file. Every step below gives its command line, inputs, outputs and file formats, so it can be
+rerun by hand and gives the same files. The gcpp CMake package uses nothing else.
 
 In short:
 
@@ -2408,13 +2410,12 @@ In short:
 - `-fnative-machine` makes the driver compile for the native target with the native options (4.5): it applies
   `-fnative-target`, drops the target and code-generation options, adds `-fPIC` where the system has it, and puts
   the `-Xnative` arguments last. A cross build needs no second toolchain and no sub-build.
-- Compiles are scanned with P1689 (`clang-scan-deps -format=p1689`). Logical names carry the version and the
-  machine: `m`, `m@native`, `m@for-native`.
-- The plan step reads a compilation database of the program's ordinary compiles and writes which of the three
-  compiles of each unit are needed. Nothing is compiled that nothing needs.
-- A target's native library is an ordinary shared-library link of its native objects, with its native link
-  requirements and its dependencies' native libraries. The program's compiles load it (4.1), find its module
-  files in the native module directory, and are ordered after it.
+- Logical names carry the version and the machine: `m`, `m@native`, `m@for-native`.
+- The plan step reads the program's compilation database and a description of its targets (`targets.json`). It
+  writes `plan.json` (which compiles are needed), `native.ninja` (every needed native-machine compile and every
+  native library's link) and one response file per target, with what that target's compiles load.
+- A build system needs three steps: (1) the plan step; (2) `ninja -f native.ninja`, as one step; (3) the
+  program's ordinary compiles, each with `@<the target's response file>`, after step 2.
 
 **The three compiles of a unit.**
 
@@ -2422,7 +2423,7 @@ In short:
 |---|---|---|---|
 | none | target version, for the program | `m` | always (any unit) |
 | `-fmodule-version=native -fnative-machine` | native version, for the native machine | `m@native` | when the unit has a native version |
-| `-fnative-machine` | target version, for the native machine | `m@for-native` | when a needed compile for the native machine requires `m@for-native` |
+| `-fnative-machine` | target version, for the native machine | `m@for-native` | when a needed compile for the native machine requires `m@for-native`, or in a cross build when its target is native code's link requirement (below) |
 
 The names follow one scheme. After `@` comes the version when it is not the target version (`native`), then
 `for-<machine>` when the machine is not the version's own, joined by `-`. The target version's own machine is
@@ -2436,39 +2437,111 @@ Names in a scan follow the importer:
   `m@native`.
 
 A partition `m:p` is named the same way (`m:p@native`). Implementation units provide nothing, as usual; they are
-needed with their module's version. A non-module unit is needed only in its first compile.
+needed with their module's version. A non-module unit is needed in its first compile, and in its third only as
+part of a native copy in a cross build. Modules of the standard library (`std`, `std.compat`) keep their names.
 
-All three are full compiles: an object and, for interface units and partitions, a module file. The objects go:
-
-- the first compile's into the program, as usual;
-- the second and third compiles' into the native library of the unit's target.
+All three are full compiles: an object and, for interface units and partitions, a module file. The first
+compile's object goes into the program, as usual; the second and third compiles' into the native library of the
+unit's target.
 
 **The plan step.**
 
 ```
 clang-scan-deps -format=gcpp-plan -compilation-database=<compile_commands.json>
-                -o <plan.json> -gcpp-plan-dir=<dir> -MF <depfile>
+                -gcpp-targets=<targets.json> -gcpp-dir=<dir>
 ```
 
-**Input:** a compilation database in Clang's format (`compile_commands.json`). Its entries are the program's
-ordinary compiles, one per source: the first compile of each unit, with the options of the unit's own target.
-They may come from several targets and libraries. Entries carrying `-fmodule-version` or `-fnative-machine` are
-ignored, so a database that also lists the other compiles can be passed as it is. Each kept unit is scanned in
-each version it declares; scans are cached, as in any scan. The step follows the requirements from the roots:
-every unit's first compile, and the second compile of every unit with a native version. A required name that no
-unit in the database provides is external: the step lists it but follows it no further (see "Modules of imported
-targets" below).
+**Inputs:**
 
-**Outputs:** all are written only when their content changed.
+- A compilation database in Clang's format. Its entries are the program's ordinary compiles, the first compile
+  of each unit, with the options of the unit's own target. Entries carrying `-fmodule-version` or
+  `-fnative-machine` are ignored.
+- `targets.json`, written by the build system (format below). It says which units belong to which target, how
+  targets link, and what native code needs besides the units.
 
-- `<plan.json>`, the whole plan.
-- One small file per compile in `<dir>`, named `<key>.json`. `<key>` is the lowercase hexadecimal MD5 of the
-  UTF-8 text `<file>\n<module-version>\n<machine>`. Its content is that compile's entry from `plan.json`, in the
-  same format.
-- `<depfile>`: every file the step read (the database and the sources and headers of its scans), in Make
-  format, with `<plan.json>` as the target.
+Each unit is scanned in each version it declares, and scans are cached under `<dir>/scan-cache`. The step
+follows requirements from the roots: the second compile of every unit with a native version and, in a cross
+build, the third compiles of the native copies. A required name that no unit provides is external: an imported
+module (below), or an error naming the name and the compile that requires it.
 
-`plan.json`:
+**Outputs**, all in `<dir>` and all written only when their content changed:
+
+- `plan.json`: every compile and whether it is needed.
+- `plan.d`: every file the step read (the database, `targets.json`, and the sources and headers of its scans), in
+  Make format, with `<dir>/plan.json` as the target.
+- `native.ninja`: the native side of the build (below).
+- `load/<target>.rsp`, one per target in `targets.json`.
+
+The plan step creates `<dir>/native`, `<dir>/native-modules`, `<dir>/imported` and `<dir>/native-build`. It
+deletes the files in `<dir>/native-modules` that no needed compile provides, and the response files of targets
+that are no longer listed.
+
+**`targets.json`.**
+
+```json
+{
+  "version": 1,
+  "targets": [
+    {
+      "name": "app",
+      "kind": "executable",
+      "sources": [
+        { "file": "/src/main.cpp", "object": "/b/CMakeFiles/app.dir/main.cpp.o" },
+        { "file": "/src/cfg.cppm", "object": "/b/CMakeFiles/app.dir/cfg.cppm.o" }
+      ],
+      "links": ["geo", "native_cfg"],
+      "link": [],
+      "file": "/b/app",
+      "native-compile-options": ["-DGEO_UNIT=1"],
+      "native-link": ["/opt/sqlite/lib/libsqlite3.so", { "target": "mathc" }],
+      "native-link-options": [],
+      "imported-modules": [
+        { "name": "gtl.syntax", "source": "/pkg/share/gtl/gtl.syntax.cppm" }
+      ]
+    }
+  ]
+}
+```
+
+The format, exactly:
+
+- `version` is 1. `targets` lists every target of the project that has units, or that native code reaches
+  through `links` or `native-link`, in any order. Target names are unique.
+- Keys appear in this order: `name`, `kind`, `sources`, `links`, `link`, `file`, `native-compile-options`,
+  `native-link`, `native-link-options`, `imported-modules`. All are present; empty lists are `[]`, and `file` is
+  `null` when there is none.
+- `kind` is one of:
+  - `"executable"`;
+  - `"shared"` (a shared library or loadable module);
+  - `"static"`;
+  - `"object"` (objects linked into whatever links the target);
+  - `"interface"` (no units and no file: it carries `links`, `link` and native requirements for the targets
+    that link it).
+
+  `kind` decides how a native copy is made and whether `file` can be linked.
+- `sources` are the target's units:
+  - `file` is absolute, in the form of `plan.json`'s `file`;
+  - `object` is the object path of the first compile, absolute.
+
+  The database entry of a unit is the one with that file and that object (its `output`, or its `-o` made
+  absolute against its `directory`). So a database with one entry per configuration still selects one. A unit
+  belongs to one target.
+- `links`: the names of the project targets this target links, in link order, directly (not their own links).
+- `link`: the target's other link items (files, `-l` and other flags), in link order, absolute where they are
+  paths. Only native copies use them.
+- `file`: the target's linkable output (an import library on Windows), absolute; `null` for `executable`,
+  `object` and `interface`.
+- `native-compile-options`: options added to every native-machine compile of the target's units, after the
+  version flags. They include the native requirements of what the target links (the build system has resolved
+  them, as it resolves usage requirements).
+- `native-link`: items of the target's native library's link, in link order. A string is a file (absolute) or a
+  flag. `{ "target": "<name>" }` is a project target in `targets.json`. Like `native-compile-options`, they
+  include the requirements of what the target links.
+- `native-link-options`: options of the native library's link.
+- `imported-modules`: modules of imported libraries that the target's units may import (`name`; `source`,
+  absolute). `std` and `std.compat` are listed here when the target uses them.
+
+**`plan.json`.**
 
 ```json
 {
@@ -2484,14 +2557,6 @@ targets" below).
       "command": ["clang++", "-std=c++26", "-freflection", "-ftoken-injection", "-fdecorators",
                   "-fnative-machine", "-c", "/src/util.cppm", "-o", "/b/util.fn.o",
                   "-fmodule-output=/b/util.fn.pcm"]
-    },
-    {
-      "file": "/src/main.cpp",
-      "module-version": "native",
-      "machine": "native",
-      "needed": false,
-      "command": ["clang++", "-std=c++26", "-freflection", "-ftoken-injection", "-fdecorators",
-                  "-fmodule-version=native", "-fnative-machine", "-c", "/src/main.cpp", "-o", "/b/main.n.o"]
     }
   ]
 }
@@ -2500,9 +2565,9 @@ targets" below).
 The format, exactly:
 
 - `version` is 1.
-- `compiles` has three entries per kept database entry, in database order. For each entry, in this order:
-  target/program, native/native, target/native. Every unit has all three entries; those not needed say
-  `"needed": false`. A non-module unit's last two are always `false`.
+- `compiles` has three entries per unit of `targets.json`, in the order of `targets`, then of `sources`. For each
+  unit, in this order: target/program, native/native, target/native. Every unit has all three entries; those not
+  needed say `"needed": false`.
 - Keys appear in this order: `file`, `module-version`, `machine`, `needed`, `provides`, `requires`, `command`.
 - `file` is the entry's file, made absolute against the entry's `directory`, with `.` and `..` components
   removed and `/` as the separator.
@@ -2511,46 +2576,81 @@ The format, exactly:
   and only when the compile is needed.
 - `requires` lists the logical names the compile requires, in source order without duplicates. It is present
   only when the compile is needed.
-- `command` is the compile's argument list. It is the entry's arguments plus the version flags placed after the
-  compiler, and the object path given with `-o` changed to `<stem>.<suffix>.o`, where suffix `n` or `fn`
-  goes with the second and third compiles. For an interface unit or partition, `-fmodule-output=` is
-  `<stem>[.<suffix>].pcm`. The first compile's command is the entry's own.
+- `command`:
+  - the first compile's command is the entry's own;
+  - for the others it is the entry's arguments, plus the version flags placed after the compiler, plus the
+    target's `native-compile-options` at the end;
+  - the object path given with `-o` becomes `<stem>.<suffix>.o`, where suffix `n` goes with the second compile
+    and `fn` with the third;
+  - for an interface unit or partition, `-fmodule-output=` is `<stem>[.<suffix>].pcm`.
 - JSON as written: two-space indentation, one key per line except the `command` array, and a final newline. The
-  same database and sources give the same bytes.
+  same inputs give the same bytes.
 
-**How build systems use it.** A build system either generates the needed compiles from `plan.json`, or declares
-all three compiles of every unit, each looking itself up:
+**`native.ninja`.** A Ninja file (`ninja_required_version = 1.10`) with `builddir = <dir>/native-build`. It has:
+
+- One edge per needed second or third compile:
+  - The command is `plan.json`'s, plus `-fmodule-file=<logical name>=<module file>` for each name it requires,
+    plus `-MD -MF <object>.d`, with `depfile = <object>.d` and `deps = gcc`.
+  - Its inputs are the source and the module files it requires.
+  - Its outputs are the object and, for interface units and partitions, the module file.
+  - A second compile of an interface unit or partition also gets `-fnative-module-dir=<dir>/native-modules`.
+- One edge per imported module that a needed compile requires:
+  - It runs the command of the first such compile, with the module's `source` in place of the unit, `-c`
+    replaced by `--precompile`, and `-o <dir>/imported/<name>@for-native.pcm`.
+  - Requires of the module itself are followed the same way.
+- One link edge per native library and per native copy (below).
+- A phony edge `all`, the default, on every native library.
+
+The commands are absolute, so the file can be run from any directory. Ninja's own rules make it incremental: an
+edge reruns when its inputs or its command changed. The same inputs give the same bytes.
+
+**The native library of a target.** A target has a native library when it has at least one needed second or
+third compile. Its file is `<dir>/native/lib<name>.native.so` (`.dylib` on macOS, `<name>.native.dll` on
+Windows), linked with:
 
 ```
--fgcpp-plan=<dir>   on a compile or its scan: read <dir>/<key>.json for this compile (key from its input file,
-                    -fmodule-version and -fnative-machine, as above). If it says not needed, the compile is
-                    empty: an empty object, and for an interface unit a module file that records which versions
-                    the module has; it provides the unit's name and requires nothing.
+clang++ <program target flags> -fnative-machine -shared <its second and third compiles' objects>
+        <native-link, resolved> <the native libraries of its links> <native-link-options>
+        [-Wl,-rpath,<dir>/native] -o <file>
 ```
 
-The second way is for build systems whose compiles are fixed before the build runs (CMake). An empty compile
-stops at the module declaration and costs about as much as a scan. Importing an empty module file is the 4.5
-error that names the module's versions. A compile without `-fgcpp-plan` is always compiled.
+- `<program target flags>` are the target and sysroot options of the target's first compiles, so the driver
+  applies the same native target.
+- `-Wl,-rpath` is added on systems that have run paths.
+- "The native libraries of its links" are those of the targets in `links`. For a linked target without one, the
+  libraries of its own `links` are used instead, and so on.
+- `{ "target": r }` in `native-link` resolves to:
+  - in a build whose native machine is the program's, `r`'s `file` (step 2 then runs after `r` is built, see
+    Order);
+  - in a cross build, `r`'s native copy.
 
-**Rerunning exactly what changed.** A compile that reads the plan has its own `<dir>/<key>.json` as an input.
-The plan step's only output is `<plan.json>`; the per-compile files are written by the same command. The build
-system must not treat a file as changed just because the step ran: it compares timestamps after the run (Ninja
-`restat = 1`, which CMake sets on custom commands). Since the step leaves unchanged files as they are, a change
-in the plan reruns exactly the compiles whose entries changed. The step reruns when a file in its depfile, or
-the database, changes.
+  Compiles for the native machine never load native libraries.
 
-**The native library of a target.**
+**Cross builds.** The native machine differs from the program's when a compile's triple changes with
+`-fnative-machine` (the driver's `-print-effective-triple`, with and without it). Then a project target named in
+`native-link`, and every project target it reaches through `links`, gets a native copy:
 
-```
-clang++ <the target's options> -fnative-machine -shared <the target's second and third compiles' objects>
-        <native link requirements> <the native libraries of its dependencies> -o <native library>
-```
+- the third compiles of all its units (for a non-module unit too);
+- for kind `static` or `object`: archived into `<dir>/native/lib<name>.native.a` (`<name>.native.lib` for
+  MSVC), with the archiver beside the compiler (`llvm-ar`);
+- for kind `shared`: linked into a shared library named like a native library, with the link step above, its
+  `link` items and its `links`' copies.
 
-Native link requirements are `-Xnative` arguments and, in CMake, the `target_native_*` commands. Compiles for the
-native machine never load native libraries.
+Whatever links a static copy links the copies of its `links` and its `link` items after it. Imported libraries in
+native link requirements must already be built for the native machine.
+
+**The response file of a target.** `load/<name>.rsp` holds one argument per line:
+
+- `-fnative-macro-lib=<file>` for each native library of the target and of what it reaches through `links`, the
+  target's own first, then in breadth-first order of `links`;
+- then `-fnative-module-dir=<dir>/native-modules`;
+- on Windows, `-fnative-library-dir=<dir>/native`.
+
+A target with no native library in reach gets an empty file. So a build system can add `@<file>` to every
+compile of every target without knowing beforehand which ones load native code.
 
 **Native module files.** A compile that calls native code needs the module files of the native versions whose
-functions it calls (4.1), both its own target's and those of its dependencies. They are passed in one of two ways:
+functions it calls (4.1), its own target's and its dependencies'. They are passed in one of two ways:
 
 ```
 -fnative-module-file=<file>   one module file of a native version; may be repeated
@@ -2559,27 +2659,28 @@ functions it calls (4.1), both its own target's and those of its dependencies. T
                               libraries: use every module file in <dir>.
 ```
 
-The build passes one directory for the whole build: `<build>/gcpp/native-modules` in CMake. So a target's
-compiles see the native module files of every native library, its dependencies' included; only those of the
-libraries it loads are called. The copy in the directory is the same file as the compile's module file. The plan
-step, given `-native-module-dir=<dir>`, deletes the files there that no needed compile provides, so a removed
-module leaves no stale file.
+The plan step uses `<dir>/native-modules` for the whole build, so a target's compiles see the native module files
+of every native library, its dependencies' included; only those of the libraries it loads are called. A compile
+that calls native code lists the native libraries it loaded in its dependency file (`-MD`), so a change in native
+code reruns it.
 
-**Modules of imported targets.** An imported library's module, such as gcpp::gtl's `gtl.syntax` or any installed
-library's `CXX_MODULES`, is not in the database. It is compiled per consumer by the build system's mechanism for
-imported modules (CMake's synthetic targets). For native code, the build system compiles it the same way with
-`-fnative-machine` added, giving `gtl.syntax@for-native`. The plan step lists such names as external requirements
-and does not follow them. These compiles produce module files only, so the native library gets no objects from
-them. A module that native code imports this way must define what native code uses inline: in its global module
-fragment (a module that wraps a header, as the gtl modules do), or as inline functions, templates or consteval
-functions. Code that needs an object comes from the library's own native library, if it ships one (4.5:
-libraries may provide native versions).
+**Modules of imported targets.** An imported library's module, such as gcpp::gtl's `gtl.syntax` or an installed
+library's `CXX_MODULES`, is not in the database. The program's compiles get it from the build system as usual.
+For native code, the plan step precompiles it for the native machine (above) when a needed compile requires it.
+These compiles produce module files only, so the native library gets no objects from them. A module that native
+code imports this way must define what native code uses inline: in its global module fragment (a module that
+wraps a header, as the gtl modules do), or as inline functions, templates or consteval functions. Code that needs
+an object comes from the library's own native library, if it ships one (4.5: libraries may provide native
+versions).
 
-**Order.** On top of the usual module order (a compile after the compiles providing what its scan requires):
+**Order.**
 
-1. the plan step before every scan and compile that reads it;
-2. a target's native library after its second and third compiles and its dependencies' native libraries;
-3. every first compile of a target after its native library and its dependencies' native libraries.
+1. The plan step runs when a file in `plan.d` changed, or it has not run. The build system must compare
+   timestamps after the step (Ninja `restat = 1`, which CMake sets on custom commands): the step leaves unchanged
+   outputs as they are.
+2. `ninja -f <dir>/native.ninja` runs after step 1, and after every target whose `file` a native link uses. The
+   build system runs it every time and lets the nested Ninja decide what to do. It may pass `-j<n>`.
+3. The program's compiles of every target that uses gcpp run after step 2, each with `@<dir>/load/<name>.rsp`.
 
 **Example without a build system.** Linux, one target, three files:
 
@@ -2603,24 +2704,26 @@ int main() {}
 
 ```sh
 F="-std=c++26 -freflection -ftoken-injection -fdecorators"
-N="-fmodule-version=native -fnative-machine"
 
 # compile_commands.json: the three ordinary compiles, directory /b.
 #   clang++ $F -c /src/util.cppm -o /b/util.o
 #   clang++ $F -c /src/cfg.cppm  -o /b/cfg.o
 #   clang++ $F -c /src/main.cpp  -o /b/main.o
+# targets.json: one target "app", kind executable, the three sources with those objects.
 clang-scan-deps -format=gcpp-plan -compilation-database=compile_commands.json \
-                -o plan.json -gcpp-plan-dir=plan -MF plan.d
-# Needed: util, cfg, main.cpp (first compiles); cfg@native (second); util@for-native (third,
-# because cfg's native version imports util). The other four are needed: false.
+                -gcpp-targets=targets.json -gcpp-dir=/b/gcpp
+# Needed: cfg@native (second); util@for-native (third, because cfg's native version imports util).
+ninja -f /b/gcpp/native.ninja
+# It ran:
+#   clang++ $F -fnative-machine -c /src/util.cppm -o /b/util.fn.o -fmodule-output=/b/util.fn.pcm ...
+#   clang++ $F -fmodule-version=native -fnative-machine -c /src/cfg.cppm -o /b/cfg.n.o \
+#           -fmodule-output=/b/cfg.n.pcm -fmodule-file=util@for-native=/b/util.fn.pcm ...
+#   clang++ -fnative-machine -shared /b/cfg.n.o /b/util.fn.o -Wl,-rpath,/b/gcpp/native \
+#           -o /b/gcpp/native/libapp.native.so
 
-# The native side: the needed native-machine compiles, then the native library.
-clang++ $F -fnative-machine -c util.cppm -fmodule-output=util.fn.pcm -o util.fn.o
-clang++ $F $N -c cfg.cppm -fmodule-output=cfg.n.pcm -fmodule-file=util@for-native=util.fn.pcm -o cfg.n.o
-clang++ $F -fnative-machine -shared cfg.n.o util.fn.o -o libapp.native.so
-
-# The program, after the native library.
-L="-fnative-macro-lib=./libapp.native.so -fnative-module-file=cfg.n.pcm"
+# The program, after the native side. app.rsp holds -fnative-macro-lib=/b/gcpp/native/libapp.native.so and
+# -fnative-module-dir=/b/gcpp/native-modules.
+L=@/b/gcpp/load/app.rsp
 clang++ $F -c util.cppm -fmodule-output=util.pcm -o util.o $L
 clang++ $F -c cfg.cppm -fmodule-output=cfg.pcm -fmodule-file=util=util.pcm -o cfg.o $L
 clang++ $F -c main.cpp -fmodule-file=cfg=cfg.pcm -o main.o $L
@@ -2630,48 +2733,31 @@ clang++ $F util.o cfg.o main.o -o app
 Module files are passed under their logical names (`-fmodule-file=util@for-native=...`); a compile for the
 native machine maps `import util;` to that name. A cross build adds `--target=aarch64-linux-gnu --sysroot=/sdk`
 to `F` and changes nothing else: the `-fnative-machine` commands drop both and compile for this machine, and units
-nobody imports from native code are never compiled for it. If cfg's native version also wrote
-`import gtl.syntax;`, its compile would add
-`-fmodule-file=gtl.syntax@for-native=<gtl.syntax compiled with $F -fnative-machine --precompile>`, and
-nothing more.
+nobody imports from native code are never compiled for it.
 
-**CMake.** The package uses only the above. For each target `t` that uses gcpp:
+**CMake.** The package uses only the above.
 
-- `t`: the first compiles, with `-fnative-macro-lib=` for `t`'s native library and its dependencies' native
-  libraries, and `-fnative-module-dir=<build>/gcpp/native-modules`. They are ordered after those libraries.
-- `t.gcpp-native`: a shared library, the native library. It has `t`'s sources with `t`'s options plus
-  `-fmodule-version=native -fnative-machine` and `-fnative-module-dir=`. It links the `target_native_*`
-  requirements, `t.gcpp-for-native` and the `.gcpp-native` of what `t` links.
-- `t.gcpp-for-native`: an object library with `t`'s sources plus `-fnative-machine` (the third compiles).
-- Every compile of the last two gets `-fgcpp-plan=<build>/gcpp/plan`. A compile or scan that reads the plan
-  lists its `<dir>/<key>.json` in its dependency file (`-MF`; the driver adds it), so a change in the plan reruns
-  exactly that compile. One custom command runs the plan step on `<build>/compile_commands.json`, with `DEPFILE`;
-  it lists the entry files as byproducts and runs before the twins' compiles (a target dependency). The plan
-  step depends on the database.
-- For each imported target with `CXX_MODULES` that `t` links (gcpp::gtl among them), the package makes an
-  imported twin with the same file set and `-fnative-machine` in `IMPORTED_CXX_MODULES_COMPILE_OPTIONS`.
-  `t.gcpp-native` and `t.gcpp-for-native` link the twin. CMake compiles its module files only when native code
-  imports them.
-- The module-map format is CMake's default for Clang: one module file per compile. There is no sub-build, so
-  `GCPP_NATIVE_TARGET` only sets `-fnative-target`.
-
-**Cross builds in CMake.** A CMake build tree has one toolchain, and CMake links shared libraries with the
-program platform's rules. When the native target differs from the program's, the package therefore:
-
-- links each native library with the documented link step above, as a custom command, not as a CMake shared
-  library;
-- compiles again for the native machine every target of the project named in `target_native_link_libraries`
-  (directly or through what it links): its sources with `-fnative-machine`, archived (static library) or
-  linked with the same custom step (shared library). The native libraries link that copy.
-
-Imported targets in native link requirements must already be built for the native machine. When the native
-target is the program's, the native libraries are CMake shared libraries and link the project's targets as they
-are.
+- At the end of the configuration, `file(GENERATE)` writes `<build>/gcpp/targets.json`, with one file per
+  configuration in Ninja Multi-Config (`<build>/gcpp/<config>/`). It resolves `target_native_*` the way CMake
+  resolves usage requirements (`PRIVATE`, `PUBLIC`, `INTERFACE`, through `links`), and imported targets to their
+  files.
+- One custom command runs the plan step on `<build>/compile_commands.json` and `targets.json`, with
+  `DEPFILE <dir>/plan.d`. Its outputs are `plan.json`; `native.ninja` and the response files are byproducts.
+- One custom command, run on every build, runs `${CMAKE_MAKE_PROGRAM} -f <dir>/native.ninja`, with
+  `-j${GCPP_NATIVE_JOBS}` when that variable is set. Otherwise the nested Ninja uses its own default. It depends
+  on the plan step and on the targets whose files native links use.
+- Each target that uses gcpp gets `@<dir>/load/<name>.rsp` in its compile options and is ordered after the
+  native step.
+- The package makes no targets of its own for native code: the `.gcpp-native` targets of earlier versions are
+  gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`.
+- Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
+  compiles are not in `compile_commands.json`, so clangd sees the program's compiles only.
 
 **Generators.** User, 2026-12-10: "那就用ninja就行了". A gcpp project is built with a Ninja generator (Ninja or
 Ninja Multi-Config). CMake builds C++ modules with Clang only there: its Makefile generators write
 `compile_commands.json` but do not build modules, and its Visual Studio generators build modules only with MSVC.
-Configuring with another generator is an error from the package that says so.
+Configuring with another generator is an error from the package that says so. A build system other than CMake
+needs a `ninja` binary for step 2.
 
 ## 5. Modules
 
