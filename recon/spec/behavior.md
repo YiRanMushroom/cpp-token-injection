@@ -4152,12 +4152,17 @@ For a function-like macro `M(p1, ..., pn)`:
 
 1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
    each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
-   right of `&&` or `||`, and the macro has no `...`; and each use is a whole operand, so that an argument
-   such as `1 + 1` keeps its meaning: it stands between `(` and `)`, or between `(` or `,` and `,` or `)` as
-   an argument of a call, or is the whole replacement list (`#define V(a, b) (a * 10000 + b)` stays a macro:
-   `V(1 + 1, 2)` is 10003, a function would give 20002). Then
-   `constexpr decltype(auto) N(auto&& p1, ..., auto&& pn) { return b; }`, with `b` the tokens of
-   `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))`, is queued if it is well-formed. A macro that
+   right of `&&` or `||`, not in an unevaluated operand (`sizeof`, `alignof`, `decltype`, `noexcept`,
+   `typeid`, `typeof`, a `requires` expression), and the macro has no `...`; and each use is a whole operand,
+   so that an argument such as `1 + 1` keeps its meaning: the token before it is the start of the replacement
+   list, `(`, `[`, `{` or `,`, and the token after it is the end, `)`, `]`, `}` or `,`
+   (`#define V(a, b) (a * 10000 + b)` stays a macro: `V(1 + 1, 2)` is 10003, a function would give 20002;
+   `#define CALL1(f, x) f(x)` and `#define GET(x) (*(const T *)&x)` stay macros too). Then
+   `constexpr auto N(auto&& p1, ..., auto&& pn) -> R { return b; }`, with `b` the tokens of
+   `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))` in which each `pi` is
+   `static_cast<decltype(pi)&&>(pi)`, and `R` is `decltype((b))` with an rvalue reference made a value type: an
+   lvalue argument gives an lvalue, as the macro does (`&ID(v) == &v` for `#define ID(x) (x)`), and `ID(1 + 2)`
+   gives an `int`, not a reference to a temporary. It is queued if it is well-formed. A macro that
    expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
 2. Otherwise a macro: `N!(args)` gives `M(args)` preprocessed at the call. Form `macro`.
 
