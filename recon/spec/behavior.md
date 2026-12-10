@@ -2644,9 +2644,11 @@ nothing more.
 - `t.gcpp-for-native`: an object library with `t`'s sources plus `-fnative-machine` (the third compiles).
 - `t.gcpp-native-for-program`: an object library with `t`'s sources plus `-fmodule-version=native` (the fourth
   compiles), linked into `t`.
-- Every compile of the last three gets `-fgcpp-plan=<build>/gcpp/plan`, and the source's `OBJECT_DEPENDS` names
-  its `<key>.json`, which CMake computes with `string(MD5)`. One custom command runs the plan step on
-  `<build>/compile_commands.json`, with `DEPFILE`. The plan step depends on the database.
+- Every compile of the last three gets `-fgcpp-plan=<build>/gcpp/plan`. A compile or scan that reads the plan
+  lists its `<dir>/<key>.json` in its dependency file (`-MF`; the driver adds it), so a change in the plan reruns
+  exactly that compile. One custom command runs the plan step on `<build>/compile_commands.json`, with `DEPFILE`;
+  it lists the entry files as byproducts and runs before the twins' compiles (a target dependency). The plan
+  step depends on the database.
 - For each imported target with `CXX_MODULES` that `t` links (gcpp::gtl among them), the package makes an
   imported twin with the same file set and `-fnative-machine` in `IMPORTED_CXX_MODULES_COMPILE_OPTIONS`.
   `t.gcpp-native` and `t.gcpp-for-native` link the twin. CMake compiles its module files only when native code
