@@ -2395,9 +2395,15 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 | `native import` | says there is no native import; native versions are seen only by the compiler |
 | a unit of a version its module does not have | says so |
 
-### 4.6" up to (not including) "## 5. Modules". Base: P3294 c10aa01. -->
-
 ### 4.6 Building: the interface for build systems
+
+**Ruling, 2026-12-10, overrides the text below where they differ:** "你不应该把生成的东西耦合在编译器当中，编译器只应该
+输出通用格式". The compiler and its tools (the plan step) write only build-system-neutral data: `plan.json`, which
+describes every needed compile, every native library's link and what each target's compiles load. Turning
+that into a build tool's own format is the build system integration's job: the gcpp CMake package ships a
+converter (run with `cmake -P`) that writes `native.ninja` and the response files from `plan.json`; another
+build system reads `plan.json` itself. Below, `native.ninja` and the response files are therefore outputs of
+the CMake package's converter, not of `clang-scan-deps`.
 
 User, 2026-12-10: "这个应该规范一下，我认为cmake也应该采用这种通用的接口。总之就是要思路明确，设计的好一些"; "可以依赖一个模块扫描器去处理
 这些"; "可以只支持clang和附属工具链 ... 但是对于具体实现行为需要合理可以记录复现"; "这个native这个构建工具的问题，能不能交给模块扫描器去做？". Design
