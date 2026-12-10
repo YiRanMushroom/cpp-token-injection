@@ -1503,6 +1503,45 @@ struct Door;
 declare_handle2!(Door)               // struct Door_handle { Door *p; const char *n = "Door"; };
 ```
 
+### 3.10 Macros called without `!`
+
+User ruling 2026-12-10 (proposed by the user, details agreed): "我希望我的宏可以和C的一样，就是没有！，这样我可以直接抄C的代码"
+— "参数只能是...，不能和其他任何宏重载，否则报错；不能采用接受者形式调用；写的时候不需要!，如果后面不是调用就相当于pass什么都没有进去"
+— "我认为可以，然后X!的写法也可以，在模板中一定是在定义处检查，找不到实体直接报错".
+
+A macro declared without `!` after its name is called by writing its name alone, as a C preprocessor macro is:
+
+```cpp
+consteval GL_TRIANGLES(...) = triangles_impl;     // no !: the parameter list must be (...)
+consteval glClear(...) = clear_impl;
+
+int mode = GL_TRIANGLES;                           // a call; the implementation gets no arguments
+glClear(GL_COLOR_BUFFER_BIT);                      // a call; the implementation gets `( GL_COLOR_BUFFER_BIT )`
+int also = GL_TRIANGLES!();                        // OK: the ! form calls the same macro
+```
+
+In short:
+
+- The declaration is `consteval name(...) = impl;`. Any other parameter list is an error.
+- The name may not be declared again in the same scope as anything else: another macro (with or without `!`),
+  a function, a variable, a type. That is an error.
+- An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
+  where a name is being declared, except right after `.` or `->`: there is no receiver form. Qualified names
+  work (`gl::GL_TRIANGLES`).
+- What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
+  included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
+  implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
+- The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
+  again (as in C, a macro is not replaced inside its own replacement); other macros are.
+- The `!` form `X!(a)` calls the same macro, with `( a )`, the brackets included, as its arguments.
+- In a template the identifier is looked up at the definition, as every name is decided there when it could
+  be a macro: found as such a macro, it is a call there; otherwise it is not a macro. A dependent name that
+  finds such a macro only at the instantiation (argument-dependent lookup, `T::X`) is an error.
+- The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
+
+`gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
+implementation forwards to `preprocess`, giving the C macro's result at each use.
+
 ## 4. Native compile-time code
 
 Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
