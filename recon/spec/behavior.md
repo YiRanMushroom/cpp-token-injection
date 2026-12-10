@@ -2654,6 +2654,19 @@ nothing more.
 - The module-map format is CMake's default for Clang: one module file per compile. There is no sub-build, so
   `GCPP_NATIVE_TARGET` only sets `-fnative-target`.
 
+**Cross builds in CMake.** A CMake build tree has one toolchain, and CMake links shared libraries with the
+program platform's rules. When the native target differs from the program's, the package therefore:
+
+- links each native library with the documented link step above, as a custom command, not as a CMake shared
+  library;
+- compiles again for the native machine every target of the project named in `target_native_link_libraries`
+  (directly or through what it links): its sources with `-fnative-machine`, archived (static library) or
+  linked with the same custom step (shared library). The native libraries link that copy.
+
+Imported targets in native link requirements must already be built for the native machine. When the native
+target is the program's, the native libraries are CMake shared libraries and link the project's targets as they
+are.
+
 **Generators.** Native code needs a generator that both builds C++ modules and writes `compile_commands.json`:
 Ninja or Ninja Multi-Config. CMake builds modules only with the Ninja and Visual Studio generators, and writes the
 database only with Ninja and Makefile generators. With another generator (Visual Studio), the package builds no
