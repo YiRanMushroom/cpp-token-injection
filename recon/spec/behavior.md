@@ -2192,8 +2192,9 @@ native target module db:types;          // an implementation partition in both v
 
 A global module fragment is introduced with the same words as the unit's declaration (`native module;`,
 `native target module;`), so the build that skips the unit knows it from the first line. A unit of a version the module does not have is an error (a `native` unit of a target-only module). A unit is
-compiled only for the versions it names; in the other build it is empty (not preprocessed, nothing generated;
-dependency scanning treats it as empty), so all units are listed with the sources as usual.
+compiled only for the versions it names; in the other build it is empty: not preprocessed, an empty object and,
+for an interface unit, the module file of an empty compile (4.6); its scan provides the unit's name and requires
+nothing. So all units are listed with the sources as usual.
 
 **Building.** How a build system compiles the versions, which of them are needed, and in what order, is section 4.6.
 
