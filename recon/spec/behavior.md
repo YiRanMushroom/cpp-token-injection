@@ -4621,7 +4621,12 @@ With `exported`, the names a macro's result uses must be visible to the importer
 `#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
 So for every identifier in the preprocessed replacement of an imported macro that names an entity declared at
 namespace scope at that place and not exported, `import_c_macros` also queues `export using ::name;` (once per
-name).
+name), where the block stands. If that is in a namespace `N`, the using-declaration declares `N::name`, so the
+macro's result names it as `::N::name`: in the result, such an identifier (not after `::`, `.` or `->`) is written
+qualified. So `glClear(mask)` from a module that imported glad in `namespace gl` reads as `::gl::glad_glClear(mask)`.
+
+`<gtl/macros>` and `gtl.macros` also make `std::meta::macro_definitions_of` and
+`std::meta::current_preprocessor_context` (3.9) available, so `import std; import gtl.macros;` is enough.
 Macros the implementation computes (`__LINE__` and the like) are not in `definitions` (3.9) and so never
 imported.
 
