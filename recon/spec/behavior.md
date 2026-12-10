@@ -29,7 +29,7 @@ static_assert(^^{ a + b }.size() == 3);    // OK: a literal is a primary-express
 `std::meta::token_sequence` is a built-in type, like `std::meta::info`: it is defined as `decltype(^^{})`
 and exists without any header. A literal `^^{ ... }`, a macro call and the type itself never need
 `#include <meta>`; the type's own operations (`+`, `==`, `empty`, `size`, `subseq`, `[]`, and the element type
-`std::meta::token`) are built in too. Free functions such as `tokenize` or `queue_injection` still come from
+`std::meta::token`) are built in too. Free functions such as `tokenize` or `is_well_formed` still come from
 `<meta>`, as for `info`. User ruling 2026-12-09: "就像是info是内建类型你不include也能表示至少是可达的，这个也应该这样，定义应该是decltype (^^{})".
 
 Two library entities are implicitly declared in every translation unit, like the global `operator new`: both
@@ -534,6 +534,73 @@ elsewhere in a template it follows the rule for macro calls there (3.7).
 specified: there is no one place such tokens are "at". The call is valid and gives a value; which location it
 names is not specified, so do not rely on it. The location of an entity is
 available as `source_location_of(r)`.
+
+### 2.7 `is_well_formed(tokens)`: would the injection still be well-formed
+
+```cpp
+namespace std::meta {
+  consteval bool is_well_formed(token_sequence tokens);    // from <meta>
+}
+```
+
+User ruling 2026-12-09: "能不能做到这个is well formed不用检查任何，不用指定任何东西。实例化内部错误可以和requires相同。is
+well formed可以在consteval内部使用，返回false当且仅当在这个consteval结束后插入这个是否最后一个token插入后还是良构的。就是其可以是一部分，不需要指明种类。"
+
+In short:
+
+- It takes only the tokens: no kind of construct, no place.
+- It answers whether `queue_injection(tokens)`, called at this point instead, would still leave the program
+  well-formed up to and including the last of these tokens.
+- The tokens may be a part of a construct, as injected tokens may be (2.1): what the source after the block would
+  add is not looked at.
+- It changes nothing, except the template instantiations it causes, as a `requires` expression.
+
+**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). The
+tokens are checked at the place where `queue_injection(tokens)` called at this point would put them, after the
+tokens this evaluation has queued so far, in the order of the calls (2.1, 2.2). The source after the block is not
+part of the check.
+
+**The result.** `false` if and only if the program, with the tokens put there, has an error at or before the
+last of the tokens: one that no tokens after the last one could remove. Errors that what follows could still avoid
+are not counted: a declaration that has no `;` yet, a class that is not closed yet, an unqualified name that is
+not declared but may still become a function call found by argument-dependent lookup. An error is any rule that
+needs a diagnostic: syntax, name lookup, types, constraints, redefinition, access, an exception that escapes a
+constant evaluation, an error from a nested consteval block. Warnings and `[[deprecated]]` are not errors; rules
+that need no diagnostic are not checked.
+
+**Side effects.** None remain. The names the tokens declare do not exist afterwards; a consteval block in the
+tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Template instantiations and
+implicit definitions that the check causes remain, as for a `requires` expression, and an error inside such an
+instantiation is an error of the program, not `false`, as in a `requires` expression.
+
+```cpp
+using std::meta::is_well_formed;
+consteval {
+  bool a = is_well_formed(^^{ int n = 1 });              // true: a ; may follow
+  bool b = is_well_formed(^^{ int n = 1; });             // true
+  bool c = is_well_formed(^^{ });                        // true
+  bool d = is_well_formed(^^{ 1 + 2 });                  // false: at namespace scope no declaration starts so
+  bool e = is_well_formed(^^{ int n = ) });              // false
+  bool f = is_well_formed(^^{ int n = "no"; });          // false: a const char * does not convert to int
+  queue_injection(^^{ int m = 1; });
+  bool g = is_well_formed(^^{ int m = 2; });             // false: m is already queued in this block
+  bool h = is_well_formed(^^{ struct S { int v; }; });   // true, and S does not exist afterwards
+}
+```
+
+The kind of construct is chosen by the tokens around the part being checked. A complete check of a value as a
+constant ends with a `;`:
+
+```cpp
+consteval bool is_constant(std::meta::token_sequence value) {
+  return is_well_formed(^^{ constexpr auto probe_ = ( \(value) ); });
+}
+consteval {
+  bool x = is_constant(^^{ 0x0004 });                     // true
+  bool y = is_constant(^^{ });                            // false: `( )` is no expression
+  bool z = is_constant(^^{ glad_glClear });               // false: a variable read at run time
+}
+```
 
 ## 3. Macros
 
