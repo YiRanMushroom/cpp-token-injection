@@ -602,6 +602,33 @@ consteval {
 }
 ```
 
+### 2.8 `try_queue_injection(items)`: queue the items that are well-formed
+
+```cpp
+namespace std::meta {
+  consteval std::vector<bool> try_queue_injection(std::vector<token_sequence> items);    // from <meta>
+}
+```
+
+User, 2026-12-10: "我认为可以有类似queue_injection_each这样的" and "这个依然值得做，做了看看有没有效果". The
+items are taken in order. Each one is checked as `is_well_formed` (2.7) checks it, with the tokens queued so far
+and the items accepted before it in this call in front of it; if it is well-formed it is queued
+(`queue_injection`, 2.1) and the result has `true` for it, otherwise it is dropped and the result has `false`.
+`try_queue_injection({a, b})` means the same as
+
+```cpp
+bool ra = is_well_formed(a); if (ra) queue_injection(a);
+bool rb = is_well_formed(b); if (rb) queue_injection(b);
+```
+
+It is not an immediate injection (2.6): nothing enters the program before the block has finished, and then
+everything queued enters in the order of the calls. It may be called where `queue_injection` may be called.
+It exists for speed: one call checks a whole batch in one pass, instead of one check per item that reads again
+everything queued before it.
+
+An item that needs an earlier item that was dropped is dropped too; to retry, a library calls it again with the
+dropped items, which are then checked after everything accepted so far (`gtl::import_c_macros` does so).
+
 ## 3. Macros
 
 ### 3.1 What a macro is
