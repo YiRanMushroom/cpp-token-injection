@@ -1594,37 +1594,6 @@ In short:
 `gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
 implementation forwards to `preprocess`, giving the C macro's result at each use.
 
-### 3.11 A block after the call
-
-User, 2026-12-10: "我认为都可以做一下，包括这个允许后面是块的" (details decided by the main session).
-
-A macro may take a block written after its call, as Kotlin's trailing lambda. The declaration says so with
-`{}` after the parameter list, and the implementation has a third token sequence, the tokens inside the block:
-
-```cpp
-consteval seq locked_impl(seq receiver, seq args, seq body) {
-  return ^^{ { std::lock_guard _g(\(args)); \(body) } };
-}
-consteval locked!(...) {} = locked_impl;
-
-void f() {
-  locked!(mtx) { ++counter; }          // body = `++counter;`
-}
-// reads as:  { std::lock_guard _g(mtx); ++counter; }
-```
-
-In short:
-
-- `r.m!(a) { b }` means `(consteval { queue_injection(impl(^^{ r }, ^^{ a }, ^^{ b })); })` (compare 3.1):
-  the block's own braces are not in `body`.
-- The block is required: a call of such a macro without a block right after it is an error.
-- Its arguments are in `( )` or `[ ]`. A `{` right after `!` is the block, with no arguments: `bench! { work(); }`
-  gives `args` empty. (Other macros keep `m!{ a }` as a call with arguments, 3.3.)
-- The receiver form works as for other macros: `items.each!(x) { use(x); }`.
-- `@std::meta::macro` on a consteval function with three token sequence parameters declares such a macro.
-- All declarations of one macro name take a block, or none does: mixing them is an error.
-- A macro called without `!` (3.10) cannot take a block.
-
 ## 4. Native compile-time code
 
 Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
@@ -4108,7 +4077,7 @@ parses tokens or walks members wrote them again.
 
 In short:
 
-- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::spelling_of`,
+- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::spelling_of`,
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
@@ -4203,7 +4172,28 @@ consteval token_sequence pair_impl(token_sequence args) {   // pair!(k => v)
   auto v = c.until_top_level(",");
   return ^^{ std::pair(\(k), \(v)) };
 }
+```
+
+`gtl::take_block()` takes the block written right after the current macro call or consteval block (2.9), as
+Kotlin's trailing lambda. User, 2026-12-10: a block after the call is done in the library, not the language
+("我认为可以", on dropping it from the language).
+
+```cpp
+struct taken_block { token_sequence body; bool found; };   // body: the tokens inside the braces
+consteval taken_block take_block();     // a `{` next: its contents, and queue_resume_at after its `}`;
+                                        // otherwise {{}, false}, nothing skipped
+
+consteval seq locked_impl(seq, seq mtx) {
+  auto [body, found] = gtl::take_block();
+  if (!found) error("locked!: a block must follow");
+  return ^^{ { std::lock_guard _g(\(mtx)); \(body) } };
+}
+consteval locked!(...) = locked_impl;
+
+void f() { locked!(mtx) { ++counter; } }   // reads as:  { std::lock_guard _g(mtx); ++counter; }
 ```
+
+`m!{ a }` stays a call with arguments (3.3), so a macro without arguments is called as `bench!() { ... }`.
 
 ### 17.2 `<gtl/reflect>`
 
