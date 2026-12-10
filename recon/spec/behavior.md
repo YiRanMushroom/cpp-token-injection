@@ -3963,6 +3963,7 @@ In short:
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
+- `<gtl/macros>`: `gtl::import_c_macros`, C preprocessor macros as variables, references, types, functions or macros.
 
 ### 17.1 `<gtl/tokens>`
 
@@ -4100,6 +4101,87 @@ static_assert(gtl::cat("line ", 7, ": ", std::string_view("bad")) == "line 7: ba
 
 `gtl::cat` takes strings, string views, character pointers, characters and arithmetic values, and returns a
 `std::string`.
+
+### 17.4 `<gtl/macros>`: C preprocessor macros as C++ entities
+
+User, 2026-12-09: "在gtl里面写一个可以专门做类似的工作，尝试采用多种方法去定义这些东西，然后去测试测试？我感觉最可能出问题的就是
+glad或者像glew类似的东西了。目标大概就是把能导出的就按照变量或是函数导出，实在不知道怎么回事的就按照我们macro的方式。可以考虑让用户pass一个
+predicate和什么name transform什么的。"
+
+```cpp
+namespace gtl {
+  enum class macro_form { constant, reference, type, function, macro };
+  struct imported_macro {
+    std::string macro;          // the preprocessor macro's name
+    std::string name;           // the name declared for it
+    macro_form form;
+  };
+  template <class Select = select_all, class Rename = keep_name>
+  consteval std::vector<imported_macro> import_c_macros(std::meta::info definitions, Select select = {},
+                                                        Rename rename = {}, bool exported = false);
+}
+```
+
+In short:
+
+- For each macro of `definitions` (3.9) that `select(name, replacement)` accepts, it declares one entity named
+  `rename(name)`: a variable, a reference, a type alias or a function where one is equivalent to the macro, and
+  otherwise a macro `name!` that forwards to the preprocessor (`gtl::import_macro`, 3.9).
+- It queues the declarations itself (`queue_injection`, 2.1), so it is called from a consteval block, and they go
+  where that block stands; to put them in a namespace, write the block in it. With `exported` each one is
+  exported.
+- Each declaration is checked with `is_well_formed` (2.7) before it is queued, after the ones queued before it.
+- It returns what it made, one entry per selected macro, in the order of `preprocessor_definitions`.
+
+`select` is called as `select(std::string_view name, std::string_view replacement)` and returns `bool`; `name` is
+without the parameter list. `rename` is called as `rename(std::string_view name)` and returns something a
+`std::string` can be made from. The defaults accept every macro and keep the name.
+
+**The forms, tried in order.** For an object-like macro `M`, with `v` the tokens of
+`preprocess(definitions, {}, {}, tokenize("M"))` (`__LINE__`, `__FILE__` and `__COUNTER__` are not replaced):
+
+1. `constexpr decltype(auto) N = ( v );`: a constant when `v` is a prvalue (`#define GL_TRIANGLES 0x0004` gives
+   a `const int` usable in constant expressions), a reference when `v` is an lvalue of static storage duration
+   (a string literal, or glad's `#define glClear glad_glClear`, which then calls through the pointer's current
+   value). The form is `constant` or `reference` accordingly.
+2. `using N = v;`: when `v` is a type (`#define GLchar char`). Form `type`.
+3. Otherwise a macro: `N!()` gives the tokens of `M` written at the call (the empty `#define GLAPI`, the calling
+   convention `#define APIENTRY __stdcall`, `#define NOW time(0)`, which must be evaluated at each use). Form `macro`.
+
+For a function-like macro `M(p1, ..., pn)`:
+
+1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
+   each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
+   right of `&&` or `||`, and the macro has no `...`. Then
+   `constexpr decltype(auto) N(auto&& p1, ..., auto&& pn) { return b; }`, with `b` the tokens of
+   `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))`, is queued if it is well-formed. A macro that
+   expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
+2. Otherwise a macro: `N!(args)` gives `M(args)` preprocessed at the call. Form `macro`.
+
+A name that is already declared at that place makes the forms that declare it fail, so the macro form is used.
+Macros the implementation computes (`__LINE__` and the like) are not in `definitions` (3.9) and so never
+imported.
+
+```cpp
+module;
+#include <GL/gl.h>
+#include <gtl/macros>
+export module gl;
+
+constexpr auto gl_macros = std::meta::macro_definitions_of(std::meta::current_preprocessor_context());
+namespace gl {
+  consteval {
+    gtl::import_c_macros(gl_macros,
+                         [](std::string_view n, std::string_view) { return n.starts_with("GL_"); },
+                         [](std::string_view n) { return std::string(n.substr(3)); },     // GL_TRIANGLES -> TRIANGLES
+                         true);
+  }
+}
+
+// an importer:
+import gl;
+static_assert(gl::TRIANGLES == 0x0004);    // OK: a constant
+```
 
 ## 18. Editor support (clangd)
 
