@@ -2153,13 +2153,13 @@ In short:
   is written), `native` (code for the compiler), or both (`native target`, in either order).
 - `import m;` imports the target version of `m` (or an ordinary module); `native import m;` imports the
   native version.
-- What is compiled follows the importer, which version follows the words: four cases. A target importer
-  compiles what it imports for the program's target, a native importer for the native target; `import` takes
-  the target version, `native import` the native version. The only difference a native version makes is that
+- What is compiled follows the importer, which version follows the words. A target importer compiles what it
+  imports for the program's target, a native importer for the native target; `import` takes the target version,
+  `native import` the native version. The only difference a native version makes is that
   `__GCPP_NATIVE__` and `is_native_module()` are defined in it.
-- `native import` is for native code using the program's own native modules. A target unit may write it, but
-  that is mostly wrong: a program that imports both versions of a module with the same declarations violates
-  the one-definition rule. A module says which declarations it exports in its target version and which in its
+- `native import` (and `export native import`) may be written only in native code: a unit of a module's
+  native version. In a target unit, or outside modules, it is an error (user, 2026-12-10: "我认为确实可以考虑
+  target禁止native import"). The program reaches native code only through `@native_consteval` (4.3). A module says which declarations it exports in its target version and which in its
   native version; a function the program calls natively is declared in both (the target version declares it
   `@native_consteval`).
 - When the program imports the target version of a module that also has a native version, the native version
@@ -2212,9 +2212,9 @@ native import sql;          // the native version of the program's module sql
 import extlib;              // the target version of a library's module, compiled for the native target
 ```
 
-`export import m;` re-exports the target version of `m` and `export native import m;` the native version,
-whatever version the exporting unit is in. A module with both versions that wants each importer to get the
-matching version writes the matching re-export in each (under `__GCPP_NATIVE__`).
+`export import m;` re-exports the target version of `m`, and `export native import m;`, in native code, the
+native version. A module with both versions that wants each importer to get the matching version writes the
+matching re-export in each (under `__GCPP_NATIVE__`).
 
 ```cpp
 // src/sql.cppm: both versions; each exports what its side needs
@@ -2241,10 +2241,10 @@ consteval {
   for (auto& c : columns_of("app.db", "users"))   // runs natively (4.3)
     queue_injection(^^{ /* a member per column */ });
 }
-native import sql;          // ill-formed: both versions of sql declare column and columns_of (ODR)
+native import sql;          // error: native import in a target unit
 ```
 
-A unit may import both versions of a module. They are different modules: the usual rules apply to what they
+A native unit may import both versions of a module. They are different modules: the usual rules apply to what they
 declare, and declarations that clash or violate the one-definition rule make the program ill-formed. Their
 entities are distinct entities, the module initializer and entities with module linkage included, so one
 program can contain both versions of a module, compiled for the same target, when their declarations do not
@@ -2386,6 +2386,7 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 | situation | error |
 |---|---|
 | `import m;` / `native import m;` of a version `m` does not have | says which versions `m` has |
+| `native import` in a target unit or outside modules | says it is allowed only in native code |
 | a unit of a version its module does not have | says so |
 
 ### 4.6 Building: the interface for build systems
@@ -2408,21 +2409,20 @@ In short:
   `-fnative-target`, drops the target and code-generation options, adds `-fPIC` where the system has it, and puts
   the `-Xnative` arguments last. A cross build needs no second toolchain and no sub-build.
 - Compiles are scanned with P1689 (`clang-scan-deps -format=p1689`). Logical names carry the version and the
-  machine: `m`, `m@native`, `m@for-native`, `m@native-for-program`.
-- The plan step reads a compilation database of the program's ordinary compiles and writes which of the four
+  machine: `m`, `m@native`, `m@for-native`.
+- The plan step reads a compilation database of the program's ordinary compiles and writes which of the three
   compiles of each unit are needed. Nothing is compiled that nothing needs.
 - A target's native library is an ordinary shared-library link of its native objects, with its native link
   requirements and its dependencies' native libraries. The program's compiles load it (4.1), find its module
   files in the native module directory, and are ordered after it.
 
-**The four compiles of a unit.**
+**The three compiles of a unit.**
 
 | flags | what it is | logical name | needed |
 |---|---|---|---|
 | none | target version, for the program | `m` | always (any unit) |
 | `-fmodule-version=native -fnative-machine` | native version, for the native machine | `m@native` | when the unit has a native version |
 | `-fnative-machine` | target version, for the native machine | `m@for-native` | when a needed compile for the native machine requires `m@for-native` |
-| `-fmodule-version=native` | native version, for the program | `m@native-for-program` | when a needed compile for the program requires it |
 
 The names follow one scheme. After `@` comes the version when it is not the target version (`native`), then
 `for-<machine>` when the machine is not the version's own, joined by `-`. The target version's own machine is
@@ -2431,16 +2431,16 @@ these never clash with real modules.
 
 Names in a scan follow the importer:
 
-- in a compile for the program, `import m;` requires `m` and `native import m;` requires `m@native-for-program`;
+- in a compile for the program, `import m;` requires `m` (`native import` is an error there, 4.5);
 - in a compile for the native machine, `import m;` requires `m@for-native` and `native import m;` requires
   `m@native`.
 
 A partition `m:p` is named the same way (`m:p@native`). Implementation units provide nothing, as usual; they are
 needed with their module's version. A non-module unit is needed only in its first compile.
 
-All four are full compiles: an object and, for interface units and partitions, a module file. The objects go:
+All three are full compiles: an object and, for interface units and partitions, a module file. The objects go:
 
-- the first and fourth compiles' into the program, as usual;
+- the first compile's into the program, as usual;
 - the second and third compiles' into the native library of the unit's target.
 
 **The plan step.**
@@ -2500,9 +2500,9 @@ targets" below).
 The format, exactly:
 
 - `version` is 1.
-- `compiles` has four entries per kept database entry, in database order. For each entry, in this order:
-  target/program, native/native, target/native, native/program. Every unit has all four entries; those not
-  needed say `"needed": false`. A non-module unit's last three are always `false`.
+- `compiles` has three entries per kept database entry, in database order. For each entry, in this order:
+  target/program, native/native, target/native. Every unit has all three entries; those not needed say
+  `"needed": false`. A non-module unit's last two are always `false`.
 - Keys appear in this order: `file`, `module-version`, `machine`, `needed`, `provides`, `requires`, `command`.
 - `file` is the entry's file, made absolute against the entry's `directory`, with `.` and `..` components
   removed and `/` as the separator.
@@ -2512,14 +2512,14 @@ The format, exactly:
 - `requires` lists the logical names the compile requires, in source order without duplicates. It is present
   only when the compile is needed.
 - `command` is the compile's argument list. It is the entry's arguments plus the version flags placed after the
-  compiler, and the object path given with `-o` changed to `<stem>.<suffix>.o`, where suffix `n`, `fn` or `nt`
-  goes with the second, third and fourth compiles. For an interface unit or partition, `-fmodule-output=` is
+  compiler, and the object path given with `-o` changed to `<stem>.<suffix>.o`, where suffix `n` or `fn`
+  goes with the second and third compiles. For an interface unit or partition, `-fmodule-output=` is
   `<stem>[.<suffix>].pcm`. The first compile's command is the entry's own.
 - JSON as written: two-space indentation, one key per line except the `command` array, and a final newline. The
   same database and sources give the same bytes.
 
 **How build systems use it.** A build system either generates the needed compiles from `plan.json`, or declares
-all four compiles of every unit, each looking itself up:
+all three compiles of every unit, each looking itself up:
 
 ```
 -fgcpp-plan=<dir>   on a compile or its scan: read <dir>/<key>.json for this compile (key from its input file,
@@ -2579,7 +2579,7 @@ libraries may provide native versions).
 
 1. the plan step before every scan and compile that reads it;
 2. a target's native library after its second and third compiles and its dependencies' native libraries;
-3. every first and fourth compile of a target after its native library and its dependencies' native libraries.
+3. every first compile of a target after its native library and its dependencies' native libraries.
 
 **Example without a build system.** Linux, one target, three files:
 
@@ -2612,7 +2612,7 @@ N="-fmodule-version=native -fnative-machine"
 clang-scan-deps -format=gcpp-plan -compilation-database=compile_commands.json \
                 -o plan.json -gcpp-plan-dir=plan -MF plan.d
 # Needed: util, cfg, main.cpp (first compiles); cfg@native (second); util@for-native (third,
-# because cfg's native version imports util). The other seven are needed: false.
+# because cfg's native version imports util). The other four are needed: false.
 
 # The native side: the needed native-machine compiles, then the native library.
 clang++ $F -fnative-machine -c util.cppm -fmodule-output=util.fn.pcm -o util.fn.o
@@ -2643,9 +2643,7 @@ nothing more.
   `-fmodule-version=native -fnative-machine` and `-fnative-module-dir=`. It links the `target_native_*`
   requirements, `t.gcpp-for-native` and the `.gcpp-native` of what `t` links.
 - `t.gcpp-for-native`: an object library with `t`'s sources plus `-fnative-machine` (the third compiles).
-- `t.gcpp-native-for-program`: an object library with `t`'s sources plus `-fmodule-version=native` (the fourth
-  compiles), linked into `t`.
-- Every compile of the last three gets `-fgcpp-plan=<build>/gcpp/plan`. A compile or scan that reads the plan
+- Every compile of the last two gets `-fgcpp-plan=<build>/gcpp/plan`. A compile or scan that reads the plan
   lists its `<dir>/<key>.json` in its dependency file (`-MF`; the driver adds it), so a change in the plan reruns
   exactly that compile. One custom command runs the plan step on `<build>/compile_commands.json`, with `DEPFILE`;
   it lists the entry files as byproducts and runs before the twins' compiles (a target dependency). The plan
