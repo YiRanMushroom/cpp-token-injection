@@ -1542,6 +1542,37 @@ In short:
 `gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
 implementation forwards to `preprocess`, giving the C macro's result at each use.
 
+### 3.11 A block after the call
+
+User, 2026-12-10: "我认为都可以做一下，包括这个允许后面是块的" (details decided by the main session).
+
+A macro may take a block written after its call, as Kotlin's trailing lambda. The declaration says so with
+`{}` after the parameter list, and the implementation has a third token sequence, the tokens inside the block:
+
+```cpp
+consteval seq locked_impl(seq receiver, seq args, seq body) {
+  return ^^{ { std::lock_guard _g(\(args)); \(body) } };
+}
+consteval locked!(...) {} = locked_impl;
+
+void f() {
+  locked!(mtx) { ++counter; }          // body = `++counter;`
+}
+// reads as:  { std::lock_guard _g(mtx); ++counter; }
+```
+
+In short:
+
+- `r.m!(a) { b }` means `(consteval { queue_injection(impl(^^{ r }, ^^{ a }, ^^{ b })); })` (compare 3.1):
+  the block's own braces are not in `body`.
+- The block is required: a call of such a macro without a block right after it is an error.
+- Its arguments are in `( )` or `[ ]`. A `{` right after `!` is the block, with no arguments: `bench! { work(); }`
+  gives `args` empty. (Other macros keep `m!{ a }` as a call with arguments, 3.3.)
+- The receiver form works as for other macros: `items.each!(x) { use(x); }`.
+- `@std::meta::macro` on a consteval function with three token sequence parameters declares such a macro.
+- All declarations of one macro name take a block, or none does: mixing them is an error.
+- A macro called without `!` (3.10) cannot take a block.
+
 ## 4. Native compile-time code
 
 Compile-time code normally runs in the compiler's constant evaluator. Native compile-time code is ordinary
@@ -4030,6 +4061,7 @@ In short:
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
 - `<gtl/macros>`: `gtl::import_c_macros`, C preprocessor macros as variables, references, types, functions or macros.
+- `<gtl/conditional>`: `gtl::conditional_compile!`, `gtl::declared!`; compile-time branches that replace `#if`.
 
 ### 17.1 `<gtl/tokens>`
 
@@ -4272,6 +4304,38 @@ namespace gl {
 import gl;
 static_assert(gl::TRIANGLES == 0x0004);    // OK: a constant
 ```
+
+### 17.5 `<gtl/conditional>`: compile-time branches, as `#if`
+
+User, 2026-12-10: "改成专门一个宏的写法，类似conditional_compile! { } 在这里面可以直接if (...) else (...)类似的".
+
+```cpp
+gtl::conditional_compile!{
+  if (GL_VERSION >= 46) {
+    void draw_modern();
+  } else if (gtl::declared!(glGenBuffersARB)) {
+    void draw_vbo();
+  } else {
+    void draw_legacy();
+  }
+}
+// with GL_VERSION == 46 reads as:  void draw_modern();
+```
+
+In short:
+
+- The arguments are one chain `if (c) { ... }`, then any number of `else if (c) { ... }`, then optionally
+  `else { ... }`. Anything else is an error.
+- The conditions are constant expressions converted to `bool`, evaluated at the call, in order, until one is
+  true. The tokens inside that block are inserted at the call, without the braces, so its declarations belong
+  to the enclosing namespace, class or block. With no true condition and no `else`, nothing is inserted.
+- The other blocks are never parsed: they only need paired brackets.
+- Only the chain itself is decided at compile time. An `if` inside a block is ordinary code; a nested
+  `gtl::conditional_compile!` in the chosen block is expanded when that block is read.
+- It works wherever a macro call may stand (3.1).
+
+`gtl::declared!(name)`, a qualified or unqualified name, is a `bool` constant: true when name lookup at the call
+finds a declaration (the replacement for `#ifdef` / `defined`).
 
 ## 18. Editor support (clangd)
 
