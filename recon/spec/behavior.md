@@ -61,7 +61,7 @@ consteval seq g1() { return ^^{ a }; }             // OK
 consteval seq g2(seq p) { return p + ^^{ z }; }    // OK: + concatenates; values, every copy independent
 struct H { static constexpr seq m = ^^{ q }; };    // OK
 int main() { auto t = ^^{ a }; }                   // error: consteval-only type, like std::meta::info
-constexpr seq f() { return ^^{ a }; }              // error: same reason (not an immediate function)
+constexpr seq f() { return ^^{ a }; }              // OK: becomes consteval (6a)
 
 static_assert(^^{ a  +  b } == ^^{ a + /*c*/ b }); // OK: equality ignores whitespace, comments, locations
 static_assert(^^{ a + b } != ^^{ a + c });         // OK
