@@ -4152,7 +4152,10 @@ For a function-like macro `M(p1, ..., pn)`:
 
 1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
    each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
-   right of `&&` or `||`, and the macro has no `...`. Then
+   right of `&&` or `||`, and the macro has no `...`; and each use is a whole operand, so that an argument
+   such as `1 + 1` keeps its meaning: it stands between `(` and `)`, or between `(` or `,` and `,` or `)` as
+   an argument of a call, or is the whole replacement list (`#define V(a, b) (a * 10000 + b)` stays a macro:
+   `V(1 + 1, 2)` is 10003, a function would give 20002). Then
    `constexpr decltype(auto) N(auto&& p1, ..., auto&& pn) { return b; }`, with `b` the tokens of
    `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))`, is queued if it is well-formed. A macro that
    expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
