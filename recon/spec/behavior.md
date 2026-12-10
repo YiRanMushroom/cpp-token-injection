@@ -629,6 +629,58 @@ everything queued before it.
 An item that needs an earlier item that was dropped is dropped too; to retry, a library calls it again with the
 dropped items, which are then checked after everything accepted so far (`gtl::import_c_macros` does so).
 
+### 2.9 The tokens after a block or a macro call: `current_input`
+
+User, 2026-12-10: "我认为peek不难做，直接让编译器返回这个consteval块之后的下一个token" ... "你认为API应该怎么设计？"
+— on the main session's draft: "我认为可以".
+
+```cpp
+namespace std::meta {
+  consteval info current_input();                 // the place right after this block or macro call
+  consteval token token_at(info place);           // the token there; at the end, an empty token (is_empty())
+  consteval info next_input(info place);          // the place after that token
+  consteval info skip_group(info place);          // at an opening bracket: the place after its closing one
+  consteval token_sequence tokens_between(info from, info to);   // the tokens of [from, to)
+  consteval void queue_resume_at(info place);     // the compiler skips [current_input(), place)
+}
+```
+
+In short:
+
+- `current_input()` is the place right after the consteval block being evaluated, or, in a macro's
+  implementation, right after the macro call (the receiver, `!` and the brackets of the call included). A place
+  is an `info`, usable only in constant evaluation.
+- The tokens are those the compiler would read next: preprocessed (preprocessor macros expanded, `#if` done),
+  and including tokens already queued for insertion that are not read yet. Macro calls (`x!(a)`) are not
+  expanded: they are the tokens `x`, `!`, `(`, `a`, `)`.
+- The end is the closing bracket, written in the source, of the brackets around the call (at namespace scope,
+  the end of the file): `token_at` gives an empty token there and nothing past it can be read.
+- `queue_resume_at(p)` is queued like `queue_injection` (2.1): when the block's tokens are inserted, the
+  tokens from `current_input()` up to `p` are removed, as if they had not been written. `p` must not be before
+  `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
+  Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
+- Places only go forward: what the compiler has read cannot be read again.
+
+```cpp
+consteval seq peek_impl(seq, seq) {
+  auto t = std::meta::token_at(std::meta::current_input());
+  return t.is_empty() ? ^^{ "end" } : ^^{ "more" };
+}
+consteval peek!(...) = peek_impl;
+
+struct S { const char *a = peek!(); };    // "more": the next token is `;`
+
+// A macro that takes the block after its call:
+consteval seq locked_impl(seq, seq mtx) {
+  auto p = std::meta::current_input();
+  if (!std::meta::token_at(p).is("{")) error("locked!: a block must follow");
+  auto end = std::meta::skip_group(p);
+  seq body = std::meta::tokens_between(p, end);      // `{ ... }`, the braces included
+  std::meta::queue_resume_at(end);                   // the block is not read again after the expansion
+  return ^^{ { std::lock_guard _g(\(mtx)); \(body) } };
+}
+```
+
 ## 3. Macros
 
 ### 3.1 What a macro is
