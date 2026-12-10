@@ -4082,7 +4082,21 @@ In short:
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
 - `<gtl/macros>`: `gtl::import_c_macros`, C preprocessor macros as variables, references, types, functions or macros.
-- `<gtl/conditional>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
+- `<gtl/syntax>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
+
+**Modules** (user, 2026-12-10: "我认为可以"). Each header is also a named module of the same name with `.`:
+`import gtl.tokens;`, `gtl.reflect`, `gtl.text`, `gtl.macros`, `gtl.syntax`, and `import gtl;` for all of them.
+A module exports exactly what its header declares, macros included (they are declarations, 3.1). As for
+`import std;`, the package ships the module sources (`share/gtl/*.cppm`), not compiled modules; they are
+compiled in the user's build with the user's options. With CMake: `find_package(gcpp)` and
+`target_link_libraries(app PRIVATE gcpp::gtl)` make `import gtl...;` work in `app` (CMake 3.28 or later, Ninja or
+Visual Studio generator).
+
+```cpp
+import gtl.syntax;
+using gtl::IF;
+IF!(sizeof(void*) == 8) { using word = unsigned long long; } ELSE! { using word = unsigned; }
+```
 
 ### 17.1 `<gtl/tokens>`
 
@@ -4347,7 +4361,7 @@ import gl;
 static_assert(gl::TRIANGLES == 0x0004);    // OK: a constant
 ```
 
-### 17.5 `<gtl/conditional>`: compile-time branches, as `#if`
+### 17.5 `<gtl/syntax>`: compile-time branches, as `#if`
 
 User, 2026-12-10: "改成专门一个宏的写法，类似conditional_compile! { } 在这里面可以直接if (...) else (...)类似的".
 
