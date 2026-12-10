@@ -4153,11 +4153,9 @@ For a function-like macro `M(p1, ..., pn)`:
 1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
    each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
    right of `&&` or `||`, not in an unevaluated operand (`sizeof`, `alignof`, `decltype`, `noexcept`,
-   `typeid`, `typeof`, a `requires` expression), and the macro has no `...`; and each use is a whole operand,
-   so that an argument such as `1 + 1` keeps its meaning: the token before it is the start of the replacement
-   list, `(`, `[`, `{` or `,`, and the token after it is the end, `)`, `]`, `}` or `,`
-   (`#define V(a, b) (a * 10000 + b)` stays a macro: `V(1 + 1, 2)` is 10003, a function would give 20002;
-   `#define CALL1(f, x) f(x)` and `#define GET(x) (*(const T *)&x)` stay macros too). Then
+   `typeid`, `typeof`, a `requires` expression), and the macro has no `...`. Precedence is not checked: in
+   `#define V(a, b) (a * 10000 + b)` the function takes `1 + 1` as one value, so `V(1 + 1, 2)` gives 20002 where
+   the macro gives 10003 (user, 2026-12-10: "我感觉这个不太用管"). Then
    `constexpr auto N(auto&& p1, ..., auto&& pn) -> R { return b; }`, with `b` the tokens of
    `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))` in which each `pi` is
    `static_cast<decltype(pi)&&>(pi)`, and `R` is `decltype((b))` with an rvalue reference made a value type: an
