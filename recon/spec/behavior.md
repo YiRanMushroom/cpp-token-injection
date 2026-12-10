@@ -26,6 +26,19 @@ static_assert(^^{ a + b }.size() == 3);    // OK: a literal is a primary-express
 
 ### 1.2 The type
 
+`std::meta::token_sequence` is a built-in type, like `std::meta::info`: it is defined as `decltype(^^{})`
+and exists without any header. A literal `^^{ ... }`, a macro call and the type itself never need
+`#include <meta>`; the type's own operations (`+`, `==`, `empty`, `size`, `subseq`, `[]`, and the element type
+`std::meta::token`) are built in too. Free functions such as `tokenize` or `queue_injection` still come from
+`<meta>`, as for `info`. User ruling 2026-12-09: "就像是info是内建类型你不include也能表示至少是可达的，这个也应该这样，定义应该是decltype (^^{})".
+
+```cpp
+// no #include, no import
+consteval auto make() { return ^^{ int x = 1; }; }          // OK
+using seq2 = decltype(^^{});                                 // OK: the same type as std::meta::token_sequence
+static_assert(make().size() == 5);                           // OK: a member of the built-in type
+```
+
 ```cpp
 consteval seq g1() { return ^^{ a }; }             // OK
 consteval seq g2(seq p) { return p + ^^{ z }; }    // OK: + concatenates; values, every copy independent
