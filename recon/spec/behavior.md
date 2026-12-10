@@ -2667,12 +2667,10 @@ Imported targets in native link requirements must already be built for the nativ
 target is the program's, the native libraries are CMake shared libraries and link the project's targets as they
 are.
 
-**Generators.** Native code needs a generator that both builds C++ modules and writes `compile_commands.json`:
-Ninja or Ninja Multi-Config. CMake builds modules only with the Ninja and Visual Studio generators, and writes the
-database only with Ninja and Makefile generators. With another generator (Visual Studio), the package builds no
-native libraries and runs no plan step. gcpp::gcpp and gcpp::gtl work as usual, a module's target version
-compiles as usual, and a native call is the 4.1 error that no native library provides the function. Configuring
-such a project prints one notice that native code needs a Ninja generator.
+**Generators.** User, 2026-12-10: "那就用ninja就行了". A gcpp project is built with a Ninja generator (Ninja or
+Ninja Multi-Config). CMake builds C++ modules with Clang only there: its Makefile generators write
+`compile_commands.json` but do not build modules, and its Visual Studio generators build modules only with MSVC.
+Configuring with another generator is an error from the package that says so.
 
 ## 5. Modules
 
@@ -4367,8 +4365,8 @@ In short:
 A module exports exactly what its header declares, macros included (they are declarations, 3.1). As for
 `import std;`, the package ships the module sources (`share/gtl/*.cppm`), not compiled modules; they are
 compiled in the user's build with the user's options. With CMake: `find_package(gcpp)` and
-`target_link_libraries(app PRIVATE gcpp::gtl)` make `import gtl...;` work in `app` (CMake 3.28 or later, Ninja or
-Visual Studio generator).
+`target_link_libraries(app PRIVATE gcpp::gtl)` make `import gtl...;` work in `app` (CMake 3.28 or later, a Ninja
+generator, 4.6).
 
 ```cpp
 import gtl.syntax;
