@@ -4615,7 +4615,15 @@ For a function-like macro `M(p1, ..., pn)`:
    expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
 2. Otherwise a macro without `!`, as in the default. Form `macro`.
 
-A name that is already declared at that place makes the forms that declare it fail, so the macro form is used.
+A name that is already declared at that place makes the forms that declare it fail. Then the macro is the
+`name!` form (`gtl::import_macro`, 3.9) in both modes, since a macro without `!` may not share its name with
+anything (3.10).
+
+With `exported`, the names a macro's result uses must be visible to the importer too: glad's
+`#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
+So for every identifier in the preprocessed replacement of an imported macro that names an entity declared at
+namespace scope at that place and not exported, `import_c_macros` also queues `export using ::name;` (once per
+name).
 Macros the implementation computes (`__LINE__` and the like) are not in `definitions` (3.9) and so never
 imported.
 
