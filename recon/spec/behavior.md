@@ -32,6 +32,23 @@ and exists without any header. A literal `^^{ ... }`, a macro call and the type 
 `std::meta::token`) are built in too. Free functions such as `tokenize` or `queue_injection` still come from
 `<meta>`, as for `info`. User ruling 2026-12-09: "就像是info是内建类型你不include也能表示至少是可达的，这个也应该这样，定义应该是decltype (^^{})".
 
+Two library entities are implicitly declared in every translation unit, like the global `operator new`: both
+overloads of `std::meta::queue_injection` (2.1, 2.2) and the library macro `std::meta::macro` (3.2). They
+need no header; `<meta>` declares the same entities again. They remain an ordinary function and macro: they can
+be named qualified and overloaded as before. Every other `std::meta` function still needs `<meta>`. So
+`consteval { }`, injection, macro declarations, macro calls and `@std::meta::macro` work without any header.
+User ruling 2026-12-09: "可以那么规定".
+
+```cpp
+// no #include, no import
+consteval { std::meta::queue_injection(^^{ int a = 1; }); }       // OK
+@std::meta::macro
+consteval std::meta::token_sequence twice(std::meta::token_sequence, std::meta::token_sequence args) {
+  return ^^{ (\(args)) * 2 };
+}
+int b = twice!(a);                                                // OK: 2
+```
+
 ```cpp
 // no #include, no import
 consteval auto make() { return ^^{ int x = 1; }; }          // OK
