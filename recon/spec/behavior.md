@@ -4082,7 +4082,7 @@ In short:
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
 - `<gtl/macros>`: `gtl::import_c_macros`, C preprocessor macros as variables, references, types, functions or macros.
-- `<gtl/conditional>`: `gtl::conditional_compile!`, `gtl::IF!` / `ELIF!` / `ELSE!`, `gtl::declared!`; compile-time branches that replace `#if`.
+- `<gtl/conditional>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
 
 ### 17.1 `<gtl/tokens>`
 
@@ -4379,11 +4379,11 @@ In short:
 `gtl::declared!(name)`, a qualified or unqualified name, is a `bool` constant: true when name lookup at the call
 finds a declaration (the replacement for `#ifdef` / `defined`).
 
-`gtl::IF!`, `gtl::ELIF!`, `gtl::ELSE!` write the same chain without the enclosing call. User, 2026-12-10: "就叫做
+`gtl::IF!` writes the same chain without the enclosing call. User, 2026-12-10: "就叫做
 IF! ELIF! ELSE!，采取的方法我认为可以是第一个if把后面的这些弄明白解析到哪里，之后直接转译成那一堆if ... 注入".
 
 ```cpp
-using gtl::IF, gtl::ELIF, gtl::ELSE;     // or gtl::IF! ... in full
+using gtl::IF;                        // or gtl::IF!(...) in full
 
 IF!(GL_VERSION >= 46) {
   void draw_modern();
@@ -4399,11 +4399,11 @@ In short:
 - `IF!(c)` reads the tokens after its call (2.9): its block, then each `ELIF!(c) { ... }` and an optional last
   `ELSE! { ... }` (also written `ELSE!() { ... }`) that follow right after. It skips them all
   (`queue_resume_at`) and expands to what `gtl::conditional_compile!` gives for the same chain.
-- So the chain is handled by one expansion: `ELIF!` and `ELSE!` are never expanded themselves there, and a
-  nested `IF!` in a block is expanded when that block is read.
+- `ELIF` and `ELSE` are not macros, only words `IF!` reads (user: "其他那几个根本就不是宏"); so only `IF` needs a
+  using-declaration. The chain is handled by one expansion, and a nested `IF!` in a block is expanded when that
+  block is read.
 - A block must follow each of them, else it is an error naming the macro.
-- `ELIF!` or `ELSE!` not right after such a chain is an error ("ELIF! without IF!").
-- The names are only found through `gtl::` or a using-declaration; nothing is declared outside `gtl`.
+- `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
 ## 18. Editor support (clangd)
 
