@@ -2044,8 +2044,8 @@ In short:
   native code returns what it wants generated, and the consteval caller injects it.
 - The compiler answers a query directly, with the same compiler code that implements the `std::meta`
   function: it never builds a call and hands it to the constant evaluator (user, 2026-12-11: "就完全不应该有隐式
-  返回常量求值器的操作"). Only `extract<T>` and `substitute`, whose meaning is an evaluation or an instantiation, do
-  that work.
+  返回常量求值器的操作"). `extract<T>` encodes the value the reflection already holds; `substitute` instantiates, as
+  in `std::meta`, without evaluating anything on the way back.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
   function while answering); this works.
 - `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
