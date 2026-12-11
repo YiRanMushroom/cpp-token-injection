@@ -5133,7 +5133,7 @@ In short:
 - A block must follow each of them, else it is an error naming the macro.
 - `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
-### 17.6 `<gtl/vector>`: vectors the compiler keeps
+### 17.6 `<gtl/vector>`, `<gtl/string>`: containers the compiler keeps
 
 User, 2026-12-11 ("我认为可以，甚至这个vector可以直接using vector = std::vector，关于那个info的确实麻烦可能要显式特化"):
 `gtl::vector<T>` is `std::vector<T>` for every `T` except `std::meta::info`. `gtl::vector<std::meta::info>` is a
@@ -5165,6 +5165,17 @@ consteval std::size_t count_public(std::meta::info cls) {
   directly.
 - How the compiler represents it is up to the implementation; native code sees it through `wire` as a
   `std::vector<native::info>`.
+
+`gtl::string` (user, 2026-12-11: "string应该能有不少提升因为总共就那么多操作") is a built-in string the compiler
+keeps the same way. It has `std::string`'s interface for use in constant evaluation (construction from string
+views, characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
+`find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
+comparison) and converts to `std::string_view` (valid while the string is not changed) and `std::string`. It can be
+interpolated into token sequences and passed wherever `std::meta` takes a `string_view` (`identifier_of`'s results
+come back as `std::string_view`; `gtl::identifier_of(r)` returns a `gtl::string`). `gtl::cat` with a `gtl::string`
+argument returns a `gtl::string`. Native code sees it through `wire` as a `std::string`.
+
+Further built-in specializations are added where a measurement shows they pay off.
 
 ## 18. Editor support (clangd)
 
