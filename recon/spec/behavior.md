@@ -4685,8 +4685,12 @@ In effect with `-ftoken-injection`; an extension, no warning is given for using 
 In short:
 
 - A class `T` may declare `static T operator return_void();`: no parameters, returning `T`, `constexpr` or
-  `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`) and its access
-  is checked where it is used.
+  `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`). It must be
+  public, since the compiler calls it (user: "编译器需要这个是public的才可以生成代码"); a non-public one is an error at
+  its declaration.
+- Reflection knows it like the other operators (as `operator co_await` was added):
+  `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
+  `"return_void"`.
 - In a function whose return type is `T` (cv-qualifiers ignored; not a reference), reaching the end of the body,
   or a `return;`, returns the result of `T::operator return_void()` instead of being undefined or an error.
 - With a deduced return type, `return;` does not take part in the deduction when another `return` gives a type
@@ -4715,7 +4719,7 @@ struct Bad { static int operator return_void(); };       // error: must return B
 
 | Case | Message |
 |---|---|
-| `operator return_void` not static, with parameters, or not returning its class | says what is wrong |
+| `operator return_void` not static, not public, with parameters, or not returning its class | says what is wrong |
 | `return;` in a function whose return type has no operator | as today |
 
 ## 17. gtl helpers for library authors
