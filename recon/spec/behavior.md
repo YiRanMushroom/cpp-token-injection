@@ -2048,8 +2048,11 @@ In short:
   function: it never builds a call and hands it to the constant evaluator (user, 2026-12-11: "就完全不应该有隐式
   返回常量求值器的操作"; then "native answer那个操作时需要的，但是不是现在而且绝对不应该隐式做"): evaluating on the
   compiler side from native code may come later as an explicit operation, never as a hidden step of a query. `extract<T>`
-  encodes the value the reflection already holds; `substitute` instantiates, as in `std::meta`, without
-  evaluating anything on the way back.
+  encodes the value the reflection already holds, in C++ for every format the library defines (4.2); for a
+  `T` whose `wire<T>` the user wrote (or that contains one), it runs that user code, `wire<T>::to` (and
+  `wire<T>::from` for `reflect_constant` and `gtl::literal_value`), because that code is
+  what the user asked to run. `substitute` instantiates, as in `std::meta`, without evaluating anything on the
+  way back.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
   function while answering); this works.
 - `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
