@@ -5149,41 +5149,19 @@ In short:
 - A block must follow each of them, else it is an error naming the macro.
 - `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
-### 17.6 `<gtl/vector>`, `<gtl/string>`: containers the compiler keeps
+### 17.6 `<gtl/vector>`, `<gtl/string>`
 
-User, 2026-12-11 ("我认为可以，甚至这个vector可以直接using vector = std::vector，关于那个info的确实麻烦可能要显式特化"):
-`gtl::vector<T>` is `std::vector<T>` for every `T` except `std::meta::info`. `gtl::vector<std::meta::info>` is a
-built-in type whose elements the compiler keeps itself, like `token_sequence` (1.2): its operations are done by
-the compiler in one step each, not evaluated, so a loop over reflections costs no interpreted container code.
+`gtl::vector<T>` is `std::vector<T>` for every `T`, `std::meta::info` included: `template<class T> using vector =
+std::vector<T>;`. A built-in `gtl::vector<info>` was tried and removed (measured 2026-12-11: 8% of a consteval
+block, against 66% for `gtl::string`; user: "可以啊", and the principle "可以lib提供的最好不要编译器内建").
 
-```cpp
-#include <gtl/vector>
-static_assert(std::is_same_v<gtl::vector<int>, std::vector<int>>);
+`gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
+`gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of` and `gtl::annotations_of` are the
+`std::meta` functions of the same name.
 
-consteval std::size_t count_public(std::meta::info cls) {
-  gtl::vector<std::meta::info> ms = gtl::members_of(cls, std::meta::access_context::unchecked());
-  std::size_t n = 0;
-  for (std::meta::info m : ms)
-    if (is_public(m)) ++n;
-  return n;
-}
-```
-
-- `gtl::vector<info>` has `std::vector`'s interface for use in constant evaluation: construction (empty, from a
-  range of `info`, from an initializer list), copy and move, `size`, `empty`, `operator[]`, `at`, `front`, `back`,
-  `begin`/`end` (random-access iterators), `push_back`, `emplace_back`, `pop_back`, `insert`, `erase`, `clear`,
-  `reserve`, `resize`, comparison. It converts to and from `std::vector<info>` (by copying); it is a range, so
-  `std::ranges` algorithms and `template for` over `std::define_static_array(v)` work.
-- It exists only in constant evaluation, like `info`.
-- `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
-  `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
-  arguments of the `std::meta` functions of the same name and return `gtl::vector<info>`, filled by the compiler
-  directly.
-- How the compiler represents it is up to the implementation; native code sees it through `wire` as a
-  `std::vector<native::info>`.
-
-`gtl::string` (user, 2026-12-11: "string应该能有不少提升因为总共就那么多操作") is a built-in string the compiler
-keeps the same way. It has `std::string`'s interface for use in constant evaluation (construction from string
+`gtl::string` (user, 2026-12-11: "string应该能有不少提升因为总共就那么多操作") is a built-in string: the compiler
+keeps its characters itself, like `token_sequence` (1.2), and does each operation in one step instead of
+evaluating library code. It has `std::string`'s interface for use in constant evaluation (construction from string
 views, characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
 `find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
 comparison) and converts to `std::string_view` (valid while the string is not changed) and `std::string`.
@@ -5193,7 +5171,8 @@ sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)`
 come back as `std::string_view`; `gtl::identifier_of(r)` returns a `gtl::string`). `gtl::cat` with a `gtl::string`
 argument returns a `gtl::string`. Native code sees it through `wire` as a `std::string`.
 
-Further built-in specializations are added where a measurement shows they pay off.
+A built-in is added only where a measurement shows a significant gain; what a library can provide stays in the
+library.
 
 ## 18. Editor support (clangd)
 
