@@ -1620,6 +1620,10 @@ with options it writes itself (not by hand):
 -fnative-module-file=geo.pcm           a compiled module file of a native version (may be given several times)
 -fnative-macro-lib=./libgeo.so         a native library built from those versions (may be given several times)
 -fnative-cache-path=dir                where generated code is kept; how is up to the implementation
+-fnative-calls=in-process|isolated|none
+                                       where native calls run: in the compiler (the compiler's default) or in a
+                                       helper process, so that a crash or hang of native code does not take the
+                                       caller down (clangd's default); none runs no native call
 ```
 
 What the compiler does with them:
