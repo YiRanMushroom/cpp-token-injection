@@ -1624,9 +1624,10 @@ with options it writes itself (not by hand):
 
 What the compiler does with them:
 
-1. It generates one translation unit that imports every module file given. The native code is what is visible
-   there. So a native function, and every type named in a call, is found in that translation unit by its
-   qualified name under the ordinary rules; in particular it has to be exported from its module.
+1. It generates a translation unit for each native module whose functions are called; the unit imports that
+   module (with its partitions) and nothing else. The native code is what is visible there. So a native
+   function, and every type named in a call, is found in that translation unit by its qualified name under the
+   ordinary rules; in particular it has to be exported from its module or reachable from it.
 2. The code generated from that translation unit is linked with the native libraries, and loaded. This happens
    at most once in a compilation, the first time a native function is called.
 3. A specialization of a template is instantiated in that translation unit the first time it is needed (4.3).
@@ -2683,7 +2684,11 @@ clang++ <program target flags> -fnative-machine -shared <its second and third co
 
 - `<program target flags>` are the target and sysroot options of the target's first compiles, so the driver
   applies the same native target.
-- `-Wl,-rpath` is added on systems that have run paths.
+- `-Wl,-rpath` is added on systems that have run paths, for `<dir>/native` and for the directory of each shared
+  library the link names.
+- On Windows the link adds `-Wl,-export-all-symbols` for the MSVC ABI (a DLL exports nothing otherwise) and
+  `-Wl,--out-implib,<file without .dll>.lib` for mingw; the import library sits next to the DLL, and whatever
+  links the native library links that import library.
 - "The native libraries of its links" are those of the targets in `links`. For a linked target without one, the
   libraries of its own `links` are used instead, and so on.
 - `{ "target": r }` in `native-link` resolves to:
@@ -2700,10 +2705,14 @@ so in `cross`. Then a project target named in `native-link`, and every project t
 `links`, gets a native copy:
 
 - the third compiles of all its units (for a non-module unit too);
-- for kind `static` or `object` (`copy-static`): archived into `<dir>/native/lib<name>.native.a`
-  (`<name>.native.lib` for MSVC), with the archiver beside the compiler (`llvm-ar`);
-- for kind `shared` (`copy-shared`): linked into a shared library named like a native library, with the link step
-  above, its `link` items and its `links`' copies.
+- for kind `static` or `object` (`copy-static`): archived into `<dir>/native/lib<name>.native-copy.a`
+  (`<name>.native-copy.lib` for MSVC), with the archiver beside the compiler (`llvm-ar`);
+- for kind `shared` (`copy-shared`): linked into `<dir>/native/lib<name>.native-copy.so` (`.dylib` on macOS,
+  `<name>.native-copy.dll` with its import library `<name>.native-copy.lib` on Windows), with the link step
+  above, its `link` items and its `links`' copies. The names keep a target's copy apart from its native library.
+
+Every command for the native machine, a copy's included, gets the build's `-fnative-target=` (the
+`GCPP_NATIVE_TARGET` of the CMake package, or the first compiles' own when they give one).
 
 Whatever links a static copy links the copies of its `links` and its `link` items after it. Imported libraries in
 native link requirements must already be built for the native machine.
@@ -2713,7 +2722,9 @@ native link requirements must already be built for the native machine.
 - `-fnative-macro-lib=<file>` for each native library of the target and of what it reaches through `links`, the
   target's own first, then in breadth-first order of `links`;
 - then `-fnative-module-dir=<dir>/native-modules`;
-- on Windows, `-fnative-library-dir=<dir>/native`.
+- on Windows, `-fnative-library-dir=<dir>/native`, then one `-fnative-library-dir=` for the directory of each
+  shared library a native link names (4.4: the build passes their locations). This assumes a DLL sits next to its
+  import library; a library whose DLL is elsewhere gives that directory in `native-link` itself.
 
 A build system can add the list to every compile of every target without knowing beforehand which ones load
 native code: it is empty for a target with no native library in reach.
@@ -2757,12 +2768,15 @@ libraries may provide native versions).
 Within step 2, a target's native-machine compiles therefore run after the native libraries of the targets in its
 `links`, which they load.
 
-**The CMake converter.** The gcpp CMake package ships `gcppNinja.cmake`, a script run with `cmake -P` (CMake 3.21
-or newer; it reads `plan.json` with `string(JSON)`):
+**The CMake converter.** The gcpp CMake package ships `gcppNinja.cmake`, a script run with `cmake -P` (CMake 3.25
+or newer; it reads `plan.json` with `string(JSON)` and writes with `file(GENERATE)`):
 
 ```
 cmake -DGCPP_PLAN=<dir>/plan.json -P <package dir>/gcppNinja.cmake
 ```
+
+At configure time the package also writes empty load response files for targets CMake synthesizes itself (the
+`import std` targets of CMake 4.5), which are scanned before the plan step runs.
 
 It writes, each only when its content changed (written to a temporary file, then copied with
 `file(COPY_FILE ... ONLY_IF_DIFFERENT)`):
