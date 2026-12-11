@@ -5225,3 +5225,28 @@ struct S {
 
 The tokens between `\(` and `)` are an expression of the scope where the literal is written: completion there
 is ordinary expression completion (`\(ma` offers a variable `max_users` of that scope).
+
+## 19. Profiling constant evaluation
+
+User, 2026-12-11: "先做分析器" (after: "我感觉可能想要更快还是要有一些工具让在bytecode上面跑的可以更快"). The
+profiler shows a metaprogram's author where compile time goes in their own code, so that they can rewrite it,
+without profiling the compiler.
+
+- `-fconsteval-profile` turns it on; `-fconsteval-profile=<file>` writes the report to `<file>`, otherwise to
+  `<output>.consteval-profile.txt` next to the output (`-fsyntax-only`: the source's name in the current
+  directory). Without the flag nothing is recorded and nothing costs extra.
+- It records every constant evaluation of the translation unit: `consteval` blocks, decorators, initializers of
+  `constexpr` variables, template arguments, `static_assert`, and calls of `consteval` functions.
+- The unit of cost is the **step**: one instruction of the evaluator. Steps do not depend on the machine's load,
+  so two reports can be compared. Wall time is recorded too.
+- For each function evaluated (instantiations by their full name), the report gives: calls, self steps, total
+  steps (with what it calls), self and total time, and its location. Reflection functions (`std::meta`, gtl
+  built-ins, 17.6) appear as entries of their own, with their calls and time, so a costly query is visible.
+- For each evaluation (one `consteval` block, one decorator, ...): its location, steps, time, the time spent
+  parsing what it injected, and the five functions with the most self steps inside it.
+- The report is plain text: first the evaluations, then the functions, each sorted by cost, highest first, cut
+  at 100 lines per table (`-fconsteval-profile-limit=<n>`, 0 = all).
+- With `-ftime-trace`, each evaluation and each function taking at least the `-ftime-trace-granularity` appears
+  in the trace too, named as in the report.
+- Native calls (4.4) appear as entries of their own, with the time the call took and, separately, the one-time
+  cost of compiling and loading it.
