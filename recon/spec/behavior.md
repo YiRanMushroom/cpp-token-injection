@@ -4641,7 +4641,6 @@ In short:
   operand is not evaluated, the placement rule still applies.
 - `auto x = fail();` declares `x` of type `never` and is allowed (the initializer never completes);
   `decltype(fail())` is `std::never`. A conditional between `throw` and a `void` operand stays `void`.
-- `break` that leaves a `switch` with a value (16a) before the group gives one is an error.
 - `return`, `return e`, `break` and `continue` written as expressions (16a) have type `never`; so has a call to a
   function returning `never`.
 - `never` may be a template argument and needs no specialization: `std::expected<int, std::never>` compiles
