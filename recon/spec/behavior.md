@@ -4671,23 +4671,21 @@ struct S { int a; std::never n; };  S s{1};      // error: S cannot be construct
 16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
 branches follows from this: those branch values convert to the others' type.
 
-## 16c. `operator return_void`: the value when there is none
+## 16c. `operator return void`: the value when there is none
 
-User, 2026-12-10: "我认为可以加一个东西可能叫做operator return_void里面做的事是如果没有return或是return void的时候按照这个
+User, 2026-12-10: "我认为可以加一个东西可能叫做operator return void里面做的事是如果没有return或是return void的时候按照这个
 函数调用结果来，可以constexpr。同样可以用于if和switch。"
 
-Spelled `operator return_void` (user, 2026-12-10: "应该是operator return_void()不准备支持其他类型"): `return_void`
-is one word after `operator`, and no other `operator return_...` exists. A declaration with a return type written before `operator` declares this
-operator; one without declares a conversion function to a type named `return_void`, as in the standard, since a
-conversion function has no written return type (user, 2026-12-10: "这个operator return void回给返回值，这样就不会有歧义").
-In an expression (`T::operator return_void`), a `return_void` that lookup finds as a type names the conversion
-function.
+Spelled `operator return void`: the two keywords `return` and `void` after `operator` (user, 2026-12-10, first
+"应该是operator return void()不准备支持其他类型", then, to avoid any clash with a type named `return_void`, the split
+form: "我认为可以"). Like `operator co_await`, it can never be read as a conversion function, so no lookup is
+involved. No other `operator return ...` exists. Its mangled name stays `return_void` (Itanium `v011return_void`).
 
 In effect with `-ftoken-injection`; an extension, no warning is given for using it.
 
 In short:
 
-- A class `T` may declare `static T operator return_void();`: no parameters, returning `T`, `constexpr` or
+- A class `T` may declare `static T operator return void();`: no parameters, returning `T`, `constexpr` or
   `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`). Its access
   is checked where it is used, as for any call: in a function, an `if` or a `switch` that cannot access it, the
   use is an error (user, 2026-12-10: "这个是否考虑用到的之后再报错 ... 这个也应该做访问权限检验").
@@ -4700,7 +4698,7 @@ In short:
   `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
   `"return_void"`.
 - In a function whose return type is `T` (cv-qualifiers ignored; not a reference), reaching the end of the body,
-  or a `return;`, returns the result of `T::operator return_void()` instead of being undefined or an error.
+  or a `return;`, returns the result of `T::operator return void()` instead of being undefined or an error.
 - With a deduced return type, `return;` does not take part in the deduction when another `return` gives a type
   with the operator; with no other `return`, the type is `void` as usual.
 - In 16a: an `if` with a value may leave out `else`, and a `switch` with a value may leave out `default`, when the
@@ -4713,7 +4711,7 @@ In short:
   `return_void`. `co_return e;` calls `return_value`, `co_return;` and flowing off the end call `return_void`, so
   the promise decides first (it knows its value type even when `return_value` is a template). When the promise
   has `return_value` and no `return_void`, `co_return;` and flowing off the end mean
-  `co_return V::operator return_void();`. `V` is the parameter type of
+  `co_return V::operator return void();`. `V` is the parameter type of
   `return_value` (references and cv-qualifiers removed) when `return_value` is one function that is not a
   template; otherwise, or when `V` has no operator, the rules of the standard stay: `co_return;` is an error and
   flowing off the end is undefined. A promise with `return_void` is unchanged.
@@ -4721,7 +4719,7 @@ In short:
 ```cpp
 struct Status {
   int code;
-  static constexpr Status operator return_void() { return {-1}; }
+  static constexpr Status operator return void() { return {-1}; }
 };
 constexpr Status f(bool b) { if (b) return {1}; }        // OK: f(false) is Status{-1}
 constexpr Status g() { return; }                          // OK: Status{-1}
@@ -4731,20 +4729,20 @@ Status h(int c) {
   return ({ switch (c) { case 1: Status{1} case 2: Status{2} } });   // OK: no default
 }
 int k() { }                                               // as before: int has no operator
-struct Bad { static int operator return_void(); };       // error: must return Bad
-struct Zero { int v = 0; static Zero operator return_void() = default; };
+struct Bad { static int operator return void(); };       // error: must return Bad
+struct Zero { int v = 0; static Zero operator return void() = default; };
 Zero z1(bool b) { if (b) return {1}; }                    // OK: falls off as Zero()
-struct Must { static Must operator return_void() = delete; };
+struct Must { static Must operator return void() = delete; };
 Must m1(bool b) { if (b) return {}; }                     // error: the end may be reached
-class Priv { static Priv operator return_void(); friend Priv p1(); };
+class Priv { static Priv operator return void(); friend Priv p1(); };
 Priv p1() { return; }                                     // OK: a friend has access
-Priv p2() { return; }                                     // error: operator return_void is private
+Priv p2() { return; }                                     // error: operator return void is private
 ```
 
 | Case | Message |
 |---|---|
-| `operator return_void` not static, with parameters, or not returning its class | says what is wrong |
-| a use of an inaccessible or deleted `operator return_void` | as for a call of an inaccessible or deleted function; for a deleted one, points at the path that reaches the end |
+| `operator return void` not static, with parameters, or not returning its class | says what is wrong |
+| a use of an inaccessible or deleted `operator return void` | as for a call of an inaccessible or deleted function; for a deleted one, points at the path that reaches the end |
 | `return;` in a function whose return type has no operator | as today |
 
 ## 17. gtl helpers for library authors
