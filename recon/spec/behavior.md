@@ -4609,7 +4609,8 @@ In effect with `-ftoken-injection`; an extension, no warning is given for using 
 
 In short:
 
-- `std::never_t` (from `<meta>`, an alias of the built-in type, like `std::nullptr_t`) has no values, like Rust's
+- `std::never` (user: "就叫这个std::never不要带_t") is declared in `<meta>` and in `import std;` as an alias of the
+  built-in type `__never`, which needs no header (as `decltype(nullptr)` does). It has no values, like Rust's
   uninhabited types. It is a complete object type: trivially copyable, movable and destructible, `sizeof` 1, so
   members, union members, parameters and template arguments of it may be declared and generic code instantiates
   unchanged. But no first value can ever be made: it has no default or value initialization and no conversion into
@@ -4620,9 +4621,9 @@ In short:
 - A function returning `never` does not return: it is `[[noreturn]]`, and reaching the end of its body is an error.
 - `return`, `return e`, `break` and `continue` written as expressions (16a) have type `never`; so has a call to a
   function returning `never`.
-- `never` may be a template argument and needs no specialization: `std::expected<int, std::never_t>` compiles
+- `never` may be a template argument and needs no specialization: `std::expected<int, std::never>` compiles
   as written, and its error branches are code that never runs. Traits see a distinct type
-  (`std::is_void_v<std::never_t>` is false).
+  (`std::is_void_v<std::never>` is false).
 - A `throw` expression's type stays `void` for everything the user can observe: `decltype(throw 1)` is `void`,
   `auto a = throw 1;` is an error, traits and overload resolution on its type see `void`. Only the `throw`
   expression itself, written directly (parentheses allowed) where a value of some type is needed, converts like
@@ -4631,7 +4632,7 @@ In short:
 
 ```cpp
 [[noreturn]] void old_fail();                     // unchanged: void
-std::never_t fail(std::string_view msg);          // does not return
+std::never fail(std::string_view msg);          // does not return
 int a = fail("x");                                 // OK: never converts to int
 int b = ok ? v : fail("bad");                      // OK
 int c = throw 1;                                   // OK: the throw expression itself
@@ -4640,9 +4641,9 @@ auto e = throw 1;                                  // error: void
 static_assert(std::is_void_v<decltype(throw 1)>);  // OK
 static_assert(!std::is_convertible_v<decltype(throw 1), int>);   // OK: through a type it is void
 int f = (g(), throw 1);                            // error: a comma expression of type void, not a throw expression
-std::never_t x;                                    // error: no value of type never can be made
-std::expected<int, std::never_t> r = 42;           // OK: no specialization needed
-struct S { int a; std::never_t n; };  S s{1};      // error: S cannot be constructed
+std::never x;                                    // error: no value of type never can be made
+std::expected<int, std::never> r = 42;           // OK: no specialization needed
+struct S { int a; std::never n; };  S s{1};      // error: S cannot be constructed
 ```
 
 16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
