@@ -5133,6 +5133,39 @@ In short:
 - A block must follow each of them, else it is an error naming the macro.
 - `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
+### 17.6 `<gtl/vector>`: vectors the compiler keeps
+
+User, 2026-12-11 ("我认为可以，甚至这个vector可以直接using vector = std::vector，关于那个info的确实麻烦可能要显式特化"):
+`gtl::vector<T>` is `std::vector<T>` for every `T` except `std::meta::info`. `gtl::vector<std::meta::info>` is a
+built-in type whose elements the compiler keeps itself, like `token_sequence` (1.2): its operations are done by
+the compiler in one step each, not evaluated, so a loop over reflections costs no interpreted container code.
+
+```cpp
+#include <gtl/vector>
+static_assert(std::is_same_v<gtl::vector<int>, std::vector<int>>);
+
+consteval std::size_t count_public(std::meta::info cls) {
+  gtl::vector<std::meta::info> ms = gtl::members_of(cls, std::meta::access_context::unchecked());
+  std::size_t n = 0;
+  for (std::meta::info m : ms)
+    if (is_public(m)) ++n;
+  return n;
+}
+```
+
+- `gtl::vector<info>` has `std::vector`'s interface for use in constant evaluation: construction (empty, from a
+  range of `info`, from an initializer list), copy and move, `size`, `empty`, `operator[]`, `at`, `front`, `back`,
+  `begin`/`end` (random-access iterators), `push_back`, `emplace_back`, `pop_back`, `insert`, `erase`, `clear`,
+  `reserve`, `resize`, comparison. It converts to and from `std::vector<info>` (by copying); it is a range, so
+  `std::ranges` algorithms and `template for` over `std::define_static_array(v)` work.
+- It exists only in constant evaluation, like `info`.
+- `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
+  `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
+  arguments of the `std::meta` functions of the same name and return `gtl::vector<info>`, filled by the compiler
+  directly.
+- How the compiler represents it is up to the implementation; native code sees it through `wire` as a
+  `std::vector<native::info>`.
+
 ## 18. Editor support (clangd)
 
 In short:
