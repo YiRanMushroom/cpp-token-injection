@@ -5151,6 +5151,15 @@ In short:
 
 ### 17.6 `<gtl/vector>`, `<gtl/string>`
 
+**What the user means by gtl containers** (2026-12-11: "我的意思是gtl vector是native的std vector，这样所有vector操作都是
+原生的，我说应该显示实例化这些在native当中"; earlier, 2026-12-10: "能不能让gtl去ship一个快速的native的string和vector";
+"可以考虑gtl中有一个template的vector，然后显式实例化几个常用的比如info vector什么的"): a gtl container is the
+native `std::vector` / `std::string`. Its operations run as native code (chapter 4), not in the evaluator and not
+as compiler built-ins; gtl ships a native module that explicitly instantiates the common ones
+(`vector<info>`, `string`, ...), so using them compiles nothing per use. The text below describes what is
+implemented today, which is not that: it was written from a misreading (compiler built-ins) and is to be replaced
+by the native containers once they are implemented and measured.
+
 `gtl::vector<T>` is `std::vector<T>` for every `T`, `std::meta::info` included: `template<class T> using vector =
 std::vector<T>;`. A built-in `gtl::vector<info>` was tried and removed (measured 2026-12-11: 8% of a consteval
 block, against 66% for `gtl::string`; user: "可以啊", and the principle "可以lib提供的最好不要编译器内建").
