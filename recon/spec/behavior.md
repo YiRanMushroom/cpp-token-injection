@@ -4539,6 +4539,59 @@ static_assert(std::is_same_v<Field<std::tuple(1, "x"sv)>, Field<std::tuple(1, st
 Inside `Name<"abc">`, `S.data()` points to the static copy, not to the literal. `std::span<T>` with a
 non-const `T` has no specialization: it is not a view of a value.
 
+## 16a. Block expressions and values of `if` and `switch`
+
+User, 2026-12-10, on `({ ... })`: "我认为应该允许，并且可以允许像是if或是switch最后的一个，也可以这样，不过加个规定，必须不带分号
+才可以，就是我可以写一个if，两个分支后面都没有分号，那这个if就是有返回值的。如果这个恰好是块的最后一个语句，块的值就是这个。"
+
+In effect with `-ftoken-injection`; an extension, no warning is given for using it.
+
+In short:
+
+- `({ ... })` is a block expression. It may be written wherever an expression may, at namespace scope and in
+  constant evaluation too.
+- An expression written last in a block **without** `;` is a tail expression: it is the block's value. A block
+  expression's value is its block's value; a block without one has type `void`.
+- An `if` with an `else` whose branches are blocks that each have a value (or, for `else if`, an `if` with a value)
+  has a value: the value of the branch taken. A `switch` with a `default` whose every case group ends with a tail
+  expression has a value: the value of the group taken; a tail expression ends the `switch` (no fall-through).
+- Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
+  value. Nested blocks, `if` and `switch` work the same way at any depth.
+- The type is that of the conditional operator between the values (`c ? a : b`). The value is a prvalue, made
+  before the block's variables are destroyed.
+- `return`, `break`, `continue` and `goto` inside a block expression act on the enclosing function or statement,
+  as in any block. A block expression outside a function cannot contain `return`.
+- The previous GNU form, a last expression statement with `;` giving the value, keeps its meaning.
+
+```cpp
+constexpr int a = ({ int x = 2; x * 21 });                      // OK: 42, at namespace scope
+int f(int c) {
+  int v = ({
+    if (c > 0) { c * 2 } else if (c < 0) { -c } else { 0 }       // the if is the tail: the block's value
+  });
+  double d = ({
+    switch (c) {
+      case 1: 1.5
+      case 2: { int t = c * c; t }                                // int and double: the type is double
+      default: 0
+    }
+  });
+  int w = ({ if (c) { 1 } });                                    // error: an if with a value needs else
+  int u = ({ if (c) { 1; } else { 2; } });                       // error: the if has no value (`;` written), void
+  return v;
+}
+```
+
+A `match!` macro (17) can therefore translate to a block expression with an `if` chain; arms that write
+`return` return from the function that contains the `match!`.
+
+| Case | Message |
+|---|---|
+| a tail expression in a block that is not a block expression's, or not the tail of one | says `;` is missing (as today) |
+| an `if` with a value and no `else`, or a `switch` with a value and no `default` | says which is missing |
+| a `switch` where some case groups end with a tail expression and others do not | names a group without one |
+| `return` in a block expression outside a function | says there is no function to return from |
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
