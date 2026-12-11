@@ -2042,6 +2042,10 @@ In short:
 - What the compiler shows is what a consteval call at the same place sees: declarations above the call.
 - Nothing that changes the program (`queue_injection`, `define_aggregate`, annotations, ...) exists in `native`:
   native code returns what it wants generated, and the consteval caller injects it.
+- The compiler answers a query directly, with the same compiler code that implements the `std::meta`
+  function: it never builds a call and hands it to the constant evaluator (user, 2026-12-11: "就完全不应该有隐式
+  返回常量求值器的操作"). Only `extract<T>` and `substitute`, whose meaning is an evaluation or an instantiation, do
+  that work.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
   function while answering); this works.
 - `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
