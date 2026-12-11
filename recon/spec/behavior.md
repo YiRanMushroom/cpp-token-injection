@@ -4562,6 +4562,11 @@ In short:
 - `return`, `break`, `continue` and `goto` inside a block expression act on the enclosing function or statement,
   as in any block. A block expression outside a function cannot contain `return`.
 - The previous GNU form, a last expression statement with `;` giving the value, keeps its meaning.
+- `return`, `return e`, `break` and `continue` are also expressions of type `void`, like a `throw` expression
+  (user, 2026-12-10: "让return的表达式的值是void和throw一样。这个是让一些statement和表达式类似"). They may be
+  written where a `throw` expression may: an operand of `?:` (the other operand gives the type), or a tail. A
+  branch whose value is such an expression counts like a `throw` operand of `?:`: the other branches give the
+  type. `auto a = return 1;` is an error, as `auto a = throw 1;` is (a `void` initializer).
 
 ```cpp
 constexpr int a = ({ int x = 2; x * 21 });                      // OK: 42, at namespace scope
@@ -4576,6 +4581,8 @@ int f(int c) {
       default: 0
     }
   });
+  int r = ({ if (c > 9) { c } else { return -1 } });             // OK: the else branch returns from f
+  int q = c ? c : return 0;                                       // OK: like `c ? c : throw 0`
   int w = ({ if (c) { 1 } });                                    // error: an if with a value needs else
   int u = ({ if (c) { 1; } else { 2; } });                       // error: the if has no value (`;` written), void
   return v;
