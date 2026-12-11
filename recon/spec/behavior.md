@@ -5170,8 +5170,10 @@ consteval std::size_t count_public(std::meta::info cls) {
 keeps the same way. It has `std::string`'s interface for use in constant evaluation (construction from string
 views, characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
 `find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
-comparison) and converts to `std::string_view` (valid while the string is not changed) and `std::string`. It can be
-interpolated into token sequences and passed wherever `std::meta` takes a `string_view` (`identifier_of`'s results
+comparison) and converts to `std::string_view` (valid while the string is not changed) and `std::string`.
+Iterators are `const char*`; `s[i] = c` writes through a proxy. Like every string it is a value in token
+sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it. It is passed wherever
+`std::meta` takes a `string_view` (`identifier_of`'s results
 come back as `std::string_view`; `gtl::identifier_of(r)` returns a `gtl::string`). `gtl::cat` with a `gtl::string`
 argument returns a `gtl::string`. Native code sees it through `wire` as a `std::string`.
 
