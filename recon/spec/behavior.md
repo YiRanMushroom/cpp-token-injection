@@ -2663,6 +2663,13 @@ and a final newline. The same inputs give the same bytes.
   - `command`: the complete argument list.
 - **`targets`**: one entry per target of `targets.json`, in the same order. Keys: `name`, then `load`. `load`
   is the list of load arguments (below), `[]` when no native library is in reach.
+- **`runtime-path`**: the directories of the native machine's C++ runtime libraries, as the driver finds them
+  with the native options (`-print-file-name=` of the runtime's shared library, for example `libstdc++.so.6`),
+  `[]` when they are the ones the compiler itself runs with. Native code is compiled against that runtime but runs
+  inside the compiler process, so every compile that loads native libraries (a non-empty `load`, and the
+  native-machine compiles of rule 4 in Order) runs with these directories first in the loader's search path:
+  `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS, `PATH` on Windows. The commands in `plan.json` do not
+  set it; whoever runs them does.
 
 **The native library of a target.** A target has a native library when it has at least one needed second or
 third compile. Its file is `<dir>/native/lib<name>.native.so` (`.dylib` on macOS, `<name>.native.dll` on
@@ -2766,12 +2773,17 @@ It writes, each only when its content changed (written to a temporary file, then
   - one edge per needed second or third compile and per `imported` entry: `build <outputs>: gcpp_cc <inputs>`,
     with `cmd` and `depfile` from the entry;
   - one edge per `links` entry: `build <outputs>: gcpp_link <inputs>`, with `cmd`;
-  - `build all: phony <every links output>` and `default all`.
+  - `build all: phony <every links output>` and `default all`;
+  - when `runtime-path` is not empty, every command is run through `cmake -E env` with the loader variable set
+    (`runtime-path` first, then the variable's old value).
 
   Arguments are quoted for the host shell (POSIX `sh`, or `cmd` on Windows) and paths escaped for Ninja (`$ `,
   `$:`, `$$`). Edges come in `plan.json` order.
 - `<dir>/load/<name>.rsp` for each entry of `targets`: its `load` arguments, one per line, quoted as in a
   response file. Response files of targets that are no longer listed are deleted.
+- `<dir>/runtime-env.cmake`: sets `GCPP_RUNTIME_ENV` to the `cmake -E env` prefix for `runtime-path` (empty when
+  it is empty). The package puts it in `CXX_COMPILER_LAUNCHER` of every target that uses gcpp, so the program's
+  compiles that load native code find the same runtime.
 
 Ninja's own rules then give step 2's rerun condition. The converter does nothing that `plan.json` does not say.
 
