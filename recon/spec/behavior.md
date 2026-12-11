@@ -4599,6 +4599,48 @@ A `match!` macro (17) can therefore translate to a block expression with an `if`
 | a `switch` where some case groups end with a tail expression and others do not | names a group without one |
 | `return` in a block expression outside a function | says there is no function to return from |
 
+## 16b. The type `never`
+
+User, 2026-12-10: "能不能然never是一种内建类型，然后有一些性质让其很像真正的never，比如可以转换到任何类型，但是这个转换实际上没有
+定义？"; on `throw`: "能不能规定throw的return类型是一个编译器特定类型，其类型对于用户可能都观测来说就是void类型，除了这个类型在
+直接可以接受never的语境可用。任何indirection包括获取类型再判断，比如decltype后查看是否可以转换都无效？"
+
+In effect with `-ftoken-injection`; an extension, no warning is given for using it.
+
+In short:
+
+- `std::never_t` (from `<meta>`, an alias of the built-in type, like `std::nullptr_t`) has no values: no variable,
+  object, parameter or member of it can exist, and no expression of it completes.
+- An expression of type `never` converts implicitly to any type, references included. The conversion is never
+  executed (the expression does not complete), so it has no defined result and generates no code.
+- A function returning `never` does not return: it is `[[noreturn]]`, and reaching the end of its body is an error.
+- `return`, `return e`, `break` and `continue` written as expressions (16a) have type `never`; so has a call to a
+  function returning `never`.
+- `never` may be a template argument (`std::expected<int, std::never_t>`); traits see a distinct type
+  (`std::is_void_v<std::never_t>` is false).
+- A `throw` expression's type stays `void` for everything the user can observe: `decltype(throw 1)` is `void`,
+  `auto a = throw 1;` is an error, traits and overload resolution on its type see `void`. Only the `throw`
+  expression itself, written directly (parentheses allowed) where a value of some type is needed, converts like
+  an expression of type `never`. Nothing reached through a type does: not `decltype`, not a trait, not a
+  template argument deduced from it.
+
+```cpp
+[[noreturn]] void old_fail();                     // unchanged: void
+std::never_t fail(std::string_view msg);          // does not return
+int a = fail("x");                                 // OK: never converts to int
+int b = ok ? v : fail("bad");                      // OK
+int c = throw 1;                                   // OK: the throw expression itself
+int d = (throw 1);                                 // OK: parentheses
+auto e = throw 1;                                  // error: void
+static_assert(std::is_void_v<decltype(throw 1)>);  // OK
+static_assert(!std::is_convertible_v<decltype(throw 1), int>);   // OK: through a type it is void
+int f = (g(), throw 1);                            // error: a comma expression of type void, not a throw expression
+std::never_t x;                                    // error: no object of type never
+```
+
+16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
+branches follows from this: those branch values convert to the others' type.
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
