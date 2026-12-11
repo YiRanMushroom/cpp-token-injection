@@ -4743,6 +4743,42 @@ Priv p2() { return; }                                     // error: operator ret
 | a use of an inaccessible or deleted `operator return_void` | as for a call of an inaccessible or deleted function; for a deleted one, points at the path that reaches the end |
 | `return;` in a function whose return type has no operator | as today |
 
+## 16d. `if constexpr` parses only the branch taken
+
+User, 2026-12-10: "我说的就是if constexpr只解析true那一条" (and earlier: "能不能改变if constexpr的语义，让其做的工作完全
+就是是真就保留第一块，否则保留第二快？").
+
+In effect with `-ftoken-injection`.
+
+In short:
+
+- The branch of `if constexpr` that is not taken is never parsed, like a `#if 0` group: its tokens only need
+  balanced brackets. Nothing in it is looked up, checked, instantiated or diagnosed. `else if constexpr` chains
+  work the same way, branch by branch.
+- When the condition is not dependent, it is evaluated where the `if` is parsed and only the taken branch is
+  parsed.
+- When the condition is dependent (in a template), both branches are kept as tokens; each instantiation
+  evaluates the condition and parses only the branch it takes, in the instantiation's context. A branch is
+  therefore not checked at the template's definition.
+- What is parsed is the same as before for programs whose untaken branches were valid; only programs whose
+  untaken branch was ill-formed are now accepted. The one other difference: an untaken branch no longer causes
+  template instantiations as it is parsed (a program that relied on such side effects can change).
+- Editor support (18): the untaken branch is shown as inactive, as a `#if 0` group is.
+
+```cpp
+void f() {
+  if constexpr (sizeof(void*) == 8) { use64(); }
+  else { this is not even C++ (but brackets pair) }    // OK: never parsed
+}
+template <class T> void g(T t) {
+  if constexpr (requires { t.size(); }) { return t.size(); }
+  else { return no_such_function(t); }                  // OK until an instantiation takes this branch
+}
+```
+
+`gtl::conditional_compile!` and `gtl::IF!` (17.5) keep working; `if constexpr` now gives the same "untaken branch
+is never parsed" inside functions, without a macro.
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
