@@ -4553,8 +4553,13 @@ In short:
 - An expression written last in a block **without** `;` is a tail expression: it is the block's value. A block
   expression's value is its block's value; a block without one has type `void`.
 - An `if` with an `else` whose branches are blocks that each have a value (or, for `else if`, an `if` with a value)
-  has a value: the value of the branch taken. A `switch` with a `default` whose every case group ends with a tail
-  expression has a value: the value of the group taken; a tail expression ends the `switch` (no fall-through).
+  has a value: the value of the branch taken. A `switch` with a `default` in which a case group ends with a tail
+  expression has a value. Reaching a tail expression ends the `switch` with that value; a group without one falls
+  through to the next group, as usual. `break` out of such a `switch` is an error (user, 2026-12-10: "对于switch
+  如果采用这种带有表达式写法里面就不能break，遇到这个末尾表达式就返回，否则一直fallthrough"); the last group
+  must end with a tail expression, or with `return`, `continue` or `throw`.
+- No `never` type is introduced (16b is on hold), but control flow behaves as if: `return`, `break`, `continue`
+  and `throw` give no value and take the type of the other branches.
 - Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
   value. Nested blocks, `if` and `switch` work the same way at any depth.
 - The type is that of the conditional operator between the values (`c ? a : b`). The value is a prvalue, made
@@ -4578,6 +4583,8 @@ int f(int c) {
     switch (c) {
       case 1: 1.5
       case 2: { int t = c * c; t }                                // int and double: the type is double
+      case 3: log(c);                                             // no tail: falls through to case 4
+      case 4: 4.0
       default: 0
     }
   });
@@ -4596,7 +4603,8 @@ A `match!` macro (17) can therefore translate to a block expression with an `if`
 |---|---|
 | a tail expression in a block that is not a block expression's, or not the tail of one | says `;` is missing (as today) |
 | an `if` with a value and no `else`, or a `switch` with a value and no `default` | says which is missing |
-| a `switch` where some case groups end with a tail expression and others do not | names a group without one |
+| `break` out of a `switch` with a value | says a `switch` with a value cannot be left with `break` |
+| the last group of a `switch` with a value has no tail expression and does not jump | says the group gives no value |
 | `return` in a block expression outside a function | says there is no function to return from |
 
 ## 16b. The type `never`
