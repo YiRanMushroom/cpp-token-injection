@@ -4596,7 +4596,7 @@ In short:
   no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
 - No `never` type is introduced (16b is on hold), but control flow behaves as if: `return`, `break`, `continue`
   and `throw` give no value and take the type of the other branches.
-- `if constexpr` (and `if consteval`) has the value of the branch it keeps; the branch it discards takes no part in
+- `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
   `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则").
   So `else` is not required, and `operator return void` (16c) is not used for it.
