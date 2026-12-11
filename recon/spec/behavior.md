@@ -2042,10 +2042,14 @@ In short:
 - What the compiler shows is what a consteval call at the same place sees: declarations above the call.
 - Nothing that changes the program (`queue_injection`, `define_aggregate`, annotations, ...) exists in `native`:
   native code returns what it wants generated, and the consteval caller injects it.
+- Reflection is performance-critical (user, 2026-12-11: "这些反射什么的都要把性能优化好"): queries from either side
+  are expected to cost about what the compiler's own lookup costs.
 - The compiler answers a query directly, with the same compiler code that implements the `std::meta`
   function: it never builds a call and hands it to the constant evaluator (user, 2026-12-11: "就完全不应该有隐式
-  返回常量求值器的操作"). `extract<T>` encodes the value the reflection already holds; `substitute` instantiates, as
-  in `std::meta`, without evaluating anything on the way back.
+  返回常量求值器的操作"; then "native answer那个操作时需要的，但是不是现在而且绝对不应该隐式做"): evaluating on the
+  compiler side from native code may come later as an explicit operation, never as a hidden step of a query. `extract<T>`
+  encodes the value the reflection already holds; `substitute` instantiates, as in `std::meta`, without
+  evaluating anything on the way back.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
   function while answering); this works.
 - `native::exception` (derived from `std::exception`, with `what()` and `where()`) leaving a native function is
