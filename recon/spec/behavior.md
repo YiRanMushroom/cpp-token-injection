@@ -4672,20 +4672,23 @@ struct S { int a; std::never n; };  S s{1};      // error: S cannot be construct
 16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
 branches follows from this: those branch values convert to the others' type.
 
-## 16c. `operator return void`: the value when there is none
+## 16c. `operator return_void`: the value when there is none
 
-User, 2026-12-10: "我认为可以加一个东西可能叫做operator return void里面做的事是如果没有return或是return void的时候按照这个
+User, 2026-12-10: "我认为可以加一个东西可能叫做operator return_void里面做的事是如果没有return或是return void的时候按照这个
 函数调用结果来，可以constexpr。同样可以用于if和switch。"
+
+Spelled `operator return_void` (user, 2026-12-10: "应该是operator return_void()不准备支持其他类型"): `return_void`
+is one word after `operator`, and no other `operator return_...` exists.
 
 In effect with `-ftoken-injection`; an extension, no warning is given for using it.
 
 In short:
 
-- A class `T` may declare `static T operator return void();`: no parameters, returning `T`, `constexpr` or
+- A class `T` may declare `static T operator return_void();`: no parameters, returning `T`, `constexpr` or
   `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`) and its access
   is checked where it is used.
 - In a function whose return type is `T` (cv-qualifiers ignored; not a reference), reaching the end of the body,
-  or a `return;`, returns the result of `T::operator return void()` instead of being undefined or an error.
+  or a `return;`, returns the result of `T::operator return_void()` instead of being undefined or an error.
 - With a deduced return type, `return;` does not take part in the deduction when another `return` gives a type
   with the operator; with no other `return`, the type is `void` as usual.
 - In 16a: an `if` with a value may leave out `else`, and a `switch` with a value may leave out `default`, when the
@@ -4697,7 +4700,7 @@ In short:
 ```cpp
 struct Status {
   int code;
-  static constexpr Status operator return void() { return {-1}; }
+  static constexpr Status operator return_void() { return {-1}; }
 };
 constexpr Status f(bool b) { if (b) return {1}; }        // OK: f(false) is Status{-1}
 constexpr Status g() { return; }                          // OK: Status{-1}
@@ -4707,12 +4710,12 @@ Status h(int c) {
   return ({ switch (c) { case 1: Status{1} case 2: Status{2} } });   // OK: no default
 }
 int k() { }                                               // as before: int has no operator
-struct Bad { static int operator return void(); };       // error: must return Bad
+struct Bad { static int operator return_void(); };       // error: must return Bad
 ```
 
 | Case | Message |
 |---|---|
-| `operator return void` not static, with parameters, or not returning its class | says what is wrong |
+| `operator return_void` not static, with parameters, or not returning its class | says what is wrong |
 | `return;` in a function whose return type has no operator | as today |
 
 ## 17. gtl helpers for library authors
