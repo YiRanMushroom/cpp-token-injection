@@ -2654,8 +2654,10 @@ and a final newline. The same inputs give the same bytes.
         the output of the compile or `imported` entry that provides the name.
       - The load arguments of the targets in the target's `links` (Native compiles that load, below).
       - `-MD -MF <object>.d`.
-  - `inputs`, `outputs`, `depfile`: present on needed second and third compiles only.
-    - `inputs`: the source, then the module files of `requires`, then the native libraries the command loads.
+  - `inputs`, `order`, `outputs`, `depfile`: present on needed second and third compiles only.
+    - `inputs`: the source, then the module files of `requires`.
+    - `order`: the native libraries the command may load. They are built before it, but only the ones it
+      actually loaded (in its `depfile`) rerun it when they change.
     - `outputs`: the object, then the module file if there is one.
     - `depfile`: `<object>.d`, the Make-format dependency file the command writes. It lists the files the
       compile read, and the native libraries it loaded.
@@ -2712,7 +2714,8 @@ clang++ <program target flags> -fnative-machine -shared <its second and third co
 
 **Native compiles that load.** A compile for the native machine loads the native libraries of the targets in its
 target's `links` (their load arguments, in its command), so native code can call another module's
-`@native_consteval` functions in constant evaluation. They are among its `inputs`, so they are built before it.
+`@native_consteval` functions in constant evaluation. They are in its `order`, so they are built before it; a
+relinked library reruns only the compiles whose `depfile` shows they loaded it.
 
 **Cross builds.** The native machine differs from the program's when a compile's triple changes with
 `-fnative-machine` (the driver's `-print-effective-triple`, with and without it); the plan step checks, and says
@@ -2774,7 +2777,7 @@ libraries may provide native versions).
    timestamps after the step (Ninja `restat = 1`, which CMake sets on custom commands): the step leaves an
    unchanged `plan.json` as it is.
 2. The actions of `plan.json` (the needed second and third compiles, `imported` and `links`) run after step 1,
-   each after the actions whose `outputs` are among its `inputs`, and the `links` after every project target
+   each after the actions whose `outputs` are among its `inputs` or `order`, and the `links` after every project target
    whose `file` they use. An action reruns when its command changed, or a file among its `inputs` or in its
    `depfile` is newer than its outputs.
 3. The program's compiles of every target that uses gcpp run after step 2, each with its target's `load`
@@ -2799,7 +2802,8 @@ It writes, each only when its content changed (written to a temporary file, then
 - `<dir>/native.ninja`: `ninja_required_version = 1.10`, `builddir = <dir>/native-build`, and:
   - one rule `gcpp_cc` with `command = $cmd`, `depfile = $depfile`, `deps = gcc`, and one rule `gcpp_link` with
     `command = $cmd`;
-  - one edge per needed second or third compile and per `imported` entry: `build <outputs>: gcpp_cc <inputs>`,
+  - one edge per needed second or third compile and per `imported` entry:
+    `build <outputs>: gcpp_cc <inputs> || <order>`,
     with `cmd` and `depfile` from the entry;
   - one edge per `links` entry: `build <outputs>: gcpp_link <inputs>`, with `cmd`;
   - `build all: phony <every links output>` and `default all`;
