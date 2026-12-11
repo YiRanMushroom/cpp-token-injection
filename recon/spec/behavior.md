@@ -4609,8 +4609,8 @@ In effect with `-ftoken-injection`; an extension, no warning is given for using 
 
 In short:
 
-- `std::never` (user: "就叫这个std::never不要带_t") is declared in `<meta>` and in `import std;` as an alias of the
-  built-in type `__never`, which needs no header (as `decltype(nullptr)` does). It has no values, like Rust's
+- `std::never` (user: "就叫这个std::never不要带_t"; "干脆然std::never在任何地方都有吧") is declared by the compiler in
+  every translation unit, with no header or import, as an alias of the built-in type `__never`. It has no values, like Rust's
   uninhabited types. It is a complete object type: trivially copyable, movable and destructible, `sizeof` 1, so
   members, union members, parameters and template arguments of it may be declared and generic code instantiates
   unchanged. But no first value can ever be made: it has no default or value initialization and no conversion into
@@ -4622,6 +4622,9 @@ In short:
   In it, `return e;` is allowed only when `e` has type `never`; `return;` and `return 1;` are errors.
 - In overload resolution the conversion from `never` to any `T` is an exact match, so `g(fail())` with `g(int)`
   and `g(double)` is ambiguous, unless a candidate takes `std::never` itself (identity is better).
+- `decltype(break)`, `decltype(continue)` and `decltype(return)` are `std::never`, but only where the statement
+  itself could be written (`break` in a loop or `switch`, `continue` in a loop, `return` in a function): the
+  operand is not evaluated, the placement rule still applies.
 - `auto x = fail();` declares `x` of type `never` and is allowed (the initializer never completes);
   `decltype(fail())` is `std::never`. A conditional between `throw` and a `void` operand stays `void`.
 - `break` that leaves a `switch` with a value (16a) before the group gives one is an error.
