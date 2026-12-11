@@ -4672,6 +4672,49 @@ struct S { int a; std::never n; };  S s{1};      // error: S cannot be construct
 16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
 branches follows from this: those branch values convert to the others' type.
 
+## 16c. `operator return void`: the value when there is none
+
+User, 2026-12-10: "我认为可以加一个东西可能叫做operator return void里面做的事是如果没有return或是return void的时候按照这个
+函数调用结果来，可以constexpr。同样可以用于if和switch。"
+
+In effect with `-ftoken-injection`; an extension, no warning is given for using it.
+
+In short:
+
+- A class `T` may declare `static T operator return void();`: no parameters, returning `T`, `constexpr` or
+  `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`) and its access
+  is checked where it is used.
+- In a function whose return type is `T` (cv-qualifiers ignored; not a reference), reaching the end of the body,
+  or a `return;`, returns the result of `T::operator return void()` instead of being undefined or an error.
+- With a deduced return type, `return;` does not take part in the deduction when another `return` gives a type
+  with the operator; with no other `return`, the type is `void` as usual.
+- In 16a: an `if` with a value may leave out `else`, and a `switch` with a value may leave out `default`, when the
+  value's type has the operator; the missing branch, or a `switch` whose value matches no label (an enumeration
+  included), gives the operator's result.
+- In constant evaluation the call is evaluated like any other: a `constexpr` operator keeps the function usable in
+  constant expressions.
+
+```cpp
+struct Status {
+  int code;
+  static constexpr Status operator return void() { return {-1}; }
+};
+constexpr Status f(bool b) { if (b) return {1}; }        // OK: f(false) is Status{-1}
+constexpr Status g() { return; }                          // OK: Status{-1}
+static_assert(f(false).code == -1 && g().code == -1);
+Status h(int c) {
+  Status s = ({ if (c > 0) { Status{c} } });              // OK: no else, Status{-1} when c <= 0
+  return ({ switch (c) { case 1: Status{1} case 2: Status{2} } });   // OK: no default
+}
+int k() { }                                               // as before: int has no operator
+struct Bad { static int operator return void(); };       // error: must return Bad
+```
+
+| Case | Message |
+|---|---|
+| `operator return void` not static, with parameters, or not returning its class | says what is wrong |
+| `return;` in a function whose return type has no operator | as today |
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
