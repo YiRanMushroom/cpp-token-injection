@@ -4705,9 +4705,12 @@ In short:
   included), gives the operator's result.
 - In constant evaluation the call is evaluated like any other: a `constexpr` operator keeps the function usable in
   constant expressions.
-- Coroutines (user, 2026-12-10: "如果函数是协程，写co return或者fallthrough了就按照co return这个值来写"): when the
-  promise has `return_value` and no `return_void` (a promise may not have both, as in the standard), `co_return;`
-  and flowing off the end mean `co_return V::operator return_void();`. `V` is the parameter type of
+- Coroutines (user, 2026-12-10: "如果函数是协程，写co return或者fallthrough了就按照co return这个值来写"; "要不然也允许协程
+  return value和void 都有，如果没有return void再按照拟这种方式来"): a promise may have both `return_value` and
+  `return_void`. `co_return e;` calls `return_value`, `co_return;` and flowing off the end call `return_void`, so
+  the promise decides first (it knows its value type even when `return_value` is a template). When the promise
+  has `return_value` and no `return_void`, `co_return;` and flowing off the end mean
+  `co_return V::operator return_void();`. `V` is the parameter type of
   `return_value` (references and cv-qualifiers removed) when `return_value` is one function that is not a
   template; otherwise, or when `V` has no operator, the rules of the standard stay: `co_return;` is an error and
   flowing off the end is undefined. A promise with `return_void` is unchanged.
