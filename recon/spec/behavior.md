@@ -4558,6 +4558,9 @@ In short:
   through to the next group, as usual. `break` out of such a `switch` is an error (user, 2026-12-10: "对于switch
   如果采用这种带有表达式写法里面就不能break，遇到这个末尾表达式就返回，否则一直fallthrough"); the last group
   must end with a tail expression, or with `return`, `continue` or `throw`.
+- A `switch` with a value on an enumeration needs no `default` when its labels cover every enumerator (user,
+  2026-12-10: "如果是enum所有都全了可以不提供这个，但是实际全部不匹配是未定义行为"). If the value at run time matches
+  no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
 - No `never` type is introduced (16b is on hold), but control flow behaves as if: `return`, `break`, `continue`
   and `throw` give no value and take the type of the other branches.
 - Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
@@ -4602,7 +4605,7 @@ A `match!` macro (17) can therefore translate to a block expression with an `if`
 | Case | Message |
 |---|---|
 | a tail expression in a block that is not a block expression's, or not the tail of one | says `;` is missing (as today) |
-| an `if` with a value and no `else`, or a `switch` with a value and no `default` | says which is missing |
+| an `if` with a value and no `else`, or a `switch` with a value and no `default` (unless it covers every enumerator of an enumeration) | says which is missing; for an enumeration, names the enumerators not covered |
 | `break` out of a `switch` with a value | says a `switch` with a value cannot be left with `break` |
 | the last group of a `switch` with a value has no tail expression and does not jump | says the group gives no value |
 | `return` in a block expression outside a function | says there is no function to return from |
