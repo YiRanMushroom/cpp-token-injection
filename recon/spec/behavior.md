@@ -4677,8 +4677,11 @@ User, 2026-12-10: "我认为可以加一个东西可能叫做operator return_voi
 函数调用结果来，可以constexpr。同样可以用于if和switch。"
 
 Spelled `operator return_void` (user, 2026-12-10: "应该是operator return_void()不准备支持其他类型"): `return_void`
-is one word after `operator`, and no other `operator return_...` exists. When lookup finds `return_void` as a type there, `operator return_void` is a
-conversion function, as in the standard.
+is one word after `operator`, and no other `operator return_...` exists. A declaration with a return type written before `operator` declares this
+operator; one without declares a conversion function to a type named `return_void`, as in the standard, since a
+conversion function has no written return type (user, 2026-12-10: "这个operator return void回给返回值，这样就不会有歧义").
+In an expression (`T::operator return_void`), a `return_void` that lookup finds as a type names the conversion
+function.
 
 In effect with `-ftoken-injection`; an extension, no warning is given for using it.
 
