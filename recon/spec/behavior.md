@@ -4677,7 +4677,8 @@ User, 2026-12-10: "我认为可以加一个东西可能叫做operator return_voi
 函数调用结果来，可以constexpr。同样可以用于if和switch。"
 
 Spelled `operator return_void` (user, 2026-12-10: "应该是operator return_void()不准备支持其他类型"): `return_void`
-is one word after `operator`, and no other `operator return_...` exists.
+is one word after `operator`, and no other `operator return_...` exists. When lookup finds `return_void` as a type there, `operator return_void` is a
+conversion function, as in the standard.
 
 In effect with `-ftoken-injection`; an extension, no warning is given for using it.
 
