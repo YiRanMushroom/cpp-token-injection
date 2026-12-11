@@ -2781,9 +2781,9 @@ It writes, each only when its content changed (written to a temporary file, then
   `$:`, `$$`). Edges come in `plan.json` order.
 - `<dir>/load/<name>.rsp` for each entry of `targets`: its `load` arguments, one per line, quoted as in a
   response file. Response files of targets that are no longer listed are deleted.
-- `<dir>/runtime-env.cmake`: sets `GCPP_RUNTIME_ENV` to the `cmake -E env` prefix for `runtime-path` (empty when
-  it is empty). The package puts it in `CXX_COMPILER_LAUNCHER` of every target that uses gcpp, so the program's
-  compiles that load native code find the same runtime.
+- The program's compiles are configured before any plan exists, so the package finds `runtime-path` at configure
+  time with the same driver query and, when it is not empty, puts the `cmake -E env` prefix in
+  `CXX_COMPILER_LAUNCHER` of every target that uses gcpp.
 
 Ninja's own rules then give step 2's rerun condition. The converter does nothing that `plan.json` does not say.
 
