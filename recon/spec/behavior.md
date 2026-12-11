@@ -4862,8 +4862,8 @@ consteval token_sequence pair_impl(token_sequence args) {   // pair!(k => v)
   auto v = c.until_top_level(",");
   return ^^{ std::pair(\(k), \(v)) };
 }
-```
-
+```
+
 `gtl::take_block()` takes the block written right after the current macro call or consteval block (2.9), as
 Kotlin's trailing lambda. User, 2026-12-10: a block after the call is done in the library, not the language
 ("我认为可以", on dropping it from the language).
