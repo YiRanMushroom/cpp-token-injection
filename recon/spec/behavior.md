@@ -4685,9 +4685,14 @@ In effect with `-ftoken-injection`; an extension, no warning is given for using 
 In short:
 
 - A class `T` may declare `static T operator return_void();`: no parameters, returning `T`, `constexpr` or
-  `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`). It must be
-  public, since the compiler calls it (user: "编译器需要这个是public的才可以生成代码"); a non-public one is an error at
-  its declaration.
+  `consteval` allowed. It is found by lookup in `T` (a base's does not count unless it returns `T`). Its access
+  is checked where it is used, as for any call: in a function, an `if` or a `switch` that cannot access it, the
+  use is an error (user, 2026-12-10: "这个是否考虑用到的之后再报错 ... 这个也应该做访问权限检验").
+- It may be defaulted or deleted (user: "这个可以default或delete。default就是调用默认构造，delete就是触发会报错"):
+  - `= default`: its result is `T()`; `T` must be default-constructible where it is used;
+  - `= delete`: every use is an error. In a function returning `T`, a path that may reach the end of the body
+    is then an error, not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
+    without `else` and a `switch` without `default` of type `T` are errors as before.
 - Reflection knows it like the other operators (as `operator co_await` was added):
   `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
   `"return_void"`.
@@ -4715,11 +4720,19 @@ Status h(int c) {
 }
 int k() { }                                               // as before: int has no operator
 struct Bad { static int operator return_void(); };       // error: must return Bad
+struct Zero { int v = 0; static Zero operator return_void() = default; };
+Zero z1(bool b) { if (b) return {1}; }                    // OK: falls off as Zero()
+struct Must { static Must operator return_void() = delete; };
+Must m1(bool b) { if (b) return {}; }                     // error: the end may be reached
+class Priv { static Priv operator return_void(); friend Priv p1(); };
+Priv p1() { return; }                                     // OK: a friend has access
+Priv p2() { return; }                                     // error: operator return_void is private
 ```
 
 | Case | Message |
 |---|---|
-| `operator return_void` not static, not public, with parameters, or not returning its class | says what is wrong |
+| `operator return_void` not static, with parameters, or not returning its class | says what is wrong |
+| a use of an inaccessible or deleted `operator return_void` | as for a call of an inaccessible or deleted function; for a deleted one, points at the path that reaches the end |
 | `return;` in a function whose return type has no operator | as today |
 
 ## 17. gtl helpers for library authors
