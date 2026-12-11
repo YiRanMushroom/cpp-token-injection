@@ -4601,6 +4601,9 @@ A `match!` macro (17) can therefore translate to a block expression with an `if`
 
 ## 16b. The type `never`
 
+**On hold (user, 2026-12-10: "我认为这个还没有设计好，先等一下对于这个never"). Not to be implemented until the user
+resumes it. 16a stands on its own: jump expressions are `void` and count like `throw`.**
+
 User, 2026-12-10: "能不能然never是一种内建类型，然后有一些性质让其很像真正的never，比如可以转换到任何类型，但是这个转换实际上没有
 定义？"; on `throw`: "能不能规定throw的return类型是一个编译器特定类型，其类型对于用户可能都观测来说就是void类型，除了这个类型在
 直接可以接受never的语境可用。任何indirection包括获取类型再判断，比如decltype后查看是否可以转换都无效？"
