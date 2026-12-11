@@ -4696,7 +4696,7 @@ In short:
     without `else` and a `switch` without `default` of type `T` are errors as before.
 - Reflection knows it like the other operators (as `operator co_await` was added):
   `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
-  `"return_void"`.
+  `"return void"`.
 - In a function whose return type is `T` (cv-qualifiers ignored; not a reference), reaching the end of the body,
   or a `return;`, returns the result of `T::operator return void()` instead of being undefined or an error.
 - With a deduced return type, `return;` does not take part in the deduction when another `return` gives a type
@@ -4862,8 +4862,8 @@ consteval token_sequence pair_impl(token_sequence args) {   // pair!(k => v)
   auto v = c.until_top_level(",");
   return ^^{ std::pair(\(k), \(v)) };
 }
-```
-
+```
+
 `gtl::take_block()` takes the block written right after the current macro call or consteval block (2.9), as
 Kotlin's trailing lambda. User, 2026-12-10: a block after the call is done in the library, not the language
 ("我认为可以", on dropping it from the language).
