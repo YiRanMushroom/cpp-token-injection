@@ -969,7 +969,8 @@ are the usual compound types over them, and the type functions of `std::meta` ta
   of, aggregate, structural, ...). Type categories, cv, `is_same_type` still answer; `is_complete_type` is false.
 - A class template argument deduction placeholder not deduced yet is a placeholder type too.
 - A constrained placeholder (`std::integral auto`) is a placeholder type different from `auto`; its constraint
-  cannot be queried for now.
+  cannot be queried: reflecting concepts and constraints is out of scope here and needs a discussion of its own
+  (user, 2026-12-12).
 
 **Not deduced yet.** Where a declared type contains a placeholder that is not deduced yet, `type_of` and
 `return_type_of` give the type as declared, with the placeholder, instead of throwing. Once it is deduced (for a
@@ -1747,7 +1748,8 @@ for a class that cannot be changed.
 
 **Types that exist only at compile time** cross only through their native counterparts: `std::meta::info` as
 `std::meta::native::info` and token sequences as `std::meta::native::token_sequence` (4.4), each valid only
-during the native call. Classes that hold them do not cross, for now.
+during the native call. Classes that hold them do not cross: the code around the call wires such a class or maps
+it itself (user, 2026-12-12: "这个我不认为是问题，需要外层把这个wire好，或是处理好映射").
 
 **`std::meta::wire_data`.** An opaque type. Unlike `info` it is an ordinary type: the native code uses it at run
 time. Its size and alignment are those of `void*`.
@@ -2005,7 +2007,8 @@ Values are copied. A parameter of reference or pointer type is an error unless i
 ```
 
 Only functions and function templates at namespace scope, for now. Member functions are not supported, static
-ones included.
+ones included. This is shelved, not refused for good: `this`, a non-const pointer above all, needs rules of its
+own first (user, 2026-12-12: "之后可以支持…现在先搁置…指针特别是非const指针具体如何支持是问题。需要特殊规则").
 
 ```cpp
 struct shape {
@@ -3043,7 +3046,7 @@ export module a:p;
 static_assert(display_string_of(current_module()) == "a:p");
 ```
 
- `reflect_module!` of a header unit is later work.
+ `reflect_module!` of a header unit is out of scope: what a header's macros are is asked of the preprocessor (3.9) (user, 2026-12-12).
 
 ### 5.3 Exporting from code
 
@@ -4743,7 +4746,7 @@ In short:
 - A `switch` with a value on an enumeration needs no `default` when its labels cover every enumerator (user,
   2026-12-10: "如果是enum所有都全了可以不提供这个，但是实际全部不匹配是未定义行为"). If the value at run time matches
   no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
-- No `never` type is introduced (16b is on hold), but control flow behaves as if: `return`, `break`, `continue`
+- No `never` type is introduced (user, 2026-12-12: "不做丢弃"), but control flow behaves as if: `return`, `break`, `continue`
   and `throw` give no value and take the type of the other branches.
 - `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
@@ -4795,67 +4798,6 @@ A `match!` macro (17) can therefore translate to a block expression with an `if`
 | `break` out of a `switch` with a value | says a `switch` with a value cannot be left with `break` |
 | the last group of a `switch` with a value has no tail expression and does not jump | says the group gives no value |
 | `return` in a block expression outside a function | says there is no function to return from |
-
-## 16b. The type `never`
-
-**On hold (user, 2026-12-10: "我认为这个还没有设计好，先等一下对于这个never"). Not to be implemented until the user
-resumes it. 16a stands on its own: jump expressions are `void` and count like `throw`.**
-
-User, 2026-12-10: "能不能然never是一种内建类型，然后有一些性质让其很像真正的never，比如可以转换到任何类型，但是这个转换实际上没有
-定义？"; on `throw`: "能不能规定throw的return类型是一个编译器特定类型，其类型对于用户可能都观测来说就是void类型，除了这个类型在
-直接可以接受never的语境可用。任何indirection包括获取类型再判断，比如decltype后查看是否可以转换都无效？"
-
-In effect with `-ftoken-injection`; an extension, no warning is given for using it.
-
-In short:
-
-- `std::never` (user: "就叫这个std::never不要带_t"; "干脆然std::never在任何地方都有吧") is declared by the compiler in
-  every translation unit, with no header or import, as an alias of the built-in type `__never`. It has no values, like Rust's
-  uninhabited types. It is a complete object type: trivially copyable, movable and destructible, `sizeof` 1, so
-  members, union members, parameters and template arguments of it may be declared and generic code instantiates
-  unchanged. But no first value can ever be made: it has no default or value initialization and no conversion into
-  it, so a class with a `never` member cannot be constructed except by copying (which never happens), and no
-  expression of type `never` completes.
-- An expression of type `never` converts implicitly to any type, references included. The conversion is never
-  executed (the expression does not complete), so it has no defined result and generates no code.
-- A function returning `never` does not return: it is `[[noreturn]]`, and reaching the end of its body is an error.
-  In it, `return e;` is allowed only when `e` has type `never`; `return;` and `return 1;` are errors.
-- In overload resolution the conversion from `never` to any `T` is an exact match, so `g(fail())` with `g(int)`
-  and `g(double)` is ambiguous, unless a candidate takes `std::never` itself (identity is better).
-- `decltype(break)`, `decltype(continue)` and `decltype(return)` are `std::never`, but only where the statement
-  itself could be written (`break` in a loop or `switch`, `continue` in a loop, `return` in a function): the
-  operand is not evaluated, the placement rule still applies.
-- `auto x = fail();` declares `x` of type `never` and is allowed (the initializer never completes);
-  `decltype(fail())` is `std::never`. A conditional between `throw` and a `void` operand stays `void`.
-- `return`, `return e`, `break` and `continue` written as expressions (16a) have type `never`; so has a call to a
-  function returning `never`.
-- `never` may be a template argument and needs no specialization: `std::expected<int, std::never>` compiles
-  as written, and its error branches are code that never runs. Traits see a distinct type
-  (`std::is_void_v<std::never>` is false).
-- A `throw` expression's type stays `void` for everything the user can observe: `decltype(throw 1)` is `void`,
-  `auto a = throw 1;` is an error, traits and overload resolution on its type see `void`. Only the `throw`
-  expression itself, written directly (parentheses allowed) where a value of some type is needed, converts like
-  an expression of type `never`. Nothing reached through a type does: not `decltype`, not a trait, not a
-  template argument deduced from it.
-
-```cpp
-[[noreturn]] void old_fail();                     // unchanged: void
-std::never fail(std::string_view msg);          // does not return
-int a = fail("x");                                 // OK: never converts to int
-int b = ok ? v : fail("bad");                      // OK
-int c = throw 1;                                   // OK: the throw expression itself
-int d = (throw 1);                                 // OK: parentheses
-auto e = throw 1;                                  // error: void
-static_assert(std::is_void_v<decltype(throw 1)>);  // OK
-static_assert(!std::is_convertible_v<decltype(throw 1), int>);   // OK: through a type it is void
-int f = (g(), throw 1);                            // error: a comma expression of type void, not a throw expression
-std::never x;                                    // error: no value of type never can be made
-std::expected<int, std::never> r = 42;           // OK: no specialization needed
-struct S { int a; std::never n; };  S s{1};      // error: S cannot be constructed
-```
-
-16a's rule that a branch ending in `return`, `break`, `continue` or `throw` takes its type from the other
-branches follows from this: those branch values convert to the others' type.
 
 ## 16c. `operator return void`: the value when there is none
 
