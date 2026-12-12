@@ -5154,7 +5154,7 @@ In short:
 - A block must follow each of them, else it is an error naming the macro.
 - `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
-### 17.6 `<gtl/raw>`, `<gtl/string>`, `<gtl/vector>`: unchecked memory for constant evaluation
+### 17.6 `std::meta::raw`, `<gtl/string>`, `<gtl/vector>`: unchecked memory for constant evaluation
 
 User, 2026-12-11: "我认为可以定义一些操作是不检查或是非常快的，然后我们在库实现中提供通过这些操作的东西 ... 能不能弄一个内存分配
 但是返回一个整数代表真实地址，再用内建的一些东西把一些操作逃逸到native层面绕过检查，用户需要保证安全"; "我不在意安全问题，
@@ -5162,11 +5162,15 @@ User, 2026-12-11: "我认为可以定义一些操作是不检查或是非常快�
 Measured before the ruling (Linux, dev build, angelscript bindings, 40 classes, consteval block): `std::string` +
 `std::vector` 34.2 M steps; the containers below 9.7 M.
 
-**`<gtl/raw>`: the primitives.** The only part the compiler provides. They work on memory outside the evaluator's
+Where the primitives live (user, 2026-12-11, "可以，就这样"): in `<meta>`, namespace `std::meta::raw`, because
+`wire_data` (4.2) is built on them and `<meta>` does not depend on gtl. There is no `<gtl/raw>`; gtl's
+containers use `std::meta::raw`.
+
+**`std::meta::raw` (in `<meta>`): the primitives.** The only part the compiler provides. They work on memory outside the evaluator's
 object model: an address is a 64-bit integer, nothing is checked, and the evaluator does not track it.
 
 ```cpp
-namespace gtl::raw {
+namespace std::meta::raw {
   using address = std::uint64_t;          // holds an address of the machine the compiler runs on, any target
   consteval address alloc(std::size_t bytes);                 // contents unspecified
   consteval void free(address);
@@ -5193,7 +5197,7 @@ namespace gtl::raw {
   leaving a dangling address. When the evaluation fails for another reason, nothing more is reported (destructors
   may not have run). In both cases the compiler releases the memory.
 - A type is *raw-storable* when it is an integer, character, `bool`, enumeration or floating-point type,
-  `std::meta::info`, `gtl::raw::address`, an array of a raw-storable type, or a trivially copyable class that is
+  `std::meta::info`, `std::meta::raw::address`, an array of a raw-storable type, or a trivially copyable class that is
   not a union and whose bases and non-static data members are all raw-storable. Pointers, references and
   pointers to members are not: the evaluator's pointers are not addresses. `load` and `store` use the type's
   size and layout in the program (`sizeof(T)`, members at their offsets, as for the target), so offsets computed
