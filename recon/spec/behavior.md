@@ -2958,6 +2958,10 @@ Configuring with another generator is an error from the package that says so. An
 Everything in this document crosses a module boundary like ordinary C++: what is exported can be used by an
 importer, after the import.
 
+`import std;` gives everything `<meta>` declares, the additions of this document included, as it gives the
+C++26 part of `std::meta`; no `#include <meta>` is needed beside it (user, 2026-12-11: "为什么要include meta，你import
+std不管用吗"). The gtl headers are modules of their own (chapter 17).
+
 ```cpp
 // lib.cppm
 export module lib;
