@@ -4813,6 +4813,55 @@ Priv p2() { return; }                                     // error: operator ret
 | a use of an inaccessible or deleted `operator return void` | as for a call of an inaccessible or deleted function; for a deleted one, points at the path that reaches the end |
 | `return;` in a function whose return type has no operator | as today |
 
+## 16d. `static { ... }`: a block that runs once
+
+User, 2026-12-11: "是否考虑加一种新的syntax就是static {}里面放compound statement，如果在类里面就是保证执行一次，如果在全局空
+间，所有能看到这个的翻译单元都会执行，保证就和动态初始化是同一个时间段，具体先后是实现定义的。如果这个在函数内部，第一次走到那里
+的时候会执行一次，就和static变量一样，reentry是非法的。"; then "写进 spec". The completions below (templates, exceptions,
+threads) follow the rule each case corresponds to.
+
+```cpp
+struct Plugin {
+  static { registry().add("Plugin"); }        // runs once in the program, at dynamic initialization
+};
+static { std::puts("this translation unit starts"); }   // runs once in each translation unit that contains it
+void f() {
+  static { std::puts("first call of f"); }   // runs the first time control reaches it
+}
+template <class T> struct Box {
+  static { registry().add(display_string_of(^^Box<T>)); }   // once for each instantiated Box<X>
+};
+Box<int> b;                                   // Box<int> is registered at startup
+```
+
+`static` followed by a compound statement is a declaration that may appear at namespace scope, as a member, and
+as a statement in a function body. It declares no name. `static {` is ill-formed in C++ in all three places, so no
+existing program changes meaning.
+
+**In a class.** The block runs once in the program, at the time of dynamic initialization, like the initializer of
+an inline static data member, and is ordered with the other dynamic initializations as such an initializer is
+(not ordered across translation units). It is in the class's scope: it may use private members.
+
+**In a class template.** Each specialization of the class has its own block, and the block is instantiated when
+the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
+So every instantiated specialization runs its block once in the program. A specialization that is never
+instantiated runs nothing.
+
+**At namespace scope.** The block runs once in each translation unit that contains it, at the time of dynamic
+initialization, like the initializer of a variable with internal linkage; the order among such blocks and other
+dynamic initializations is implementation-defined.
+
+**In a function.** The block runs the first time control passes through it, like the initialization of a
+static local variable, and not again. If two threads reach it at once, one runs it and the other waits until
+it has finished. Reaching the block again while it is running (recursion) is undefined behavior, as for a
+static local variable.
+
+**Exceptions.** An exception leaving a block in a class or at namespace scope calls `std::terminate`, as for
+dynamic initialization. An exception leaving a block in a function propagates, and the block counts as not run:
+it runs again the next time control reaches it.
+
+A `static` block may also come from injected tokens or a decorator; it is then where those tokens are put.
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
