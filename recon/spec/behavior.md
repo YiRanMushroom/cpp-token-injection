@@ -5156,9 +5156,14 @@ namespace gtl {
   struct import_options { bool exported = false; bool classify = false; };
   template <class Select = select_all, class Rename = keep_name>
   consteval std::vector<imported_macro> import_c_macros(std::meta::info definitions, Select select = {},
-                                                        Rename rename = {}, import_options options = {});
+                                                        Rename rename = {}, import_options options = {},
+      std::meta::info scope = std::meta::access_context::current().scope());
 }
 ```
+
+`scope` is where the declarations go; by default the scope the call is evaluated in (the consteval block's
+namespace). It is used to see which names are taken there and, with `exported`, for the exported and qualified
+names.
 
 In short:
 
