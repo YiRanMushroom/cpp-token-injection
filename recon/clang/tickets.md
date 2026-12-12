@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 21:04.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-12 00:12.
 
-Tickets: claimed 1, done 368, dropped 19, open 36.
+Tickets: blocked 3, done 387, dropped 28, open 10.
 
 ## Workers
 
@@ -16,7 +16,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
 | w5 | a02dd140313e2d21f | `/opt/clang-ti/wt-w5` |  |
 | w6 | ab4072088f1241b9a | `/opt/clang-ti/wt-w6` |  |
 | w7 | ab0f87c62924963f9 | `/opt/clang-ti/wt-w7` |  |
-| w8 | a039829165bbc25be | `` | REF-I12 |
+| w8 | a039829165bbc25be | `` |  |
 | w9 | aeffc31e7824baba1 | `` |  |
 | w10 | a6fe01882a85c8583 | `` |  |
 
@@ -42,11 +42,11 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
   - INF-EFFECTS  [done @w2] TokenInjectionSema on SemaProxy (H4) and the effect journal per outermost evaluation; effects refused without a proxy / in speculative modes; test builtins on the bytecode interpreter (the default)
   - INF-LOC  [done @w2] Injection expansion locations: kind byte in SrcMgr::ExpansionInfo, our wording in DiagnosticRenderer, serialized in SM_SLOC_EXPANSION_ENTRY; Preprocessor helper to enter tokens with per-run expansion entries
   - INF-MUT  [done @w2] CXXRecordDecl::recomputeDefinitionData() (AST) for add_base and self-removal while the class is being defined; Sema cache invalidation helper; test driver #pragma clang __debug class_add_base/class_remove
-  - INF-INTEG  [open] READY Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
+  - INF-INTEG  [dropped] Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
   - T0-NODES  [done @w4] T0 node kinds in one commit: InjectedTokensStmt (S2 4.3) and CXXTokenSequenceExpr skeleton; RecursiveASTVisitor, TreeTransform, StmtPrinter/TextNodeDumper/StmtProfile, serialization stubs
   - INF-DEPHOOK  [done @w1] PPCallbacks hook for files a compilation depends on that are not source files (a native macro library, a file read by depend_on_file): PPCallbacks::ExternalFileDependency, handled by DependencyCollector (-M/-MD/-MMD, also clang-scan-deps make output)
   - INF-OPTS-FIX  [dropped] options/errors.cpp fails: -fmetaclass with -std=c++23 reports -fmetaclass (A->getAsString prints the alias as typed), test expects -fdecorators
-  - INF-PCH  [open] READY Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
+  - INF-PCH  [dropped] Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
   - INF-HDRBATCH-1  [done @w2] Header batch 1 (one series, merged first): reserved generic test builtins (__builtin_ti_test_generic0..7 taking/returning info, int, const char*, TokenSequence handles) and SemaProxy virtuals getTokenInjectionSema() and getConstevalBlock() (non-pure, null), so that later tickets need no clang-wide edits
   - INF-UTEST  [done @w1] Script: build and run a unit test of new pure code against a prebuilt tree (compile the test and the new .cpp with that tree flags, link against its libs, gtest), generalizing w1 INF-SEQ method
   - INF-DIAGCKPT  [done @w1] Diagnostics since a checkpoint: open a checkpoint, collect or withdraw the diagnostics emitted after it (undone parses in INF-EFFECTS journal frames, failed native calls whose error_at diagnostics become the failure message in NAT-DIAG)
@@ -168,7 +168,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
     - FIX-R13-INFO-VAR-IMPORT  [done] Modules: an inline constexpr std::meta::info variable from a header in the global module fragment, initialized by a consteval call (members_of), is not a constant expression in an importer (initializer of registry is not a constant expression); the same variable initialized with a plain ^^ works. Likely the evaluated value of the consteval-initialized (immediate) variable is not serialized or not used on import. GCC fork accepts. Repro /opt/clang-ti/scratch/w5/repro/mod2/run.sh. Last blocker of metalib module_test (reflect.hpp:409 builtin_auto_ability_registry used by metalib::reflect<R>)
     - FIX-R13-SPEC-HASH  [done] Specialization of a template for a reflection argument is not found through a module (template <> constexpr int tag<^^N::fn> = 2; importer sees the primary): TemplateArgumentHasher::AddStructuralValue profiles a Reflection APValue by pointer, so the lazy-specialization hash differs between writer and reader. Hash only the reflection kind (as LValue/MemberPointer are skipped).
     - FIX-R13-STATIC-ARRAY-SPEC  [done @w1] Modules: a variable template specialization with a reflection argument whose value is a define_static_array result (std::span into the static array), instantiated inside the module, is not usable in an importer: member call on object outside its lifetime (span::size). Instantiated only in the importer it works; the value crosses the PCM but the object it points into (the define_static_array static array) apparently does not. GCC fork -fmodules accepts. Repro /opt/clang-ti/scratch/w5/repro/mod4/run.sh -DINSTANTIATE_IN_MODULE (without the flag: PASS). Last blocker of metalib module_test at ti-t019 (reflect.hpp:330 entries_of<Part>, used by collect_from / reflect<R>)
-  - R-I1  [open] READY C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
+  - R-I1  [dropped] C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
   - R-DRIVER  [done @w3] Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
   - R-PROXY-AUDIT  [done @w4] Audit every mandated constant-evaluation site for a SemaProxy (the upstream consteval-block PR evaluated without one; fixed in R6)
     - FIX-CONCEPT-DIAG-EFF  [done @w4] Diagnosing an unsatisfied constraint whose operand needs an effect asserts (APValue::getInt in diagnoseWellFormedUnsatisfiedConstraintExpr): the diagnostic re-evaluation has no SemaProxy, the effect is refused, the evaluation fails, its result is used anyway
@@ -281,13 +281,13 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
   - T1-MODDECL  [done @w3] Reject module and import declarations in injected tokens (续八/续九)
   - T2-CALL  [done @w5] T2 raw-token macro calls name!(...): recognition at statement/declaration/member/expression starts, expansion as an annotation token (parse cache), tentative-parse rule
   - T2-RECV  [done @w5] T2 receiver form expr.name!(...), -fmacro-lookup=
-  - T2-OPER  [open] READY T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
+  - T2-OPER  [open] READY T2 expression and operator macros (only T2-OPER-TMPL open)
     - T2-OPER-DECL  [done @w5] Expression and operator macro declarations consteval name!(params) = impl; / consteval operator@(params) = impl; (GCC 2bedb6d8cf3): parse rewrite, TIMacro attr, impl check, friend at class scope, ^^name = impl, use diagnostics; non-dependent calls name!(args) and obj.name!(args) selected by overload resolution, expansion parsed as one expression; classifyMacroName ExpressionMacro
     - T2-OPER-FORM  [done] Operator form: an operator expression whose overload resolution selects an operator macro expands impl(left tokens, right tokens) (binary, unary, postfix, subscript, call, comma, assignment; rewritten candidates are errors)
     - T2-OPER-CACHE  [done @w5] Parse cache: receiver, expression-macro arguments and operator operands parsed once; a whole occurrence in the expansion is that parsed operand (GCC round 2026-12-01 b sec. 1; twice_bad, parse-cache-receiver-1)
-    - T2-OPER-TMPL  [open @w4] waits:T3-DEPMAC Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
+    - T2-OPER-TMPL  [open @w4] waits:T3-DEPMAC Expression and operator macros in templates, where the spec requires
       - T2-OPER-TMPL-PACK  [done @w5] Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
-    - T2-MANGLE-TARGS  [open @w4] READY Mangling of waiting name<args>! and [:M:]! calls in a signature (still cannot-mangle); GCC also mangles template arguments of the callee
+    - T2-MANGLE-TARGS  [done @w4] Mangling of waiting name<args>! and [:M:]! calls in a signature (still cannot-mangle); GCC also mangles template arguments of the callee
   - T3-INST  [done @w3] T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
     - T3-INST-REST  [done @w3] Remaining disabled gcc/token-injection template tests: loop-context and member-templates abort at run time; exit-type-erasure asserts in getTemplateTypeParmType (Depth>=0); exit-fwd-in-template parse error. Diagnose each, fix at the mechanism, enable
   - T3-DEPMAC  [open @w4] READY T3 dependent macro calls and rest-of-block deferral
@@ -308,7 +308,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
     - T4-SPEC-EXPL  [done @w4] T4-SPEC 4: explicit specializations of decorated templates are independent (own decorators only, the primary s do not run); partial specializations of a decorated template and decorators on partial specializations are errors
     - T4-SPEC-NSINJ  [done] Namespace injection (define_outside, queue_injection(ns,...)) from a per-instantiation/per-specialization decorator is an error pointing to annotate + constrained partial specialization; no -fdecorator-eager-instantiation
   - T4-RUNTIME  [done @w4] T4 at_runtime
-  - T4-DUMP  [open] READY Expansion log / final class definition / compile-time printing of token sequences (续十)
+  - T4-DUMP  [dropped] Expansion log / final class definition / compile-time printing of token sequences (续十)
     - T4-DUMP-PRETTY  [done] Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
     - T1-DIAG-AT  [done] std::meta::error_at / warning_at / note_at (token_sequence|token, msg) and note_at(ts) (GCC meta-error-at.C): diagnostic at the first token where it was written, else at the evaluation; -Wmeta-diagnostics. HEADER BATCH: DiagnosticTokenInjectionKinds.td (3 diags + group), BuiltinsTokenInjection.td (comment: token_seq op 14)
     - T4-DUMP-LOG  [done] Expansion log -fdump-lang-injection (GCC format) for macro:raw/receiver, queue_injection, immediate_injection; -fdump-lang-class-final option plumbing. HEADER BATCH: Options.td, LangOptions.h, TokenInjectionSema.h, EffectJournal.h, SemaTokenInjection.h; new AST/TokenInjectionDump
@@ -331,7 +331,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
   - T2-STMTEXPR  [done @w7] Statement expressions ({ ... }) used by macros: when porting the 10 g++.dg/token-injection tests that use them, check on Clang: statement expressions in constant evaluation under the bytecode interpreter; control flow leaving a statement expression (return/break/co_return) with temporaries alive; co_await inside one, incl. the bracketless early-return form ({ auto&& t = (co_await x); if (!t) co_return {}; *t; }) (GCC needed a fix: KNOWN_ISSUES 188, IMPLEMENTATION_NOTES ~line 3070)
     - T2-STMTEXPR-RETURN  [done @w7] constant evaluation of return (and co_return-free early exits) out of a statement expression: Clang (both evaluators) reports this use of statement expressions is not supported in a constant expression; GCC evaluates it (bracketless-early-return.C quarter(6))
-    - FIX-BC-PRE17-TEMPLATE-ARG  [open] READY Upstream clang/test/CXX/temp/temp.arg/temp.arg.nontype/p1.cpp fails at -std=c++11/14 with the bytecode evaluator (line 184: not a constant expression instead of does not refer to any declaration; passes with -fno-experimental-new-constant-interpreter) and at c++98 with both evaluators (lines 201/205, (int *)1). Already failing at verified t033, not in the farm baseline list. Find why (our default-evaluator config or a port change), fix at the mechanism so the upstream test passes
+    - FIX-BC-PRE17-TEMPLATE-ARG  [open] READY ByteCode: temp.arg.nontype/p1.cpp fails at C++11/14
     - FIX-BC-CONSTPTR-FOLD  [done @w7] MISCOMPILE: bytecode interpreter folds if(!p) on a mutable global/thread_local const T *p = nullptr to true at CodeGen even at -O0 (repro /opt/clang-ti/scratch/w8/tls/min.cpp: const int *r = nullptr; int h(){ if(!r) return 1; return 2; } gives ret i32 1). Upstream base folds the same; our fork defaults to the bytecode interpreter, so user programs are miscompiled. Suspect CheckConstant in clang/lib/AST/ByteCode/Interp.cpp (~688): T->isPointerOrReferenceType() lets a non-constant pointer with const pointee be read in C++11; should match the classic evaluator (references only). Blocks NAT-EXAMPLE (tin::run).
   - FIX-T008-TOKENS  [done @w1] TokenInjection/values/token-builtins.cpp line 74: no matching token_sequence constructor; token-builtins-errors.cpp lines 11-14: std::meta::id calls not constant (seen after the dispatch guard, w2 relink of t008)
   - FIX-T009-CONSTEVAL  [done @w4] REGRESSION in upstream tests at ti-t009 (passed at t008): AST/ByteCode/new-delete.cpp line 500 and SemaCXX/cxx2a-consteval.cpp lines 387, 672, 1142, 1146: consteval-call errors/notes ('heap-allocated object is not a constant expression', 'call to consteval function ... is not a constant expression', 'subobject not initialized') no longer emitted. Suspect: FIX-T007-NARROW (ComplexRemove::TransformImplicitCastExpr keeping nested ConstantExpr) or FIX-T008-DISPATCH/G5
@@ -363,7 +363,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
   - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
   - NAT-TMPL-A  [dropped] Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
   - T4-RUNTIME-EOTU  [done @w4] at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
-  - REF  [open] READY Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
+  - REF  [open] READY Refusal audit: remove invented Clang refusals
     - REF-I3  [dropped] I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
     - REF-I4  [done] I4: wide/u16/u32 string literals become tokens with their prefix (remove refusal MetaTokens.cpp:330)
     - REF-I5  [dropped] I5: decorator macro expansion may contain anything, parsed as usual (remove refusals ParseTokenInjection.cpp:1339/1346)
@@ -377,7 +377,7 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
     - REF-I13  [open @w4] READY I13: header units in reflect_module (GAP, later work)
   - T4-DISCARD  [done] T4 discard(): the entity is processed completely, then unbound as the last step (milestones-r1 Part 21; internal linkage + unique symbol, Part 33)
   - SPEC  [epic] Implement recon/spec/behavior.md
-    - T4-DEC-NESTED-PARTIAL  [open @w4] READY GAP 12.4/12.5: decorators on members, nested classes and local classes of templates run for each specialization; partial specializations follow 12.4/12.5 (not blocked: the spec is the reference, not GCC)
+    - T4-DEC-NESTED-PARTIAL  [done @w4] GAP 12.4/12.5: decorators on members, nested classes and local classes of templates run for each specialization; partial specializations follow 12.4/12.5 (not blocked: the spec is the reference, not GCC)
     - SPEC-NAT-REMOVE  [done] Ch4 removal: native_call, require_native_library, -fnative-source*, tin_api layer, gtl native headers, their tests
     - SPEC-NAT-WIRE  [done] Ch4.2 <meta>: std::meta::wire<T>, wire_data, bad_wire, library wire specializations
     - SPEC-NAT-DEC  [done] Ch4.3 built-in @native_consteval / @native_consteval_implementation: checks, program-side body, name argument
@@ -409,31 +409,34 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
     - GAP-NATIVE-WIN-MSVC-CRASH-T197  [done] ti-t197 CI (CMake 4.5, windows-latest): clang +assertions crashes compiling native code of the example for x86_64-pc-windows-msvc (geo_impl, app.gcpp-native rec.cppm, old twin build); log has no assertion text or reproducer
     - GAP-NATIVE-WIN-CLANGD-DLLDIR  [done] ti-t202: clangd on the Windows example cannot load libmathc.dll needed by geo.native.dll: load args named only <dir>/native as -fnative-library-dir; the build worked only from the build dir
     - GAP-11-REPLACE-OPEN-OTHER  [done @w4] 11.3: replace() run at instantiation (the open-entity path, applyOpen) gives "replace in a decorator result is not implemented yet" (err_ti_decorator_action_unsupported) in two cases: (1) SemaDecorator.cpp:866, the member being replaced is not lexically a declaration of the class being instantiated (Class->containsDecl(InClass) is false); (2) SemaDecorator.cpp:936, the entity is not a class being defined that is an instantiation or explicit specialization. 11.3 allows an entity own decorator to replace it at its first declaration, with no such restriction: make both work (find a repro for each first: a member of a nested class of a class template, a decorated member found through an inline namespace or using-declaration).
-    - GAP-5-ANNOTATION-MODULES  [open @w4] READY GAP 5.1/10.1: annotation values ([[= v]] and annotate()) seen by importers through modules and PCH; R13 note 2026-12-02 said CXX26AnnotationAttr values are not serialized. Verify, fix if still lost
-    - GAP-12-LOCAL-DECL-TEMPLATE  [open] READY 7.5/12.4: decorators on block-scope declarations other than classes (variables, aliases, enumerations) in a function template never run, neither on the pattern nor on a specialization: template <class T> int f() { @boom int m = 1; return m; } int x = f<int>(); compiles (boom throws). Run them on each specialization when the declaration is instantiated (TemplateInstantiator::TransformDefinition / SubstDecl of a local declaration), as for local classes; replace there must parse the tokens at that place in the instantiated body (SemaDecorator::replaceSpecialization asserts a class for now).
-    - FIX-11-FRIEND-REPLACE-LOOP  [open] READY 11.1: consteval decorator_result rfr(info c) { return replace(^^{ friend struct \\(id(identifier_of(c))); }); } struct O { @rfr friend struct FX; }; gives "'replace' replaced 'FX' more than 256 times in a row": the replacing friend declaration finds the old class FX, which keeps its decorators, so they run again. The old class should leave lookup (as for @r struct NX; at namespace scope, which works) so the tokens declare a new one.
-    - SPEC-NAT-STRUCT-CATEGORY  [claimed @native-2] 4.4 (f893f75): extract/reflect_constant/reflect_constant_array read and build values by language category on both sides (scalars, enums, arrays, all-public classes member by member, info/token sequences as handles); no library type by name (std::pair/std::array are all-public classes)
-    - SPEC-NAT-STRUCT-NOEVAL  [open] waits:SPEC-NAT-STRUCT-CATEGORY 4.4 (f893f75): no evaluation fallback and no wire<T> in extract/reflect_constant/literal_value; structural_interface types cross as R (from_structural/to_structural in native code); a type that is not structural is an error at the query
-    - FIX-GTL-STRING-ASSIGN-CAT  [open @w5] READY 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
-    - PERF-ANNOTATION-STRING-VIEW  [open @w4] READY A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
-    - FIX-DECORATOR-EXCEPTION-NOTE  [open @w4] READY When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
-    - FIX-9-DEFINE-OUTSIDE-LOCAL  [open @w4] READY 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
-    - SPEC-FE-IWF-CLASS-LATE  [open @w4] READY 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
-    - SPEC-FE-STATIC-BLOCK  [open @w4] READY 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
-    - PERF-NATIVE-CALL-SUPERLINEAR  [open @native-2] READY The native call grows 11.7-24.7x from 80 to 512 classes while ByteCode steps grow only 1.3x (native-2's table, 2026-12-11; its timings at load 41 must be rerun on a quiet machine)
-    - PERF-INJECT-PARSE-SUPERLINEAR  [open @w4] READY Parsing injected code grows 10.3x for 6.4x more classes (80 -> 512; native-2's table, 2026-12-11)
+    - GAP-5-ANNOTATION-MODULES  [done @w8] GAP 5.1/10.1: annotation values ([[= v]] and annotate()) seen by importers through modules and PCH; R13 note 2026-12-02 said CXX26AnnotationAttr values are not serialized. Verify, fix if still lost
+    - GAP-12-LOCAL-DECL-TEMPLATE  [done] 7.5/12.4: decorators on block-scope declarations other than classes (variables, aliases, enumerations) in a function template never run, neither on the pattern nor on a specialization: template <class T> int f() { @boom int m = 1; return m; } int x = f<int>(); compiles (boom throws). Run them on each specialization when the declaration is instantiated (TemplateInstantiator::TransformDefinition / SubstDecl of a local declaration), as for local classes; replace there must parse the tokens at that place in the instantiated body (SemaDecorator::replaceSpecialization asserts a class for now).
+    - FIX-11-FRIEND-REPLACE-LOOP  [done] 11.1: consteval decorator_result rfr(info c) { return replace(^^{ friend struct \\(id(identifier_of(c))); }); } struct O { @rfr friend struct FX; }; gives "'replace' replaced 'FX' more than 256 times in a row": the replacing friend declaration finds the old class FX, which keeps its decorators, so they run again. The old class should leave lookup (as for @r struct NX; at namespace scope, which works) so the tokens declare a new one.
+    - SPEC-NAT-STRUCT-CATEGORY  [done @native-2] 4.4 (f893f75): extract/reflect_constant/reflect_constant_array read and build values by language category on both sides (scalars, enums, arrays, all-public classes member by member, info/token sequences as handles); no library type by name (std::pair/std::array are all-public classes)
+    - SPEC-NAT-STRUCT-NOEVAL  [done] 4.4 (f893f75): no evaluation fallback and no wire<T> in extract/reflect_constant/literal_value; structural_interface types cross as R (from_structural/to_structural in native code); a type that is not structural is an error at the query
+    - FIX-GTL-STRING-ASSIGN-CAT  [done @w5] 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
+    - PERF-ANNOTATION-STRING-VIEW  [done @w8] A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
+    - FIX-DECORATOR-EXCEPTION-NOTE  [done @w4] When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
+    - FIX-9-DEFINE-OUTSIDE-LOCAL  [done @w4] 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
+    - SPEC-FE-IWF-CLASS-LATE  [done @w4] 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
+    - SPEC-FE-STATIC-BLOCK  [done @w4] 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
+    - PERF-NATIVE-CALL-SUPERLINEAR  [done @native-2] The native call grows 11.7-24.7x from 80 to 512 classes while ByteCode steps grow only 1.3x (native-2's table, 2026-12-11; its timings at load 41 must be rerun on a quiet machine)
+    - PERF-INJECT-PARSE-SUPERLINEAR  [done @w4] Parsing injected code grows 10.3x for 6.4x more classes (80 -> 512; native-2's table, 2026-12-11)
+    - SPEC-17.6-RELOCATE  [done] spec 17.6 relocate/relocate_range ByteCode built-in; gtl::vector<T> non-raw-storable on relocate_range
+    - GAP-16D-LOCAL-CLASS  [done] spec 16d: a static block in a local class gives "not implemented yet" (err_ti_static_block_local_class): the desugaring uses a static data member, which a local class cannot have. Needs a variable outside the class that still runs once in the program (a local class of an inline function).
+    - FIX-FE-MODULE-EXPANSION-IMMEDIATE  [done] CodeGen from a module file emits a call to a consteval function (assertion "trying to emit a call to an immediate function", CGExpr.cpp EmitCall via CGExprAgg VisitCallExpr) for template for over std::define_static_array. Repro (ti/main 909f4f6530a4): m.cppm = module; #include <meta> / export module m; / export int g() { int r = 0; template for (constexpr int i : std::define_static_array(std::vector<int>{1, 2})) r += i; return r; } ; clang++ -std=c++26 -freflection --precompile m.cppm -o m.pcm && clang++ -c m.pcm -> abort. The same code as a plain .cpp compiles. Also hit with info elements inside a function template (template for over define_static_array(bases_of(^^T, ctx)), instantiated in the module). Blocks SPEC-NAT-STRUCT-CATEGORY (native_query.h reads classes member by member with template for; native code is always compiled from a module).
   - GAP-16A-DEPENDENT-VALUE  [done @w5] 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
   - GAP-16A-SWITCH-LATER-RUN-DECL  [done] 16a: in a valued switch, a variable declared in a case group and used in a group after a tail has ended the run (case 1: int k; k = 1; k case 2: k ...) is valid C++ but gives err_ti_value_switch_later_use (not implemented yet). Each run is its own statement expression; hoist such declarations ahead of the runs.
   - GAP-16A-IF-CONSTEVAL-VALUE  [done] 16a: 'if consteval' with blocks that have values gives no value (spec: an if with else whose branches have values has a value). Build it as the branch taken in the evaluation context.
   - GAP-16C-FUNCTION-TRY-BLOCK  [done @w5] 16c: falling off the end of a function-try-block does not use operator return_void (warning as before)
   - GAP-16C-CORO-DELETED-FALLOFF  [done @w5] 16c: coroutine with only return_value and an inaccessible/deleted V::operator return_void: a reachable end gives the -Wreturn-type warning, not the hard error
 - TST  [epic] Tests and validation
-  - TST-ENABLE-TI  [open] READY Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
-  - TST-ENABLE-DEC  [open] READY Enable converted gcc/decorators tests
-  - TST-MILESTONE  [open] waits:INF-INTEG Milestone runs: check-clang (flags off: zero diff), libc++ with -freflection, converted tests; failures become tickets
-  - TST-STAGE2  [open] waits:R-I1 Stage-2 clang built by our clang with all options; an external project
-  - TOOL-PRINT  [open] READY Tooling hardening for ^^, splices, ^^{ }, name!(...), decorators: AST printing/dumping, ASTImporter, matchers, libclang, clang-format, clangd (sources: Revzin 2b577e74 3ae1eaa2 47332dcb c12d2dd2; spwn02 cxx29-epic-close; XRay3D 62add60fc2a)
-  - TST-ORACLE  [open] READY Oracle script: compile the same source with the GCC fork (/opt/p3294/install-rel*) and our clang, diff mangled symbols and diagnostics; one invocation per test group
+  - TST-ENABLE-TI  [dropped] Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
+  - TST-ENABLE-DEC  [dropped] Enable converted gcc/decorators tests
+  - TST-MILESTONE  [dropped] Milestone runs: check-clang (flags off: zero diff), libc++ with -freflection, converted tests; failures become tickets
+  - TST-STAGE2  [dropped] Stage-2 clang built by our clang with all options; an external project
+  - TOOL-PRINT  [blocked] Tooling for ^^, splices, macros and decorators (printing, importer, clangd)
+  - TST-ORACLE  [dropped] Oracle script: compile the same source with the GCC fork (/opt/p3294/install-rel*) and our clang, diff mangled symbols and diagnostics; one invocation per test group
   - FIX-T002-SKEL  [done @w2] ti-t002: TokenInjection/infra/skeleton.cpp fails: nohooks run reports "cannot take address of consteval function __builtin_meta_test_int outside of an immediate invocation" (line 25) - interplay of INF-SKEL test with R0-CORE meta builtins
   - FIX-T002-R6  [done @w4] ti-t002: Reflection/consteval-blocks/consteval-blocks.cpp and SemaCXX/cxx2c-consteval-blocks.cpp fail (-verify mismatches)
   - FIX-T002-NAT  [done @w1] ti-t002: TokenInjection/native/load.cpp, load-errors.cpp, session.cpp: clang -cc1 exits 70 with no output (crash?) at the first cc1 RUN line after building the .so
@@ -447,20 +450,21 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
   - FIX-T004-EFFDIAG  [done @w2] ti-t004: infra/effects-diagnostics.cpp: static_assert good<int> (line 27) and sizeof(D)==sizeof(int) (1 == 4, line 29) fail (INF-DIAGCKPT-HOOK)
   - FIX-T004-LOC  [done @w2] ti-t004: infra/loc-notes.cpp (error column 50 vs expected 11 at line 10/11) and loc-pch.cpp (note h.h:1:9 deprecated-here not where expected) (INF-LOC)
   - FIX-T005-DIAGSIZE  [done @w3] ti-t005 DOES NOT COMPILE: DiagnosticIDs.cpp static_assert NUM_BUILTIN_AST_DIAGNOSTICS < DIAG_START_COMMENT: the AST diagnostic component outgrew DIAG_SIZE_AST (300) after R10A + R12-HDR added AST diagnostics; raise DIAG_SIZE_AST in DiagnosticIDs.h (clang-wide)
-  - FIX-BC-POTENTIAL-CONST  [open] READY ByteCode default interpreter: the C++11-20 'constexpr function/constructor never produces a constant expression' check misses a non-constexpr constructor in a mem-initializer, a read of a non-const global, and a non-literal argument type: struct L { constexpr L() {} explicit L(int); }; struct B : L { constexpr B(char) : L(0) {} }; and int ng; constexpr int f(int n) { return n + ng; } are not diagnosed (CXX/dcl.dcl/dcl.spec/dcl.constexpr p4 L250, p5 L43-80, p6 L45; cwg6xx cwg647). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
-  - FIX-BC-FAILED-INIT-REUSED  [open] READY ByteCode default interpreter accepts non-constant code: a constexpr variable whose initializer was rejected is later read as if constant: constexpr void *p = nullptr; constexpr int *q = static_cast<int *>(p); /* error, right */ static_assert(q == nullptr, ""); passes silently (classic: initializer of 'q' is not a constant expression) (CXX/drs/cwg28xx.cpp cwg2819). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-POTENTIAL-CONST  [open] READY ByteCode misses "never produces a constant expression" cases
+  - FIX-BC-FAILED-INIT-REUSED  [open] READY ByteCode reads a rejected constexpr initializer as constant
   - FIX-BC-SUBARRAY-PTR-EQ  [dropped] ByteCode default interpreter rejects valid code: the one-past-the-end pointer of a subarray does not compare equal to the first element of the next: struct A { int n[2][2]; }; constexpr A a = {}; static_assert(&a.n[1][0] == &a.n[0][2], ""); fails (classic: passes) (CXX/expr/expr.const/p2-0x.cpp L224). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
-  - FIX-BC-PSEUDO-DTOR-LIFETIME  [open] READY ByteCode default interpreter accepts non-constant code: a pseudo-destructor call ends a parameter's lifetime and the object is destroyed again at the end of the call: typedef int I; constexpr int f(int a = 1) { return (a.~I(), 0); } static_assert(f() == 0, ""); passes in C++20 (classic: destroying object 'a' whose lifetime has already ended); in C++11 the note is the pseudo-destructor one instead (CXX/expr/expr.const/p2-0x.cpp L456-461). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
-  - FIX-BC-NEW-FOLDING-NOTES  [open] READY ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+  - FIX-BC-PSEUDO-DTOR-LIFETIME  [open] READY ByteCode misses destruction after a pseudo-destructor call
+  - FIX-BC-NEW-FOLDING-NOTES  [open] READY ByteCode drops notes when folding a read of a new-expression
   - FIX-BC-MODULE-NUMERIC-TRAITS  [done] ByteCode default interpreter rejects valid code across C++20 modules: libstdc++ __gnu_cxx::__numeric_traits<ptrdiff_t>::__max (ext/numeric_traits.h:77, through vector::_S_max_size from emplace_back in a consteval function) is 'not a constant expression' when the TU imports three modules (cfg: vector<pair<string,int>>::emplace_back; fmt: a function template using std::vformat, importing cppsyn; cppsyn: an alias of a std type). Plain C++, no fork flags; upstream clang-20 with -fexperimental-new-constant-interpreter reproduces it with host libstdc++ 13, and the classic evaluator accepts it. Repro: side-session-notes/<main>/bc-numeric-traits-max-repro/plain (README there for the commands). Found in the user's starter-native experiment on Linux (Windows/MSVC STL unaffected). Fix in clang/lib/AST/ByteCode or take upstream's fix.
-  - PERF-SA-DOUBLE-EVAL  [open] READY static_assert(f() == v) evaluates f() twice: Sema::CheckCompletedExpr -> AnalyzeComparison (-Wtautological-compare analysis, SemaChecking.cpp) calls getIntegerConstantExpr on the operands, a full constant evaluation, before VerifyIntegerConstantExpression evaluates the condition. -fconsteval-profile shows it as a folding evaluation at the static_assert with the same steps (fib(24): 1,575,514 steps twice). Upstream behaviour; doubles the cost of every comparing static_assert in metaprograms. Fix: skip the comparison analysis when the full-expression is a constant-evaluated condition about to be evaluated (or reuse its value).
+  - PERF-SA-DOUBLE-EVAL  [done @w8] static_assert(f() == v) evaluates f() twice: Sema::CheckCompletedExpr -> AnalyzeComparison (-Wtautological-compare analysis, SemaChecking.cpp) calls getIntegerConstantExpr on the operands, a full constant evaluation, before VerifyIntegerConstantExpression evaluates the condition. -fconsteval-profile shows it as a folding evaluation at the static_assert with the same steps (fib(24): 1,575,514 steps twice). Upstream behaviour; doubles the cost of every comparing static_assert in metaprograms. Fix: skip the comparison analysis when the full-expression is a constant-evaluated condition about to be evaluated (or reuse its value).
   - FIX-BC-MEMCMP-WHOLE-ARRAY  [done] ByteCode __builtin_memcmp is linear in the size of the whole arrays, not in the bytes compared: interp__builtin_memcmp reads both arrays from the start to their end (PtrA.getNumElems()) into BitcastBuffers on every call, whatever the offset and the size n. A string_view::find in a 78k-character constant string (gtl::__qualify_result, an importer of a glad module built with gtl::import_c_macros exported) costs ~5.8 ms per memcmp: 7626 calls, 44 s of 45 s of constant evaluation (cuse.cpp against cglad_def; Linux WSL2, RelWithDebInfo -O2, assertions). Read only the bytes from the pointer offset to min(n, remaining) instead.
+  - UPSTREAM-SEMA-24  [blocked] Upstream Sema/SemaCXX/SemaTemplate: 24 expected failures on ti/main
 - WIN  [epic] Windows host (later; design now)
   - WIN-DESIGN  [done @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
   - WIN-BUILD  [done] Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
   - WIN-NATIVE  [done] Native libraries on Windows: LoadLibraryEx search semantics, <name>.dll, TIN_EXPORT, tests
 - DOC  [epic] Documentation
-  - DOC-TI  [open] READY clang/docs/TokenInjection.rst per feature, ReleaseNotes-style summary
+  - DOC-TI  [blocked] clang/docs/TokenInjection.rst per feature, ReleaseNotes-style summary
 
 ## Tickets
 
@@ -626,11 +630,12 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
 
 #### INF-INTEG — Integration script: rebuild branch token-injection from the series in dependency order; milestone test script (check-clang + TokenInjection + converted tests) running in the background
 
-- status: **open**
+- status: **dropped**
 - layer: tooling
 - depends on: INF-OPTS
 - files: `clang/utils/token-injection/integrate.sh`, `clang/utils/token-injection/milestone-tests.sh`
 - done when: scripts committed on ti/t0-base follow-up; documented in status.md
+  - 2026-12-12 00:12 ?: status dropped: built on the GCC-era series; 2026-12-12 main (user order)
 
 #### T0-NODES — T0 node kinds in one commit: InjectedTokensStmt (S2 4.3) and CXXTokenSequenceExpr skeleton; RecursiveASTVisitor, TreeTransform, StmtPrinter/TextNodeDumper/StmtProfile, serialization stubs
 
@@ -670,11 +675,12 @@ Tickets: claimed 1, done 368, dropped 19, open 36.
 
 #### INF-PCH — Measure precompiled headers for the hot libraries (clangSema, clangParse, clangAST): trunk CMake has PCH support (AddLLVM PRECOMPILE_HEADERS); dev trees now set CMAKE_DISABLE_PRECOMPILE_HEADERS=ON for cross-tree ccache hits. Measure touched Sema .cpp, Parse .cpp, and a header of ours included by ~20 files, with and without PCH (ccache sloppiness pch_defines,time_macros, -fno-pch-timestamp, per-tree PCH outside ccache), shared libs + split DWARF still work; adopt only if the gain is clear
 
-- status: **open**
+- status: **dropped**
 - layer: tooling
 - files: `clang/utils/token-injection/build-pch-eval*`
 - done when: numbers in status.md and a decision
   - 2026-12-02 17:05 coordinator: added
+  - 2026-12-12 00:12 ?: status dropped: old phase measurement, not in the spec; 2026-12-12 main (user order)
 
 #### INF-HDRBATCH-1 — Header batch 1 (one series, merged first): reserved generic test builtins (__builtin_ti_test_generic0..7 taking/returning info, int, const char*, TokenSequence handles) and SemaProxy virtuals getTokenInjectionSema() and getConstevalBlock() (non-pure, null), so that later tickets need no clang-wide edits
 
@@ -2064,11 +2070,12 @@ c++26-milestone.md R0 acceptance
 
 #### R-I1 — C++26 integration and acceptance (library tests, GCC reflect tests out of tree on the bytecode interpreter (the default))
 
-- status: **open**
+- status: **dropped**
 - layer: R
 - depends on: R13, R10D
   - 2026-12-02 17:05 coordinator: user 2026-12-02: GCC g++.dg/reflect tests out of tree only; 90% is a reference value: classify each failure (missing feature / different valid diagnostic / bug), do not gate on the number
   - 2026-12-02 21:29 ?: coordinator 2026-12-02: PRIORITY (reflection first, user scope rule)
+  - 2026-12-12 00:12 ?: status dropped: GCC era (GCC reflect tests); 2026-12-12 main (user order)
 
 #### R-DRIVER — Driver forwards -freflection to cc1 (trunk: CC1-only; clang -freflection is accepted and dropped)
 
@@ -3355,17 +3362,17 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 18:57 w5: status review: landed 94773029f24f; ti-check + private relink vs t033; targeted lit pass
   - 2026-12-04 12:23 ?: status done
 
-#### T2-OPER — T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
+#### T2-OPER — T2 expression and operator macros (only T2-OPER-TMPL open)
 
 - status: **open**, branch `w5`
 - layer: T2
 - depends on: T2-RECV
-  - 2026-12-02 17:37 coordinator: owner 2026-12-02: no evaluated-once parameters (an && -like macro must be able to short-circuit); do not port Revzin typed __macro parameters
   - 2026-12-02 21:29 ?: coordinator 2026-12-02: user scope rule: C++26 reflection papers first; no NEW token-injection tickets start until every reflection paper passes (then stop and discuss). In-flight T work may finish.; parked
   - 2026-12-03 16:24 ?: coordinator 2026-12-04 (user design change, milestones-r1 last Part 40 entry, paper 2398173): operator macros are declared like the call, without !: consteval operator or(Bool, Bool) = or_impl; consteval operator[](this const Tup& t, std::size_t i) = at_impl; consteval operator!(V) = not_impl; (comma and non-member operator() as before). Named expression macros stay consteval name!(params) = impl; (R6). The [[=std::meta::macro_expr(^^impl)]] ... = default; annotation form is REMOVED: do not implement it. The ~50 converted GCC tests in clang/test/TokenInjection/gcc that use macro_expr are not enabled (3 enabled tests mention it in comments only); re-convert them from GCC after its migration commit lands (main session sends the hash), not before.
   - 2026-12-03 19:33 ?: Unblocked 2026-12-04: GCC fork 2bedb6d8cf3 (operator macro declarations consteval operator@(params) = impl; macro_expr annotation removed). Assigned to w5 ahead of T3-DEPMAC.
   - 2026-12-03 19:38 w5: claimed
   - 2026-12-11 19:00 ?: released: w5 2026-12-11: parked since the user stop of 2026-12-04, not in progress; handover /opt/clang-ti/scratch/w5/HANDOVER.md
+  - 2026-12-12 00:12 ?: old title: T2 expression and operator macros, macro rounds, namespace macros, packs, mangling
 
 #### T2-OPER-DECL — Expression and operator macro declarations consteval name!(params) = impl; / consteval operator@(params) = impl; (GCC 2bedb6d8cf3): parse rewrite, TIMacro attr, impl check, friend at class scope, ^^name = impl, use diagnostics; non-dependent calls name!(args) and obj.name!(args) selected by overload resolution, expansion parsed as one expression; classifyMacroName ExpressionMacro
 
@@ -3401,17 +3408,17 @@ c++26-milestone.md R0 acceptance
   - 2026-12-03 22:59 w5: status review: landed with ebc4398ff2ba (HEADER BATCH TokenKinds.def, TokenInjectionParser.h). Private relink on snapshot of t045 base: macro-expr-basic, parse-cache-receiver-1 pass; args/operator non-template parts pass (XFAIL until T2-OPER-TMPL); operator tests, macros/{bracketless,call-tentative,receiver} pass; macros/call.cpp,call-template.cpp fail identically on the base build under my runner (lit env difference, not this change).
   - 2026-12-04 12:23 ?: status done
 
-#### T2-OPER-TMPL — Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
+#### T2-OPER-TMPL — Expression and operator macros in templates, where the spec requires
 
 - status: **open**, owner w4
 - layer: T2
 - depends on: T2-OPER-DECL, T3-DEPMAC
-  - 2026-12-04 13:15 w5: w5: t074 fix landed 839ff8718927 (commit f0d521d9c064): operator-mark probes substitute only the kept branch of if constexpr (condition substituted and evaluated), skip requires-expressions; object-call sites only for variables. native/native-eval-2 fixed; gcc/modules/tokseq-2 XFAIL removed.
   - 2026-12-04 13:23 ?: parts 2-3 + t074 fix verified at ti-t075 (839ff8718927); open: T2-OPER-TMPL-PACK, mangling of waiting calls
   - 2026-12-04 14:39 w5: w5: mangling of waiting calls landed f031b7d06f53 (commit 039143603798, HEADER BATCH StmtTokenInjection.h InjectedTokensExpr layout, TokenSequence.h printToken, SemaTokenInjection.h; serialization): InjectedTokensCall recorded by the parser; Itanium u12__macro_call scheme identical to GCC dev xg++. Tests macro-mangle (FileCheck), macro-mangle-two-tu enabled. Packs = T2-OPER-TMPL-PACK landed 99e593a01476. Open: name<args>! / [:M:]! waiting calls not mangled. Details /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-04 15:09 w5: qualified-name mangling detail (GCC scope of first declaration found vs qualifier as written): not started (user stop 2026-12-04)
   - 2026-12-11 19:00 ?: released: w5 2026-12-11: parked since the user stop of 2026-12-04, not in progress; handover /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 10 (main 2026-12-11)
+  - 2026-12-12 00:12 ?: old title: Expression and operator macros in templates: selection at instantiation, template-ids name<args>!, packs, mangling of waiting calls (with T3-DEPMAC)
 
 #### T2-OPER-TMPL-PACK — Element tokens for pack operands: expression-macro pack args and operator macros in folds, expanded at the substitution
 
@@ -3426,11 +3433,12 @@ c++26-milestone.md R0 acceptance
 
 #### T2-MANGLE-TARGS — Mangling of waiting name<args>! and [:M:]! calls in a signature (still cannot-mangle); GCC also mangles template arguments of the callee
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-04 14:39 ?: added
   - 2026-12-04 14:39 ?: from w5 f031b7d06f53 (u12__macro_call scheme byte-identical to GCC for plain calls)
   - 2026-12-04 15:09 w5: not started (user stop 2026-12-04)
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 8 (main 2026-12-11)
+  - 2026-12-11 21:10 ?: status done
 
 #### T3-INST — T3 injection at template instantiation (S2 design A), new placeholder Stmt kind
 
@@ -3462,12 +3470,12 @@ c++26-milestone.md R0 acceptance
 - status: **open**, owner w4, branch `w5`
 - layer: T3
 - depends on: T3-INST, T2-CALL, SPIKE-D
-  - 2026-12-04 15:09 w5: w5: R2 landed f62f47eeaf06 (commit 049d6172a358, HEADER BATCH TokenInjectionHandler.h StmtTokenInjection.h SemaTokenInjection.h DiagnosticTokenInjectionKinds.td; InjectedTokensStmt serialization): lookup mark = ASTContext allocator position (captureWaitingSite at region/waiting call/operator mark; inherited inside a region parse), active in parseTemplateCode at that CodeSynthesisContexts level; SemaLookup isVisibleAtLookupMark filters namespace-scope results + namespace-scope using-directives (redecl before mark, not friend/local-extern; implicit except UsingShadowDecl; AST-file decls always visible = deviation: GCC uses import position; mark read from AST file = 1). err_ti_macro_after_template. Tests enabled templates-lookup-1, templates-lookup-neg, templates-wait-neg. Still failing: templates-wait-1 (brace macros obr!()/cbr!() in a region: expected statement; s! with s depending on a template parameter: not implemented). substituteOperator at plain instantiation has no mark.
   - 2026-12-04 15:19 ?: status done
   - 2026-12-04 15:19 ?: status open
   - 2026-12-04 15:19 ?: R2 verified at ti-t088 (f62f47eeaf06). Still open: templates-wait-1 (brace macros in a region; dependent s!), module/PCH visibility by import position, lookup mark for operator macros in plain instantiations. Parked by user stop.
   - 2026-12-11 19:00 ?: released: w5 2026-12-11: parked since the user stop of 2026-12-04, not in progress; handover /opt/clang-ti/scratch/w5/HANDOVER.md
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 11 (main 2026-12-11)
+  - 2026-12-12 00:08 ?: w4 2026-12-12: spec 3.7 probes (all examples compiled and run): function-body and class-body waits, declarations of templates, step 1/2, operators, lookup, necessarily dependent forms all as specified. Fixed and landed ti/main 7f1135c49525 (spec-fe f4488116f6e5): step-1 macro lookup no longer sees members of bases dependent at the definition; a member macro found by ordinary lookup turns off ADL (was an assertion in isBetterOverloadCandidate). Test spec/macros-templates.cpp dep_base_macro.
 
 #### T4-DEC — T4 decorators: @ lexing (not ObjC), @name/@(expr)/@m{...}, runs on classes/functions/variables, decorator_result, order, multi-declarator error
 
@@ -3676,13 +3684,14 @@ Slices: (a) replace of namespace-scope classes, functions, variables and aliases
 
 #### T4-DUMP — Expansion log / final class definition / compile-time printing of token sequences (续十)
 
-- status: **open**, branch `w1-dump`
+- status: **dropped**, branch `w1-dump`
 - layer: T4
 - depends on: T1-INJECT
   - 2026-12-02 17:32 coordinator: PORT FROM brevzin/llvm-project branch compiler-explorer/barry (clone /opt/clang-ti/scratch/prior-art/brevzin; Apache-2.0 WITH LLVM-exception, keep 'Copyright 2026 Jump Trading LLC' on ported files, commit says 'Ported from brevzin/llvm-project@<sha> (<path>:<lines>)' + Co-authored-by): 256273a7, Sema::DumpTokenExpansion (-fdump-macro-expansions); wording to our spec.
   - 2026-12-03 18:14 w1: claimed
   - 2026-12-03 18:36 w1: children T4-DUMP-PRETTY, T1-DIAG-AT, T4-DUMP-LOG on branch w1-dump; T4-DUMP-CLASS next. Decisions: event level = number of token-injection expansions its location is in (as macroCallDepth), at least the running macro evaluation level; column = Clang call begin (GCC: open paren for builtin calls); decorator/hook/at_runtime/remove records come with those tickets, one TokenInjectionDump::record call each.
   - 2026-12-11 19:18 ?: released: stale claim of w1 (Dec phase); children landed per clang-fe; parent unconfirmed
+  - 2026-12-12 00:12 ?: status dropped: not in the spec (expansion log / printing); 2026-12-12 main (user order)
 
 #### T4-DUMP-PRETTY — Token formatter of the dumps (GCC print_token_vec rules: lines, braced lists, access labels, entity/value marks) in TokenSequence::print(OS, C, Flags); pretty_string_of uses it
 
@@ -3934,17 +3943,17 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-03 19:38 w7: edge case (return before a full-expression temporary is created) analysed: emitCleanup snapshot in evaluation order, no fix; tests e1/e2/e2n landed 0218f1b0de4d
   - 2026-12-04 12:23 ?: status done
 
-#### FIX-BC-PRE17-TEMPLATE-ARG — Upstream clang/test/CXX/temp/temp.arg/temp.arg.nontype/p1.cpp fails at -std=c++11/14 with the bytecode evaluator (line 184: not a constant expression instead of does not refer to any declaration; passes with -fno-experimental-new-constant-interpreter) and at c++98 with both evaluators (lines 201/205, (int *)1). Already failing at verified t033, not in the farm baseline list. Find why (our default-evaluator config or a port change), fix at the mechanism so the upstream test passes
+#### FIX-BC-PRE17-TEMPLATE-ARG — ByteCode: temp.arg.nontype/p1.cpp fails at C++11/14
 
 - status: **open**, branch `w7`
 - layer: 2
 - files: `clang/lib/AST/ByteCode`
-  - 2026-12-04 03:53 ?: status claimed
   - 2026-12-04 03:54 ?: 2026-12-04 w7: temp_arg_nontype_cxx20.cpp and _cxx2c.cpp: bytecode output byte-identical on upstream 300a2bcecfda (/opt/clang-ti/build) and ti-t063; both pass with -fno-experimental-new-constant-interpreter. Upstream bytecode behaviour, not ours. Not one shared spot: cxx20 l.34-41 out-of-bounds/one-past pointer args (the p1.cpp OffsetHelper case), l.237, l.264 and cxx2c l.67/74 pointer to temporary rejected as not-constant before Sema can say not allowed in a template argument, l.276-277 string-literal subobject, l.287-288 type_info, l.303-304 __func__. Common pattern: classic folds and lets Sema CheckTemplateArgument give the specific diagnostic; bytecode fails evaluation first. A fix means several interpreter changes (the ticket plan for out-of-bounds pointers plus EvaluationResult/global-pointer checks for temporaries, string literals, typeid, predefined exprs). Recommendation: keep the known-fail filter.
   - 2026-12-04 03:54 ?: status open
   - 2026-12-04 03:54 ?: Coordinator: confirmed upstream bytecode behaviour (5 separate interpreter gaps); known-fail filter kept; not scheduled.
   - 2026-12-08 23:11 ?: w4 2026-12-09: CXX/temp/temp.arg/temp.arg.nontype/p1.cpp now runs with -fno-experimental-new-constant-interpreter (main's ruling); the ByteCode gap (C++11/14: int i = 42; template <int *> struct X0 {}; X0<&i + 2> x; says 'is not a constant expression' instead of 'does not refer to any declaration') stays this ticket
   - 2026-12-10 18:26 w4: C++98 part checked (2026-12-10): not a fork defect and not ByteCode. X0<(int*)1> gives 'non-type template argument does not refer to any declaration' with both evaluators, exactly as upstream clang-18 and clang-20 do; the test's C++98 expectation ('(int *)1 is invalid') is never run by lit here (the %std_cxx98-14 expansion starts at c++11; lit passes the file). Remaining: C++11/14 wording under ByteCode at line 184 = diagnostics only, waits (main's ruling).
+  - 2026-12-12 00:12 ?: old title: Upstream clang/test/CXX/temp/temp.arg/temp.arg.nontype/p1.cpp fails at -std=c++11/14 with the bytecode evaluator (line 184: not a constant expression instead of does not refer to any declaration; passes with -fno-experimental-new-constant-interpreter) and at c++98 with both evaluators (lines 201/205, (int *)1). Already failing at verified t033, not in the farm baseline list. Find why (our default-evaluator config or a port change), fix at the mechanism so the upstream test passes
 
 #### FIX-BC-CONSTPTR-FOLD — MISCOMPILE: bytecode interpreter folds if(!p) on a mutable global/thread_local const T *p = nullptr to true at CodeGen even at -O0 (repro /opt/clang-ti/scratch/w8/tls/min.cpp: const int *r = nullptr; int h(){ if(!r) return 1; return 2; } gives ret i32 1). Upstream base folds the same; our fork defaults to the bytecode interpreter, so user programs are miscompiled. Suspect CheckConstant in clang/lib/AST/ByteCode/Interp.cpp (~688): T->isPointerOrReferenceType() lets a non-constant pointer with const pointee be read in C++11; should match the classic evaluator (references only). Blocks NAT-EXAMPLE (tin::run).
 
@@ -4272,11 +4281,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-11 20:48 ?: w4: already works at spec-fe 69e24237c34a: entries of instantiations done in ActOnEndOfTranslationUnit run, also in later rounds (g -> g2 -> g3 chain, a decorated class template used from a function template, an out-of-line member defined after use); covered by clang/test/TokenInjection/spec/at-runtime.cpp:61. Closed without a land.
   - 2026-12-11 20:48 ?: status done
 
-#### REF — Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
+#### REF — Refusal audit: remove invented Clang refusals
 
 - status: **open**
   - 2026-12-04 14:49 ?: added
   - 2026-12-04 14:49 ?: I11 (decorator_result chain limit) kept by user.
+  - 2026-12-12 00:12 ?: old title: Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
 
 #### REF-I3 — I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
 
@@ -4374,12 +4384,13 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T4-DEC-NESTED-PARTIAL — GAP 12.4/12.5: decorators on members, nested classes and local classes of templates run for each specialization; partial specializations follow 12.4/12.5 (not blocked: the spec is the reference, not GCC)
 
-- status: **open**, owner w4
-  - 2026-12-04 14:16 ?: added
+- status: **done**, owner w4
   - 2026-12-04 14:16 ?: status blocked
   - 2026-12-04 14:16 ?: waits for the GCC commit (main session will relay); then w4 area
   - 2026-12-11 19:19 ?: status open: main 2026-12-11: not blocked; plain GAP ticket for clang-fe (queue item 4)
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 4 (main 2026-12-11)
+  - 2026-12-11 21:53 ?: w4: user ruling (a) lazy, spec 12.4: today s behavior already; test spec/decorators-lazy-members.cpp
+  - 2026-12-11 21:53 ?: status done
 
 #### SPEC-NAT-REMOVE — Ch4 removal: native_call, require_native_library, -fnative-source*, tin_api layer, gtl native headers, their tests
 
@@ -4620,93 +4631,140 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### GAP-5-ANNOTATION-MODULES — GAP 5.1/10.1: annotation values ([[= v]] and annotate()) seen by importers through modules and PCH; R13 note 2026-12-02 said CXX26AnnotationAttr values are not serialized. Verify, fix if still lost
 
-- status: **open**, owner w4
+- status: **done**, owner w8, branch `spec-native`
   - 2026-12-11 19:19 integrator: added
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 12 (main 2026-12-11)
+  - 2026-12-11 23:12 w8: claimed (forced: reassigned by main 2026-12-12)
+  - 2026-12-11 23:13 ?: native-2 2026-12-12: verified on ti/main 0d34c6f8bb0e, not lost: [[=tag{string_view,int}]], [[=42]], annotate() in a consteval block and in a decorator are all seen by an importer of a module (.pcm) and of a PCH, values intact (annotations_of + extract; a wrong expected value fails). Nothing to fix.
+  - 2026-12-11 23:13 ?: status done
 
 #### GAP-12-LOCAL-DECL-TEMPLATE — 7.5/12.4: decorators on block-scope declarations other than classes (variables, aliases, enumerations) in a function template never run, neither on the pattern nor on a specialization: template <class T> int f() { @boom int m = 1; return m; } int x = f<int>(); compiles (boom throws). Run them on each specialization when the declaration is instantiated (TemplateInstantiator::TransformDefinition / SubstDecl of a local declaration), as for local classes; replace there must parse the tokens at that place in the instantiated body (SemaDecorator::replaceSpecialization asserts a class for now).
 
-- status: **open**
+- status: **done**
 - layer: Sema
 - files: `clang/lib/Sema/SemaTemplateInstantiateDecl.cpp`, `clang/lib/Sema/SemaDecorator.cpp`
 - done when: the boom case errors; replace of a local variable, alias and enumeration of f<int> takes effect; lit cases in clang/test/TokenInjection/spec/decorators-replace.cpp
   - 2026-12-11 19:54 w4: added
+  - 2026-12-11 21:52 ?: status done
 
 #### FIX-11-FRIEND-REPLACE-LOOP — 11.1: consteval decorator_result rfr(info c) { return replace(^^{ friend struct \\(id(identifier_of(c))); }); } struct O { @rfr friend struct FX; }; gives "'replace' replaced 'FX' more than 256 times in a row": the replacing friend declaration finds the old class FX, which keeps its decorators, so they run again. The old class should leave lookup (as for @r struct NX; at namespace scope, which works) so the tokens declare a new one.
 
-- status: **open**
+- status: **done**
 - layer: Sema
 - files: `clang/lib/Sema/SemaDecorator.cpp`
 - done when: the case replaces FX once; lit case in clang/test/TokenInjection/spec/decorators-replace.cpp
   - 2026-12-11 19:54 w4: added
+  - 2026-12-11 21:25 ?: status done
 
 #### SPEC-NAT-STRUCT-CATEGORY — 4.4 (f893f75): extract/reflect_constant/reflect_constant_array read and build values by language category on both sides (scalars, enums, arrays, all-public classes member by member, info/token sequences as handles); no library type by name (std::pair/std::array are all-public classes)
 
-- status: **claimed**, owner native-2, branch `spec-native`
+- status: **done**, owner native-2, branch `spec-native`
+- depends on: FIX-FE-MODULE-EXPANSION-IMMEDIATE
 - files: `clang/lib/Sema/SemaNativeQuery.cpp`, `clang/lib/Headers/cxx/__meta/native_query.h`
   - 2026-12-11 19:56 native-2: added
   - 2026-12-11 19:56 native-2: claimed
+  - 2026-12-11 23:11 ?: status done
 
 #### SPEC-NAT-STRUCT-NOEVAL — 4.4 (f893f75): no evaluation fallback and no wire<T> in extract/reflect_constant/literal_value; structural_interface types cross as R (from_structural/to_structural in native code); a type that is not structural is an error at the query
 
-- status: **open**
+- status: **done**
 - depends on: SPEC-NAT-STRUCT-CATEGORY
 - files: `clang/lib/Sema/SemaNativeQuery.cpp`, `clang/lib/Headers/cxx/__meta/native_query.h`, `clang/lib/Headers/gtl/tokens`
   - 2026-12-11 19:56 native-2: added
+  - 2026-12-11 23:11 ?: status done
 
 #### FIX-GTL-STRING-ASSIGN-CAT — 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
 
-- status: **open**, owner w5
+- status: **done**, owner w5, branch `w5-16`
   - 2026-12-11 20:29 integrator: added
   - 2026-12-11 20:29 ?: main 2026-12-11: w5, after relocate. repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 1
+  - 2026-12-11 21:07 w5: claimed
+  - 2026-12-11 21:09 ?: status done: landed: 8b3332fabe57
 
 #### PERF-ANNOTATION-STRING-VIEW — A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
 
-- status: **open**, owner w4
+- status: **done**, owner w8, branch `spec-native`
   - 2026-12-11 20:29 integrator: added
   - 2026-12-11 20:29 ?: clang-fe (w4) queue item 13 (main 2026-12-11). repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 3
+  - 2026-12-11 23:12 w8: claimed (forced: reassigned by main 2026-12-12)
+  - 2026-12-12 00:07 ?: native-2: the three evaluations are the ones chapter 16 asks for (to_structural; display once at first formation; the round-trip to_structural(from_structural(r))); made cheaper in the library: 43.7k -> 11.1k steps on the ticket example
+  - 2026-12-12 00:07 ?: status done
 
 #### FIX-DECORATOR-EXCEPTION-NOTE — When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-11 20:29 integrator: added
   - 2026-12-11 20:29 ?: clang-fe (w4) queue item 14 (main 2026-12-11). repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 5
+  - 2026-12-11 23:44 ?: Landed (spec-fe dffd038bf754): diagnoseEscapedMetaException re-emits note_constexpr_call_here without ranges and with arguments > 32 chars as ...; test spec/meta-exception-notes.cpp.
+  - 2026-12-11 23:44 ?: status done
 
 #### FIX-9-DEFINE-OUTSIDE-LOCAL — 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - layer: Sema
 - files: `clang/lib/Sema/SemaDecorator.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`
 - done when: the 9.2 local-class example works, locals visible; lit case in clang/test/TokenInjection/spec/decorators-operations.cpp
   - 2026-12-11 20:30 w4: added
   - 2026-12-11 20:31 ?: clang-fe (w4) queue item 4b, after SPEC-FE-IWF-CLASS-LATE (main 2026-12-11)
+  - 2026-12-11 23:16 ?: Landed (spec-fe f6949a4ee74f): parse time via defineInBlock + onBlockStatementEnd; templates via the Declaration form for local classes and injectIntoInstantiatedBlock; member-function bodies flush local finals at once. Lit cases in decorators-operations.cpp; decorators-results.cpp now expects -Wvexing-parse for the spec L make_L(); in a block.
+  - 2026-12-11 23:16 ?: status done
 
 #### SPEC-FE-IWF-CLASS-LATE — 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - layer: Parse
 - files: `clang/lib/Parse/ParseTokenInjection.cpp`
 - done when: ruled; if (B), lit cases in clang/test/TokenInjection/spec/is-well-formed.cpp
   - 2026-12-11 20:30 w4: added
   - 2026-12-11 20:31 ?: status open: main 2026-12-11: decided by spec 2.7 as written, option (B). 2.7: false iff an error no later tokens (incl. later members) could remove; complete-class parts are parsed in the trial; unsure = not counted.
   - 2026-12-11 20:31 ?: clang-fe (w4) queue: after T4-DEC-NESTED-PARTIAL (item 4a), then FIX-9-DEFINE-OUTSIDE-LOCAL (item 4b) (main 2026-12-11)
+  - 2026-12-11 22:09 ?: Landed ti/main e8a161d0a351 (spec-fe 610d444b3d9c): option B. A trial in a class being defined parses the late parts of the members it added (JoinOuter only); errors from undeclared names, overload sets, incomplete types, or naming the class or its members are not counted. Lit cases in TokenInjection/spec/is-well-formed.cpp (struct CL).
+  - 2026-12-11 22:09 ?: status done
 
 #### SPEC-FE-STATIC-BLOCK — 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-11 20:56 integrator: added
   - 2026-12-11 20:56 ?: clang-fe (w4) queue: right after SPEC-FE-IWF-CLASS-LATE, before FIX-9-DEFINE-OUTSIDE-LOCAL (main 2026-12-11: the user wants features in quickly)
+  - 2026-12-11 22:38 ?: Landed (spec-fe 1ab2b00a208e): parser desugaring to an implicit variable (static local / internal / inline static member calling an implicit static member function); class template blocks referenced at class instantiation. Test TokenInjection/spec/static-block.cpp. Local class: GAP-16D-LOCAL-CLASS.
+  - 2026-12-11 22:38 ?: status done
 
 #### PERF-NATIVE-CALL-SUPERLINEAR — The native call grows 11.7-24.7x from 80 to 512 classes while ByteCode steps grow only 1.3x (native-2's table, 2026-12-11; its timings at load 41 must be rerun on a quiet machine)
 
-- status: **open**, owner native-2
+- status: **done**, owner native-2
   - 2026-12-11 21:04 integrator: added
+  - 2026-12-11 22:08 ?: native-2 2026-12-11 22:08, quiet window (load ~2): linear, no defect. Same class shape (gen.py N 10 N/8 0 stress), native call thread CPU: 64 -> 629 ms, 128 -> 1248, 256 -> 2531, 512 -> 5047; queries 188k/376k/752k/1504k (query answering 52%, ~1.74 us each; call total ~3.36 us per query). b80n -> s512n: 412 -> 4745 ms = 11.5x, queries 125k -> 1434k = 11.5x: s512n is the stress shape (two extra 7-parameter methods per class), so it asks 11.5x the queries. The 24.7x was wall time at load 41. Linux WSL2, dev RelWithDebInfo -O2, shared libs, assertions, ByteCode, ti/main 909f4f6530a4.
+  - 2026-12-11 22:08 ?: status done
 
 #### PERF-INJECT-PARSE-SUPERLINEAR — Parsing injected code grows 10.3x for 6.4x more classes (80 -> 512; native-2's table, 2026-12-11)
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-11 21:04 integrator: added
   - 2026-12-11 21:04 ?: clang-fe (w4) queue: right after SPEC-FE-STATIC-BLOCK (main 2026-12-11)
+  - 2026-12-11 23:31 ?: re-measured 2026-12-11 23:28 WSL, load < 4, clang-fe tree (= ti/main b26c2f5ef4ed + nothing), RelWithDebInfo -O2 + assertions, shared libs. gen.py N 8 N/8 N/4 inj stress (s80i.cpp, s512i.cpp). -fconsteval-profile "parsing injected code": 275.8 ms at 80, 1960.5 ms at 512 (7.1x). Injected tokens (-fdump-lang-injection, lexed): 162080 vs 1037312 (6.40x) -> 1.70 vs 1.89 us/token (+11% at 6.4x size: linear; one 24k-statement block). Evaluation steps 134.3M vs 861.8M (6.42x). Whole compile user CPU 6.45 vs 31.9 s. The 10.3x was load-skewed. Closed.
+  - 2026-12-11 23:31 ?: status done
+
+#### SPEC-17.6-RELOCATE — spec 17.6 relocate/relocate_range ByteCode built-in; gtl::vector<T> non-raw-storable on relocate_range
+
+- status: **done**
+  - 2026-12-11 21:06 w5: added
+  - 2026-12-11 21:06 ?: status done: landed: 572c7b2d559e
+
+#### GAP-16D-LOCAL-CLASS — spec 16d: a static block in a local class gives "not implemented yet" (err_ti_static_block_local_class): the desugaring uses a static data member, which a local class cannot have. Needs a variable outside the class that still runs once in the program (a local class of an inline function).
+
+- status: **done**
+  - 2026-12-11 22:17 ?: added
+  - 2026-12-11 22:17 ?: status open
+  - 2026-12-11 22:54 ?: User ruling (spec 16d): an error, a static block is not allowed in a local class. Landed with ti/main 5cd1fdc3aff5.
+  - 2026-12-11 22:54 ?: status done
+
+#### FIX-FE-MODULE-EXPANSION-IMMEDIATE — CodeGen from a module file emits a call to a consteval function (assertion "trying to emit a call to an immediate function", CGExpr.cpp EmitCall via CGExprAgg VisitCallExpr) for template for over std::define_static_array. Repro (ti/main 909f4f6530a4): m.cppm = module; #include <meta> / export module m; / export int g() { int r = 0; template for (constexpr int i : std::define_static_array(std::vector<int>{1, 2})) r += i; return r; } ; clang++ -std=c++26 -freflection --precompile m.cppm -o m.pcm && clang++ -c m.pcm -> abort. The same code as a plain .cpp compiles. Also hit with info elements inside a function template (template for over define_static_array(bases_of(^^T, ctx)), instantiated in the module). Blocks SPEC-NAT-STRUCT-CATEGORY (native_query.h reads classes member by member with template for; native code is always compiled from a module).
+
+- status: **done**
+- done when: the repro compiles and runs; native/library-values.cpp passes with SPEC-NAT-STRUCT-CATEGORY
+  - 2026-12-11 22:19 native-2: added
+  - 2026-12-11 22:54 ?: Landed ti/main 5cd1fdc3aff5 (spec-fe 711c3183f0b2): ASTWriter stores the evaluated value of a variable whose initializer calls an immediate function (outside a ConstantExpr). Both repro forms (vector literal; bases_of in a function template) compile from the .pcm and run. Test Reflection/module-define-static-array.cpp. native/library-values.cpp with SPEC-NAT-STRUCT-CATEGORY is for native-2 to verify.
+  - 2026-12-11 22:54 ?: status done
 
 #### GAP-16A-DEPENDENT-VALUE — 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
 
@@ -4757,41 +4815,48 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### TST-ENABLE-TI — Enable converted gcc/token-injection tests feature by feature (XFAIL the rest)
 
-- status: **open**
+- status: **dropped**
 - depends on: T1-INJECT
   - 2026-12-02 19:42 coordinator: see T1-INJECT note: injection notes must be Sema notes for -verify
   - 2026-12-04 12:36 w5: w5 2026-12-04: probe of the 101 disabled tests at 4e3d270a0464: 12 pass, enabled, landed d483b3955b09 (commit f1496b421ca0). 89 still fail. Causes: (a) declaration_of/forwarding_call_for missing (clone-* x20, integration-clone-in-template); (b) macro_expansion_context / source_location from a context missing (expansion-context-deferral, lexical-template, macro-signature, macro-exit-assert-text, macro-check-token-walk, macro-expansion-context); (c) decorators in templates (added-hash-finalize, complete-class-add-finalize, complete-class-add-friends); (d) operator macros in templates, T2-OPER-TMPL (macro-expr-operator-comma-call/-decl/-fold/-in-template, operator-template-reparse(-2), macro-expr-pack-args); (e) T3-DEPMAC m1/R2 and wait/lookup wording (deferred-region-template, templates-wait-1/-neg, templates-lookup-1/-neg, template-macro-in-template, macro-expr-dependent, defer-block-neg(-2), template-lazy-bodies(-neg), template, bracket-rule-1, macro-escape-ok: expected statement); (f) crashes: added-hash-template (InstantiateClassMembers assert), complete-class-add-neg (setInvalidDecl on a complete TagDecl), macro-mangle-two-tu (EvaluateAsInt assert), added-hash-tu (abort); (g) link: added-hash-node; (h) diagnostics expected but not seen or worded differently: the remaining neg tests (macro-escape-neg-1..6, macro-neg-*, macro-expr-neg-*, lexical-*, remove-*, meta-invoke(-neg), source-text-of, splice-expr-macro, splice-interpolated-constant, macro-error, macro-scoping, macro-exception-chain, macro-expr-overloads/-path-selection/-exit-tuple-index, macro-decl-syntax-neg, decltype-macro-neg, expansion-range, macro-exit-fwd (-Wunsequenced), added-hash-discard/-vectors, macro-query-source-location, macro-function-body-of). Full log /opt/clang-ti/scratch/w5/probe.log, per-test first errors probe-causes.txt.
+  - 2026-12-12 00:12 ?: status dropped: GCC era (converted gcc tests); 2026-12-12 main (user order)
 
 #### TST-ENABLE-DEC — Enable converted gcc/decorators tests
 
-- status: **open**
+- status: **dropped**
 - depends on: T4-DEC
+  - 2026-12-12 00:12 ?: status dropped: GCC era (converted gcc tests); 2026-12-12 main (user order)
 
 #### TST-MILESTONE — Milestone runs: check-clang (flags off: zero diff), libc++ with -freflection, converted tests; failures become tickets
 
-- status: **open**
+- status: **dropped**
 - depends on: INF-INTEG
   - 2026-12-02 18:07 coordinator: record once the baseline of upstream clang tests failing with the bytecode interpreter as default (~35 expected); fix only those our code or libc++ <meta> hits
+  - 2026-12-12 00:12 ?: status dropped: built on the GCC-era series; 2026-12-12 main (user order)
 
 #### TST-STAGE2 — Stage-2 clang built by our clang with all options; an external project
 
-- status: **open**
+- status: **dropped**
 - depends on: R-I1, T4-ADD
+  - 2026-12-12 00:12 ?: status dropped: not in the spec; 2026-12-12 main (user order)
 
-#### TOOL-PRINT — Tooling hardening for ^^, splices, ^^{ }, name!(...), decorators: AST printing/dumping, ASTImporter, matchers, libclang, clang-format, clangd (sources: Revzin 2b577e74 3ae1eaa2 47332dcb c12d2dd2; spwn02 cxx29-epic-close; XRay3D 62add60fc2a)
+#### TOOL-PRINT — Tooling for ^^, splices, macros and decorators (printing, importer, clangd)
 
-- status: **open**
+- status: **blocked**
 - layer: tooling
 - depends on: T1-VALUES, T2-CALL
   - 2026-12-02 17:32 coordinator: added
+  - 2026-12-12 00:12 ?: status blocked: postponed; 2026-12-12 main (user order)
+  - 2026-12-12 00:12 ?: old title: Tooling hardening for ^^, splices, ^^{ }, name!(...), decorators: AST printing/dumping, ASTImporter, matchers, libclang, clang-format, clangd (sources: Revzin 2b577e74 3ae1eaa2 47332dcb c12d2dd2; spwn02 cxx29-epic-close; XRay3D 62add60fc2a)
 
 #### TST-ORACLE — Oracle script: compile the same source with the GCC fork (/opt/p3294/install-rel*) and our clang, diff mangled symbols and diagnostics; one invocation per test group
 
-- status: **open**
+- status: **dropped**
 - layer: tooling
 - files: `clang/utils/token-injection/oracle.sh`
 - done when: script committed, used on R1 mangling tests
   - 2026-12-02 18:50 coordinator: added
+  - 2026-12-12 00:12 ?: status dropped: GCC era (GCC oracle); 2026-12-12 main (user order)
 
 #### FIX-T002-SKEL — ti-t002: TokenInjection/infra/skeleton.cpp fails: nohooks run reports "cannot take address of consteval function __builtin_meta_test_int outside of an immediate invocation" (line 25) - interplay of INF-SKEL test with R0-CORE meta builtins
 
@@ -4949,21 +5014,23 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-02 20:40 ?: status done
   - 2026-12-02 20:40 ?: verified at ti-t006
 
-#### FIX-BC-POTENTIAL-CONST — ByteCode default interpreter: the C++11-20 'constexpr function/constructor never produces a constant expression' check misses a non-constexpr constructor in a mem-initializer, a read of a non-const global, and a non-literal argument type: struct L { constexpr L() {} explicit L(int); }; struct B : L { constexpr B(char) : L(0) {} }; and int ng; constexpr int f(int n) { return n + ng; } are not diagnosed (CXX/dcl.dcl/dcl.spec/dcl.constexpr p4 L250, p5 L43-80, p6 L45; cwg6xx cwg647). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+#### FIX-BC-POTENTIAL-CONST — ByteCode misses "never produces a constant expression" cases
 
 - status: **open**
 - layer: ByteCode
 - files: `clang/lib/AST/ByteCode/*`
 - done when: the repros are diagnosed by default as with the classic evaluator
   - 2026-12-08 23:11 w4: added
+  - 2026-12-12 00:12 ?: old title: ByteCode default interpreter: the C++11-20 'constexpr function/constructor never produces a constant expression' check misses a non-constexpr constructor in a mem-initializer, a read of a non-const global, and a non-literal argument type: struct L { constexpr L() {} explicit L(int); }; struct B : L { constexpr B(char) : L(0) {} }; and int ng; constexpr int f(int n) { return n + ng; } are not diagnosed (CXX/dcl.dcl/dcl.spec/dcl.constexpr p4 L250, p5 L43-80, p6 L45; cwg6xx cwg647). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 
-#### FIX-BC-FAILED-INIT-REUSED — ByteCode default interpreter accepts non-constant code: a constexpr variable whose initializer was rejected is later read as if constant: constexpr void *p = nullptr; constexpr int *q = static_cast<int *>(p); /* error, right */ static_assert(q == nullptr, ""); passes silently (classic: initializer of 'q' is not a constant expression) (CXX/drs/cwg28xx.cpp cwg2819). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+#### FIX-BC-FAILED-INIT-REUSED — ByteCode reads a rejected constexpr initializer as constant
 
 - status: **open**
 - layer: ByteCode
 - files: `clang/lib/AST/ByteCode/*`
 - done when: the static_assert is an error by default
   - 2026-12-08 23:11 w4: added
+  - 2026-12-12 00:12 ?: old title: ByteCode default interpreter accepts non-constant code: a constexpr variable whose initializer was rejected is later read as if constant: constexpr void *p = nullptr; constexpr int *q = static_cast<int *>(p); /* error, right */ static_assert(q == nullptr, ""); passes silently (classic: initializer of 'q' is not a constant expression) (CXX/drs/cwg28xx.cpp cwg2819). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 
 #### FIX-BC-SUBARRAY-PTR-EQ — ByteCode default interpreter rejects valid code: the one-past-the-end pointer of a subarray does not compare equal to the first element of the next: struct A { int n[2][2]; }; constexpr A a = {}; static_assert(&a.n[1][0] == &a.n[0][2], ""); fails (classic: passes) (CXX/expr/expr.const/p2-0x.cpp L224). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 
@@ -4974,21 +5041,23 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-08 23:11 w4: added
   - 2026-12-10 18:47 w4: status dropped: unspecified, no fix: [expr.eq]p3, a pointer past the end of one array compared with a pointer to another object gives an unspecified result, so ByteCode's false is allowed (llvm-upstream-check finding, main 2026-12-10).
 
-#### FIX-BC-PSEUDO-DTOR-LIFETIME — ByteCode default interpreter accepts non-constant code: a pseudo-destructor call ends a parameter's lifetime and the object is destroyed again at the end of the call: typedef int I; constexpr int f(int a = 1) { return (a.~I(), 0); } static_assert(f() == 0, ""); passes in C++20 (classic: destroying object 'a' whose lifetime has already ended); in C++11 the note is the pseudo-destructor one instead (CXX/expr/expr.const/p2-0x.cpp L456-461). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+#### FIX-BC-PSEUDO-DTOR-LIFETIME — ByteCode misses destruction after a pseudo-destructor call
 
 - status: **open**
 - layer: ByteCode
 - files: `clang/lib/AST/ByteCode/*`
 - done when: the static_assert is an error by default in C++20
   - 2026-12-08 23:11 w4: added
+  - 2026-12-12 00:12 ?: old title: ByteCode default interpreter accepts non-constant code: a pseudo-destructor call ends a parameter's lifetime and the object is destroyed again at the end of the call: typedef int I; constexpr int f(int a = 1) { return (a.~I(), 0); } static_assert(f() == 0, ""); passes in C++20 (classic: destroying object 'a' whose lifetime has already ended); in C++11 the note is the pseudo-destructor one instead (CXX/expr/expr.const/p2-0x.cpp L456-461). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 
-#### FIX-BC-NEW-FOLDING-NOTES — ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
+#### FIX-BC-NEW-FOLDING-NOTES — ByteCode drops notes when folding a read of a new-expression
 
 - status: **open**
 - layer: ByteCode
 - files: `clang/lib/AST/ByteCode/*`
 - done when: both notes by default
   - 2026-12-08 23:11 w4: added
+  - 2026-12-12 00:12 ?: old title: ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
 
 #### FIX-BC-MODULE-NUMERIC-TRAITS — ByteCode default interpreter rejects valid code across C++20 modules: libstdc++ __gnu_cxx::__numeric_traits<ptrdiff_t>::__max (ext/numeric_traits.h:77, through vector::_S_max_size from emplace_back in a consteval function) is 'not a constant expression' when the TU imports three modules (cfg: vector<pair<string,int>>::emplace_back; fmt: a function template using std::vformat, importing cppsyn; cppsyn: an alias of a std type). Plain C++, no fork flags; upstream clang-20 with -fexperimental-new-constant-interpreter reproduces it with host libstdc++ 13, and the classic evaluator accepts it. Repro: side-session-notes/<main>/bc-numeric-traits-max-repro/plain (README there for the commands). Found in the user's starter-native experiment on Linux (Windows/MSVC STL unaffected). Fix in clang/lib/AST/ByteCode or take upstream's fix.
 
@@ -5001,9 +5070,11 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### PERF-SA-DOUBLE-EVAL — static_assert(f() == v) evaluates f() twice: Sema::CheckCompletedExpr -> AnalyzeComparison (-Wtautological-compare analysis, SemaChecking.cpp) calls getIntegerConstantExpr on the operands, a full constant evaluation, before VerifyIntegerConstantExpression evaluates the condition. -fconsteval-profile shows it as a folding evaluation at the static_assert with the same steps (fib(24): 1,575,514 steps twice). Upstream behaviour; doubles the cost of every comparing static_assert in metaprograms. Fix: skip the comparison analysis when the full-expression is a constant-evaluated condition about to be evaluated (or reuse its value).
 
-- status: **open**
+- status: **done**, owner w8, branch `spec-native`
 - files: `clang/lib/Sema/SemaChecking.cpp`
   - 2026-12-11 12:53 w5: added
+  - 2026-12-11 23:12 w8: claimed
+  - 2026-12-12 00:07 ?: status done
 
 #### FIX-BC-MEMCMP-WHOLE-ARRAY — ByteCode __builtin_memcmp is linear in the size of the whole arrays, not in the bytes compared: interp__builtin_memcmp reads both arrays from the start to their end (PtrA.getNumElems()) into BitcastBuffers on every call, whatever the offset and the size n. A string_view::find in a 78k-character constant string (gtl::__qualify_result, an importer of a glad module built with gtl::import_c_macros exported) costs ~5.8 ms per memcmp: 7626 calls, 44 s of 45 s of constant evaluation (cuse.cpp against cglad_def; Linux WSL2, RelWithDebInfo -O2, assertions). Read only the bytes from the pointer offset to min(n, remaining) instead.
 
@@ -5013,6 +5084,13 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - done when: memcmp of n bytes at any offset in a large array costs O(n); a find over a 78k-character constant string is not quadratic in the string size
   - 2026-12-11 18:45 clang-fe: added
   - 2026-12-11 19:31 ?: status done
+
+#### UPSTREAM-SEMA-24 — Upstream Sema/SemaCXX/SemaTemplate: 24 expected failures on ti/main
+
+- status: **blocked**
+  - 2026-12-12 00:12 integrator: added
+  - 2026-12-12 00:12 ?: ti/main 7f1135c49525, lit -j8 of clang/test/Sema+SemaCXX+SemaTemplate: 3298 tests, 24 fail: Sema/const-eval.c, Sema/i-c-e.c, Sema/warn-unreachable.c, SemaCXX/builtin-constant-p.cpp, SemaCXX/builtin-object-size-cxx14.cpp, SemaCXX/builtin-std-move.cpp, SemaCXX/constant-expression-cxx11.cpp, SemaCXX/constant-expression-cxx14.cpp, SemaCXX/constant-expression-cxx2a.cpp, SemaCXX/constant-expression.cpp, SemaCXX/constexpr-array-unknown-bound.cpp, SemaCXX/constexpr-builtin-bit-cast.cpp, SemaCXX/constexpr-builtin-stdc-memreverse8.cpp, SemaCXX/constexpr-function-recovery-crash.cpp, SemaCXX/constexpr-steps.cpp, SemaCXX/constexpr-vectors-access-elements.cpp, SemaCXX/cxx2a-constexpr-dynalloc-limits.cpp, SemaCXX/cxx2a-template-lambdas.cpp, SemaCXX/i-c-e-cxx.cpp, SemaCXX/large-array-init.cpp, SemaCXX/recovery-expr-type.cpp, SemaCXX/return-noreturn.cpp, SemaTemplate/temp_arg_nontype_cxx20.cpp, SemaTemplate/temp_arg_nontype_cxx2c.cpp. Example: SemaCXX/constexpr-steps.cpp, the step-limit error and note are expected but not seen. Already failing on t216 (/opt/clang-ti/verified) for i-c-e.c and constexpr-steps.cpp. Not sorted (ByteCode vs fork) by user order.
+  - 2026-12-12 00:12 ?: status blocked: expected failures, wait (2026-12-12 main (user order))
 
 ### WIN — Windows host (later; design now)
 
@@ -5041,6 +5119,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### DOC-TI — clang/docs/TokenInjection.rst per feature, ReleaseNotes-style summary
 
-- status: **open**
+- status: **blocked**
 - depends on: T1-INJECT
+  - 2026-12-12 00:12 ?: status blocked: postponed; 2026-12-12 main (user order)
 
