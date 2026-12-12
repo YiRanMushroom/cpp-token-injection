@@ -567,8 +567,9 @@ Where the block runs, the template parameters are not known. If the block contai
 on a template parameter, on a path that is taken or not, that expression is not a constant expression and the
 program is ill-formed (decided by main, 2026-12-12: whether code depends on a template parameter is a property
 of how it is written, as everywhere in C++, not of which path an evaluation takes);
-the error is a hard error (it cannot be caught), given at that expression, and it says why: the template
-parameter is not known where the block runs (user, 2026-12-12: "可以是硬错误，但是要明确是什么原因不行"; and:
+the error is a hard error (it cannot be caught), given at that expression. It names the expression that is not
+a constant expression and the reason, that it is a template parameter, and nothing more (user, 2026-12-12:
+"可以是硬错误，但是要明确是什么原因不行"; "能不能提出来哪个不是常量表达式？因为这个是模板参数"; and:
 "如果在模板里面常量求值时表达式依赖一个模板类型，程序是非良构的，可以直接在那里throw这个说明这个类型还没有确定，这个反射不是常量表达式").
 A template parameter written in a token literal is only a token, and is fine. Work that needs the parameter
 goes into a plain `consteval { }` block, which runs at the instantiation (2.4); the bracketed block can inject
@@ -581,7 +582,8 @@ struct S {
   int get() { return count; }                                         // OK: count is declared above
   int twice();
 
-  (consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; }); })   // error: T is not known yet
+  (consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; }); })
+  // error: '^^T' is not a constant expression: 'T' is a template parameter
 
   (consteval { queue_injection(^^{                                    // OK: the plain block is injected now
      consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; });        // and runs for each S<T>
