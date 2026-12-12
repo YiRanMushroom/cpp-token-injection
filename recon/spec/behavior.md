@@ -2056,15 +2056,17 @@ In short:
 - The compiler answers a query directly, with the same compiler code that implements the `std::meta`
   function: it never builds a call and hands it to the constant evaluator (user, 2026-12-11: "就完全不应该有隐式
   返回常量求值器的操作"; then "native answer那个操作时需要的，但是不是现在而且绝对不应该隐式做"): evaluating on the
-  compiler side from native code may come later as an explicit operation, never as a hidden step of a query. `extract<T>`
-  encodes the value the reflection already holds, in the compiler, only by what the language says about the
-  type: scalars, enumerations, `info`, token sequences, arrays, and classes all of whose members and bases are
-  public, member by member in order (so `std::pair` and `std::array` need no code of their own). The compiler
-  knows no library type by name. Every other class runs its `wire<T>::to` (and `wire<T>::from` for
-  `reflect_constant` and `gtl::literal_value`): one the user wrote, or the ones `<meta>` provides for `tuple`,
-  `optional`, `expected`, `string`, `string_view` and `span`, written in the header with the types' public
-  interface (user, 2026-12-11: "这些能不能相当于是meta里面提供对应代码而不是compiler完全builtin"; "可以lib提供的最好
-  不要编译器内建"). The compiler never reads a standard library's private members. `substitute` instantiates, as in `std::meta`, without evaluating anything on the
+  compiler side from native code may come later as an explicit operation, never as a hidden step of a query.
+  `extract<T>`, `reflect_constant` and `gtl::literal_value` are about structural types, not about `wire` (user,
+  2026-12-11: "我认为可能不该混淆两个，extract喝structural type有关，而wire和native调用相关"). A reflection holds a
+  value of a structural type (chapter 16), and the compiler reads and builds that value directly, by what the
+  language says about the type: scalars, enumerations, arrays, and classes all of whose members and bases are
+  public, member by member in order (so `std::pair` and `std::array` need no code of their own); `info` and
+  token sequences as their native counterparts. The compiler knows no library type by name. For a type that is
+  structural through its `structural_interface`, the value held is `R`: `extract<T>` gets `R` from the compiler
+  and calls `from_structural` in the native code; `reflect_constant` and `gtl::literal_value` call
+  `to_structural` in the native code and give the compiler `R`. Nothing is evaluated on the compiler side.
+  `wire<T>` is only for the arguments and the result of a native call (4.2). The compiler never reads a standard library's private members. `substitute` instantiates, as in `std::meta`, without evaluating anything on the
   way back.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
   function while answering); this works.
