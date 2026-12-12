@@ -2315,7 +2315,7 @@ import extlib;              // the target version of a library's module, compile
 ```cpp
 // src/sql.cppm: both versions; each exports what its side needs
 export native target module sql;
-import std.prelude;
+import std.all;
 @std::meta::wire export struct column { std::string name; std::string type; };
 #ifdef __GCPP_NATIVE__
 std::vector<column> read_columns(std::string path, std::string table);   // in sql_impl.cpp
@@ -2387,7 +2387,7 @@ the module's own native units see the ordinary one.
 ```cpp
 // src/text.cppm
 export native target module text;
-import std.prelude;
+import std.all;
 import gtl.native;
 @gtl::native_eval std::string read_upper(std::string path) {   // written once; exported by default
   std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
@@ -2422,7 +2422,7 @@ module has `is_native_module()` false).
 
 ```cpp
 export native target module cppsyn;
-import std.prelude;
+import std.all;
 import gtl.native;
 export namespace cppsyn {
 @gtl::target_only consteval token_stream from(std::meta::token_sequence s) { ... }   // the program's version only
@@ -2993,7 +2993,7 @@ Everything in this document crosses a module boundary like ordinary C++: what is
 importer, after the import.
 
 `import std;` is the standard library's own module and has only what that library exports. What this document
-adds to `std::meta` comes from `#include <meta>` or from `import std.prelude;` (5.5). The gtl headers are modules
+adds to `std::meta` comes from `#include <meta>` or from `import std.all;` (5.5). The gtl headers are modules
 of their own (chapter 17).
 
 ```cpp
@@ -3109,13 +3109,15 @@ constexpr bool e2 = is_exported(^^{ a });    // error: a token sequence, not an 
 
 In a translation unit that is not part of a named module it is false for everything declared there.
 
-### 5.5 `import std.prelude;`
+### 5.5 `import std.all;`
 
-`std.prelude` is an extension module of this implementation: the whole standard library and everything this
+`std.all` is an extension module of this implementation: the whole standard library and everything this
 document adds, in one import (user, 2026-12-12: "我认为我们干脆有个拓展叫做std.prelude就是采用我们生成的，包括c的那些
-函数像是memset什么的，就是所有header然后按照这个规则来export").
+函数像是memset什么的，就是所有header然后按照这个规则来export"). The name is `std.all` (user: "我认为可以用all"; the first idea was
+`std.prelude`).
 
-It is generated, not listed. Its source includes every standard header, the C ones too, and `<meta>`; a
+It is generated in the user's build, not listed in advance (user: "我认为考虑兼容性应该动态生成"), so it always
+matches the standard library, its version and the options in use. Its source includes every standard header, the C ones too, and `<meta>`; a
 consteval block then walks the namespaces and exports what it finds:
 
 - every declaration of the global namespace and of `std` whose name is not a reserved identifier (`_` and an
@@ -3126,20 +3128,20 @@ consteval block then walks the namespaces and exports what it finds:
   around it (`std::__cxx11::basic_string` is exported as `std::basic_string`).
 
 ```cpp
-import std.prelude;
+import std.all;
 @std::meta::wire struct point { double x, y; };          // an addition of this document (4.2)
 std::vector<point> v;
 using namespace std::chrono_literals;                    // a nested namespace: auto t = 5s;
 void clear(point& p) { memset(&p, 0, sizeof p); }        // a C function in the global namespace
 ```
 
-Macros are not names and are not exported, as with any module: `assert`, `errno`, `NULL` and the like still
+Macros are not exported (user, 2026-12-12: "那宏就不export了"): `assert`, `errno`, `NULL` and the like still
 come from their headers (or from `gtl::import_c_macros`, 17.4).
 
-`import std;` and `import std.prelude;` can be used in the same program and in the same translation unit: both
-export the same entities. Like the gtl modules (chapter 17), `std.prelude` is shipped as a module source
-(`share/gcpp/std.prelude.cppm`) and compiled in the user's build with the user's options; with CMake,
-`target_link_libraries(app PRIVATE gcpp::prelude)` (decided by main, 2026-12-12).
+`import std;` and `import std.all;` can be used in the same program and in the same translation unit: both
+export the same entities. Like the gtl modules (chapter 17), `std.all` is shipped as a module source
+(`share/gcpp/std.all.cppm`) and compiled in the user's build with the user's options; with CMake,
+`target_link_libraries(app PRIVATE gcpp::std_all)` (decided by main, 2026-12-12).
 
 ## 6. Address of a consteval function in a constexpr variable
 
@@ -5271,7 +5273,7 @@ replacement uses (not after `::`, `.` or `->`) is written qualified; identifiers
 use stay as written. So `glClear(mask)` from a module that imported glad in `namespace gl` reads as `::gl::glad_glClear(mask)`.
 
 `<gtl/macros>` and `gtl.macros` also make `std::meta::macro_definitions_of` and
-`std::meta::current_preprocessor_context` (3.9) available, so `import std.prelude; import gtl.macros;` is enough.
+`std::meta::current_preprocessor_context` (3.9) available, so `import std.all; import gtl.macros;` is enough.
 Macros the implementation computes (`__LINE__` and the like) are not in `definitions` (3.9) and so never
 imported.
 
