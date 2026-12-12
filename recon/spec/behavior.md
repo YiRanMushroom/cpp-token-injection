@@ -1256,13 +1256,17 @@ template <class T> void bad() { later!(1); }   // error here: no macro `later` i
 **Arguments that depend on a template parameter.** A macro with typed parameters is chosen by the types of its
 arguments, and a type that depends on a template parameter is not known at the definition.
 
-- A call whose arguments do not depend on a template parameter is expanded at the definition. So is a call with
-  such an argument when lookup at the definition finds candidates and all of them take raw tokens (`...`). The
-  receiver takes no part in the choice (3.5).
+- Whether the choice depends on a template parameter is decided at the definition, from how the call is
+  written. An argument is *dependent* when, read as an expression, it is type-dependent in the sense of standard
+  C++. The arguments are matched to each candidate's parameters by position. The choice depends on a template
+  parameter when a dependent argument meets a typed parameter of some candidate, or when the call has a
+  dependent argument and lookup finds no candidate. Otherwise it does not: every dependent argument goes to a
+  `...` parameter in every candidate, and the call is expanded at the definition (`log!(1, t)` with
+  `log!(int level, ...)`). The receiver takes no part in the choice (3.5).
 - A call with an argument whose type depends on a template parameter is a *dependent expression* when it stands
   where an expression can stand (an expression statement, an operand, an initializer, a default argument, the
-  operand of `decltype`, a requires-clause, `noexcept( )`) and either a candidate found at the definition has a
-  typed parameter, or no candidate is found at the definition (user, 2026-12-12: "应该推迟的是这个情况，原先位置可能是
+  operand of `decltype`, a requires-clause, `noexcept( )`) and the choice depends on a template parameter as
+  just defined (user, 2026-12-12: "应该推迟的是这个情况，原先位置可能是
   表达式，同时重载决议取决于参数类型，或者依赖参数类型，但是在定义处找不到的"). A call of a macro template with written
   template arguments that depend on a template parameter (`name<T>!(t)`) is one too. The macro is chosen at the
   instantiation with the actual types, and what it expands to must be one expression, which stands there as one
