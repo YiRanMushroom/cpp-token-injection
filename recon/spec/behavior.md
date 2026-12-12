@@ -4849,6 +4849,8 @@ an inline static data member, and is ordered with the other dynamic initializati
 (not ordered across translation units). It is in the class's scope: it may use private members. Its body is a
 complete-class context, like a member function body: it may use members declared after it (decided by main,
 2026-12-11: a block of statements reads like a function body, and refusing later members is no rule of the user's).
+A block in a local class is an error for now, as a static data member of a local class is in standard C++ (user,
+2026-12-11: "我认为暂时就不支持那个了……暂时和标准一样，不想费工夫在这上面").
 
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
