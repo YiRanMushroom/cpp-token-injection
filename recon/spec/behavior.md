@@ -4016,12 +4016,20 @@ template <class T> void g() {
 }
 ```
 
-Every decorator of a member runs when the class `E<X>` is instantiated, since it may inject into the class (user,
-2026-12-11: "成员函数如果不使用原先不也是会推迟吗？我在想还是不对，还是要运行这些因为这些可能往类里面注入东西"; this
-replaces an earlier ruling of the same day that ran them lazily). A member function's declaration is instantiated with
-the class, so its decorator runs then; only its body waits for use, as in C++. A decorated member class, and a
-member enumeration with a decorated enumerator, have their definition instantiated with `E<X>` so that the
-decorators run then; undecorated ones stay lazy. An error this exposes in a decorated member is an ordinary error.
+A member's decorator runs when C++ instantiates the part it works on (user, 2026-12-11: "我认为按需运行吧，我想不太到某个
+写法必须在一个类上然后一定会往外注入会改变layout的东西。维持刚刚的决定"; this replaces a ruling of the same day that
+instantiated decorated member classes eagerly). C++ requires that member classes, scoped member enumerations, member
+function bodies and static data member definitions are not instantiated unless needed, and this stays so:
+
+- data members, member functions and static data members are decorated on their declaration, which is instantiated
+  with `E<X>`, so their decorators run then; a body or an initializer still waits for its use, and a decorator that
+  asks for the value of a static data member instantiates that definition first (as a query does, 12.2);
+- a member class, and a member enumeration with a decorated enumerator, run their decorators when their own
+  definition is instantiated: once for each `E<X>`, at the first use that needs it, or never.
+
+`define_outside` of a member class run this way puts its tokens after the outermost enclosing class, at namespace
+scope, never into `E<X>`, which is complete by then. A decorator changes only its own entity (11.3), so running it
+later changes nothing else.
 
 A friend declaration in a class template that names a class or function not depending on the template's
 parameters declares one entity, not one per specialization. Its decorator runs once, where the template is
