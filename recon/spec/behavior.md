@@ -1381,6 +1381,19 @@ export consteval seq twice(seq, seq args) { return ^^{ (\(args)) * 2 }; }
 An importer can call an exported macro after the import; a macro that is not exported cannot be called by
 importers.
 
+A using-declaration names a macro by its name, without `!`, and brings in everything of that name: the macro
+declarations and the functions, all overloads, in one; for an operator, `using N::operator+;` brings the operator
+macros together with the operator functions. `export using` exports them the same way, and a macro declaration
+can also be exported where it is, by writing `export` on it (or with `add_module_export`, 5.3) (user, 2026-12-13:
+"宏导出就是在对应地方加上export，export using加上宏的名称，不需要!导出整个重载集合（包括函数），运算符也是这样，和函数一块导出").
+
+```cpp
+export module api;
+import impl;                          // impl declares  int show(int);  consteval show!(int) = show_int;
+export using impl::show;              // exports the function show and the macro show!, every overload
+export using impl::operator+;         // the operator+ functions and operator+ macros of impl
+```
+
 The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
 are never preprocessed again, unless code passes them to `preprocess` (3.9).
 
