@@ -1263,6 +1263,9 @@ arguments, and a type that depends on a template parameter is not known at the d
   dependent argument and lookup finds no candidate. Otherwise it does not: every dependent argument goes to a
   `...` parameter in every candidate, and the call is expanded at the definition (`log!(1, t)` with
   `log!(int level, ...)`). The receiver takes no part in the choice (3.5).
+  Such a call does not see macros that the instantiation would find through the argument types; a macro that
+  wants that can inject a plain `consteval { }` block, which runs at each instantiation (user, 2026-12-12: "A大多数时候是
+  可以的，然后立即求值的其实我是可以通过定义一个...的去手动推迟…虽然看着十分别扭但是功能是对的").
 - A call with an argument whose type depends on a template parameter is a *dependent expression* when it stands
   where an expression can stand (an expression statement, an operand, an initializer, a default argument, the
   operand of `decltype`, a requires-clause, `noexcept( )`) and the choice depends on a template parameter as
