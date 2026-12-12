@@ -4842,7 +4842,9 @@ existing program changes meaning.
 
 **In a class.** The block runs once in the program, at the time of dynamic initialization, like the initializer of
 an inline static data member, and is ordered with the other dynamic initializations as such an initializer is
-(not ordered across translation units). It is in the class's scope: it may use private members.
+(not ordered across translation units). It is in the class's scope: it may use private members. Its body is a
+complete-class context, like a member function body: it may use members declared after it (decided by main,
+2026-12-11: a block of statements reads like a function body, and refusing later members is no rule of the user's).
 
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
