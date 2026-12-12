@@ -3114,11 +3114,19 @@ matches the standard library, its version and the options in use. Its source inc
 consteval block then walks the namespaces and exports what it finds:
 
 - every declaration of the global namespace and of `std` whose name is not a reserved identifier (`_` and an
-  upper-case letter first, or `__` anywhere): types, functions, templates, variables, operators and literal
-  operators. So `std::vector`, `std::meta::queue_injection` and `::memset` are all there;
+  upper-case letter first, or `__` anywhere; in the global namespace also any name starting with `_`): types,
+  functions, templates, variables, operators and literal operators. So `std::vector`,
+  `std::meta::queue_injection` and `::memset` are all there. `_Exit` is exported although it looks reserved: the
+  standard names it;
+- a name that a namespace has through a using-declaration is exported as a name of that namespace too
+  (`std::strlen`, `std::int32_t`, `std::execution::par`);
 - a nested namespace with an unreserved name is walked the same way, as that namespace;
 - an inline namespace is entered whatever its name, and its members are exported as members of the namespace
-  around it (`std::__cxx11::basic_string` is exported as `std::basic_string`).
+  around it (`std::__cxx11::basic_string` is exported as `std::basic_string`);
+- the using-directive the standard puts in `std::chrono` is there, so `using namespace std::chrono;` gives the
+  literals (`5s`);
+- the macros of chapter 3 that `<meta>` declares (`reflect_module!`, `@std::meta::wire` and the others) are
+  declarations and are exported with the rest.
 
 ```cpp
 import std.all;
@@ -3128,11 +3136,16 @@ using namespace std::chrono_literals;                    // a nested namespace: 
 void clear(point& p) { memset(&p, 0, sizeof p); }        // a C function in the global namespace
 ```
 
-Macros are not exported (user, 2026-12-12: "那宏就不export了"): `assert`, `errno`, `NULL` and the like still
+Preprocessor macros are not exported (user, 2026-12-12: "那宏就不export了"): `assert`, `errno`, `NULL` and the like still
 come from their headers (or from `gtl::import_c_macros`, 17.4).
 
 `import std;` and `import std.all;` can be used in the same program and in the same translation unit: both
-export the same entities. Like the gtl modules (chapter 17), `std.all` is shipped as a module source
+export the same entities.
+
+Both modules export a name with a using-declaration in the entity's own namespace (`namespace std { using
+std::vector; }`). Such a using-declaration is transparent to `^^`: `^^std::vector` reflects the template after
+`import std;` or `import std.all;`, as it does after `#include <vector>`. A using-declaration that brings a
+name into another namespace is not: `^^std::strlen` is an error, as in C++26 (decided by main, 2026-12-12). Like the gtl modules (chapter 17), `std.all` is shipped as a module source
 (`share/gcpp/std.all.cppm`) and compiled in the user's build with the user's options; with CMake,
 `target_link_libraries(app PRIVATE gcpp::std_all)` (decided by main, 2026-12-12).
 
