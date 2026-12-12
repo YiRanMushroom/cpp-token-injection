@@ -565,7 +565,8 @@ and a member declared after the block can be defined outside the class. Nothing 
 
 Where the block runs, the template parameters are not known. If its evaluation reaches an expression that
 depends on a template parameter, that expression is not a constant expression and the program is ill-formed;
-the error is given at that expression and says that the parameter is not known yet (user, 2026-12-12:
+the error is a hard error (it cannot be caught), given at that expression, and it says why: the template
+parameter is not known where the block runs (user, 2026-12-12: "可以是硬错误，但是要明确是什么原因不行"; and:
 "如果在模板里面常量求值时表达式依赖一个模板类型，程序是非良构的，可以直接在那里throw这个说明这个类型还没有确定，这个反射不是常量表达式").
 A template parameter written in a token literal is only a token, and is fine. Work that needs the parameter
 goes into a plain `consteval { }` block, which runs at the instantiation (2.4); the bracketed block can inject
@@ -2314,7 +2315,7 @@ import extlib;              // the target version of a library's module, compile
 ```cpp
 // src/sql.cppm: both versions; each exports what its side needs
 export native target module sql;
-import std;
+import std.prelude;
 @std::meta::wire export struct column { std::string name; std::string type; };
 #ifdef __GCPP_NATIVE__
 std::vector<column> read_columns(std::string path, std::string table);   // in sql_impl.cpp
@@ -2386,7 +2387,7 @@ the module's own native units see the ordinary one.
 ```cpp
 // src/text.cppm
 export native target module text;
-import std;
+import std.prelude;
 import gtl.native;
 @gtl::native_eval std::string read_upper(std::string path) {   // written once; exported by default
   std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
@@ -2421,7 +2422,7 @@ module has `is_native_module()` false).
 
 ```cpp
 export native target module cppsyn;
-import std;
+import std.prelude;
 import gtl.native;
 export namespace cppsyn {
 @gtl::target_only consteval token_stream from(std::meta::token_sequence s) { ... }   // the program's version only
@@ -2991,9 +2992,9 @@ Configuring with another generator is an error from the package that says so. An
 Everything in this document crosses a module boundary like ordinary C++: what is exported can be used by an
 importer, after the import.
 
-`import std;` gives everything `<meta>` declares, the additions of this document included, as it gives the
-C++26 part of `std::meta`; no `#include <meta>` is needed beside it (user, 2026-12-11: "为什么要include meta，你import
-std不管用吗"). The gtl headers are modules of their own (chapter 17).
+`import std;` is the standard library's own module and has only what that library exports. What this document
+adds to `std::meta` comes from `#include <meta>` or from `import std.prelude;` (5.5). The gtl headers are modules
+of their own (chapter 17).
 
 ```cpp
 // lib.cppm
@@ -3107,6 +3108,38 @@ constexpr bool e2 = is_exported(^^{ a });    // error: a token sequence, not an 
 ```
 
 In a translation unit that is not part of a named module it is false for everything declared there.
+
+### 5.5 `import std.prelude;`
+
+`std.prelude` is an extension module of this implementation: the whole standard library and everything this
+document adds, in one import (user, 2026-12-12: "我认为我们干脆有个拓展叫做std.prelude就是采用我们生成的，包括c的那些
+函数像是memset什么的，就是所有header然后按照这个规则来export").
+
+It is generated, not listed. Its source includes every standard header, the C ones too, and `<meta>`; a
+consteval block then walks the namespaces and exports what it finds:
+
+- every declaration of the global namespace and of `std` whose name is not a reserved identifier (`_` and an
+  upper-case letter first, or `__` anywhere): types, functions, templates, variables, operators and literal
+  operators. So `std::vector`, `std::meta::queue_injection` and `::memset` are all there;
+- a nested namespace with an unreserved name is walked the same way, as that namespace;
+- an inline namespace is entered whatever its name, and its members are exported as members of the namespace
+  around it (`std::__cxx11::basic_string` is exported as `std::basic_string`).
+
+```cpp
+import std.prelude;
+@std::meta::wire struct point { double x, y; };          // an addition of this document (4.2)
+std::vector<point> v;
+using namespace std::chrono_literals;                    // a nested namespace: auto t = 5s;
+void clear(point& p) { memset(&p, 0, sizeof p); }        // a C function in the global namespace
+```
+
+Macros are not names and are not exported, as with any module: `assert`, `errno`, `NULL` and the like still
+come from their headers (or from `gtl::import_c_macros`, 17.4).
+
+`import std;` and `import std.prelude;` can be used in the same program and in the same translation unit: both
+export the same entities. Like the gtl modules (chapter 17), `std.prelude` is shipped as a module source
+(`share/gcpp/std.prelude.cppm`) and compiled in the user's build with the user's options; with CMake,
+`target_link_libraries(app PRIVATE gcpp::prelude)` (decided by main, 2026-12-12).
 
 ## 6. Address of a consteval function in a constexpr variable
 
@@ -5238,7 +5271,7 @@ replacement uses (not after `::`, `.` or `->`) is written qualified; identifiers
 use stay as written. So `glClear(mask)` from a module that imported glad in `namespace gl` reads as `::gl::glad_glClear(mask)`.
 
 `<gtl/macros>` and `gtl.macros` also make `std::meta::macro_definitions_of` and
-`std::meta::current_preprocessor_context` (3.9) available, so `import std; import gtl.macros;` is enough.
+`std::meta::current_preprocessor_context` (3.9) available, so `import std.prelude; import gtl.macros;` is enough.
 Macros the implementation computes (`__LINE__` and the like) are not in `definitions` (3.9) and so never
 imported.
 
