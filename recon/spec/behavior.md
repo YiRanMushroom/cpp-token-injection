@@ -574,9 +574,6 @@ A template parameter written in a token literal is only a token, and is fine. Wo
 goes into a plain `consteval { }` block, which runs at the instantiation (2.4); the bracketed block can inject
 one (user: "可以queue inject一个consteval块完成接下来的工作").
 
-A bracketed block in a part of a template that itself waits (after a macro call, 3.7) runs when that part is
-read, so at each instantiation: that is when the compiler reaches it.
-
 ```cpp
 template <class T>
 struct S {
@@ -1199,10 +1196,11 @@ W w4 = w1[from 1 to 3];      // left = `w1`, right = `from 1 to 3`
 
 ### 3.7 Macros in templates
 
-A macro call in a function body or a class body of a template waits until the template is instantiated.
-
-In a function body, the statement that contains the call waits, and so does everything after it up to the `}`
-of the innermost block around it. That part is read only at instantiation.
+A macro call in a template is expanded where the template is defined, in every position, like a
+`(consteval { })` block (2.6): a call stands for a block that injects the macro's result (user, 2026-12-12:
+"宏调用属于这个部分，因为宏相当于那个consteval注入那个结果"). The tokens that replace the call are ordinary template
+code. Nothing waits: the code after the call sees what it declared, and a member declared after it can be
+defined outside the class.
 
 ```cpp
 struct Pt { int v; };
@@ -1211,48 +1209,56 @@ consteval seq decl_from(seq r, seq name) { return ^^{ int \(name) = (\(r)).v; };
 
 template <class T>
 int g(T t) {
-  int before = 1;          // ordinary template code, checked now
-  t.decl_from!(k);         // from here ...
-  return k + before;       // ... to the closing brace waits. k will exist when it is read.
+  t.decl_from!(k);         // expanded here:  int k = (t).v;   (ordinary template code)
+  return k;                // OK: k is declared
 }
-int r = g(Pt{4});          // 5
-```
+int r = g(Pt{4});          // 4
 
-In a class body it is the same: the member-declaration that contains the call waits, and so does everything
-after it up to the `}` of the class. That part is read only when the class is instantiated. Until then the class
-counts as having members that are not known yet, as a class with a dependent base does.
-
-```cpp
 template <class T> struct S {
-  int a;                     // ordinary template code, checked now
-  static typ!(T) x;          // from here ...
-  field!(T)                  // (a whole declaration, or the beginning of the next one: known at instantiation)
-  int z;                     // ... to the closing brace waits
+  static typ!(T) x;          // expanded here (typ! and field! take raw tokens)
+  field!(T)
   int f();
 };
-template <class T> int S<T>::f() { return 1; }     // error: S has no member f here; define it in the class
+template <class T> int S<T>::f() { return 1; }     // OK: f is known
 ```
 
-A member declared in the waiting part cannot be defined outside the class: where that definition is written,
-the member is not known.
+**The macro must be visible where the template is defined.** There is no second lookup from the instantiation
+(user, 2026-12-12: "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"; "我主要是看不太出来宏二步查找必要").
 
-A call that is in a template but in neither a function body nor a class body (in the declaration of a
-function, alias or variable template itself) is expanded at the definition when that can be done: a macro works
-on tokens, so the expansion needs nothing about the template parameters, and the result is ordinary template
-code. It cannot be done there when choosing the macro needs a type that depends on a template parameter, or the
-evaluation uses something that depends on one. Then:
+```cpp
+consteval show!(int) = show_int;         // before the template
 
-- where an expression stands (the operand of `decltype`, an initializer, a default argument, a
-  requires-clause, `noexcept( )`), the call waits as any dependent expression does, and is expanded when the
-  template arguments are known;
-- anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition,
-  from the declarations visible there, without the types that are not known: an argument that depends on a
-  template parameter is plain tokens and is accepted only by a `...` parameter. Arguments that do not depend
-  on one take part as usual. If no declaration accepts the call, that is an error. A necessarily dependent
-  call (below) in such a place is ill-formed.
+template <class T>
+void dump(T t) { show!(t); }
 
-A `(consteval { })` block is different from a macro call: in a template it always runs at the definition and
-never waits (2.6).
+struct Pt2 { int x; };
+consteval show!(Pt2) = show_pt2;         // after the template: never found from dump
+
+void h() {
+  dump(1);          // show!(int)
+  dump(Pt2{2});     // error: no show! visible where dump is defined accepts a Pt2
+}
+```
+
+**Arguments that depend on a template parameter.** A macro with typed parameters is chosen by the types of its
+arguments, and a type that depends on a template parameter is not known at the definition.
+
+- A call whose choice does not need such a type is expanded at the definition. That is every call of a macro
+  taking raw tokens (`...`), and every call whose typed arguments do not depend on a template parameter. The
+  receiver takes no part in the choice (3.5).
+- Otherwise, where the call stands as an expression (an expression statement, an operand, an initializer, a
+  default argument, the operand of `decltype`, a requires-clause, `noexcept( )`), it is a dependent expression,
+  as a function call with such an argument is: the macro is chosen at the instantiation, with the actual types,
+  from the macros that were visible at the definition, and what it expands to must be an expression. `show!(t)`
+  above is such a call. The code after it does not wait, as after any dependent expression (decided by main,
+  2026-12-12: this is what keeps typed macros and operator macros usable in generic code).
+- Anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition
+  without the types that are not known: an argument that depends on a template parameter is plain tokens and is
+  accepted only by a `...` parameter. If no declaration accepts the call, that is an error.
+
+If a macro that runs at the definition evaluates something that depends on a template parameter (it interpolates
+the value of an argument that names one, for example), that is the error of 2.6: the parameter is not known
+there.
 
 ```cpp
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
@@ -1262,56 +1268,27 @@ template <class T> using A = typ!(T);              // OK
 consteval pick!(int)  = pick_int;
 consteval pick!(long) = pick_long;
 template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
-template <class T> constexpr int vt = T::twice!(5);    // OK: the same (necessarily dependent)
 template <class T> pick!(T{}) h(T);                // error: the return type itself, and no pick takes plain tokens
 
 consteval pick!(...) = pick_any;
 template <class T> pick!(T{}) k(T);                // OK: pick_any, chosen here; never pick_int or pick_long
-template <class T> T::make!() m(T);                // ill-formed: necessarily dependent, and it cannot wait
 ```
 
-**Finding the macro** takes two steps.
-
-Step 1: the declarations visible where the template is defined. Arguments that do not depend on a template
-parameter take part as usual, argument-dependent lookup included; an argument that does depend on one is
-taken to fit any parameter. At the instantiation the best of these declarations is chosen with the actual
-types. If one accepts, it is used and step 2 does not happen. If the choice is ambiguous, that is an error.
-
-Step 2, only when step 1 has no declaration that accepts the call: lookup is done again from the
-instantiation, by the ordinary rules of section 3.5.
-
-```cpp
-consteval show!(int) = show_int;         // before the template
-
-template <class T>
-void dump(T t) { show!(t); }
-
-struct Pt2 { int x; };
-consteval show!(Pt2) = show_pt2;         // after the template
-
-void h() {
-  dump(1);          // step 1: show!(int) accepts
-  dump(Pt2{2});     // step 1: show!(int) does not accept a Pt2.  step 2: show!(Pt2)
-}
-```
-
-Step 1 wins even when step 2 would find something more exact:
+A macro declared after the template is not a candidate, also when it would be more exact:
 
 ```cpp
 @std::meta::macro consteval seq note(seq, seq);      // note!(...), before the template
 
 template <class T>
-void k(T t) { note!(t); }
+void k2(T t) { note!(t); }                           // note!(...), expanded here
 
 consteval note!(int) = note_int;                     // after the template
-void h2() { k(1); }                                  // note!(...): step 1 accepted
+void h2() { k2(1); }                                 // still note!(...)
 ```
 
-If step 2 would choose different macros at different points of instantiation of the same specialization, the
-program is ill-formed, no diagnostic required.
-
-A macro call is *necessarily dependent* when its macro name is a qualified name whose left side denotes a
-dependent type that is not the current instantiation. Such a call has no step 1; only step 2 is done.
+**A macro name that depends on a template parameter** cannot be found where the template is defined, so the call
+is ill-formed, in every position (user, 2026-12-12: "现在函数内部不能用强制依赖的宏了"). That is a qualified macro
+name whose left side denotes a dependent type that is not the current instantiation.
 
 ```cpp
 template <class T>
@@ -1319,21 +1296,23 @@ struct Box : Base<T> {
   consteval m!(...) = m_impl;          // a member macro
 
   void f(T t) {
-    T::name!(t);               // necessarily dependent: T is a dependent type
-    decltype(t)::name!(t);     // necessarily dependent
-    Base<T>::name!(t);         // necessarily dependent: a dependent base, not the current instantiation
+    T::name!(t);               // error: T is a dependent type
+    decltype(t)::name!(t);     // error
+    Base<T>::name!(t);         // error: a dependent base, not the current instantiation
 
-    Box::m!(t);                // not: Box is the current instantiation; m is found now
-    name!(t);                  // not: an unqualified name
-    t.name!();                 // not: the receiver takes no part in lookup
-    name<T>!(t);               // not: name is found now; T is only an argument to put in later
+    Box::m!(t);                // OK: Box is the current instantiation; m is found now
+    name!(t);                  // OK: an unqualified name, found now
+    t.name!();                 // OK: the receiver takes no part in lookup
+    name<T>!(t);               // OK: name is found now; T is only an argument
   }
 };
 ```
 
-**Operators** in a template go through four steps, stopping at the first that gives a result: operator macros
+**Operators** in a template go through three steps, stopping at the first that gives a result: operator macros
 visible at the definition; operator functions visible at the definition (and the built-in meaning); operator
-macros found from the instantiation; operator functions found from the instantiation.
+functions found from the instantiation, as in standard C++. Operator macros are not looked up from the
+instantiation. With an operand that depends on a template parameter the expression is a dependent expression,
+and the choice is made at the instantiation among those.
 
 ```cpp
 struct W { int v; };
@@ -1360,11 +1339,10 @@ int pick_fn(int) { return 2; }   // declared after the template
 int r1 = u(0);                   // 1: pick_fn(int) was not visible when u was defined
 ```
 
-A template that is never instantiated is never read in its waiting parts, so errors there are not reported.
 Generic lambdas and members of class templates are template code too.
 
-A waiting call in a function signature is part of the mangled name as written, the same in every translation
-unit and in both compilers.
+A dependent call in a function signature is part of the mangled name as written, the same in every translation
+unit.
 
 ### 3.8 Modules and the preprocessor
 
