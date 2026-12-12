@@ -705,7 +705,7 @@ struct S { const char *a = peek!(); };    // "more": the next token is `;`
 // A macro that takes the block after its call:
 consteval seq locked_impl(seq, seq mtx) {
   auto p = std::meta::current_input();
-  if (!std::meta::token_at(p).is("{")) error("locked!: a block must follow");
+  if (!std::meta::token_at(p).is("{")) throw std::meta::exception("locked!: a block must follow", ^^locked_impl);
   auto end = std::meta::skip_group(p);
   seq body = std::meta::tokens_between(p, end);      // `{ ... }`, the braces included
   std::meta::queue_resume_at(end);                   // the block is not read again after the expansion
@@ -864,7 +864,7 @@ auto n1 = s.len!();              // receiver = `s`
 auto n2 = make().name.len!();    // receiver = `make().name`
 auto n3 = -s.len!();             // receiver = `s`      (the minus is not part of it)
 auto n4 = p->len!();             // receiver = `p`      (-> is only spelling: the macro decides what to do)
-auto n5 = len!();                // receiver is empty
+auto n5 = len!();                // receiver is empty; this `len` then writes `().size()`, an error
 ```
 
 A macro may be a template. Template arguments are deduced from the argument types as for a function template,
@@ -1001,7 +1001,7 @@ consteval log!(int level, ...) = log_impl;
 
 log!(1);                     // OK: nothing after the matched part
 log!(1, "x", y);             // OK
-log!(1, for x in xs);        // OK: the rest is not looked at
+log!(1, for x in xs);        // accepted: the rest is not looked at (what log_impl returns must still be C++)
 log!("a", 2);                // error: the first argument is not an int
 ```
 
@@ -3558,7 +3558,7 @@ All `on_finalize` run in the order in which they were attached; a class's own ru
 declaration.
 
 ```cpp
-consteval void def(info f) { /* function_body_of(f) works here */ }
+consteval void def(info f) { /* function_body_of(f) works here (with -ftoken-reflections, 1.6) */ }
 consteval decorator_result od(info) { return on_definition(^^def); }
 
 @od int h();                     // nothing yet
@@ -4107,7 +4107,7 @@ enclosing class is not such a use for a member template's specialization that wa
 
 Instantiating a class runs the decorators of its members then (12.4), since they may change the class. An
 explicit specialization of a member written after that is still allowed where C++ allows it, and runs only its
-own decorators; what the template's decorators already did stays. A member template is different: its
+own decorators: the template's decorators do not run on it, and what they already did to the class stays. A member template is different: its
 decorators run on each of its specializations when that is formed, so an explicit specialization written
 before one is formed means the template's decorators never run for it.
 
@@ -5054,7 +5054,7 @@ consteval taken_block take_block();     // a `{` next: its contents, and queue_r
 
 consteval seq locked_impl(seq, seq mtx) {
   auto [body, found] = gtl::take_block();
-  if (!found) error("locked!: a block must follow");
+  if (!found) throw std::meta::exception("locked!: a block must follow", ^^locked_impl);
   return ^^{ { std::lock_guard _g(\(mtx)); \(body) } };
 }
 consteval locked!(...) = locked_impl;
