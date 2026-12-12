@@ -450,6 +450,20 @@ int later();
 int r = V<int>{}.f();          // error: later() was not declared when V was defined
 ```
 
+The class being instantiated is complete enough to search when the tokens are parsed: its bases are known by
+then. So unqualified names in the tokens find members of every base, also a base that depends on a template
+parameter or one added by `add_base`, as in a non-template class; macro names (`name!`) are found the same way
+(user, 2026-12-12: "我认为按照这个理解就应该是b。我认为这个看不到基类里面都东西应该算做语言缺陷，这怎么样都不是合理设计").
+
+```cpp
+template <class T> struct B { int base_v = 1; };
+template <class T>
+struct D : B<T> {
+  consteval { queue_injection(^^{ int get() { return base_v; } }); }   // base_v: found in B<T>
+};
+int x = D<int>{}.get();        // OK: 1; written by hand in D, it would need this->base_v
+```
+
 Bodies of injected member functions are checked only when the function is used, like members of any class
 template.
 
