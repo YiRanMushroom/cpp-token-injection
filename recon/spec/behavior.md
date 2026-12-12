@@ -3145,6 +3145,13 @@ static_assert(identifier_of(members_of(^^api, std::meta::access_context::current
 constexpr auto e = type_of(members_of(^^api, std::meta::access_context::current())[1]);   // error (exception)
 ```
 
+Macro declarations (chapter 3) are given the same way (decided by main, 2026-12-13, as for using-declarations
+above): `members_of` of a namespace or a class also gives its macro declarations, one reflection per
+declaration (each overload of `show!` is one), and `is_macro(r)` tells them apart. Such a reflection supports
+`identifier_of` and `has_identifier` (`"show"`; an operator macro has none), `display_string_of` (the declaration
+as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. Every other operation
+throws for now.
+
 ### 5.5 `import std.all;`
 
 `std.all` is an extension module of this implementation: the whole standard library and everything this
