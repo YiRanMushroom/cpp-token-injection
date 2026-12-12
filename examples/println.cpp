@@ -4,7 +4,7 @@
 //   println!("{s} {n}", s = f(), n = 3) ->  named arguments, like Rust
 //   println!(fmt_constant, x)           ->  not a literal: passed to std::println as is
 //
-// Compile: g++ -std=c++26 -freflection -ftoken-injection -fproc-macro println.cpp
+// Compile: clang++ -std=c++26 -freflection -ftoken-injection println.cpp
 
 #include <meta>
 #include <print>
@@ -114,6 +114,7 @@ consteval auto println(seq, seq args) -> seq {
   seq fmt = std::meta::tokenize("\"" + out + "\"");
   return ^^{ std::println(\(fmt) \(call_args)) };
 }
+consteval println!(...) = println;
 
 #define GREETING "hello, {who}"
 constexpr const char* plain_fmt = "{} and {}";
