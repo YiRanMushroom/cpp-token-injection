@@ -5158,11 +5158,11 @@ Measured before the ruling (Linux, dev build, angelscript bindings, 40 classes, 
 `std::vector` 34.2 M steps; the containers below 9.7 M.
 
 **`<gtl/raw>`: the primitives.** The only part the compiler provides. They work on memory outside the evaluator's
-object model: an address is a `std::uintptr_t`, nothing is checked, and the evaluator does not track it.
+object model: an address is a 64-bit integer, nothing is checked, and the evaluator does not track it.
 
 ```cpp
 namespace gtl::raw {
-  using address = std::uintptr_t;
+  using address = std::uint64_t;          // holds an address of the machine the compiler runs on, any target
   consteval address alloc(std::size_t bytes);                 // contents unspecified
   consteval void free(address);
   template <class T> consteval T load(address);               // T: a raw-storable type (below)
@@ -5191,8 +5191,8 @@ namespace gtl::raw {
   `std::meta::info`, `gtl::raw::address`, an array of a raw-storable type, or a trivially copyable class that is
   not a union and whose bases and non-static data members are all raw-storable. Pointers, references and
   pointers to members are not: the evaluator's pointers are not addresses. `load` and `store` use the type's
-  size and layout on the machine the compiler runs on (`sizeof(T)`, members at their offsets); padding is
-  unspecified. A stored `std::meta::info` is the same value when loaded.
+  size and layout in the program (`sizeof(T)`, members at their offsets, as for the target), so offsets computed
+  with `sizeof` and `offsetof` are right; padding is unspecified. A stored `std::meta::info` is the same value when loaded.
 - `view` gives the evaluator a string that no longer depends on the raw memory; `tokenize`, `id`, `str_lit` and
   everything that takes a `string_view` use it.
 - `gather` writes the list a `std::meta` function would return (`members_of`, `bases_of`, ...; the last arguments
