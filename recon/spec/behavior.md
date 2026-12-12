@@ -1178,6 +1178,12 @@ struct V {
 };
 ```
 
+The tokens an operator macro returns stand for the operator expression they replace, as one operand: they must
+be one expression, and the operators around it apply to the whole of it, in a template and outside one. With
+`operator++(W, int)` returning `\(r).v + 1`, `a++ * 2` is `(a.v + 1) * 2` (decided by main, 2026-12-12: the
+grammar has already said where the operands end, and a template must not give another value than ordinary
+code).
+
 Because the operands arrive as tokens and nothing is evaluated first, `&&` and `||` macros can short-circuit.
 Operators in the inserted tokens can select operator macros again. In a fold expression each step selects
 separately.
@@ -1256,7 +1262,8 @@ arguments, and a type that depends on a template parameter is not known at the d
   arguments that depend on a template parameter, `name<T>!(t)`), where the call stands as an expression (an expression statement, an operand, an initializer, a
   default argument, the operand of `decltype`, a requires-clause, `noexcept( )`), it is a dependent expression,
   as a function call with such an argument is: the macro is chosen at the instantiation, with the actual types,
-  from the macros that were visible at the definition, and what it expands to must be an expression. `show!(t)`
+  from the macros that were visible at the definition, and what it expands to must be one expression, which
+  stands there as one operand (as if in parentheses). `show!(t)`
   above is such a call. The code after it does not wait, as after any dependent expression (decided by main,
   2026-12-12: this is what keeps typed macros and operator macros usable in generic code).
 - Anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition
