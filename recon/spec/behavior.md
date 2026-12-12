@@ -467,19 +467,23 @@ int x = D<int>{}.get();        // OK: 1; written by hand in D, it would need thi
 Bodies of injected member functions are checked only when the function is used, like members of any class
 template.
 
-In a function body or a class body of a template, what follows a plain `consteval { }` block waits, as after
-`(consteval { })` (2.6) and after a macro call (3.7): it is read at the instantiation, after the block's tokens
-(user, 2026-12-12: "这个当然应该等，这个我可能没有详细定义，我待会想一个详细的定义。short answer to this question应该等").
-The detailed definition is still to come from the user; until then this is not implemented, and in a template
-the code after a plain block is still checked at the definition.
+What follows a plain `consteval { }` block in a template does not wait: as in standard C++, where the block is a
+`static_assert`, the code after it is ordinary template code, read and checked at the template definition (user,
+2026-12-12: "对于原生consteval块，我们继续沿用之前定义"). So a name the block will inject is not known there:
 
 ```cpp
 template <class T>
-int f() {
-  consteval { queue_injection(^^{ int k = 1; }); }
-  return k;                    // intended: OK, read at the instantiation; today: error at the definition
-}
+struct S {
+  consteval { queue_injection(^^{ T k = 1; }); }
+  int f() { return k; }          // error at the definition: k is not declared
+  int g() { return this->k; }    // OK: looked up at the instantiation, as with a dependent base
+  int h();                       // known at the definition, so it can be defined outside the class
+};
+template <class T> int S<T>::h() { return this->k; }
 ```
+
+A class template with a consteval block counts as having members that are not known yet, as a class with a
+dependent base does; that is why `this->k` is accepted (decided by main, 2026-12-12: what the fork does).
 
 A block of a class template may inject into a namespace. This happens when the specialization is instantiated;
 a program that depends on when that is, is ill-formed, no diagnostic required (no warning):
