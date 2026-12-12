@@ -1230,42 +1230,43 @@ template <class T> struct S {
 template <class T> int S<T>::f() { return 1; }     // OK: f is known
 ```
 
-**The macro must be visible where the template is defined.** There is no second lookup from the instantiation
-(user, 2026-12-12: "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"; "我主要是看不太出来宏二步查找必要").
-The candidates are the macros that lookup finds at the definition: ordinary lookup, and argument-dependent
-lookup for the arguments that do not depend on a template parameter. Nothing is added at the instantiation; an
-argument that depends on a template parameter brings no namespaces. If lookup finds no macro of that name, the
-call is an error at the definition.
+**Where the macro is looked up.** A call is looked up where the template is defined, and a call that does not
+depend on a template parameter must find its macro there: there is no second lookup for it (user, 2026-12-12:
+"函数中我认为干脆就放弃macro的二步查找，定义处必须可见"). A call that is a dependent expression (below) is looked up as a
+dependent function call is: the macros found at the definition, and at the instantiation those found through the
+actual types of its arguments, friends included (user, 2026-12-12: "显然像是在表达式运算符那里应该是查找的").
 
 ```cpp
 consteval show!(int) = show_int;         // before the template
 
 template <class T>
-void dump(T t) { show!(t); }
+void dump(T t) { show!(t); }             // a dependent expression: show!(int) has a typed parameter
 
 struct Pt2 { int x; };
-consteval show!(Pt2) = show_pt2;         // after the template: never found from dump
+consteval show!(Pt2) = show_pt2;         // after the template, in Pt2's namespace
 
 void h() {
   dump(1);          // show!(int)
-  dump(Pt2{2});     // error: no show! visible where dump is defined accepts a Pt2
+  dump(Pt2{2});     // show!(Pt2): found through the argument's type at the instantiation
 }
+
+template <class T> void bad() { later!(1); }   // error here: no macro `later` is visible, and nothing depends on T
 ```
 
 **Arguments that depend on a template parameter.** A macro with typed parameters is chosen by the types of its
 arguments, and a type that depends on a template parameter is not known at the definition.
 
-- A call whose choice does not need such a type is expanded at the definition. That is every call whose
-  arguments do not depend on a template parameter, and every call with such an argument when all the candidates
-  take raw tokens (`...`). The receiver takes no part in the choice (3.5).
-- Otherwise (a candidate has a typed parameter, or the call names a macro template with written template
-  arguments that depend on a template parameter, `name<T>!(t)`), where the call stands as an expression (an expression statement, an operand, an initializer, a
-  default argument, the operand of `decltype`, a requires-clause, `noexcept( )`), it is a dependent expression,
-  as a function call with such an argument is: the macro is chosen at the instantiation, with the actual types,
-  from the macros that were visible at the definition, and what it expands to must be one expression, which
-  stands there as one operand (as if in parentheses). `show!(t)`
-  above is such a call. The code after it does not wait, as after any dependent expression (decided by main,
-  2026-12-12: this is what keeps typed macros and operator macros usable in generic code).
+- A call whose arguments do not depend on a template parameter is expanded at the definition. So is a call with
+  such an argument when lookup at the definition finds candidates and all of them take raw tokens (`...`). The
+  receiver takes no part in the choice (3.5).
+- A call with an argument whose type depends on a template parameter is a *dependent expression* when it stands
+  where an expression can stand (an expression statement, an operand, an initializer, a default argument, the
+  operand of `decltype`, a requires-clause, `noexcept( )`) and either a candidate found at the definition has a
+  typed parameter, or no candidate is found at the definition (user, 2026-12-12: "应该推迟的是这个情况，原先位置可能是
+  表达式，同时重载决议取决于参数类型，或者依赖参数类型，但是在定义处找不到的"). A call of a macro template with written
+  template arguments that depend on a template parameter (`name<T>!(t)`) is one too. The macro is chosen at the
+  instantiation with the actual types, and what it expands to must be one expression, which stands there as one
+  operand (as if in parentheses). The code after it does not wait, as after any dependent expression.
 - Anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition
   without the types that are not known: an argument that depends on a template parameter is plain tokens and is
   accepted only by a `...` parameter. If no declaration accepts the call, that is an error.
@@ -1288,13 +1289,13 @@ consteval pick!(...) = pick_any;
 template <class T> pick!(T{}) k(T);                // OK: pick_any, chosen here; never pick_int or pick_long
 ```
 
-A macro declared after the template is not a candidate, also when it would be more exact:
+A call that was expanded at the definition stays as it is, also when a macro declared later would be more exact:
 
 ```cpp
 @std::meta::macro consteval seq note(seq, seq);      // note!(...), before the template
 
 template <class T>
-void k2(T t) { note!(t); }                           // note!(...), expanded here
+void k2(T t) { note!(t); }                           // only raw candidates: note!(...), expanded here
 
 consteval note!(int) = note_int;                     // after the template
 void h2() { k2(1); }                                 // still note!(...)
@@ -1322,11 +1323,10 @@ struct Box : Base<T> {
 };
 ```
 
-**Operators** in a template go through three steps, stopping at the first that gives a result: operator macros
-visible at the definition; operator functions visible at the definition (and the built-in meaning); operator
-functions found from the instantiation, as in standard C++. Operator macros are not looked up from the
-instantiation. With an operand that depends on a template parameter the expression is a dependent expression,
-and the choice is made at the instantiation among those.
+**Operators** in a template go through four steps, stopping at the first that gives a result: operator macros
+found at the definition; operator functions found at the definition (and the built-in meaning); operator macros
+found through the operand types at the instantiation, friends included; operator functions found at the
+instantiation. With an operand that depends on a template parameter the expression is a dependent expression.
 
 ```cpp
 struct W { int v; };
