@@ -1306,7 +1306,7 @@ template <class T> pick!(T{}) k(T);                // OK: pick_any, chosen here;
 A call that was expanded at the definition stays as it is, also when a macro declared later would be more exact:
 
 ```cpp
-@std::meta::macro consteval seq note(seq, seq);      // note!(...), before the template
+@std::meta::macro consteval seq note(seq, seq) { return ^^{ 0 }; }   // note!(...), before the template
 
 template <class T>
 void k2(T t) { note!(t); }                           // only raw candidates: note!(...), expanded here
