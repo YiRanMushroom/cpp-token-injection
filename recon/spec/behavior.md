@@ -4016,6 +4016,13 @@ template <class T> void g() {
 }
 ```
 
+A decorated member class, and a member enumeration whose enumerators are decorated, run their decorators when
+their own definition is instantiated, as C++ instantiates it, lazily: once for each `E<X>`, at the first use that
+needs `E<X>::In`'s definition, not when `E<X>` is instantiated (user, 2026-12-11: "应该是使用的时候再有。根据我们的
+规则这个meta function只能修改自身所以应该不会改变除了这个之外的其他定义"). A decorator changes only its own entity
+(11.3), so running it later changes nothing else. "Instantiating a class runs the decorators of its members" (12.5)
+is about the members instantiated with the class: data members, member functions' declarations, unscoped enumerations.
+
 A friend declaration in a class template that names a class or function not depending on the template's
 parameters declares one entity, not one per specialization. Its decorator runs once, where the template is
 defined; when that is the entity's first declaration it may replace it (11.3). Specializations do not run it
