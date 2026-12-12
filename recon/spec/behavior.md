@@ -5187,6 +5187,10 @@ namespace std::meta::raw {
   consteval int compare(address a, std::string_view text);               // first text.size() bytes
   consteval std::string_view view(address a, std::size_t bytes);         // a new string literal with these bytes
   consteval std::size_t gather(address dst, std::size_t capacity, std::meta::info r, /* which list */ ...);
+  template <class T> consteval void store_range(address dst, const T* first, std::size_t n);   // T raw-storable
+  template <class T> consteval void load_range(T* first, address src, std::size_t n);
+  template <class T> consteval void relocate(T* dst, T* src);                  // the evaluator's memory, below
+  template <class T> consteval void relocate_range(T* dst, T* src, std::size_t n);
 }
 ```
 
@@ -5215,6 +5219,15 @@ namespace std::meta::raw {
   constant expression) is an evaluation of its own: memory it allocates is freed before it ends, and a
   `gtl::string` or `gtl::vector` cannot be returned out of it; return a `std::string_view`, a token sequence or
   a `std::vector` instead.
+- `store_range` and `load_range` copy `n` raw-storable elements between the evaluator's memory and raw memory in
+  one call.
+- `relocate` and `relocate_range` work on the evaluator's memory (user, 2026-12-11: "可以考虑再加一个relocate和
+  relocate range大概就是bit copy然后改为追踪另一块地方，然后我们容器都是采用最快的这些方式"). The `n` objects at
+  `src` move to `dst` bit for bit, with no move constructor and no destructor run. Afterwards `dst` holds them,
+  `src` holds no object, and every pointer and reference into the objects at `src` (also one from inside them,
+  such as a short string's pointer to its own buffer) points to the same place at `dst`. So any `T` relocates
+  this way, also one C++ does not call trivially relocatable. `dst` must be storage for `n` objects of `T`
+  (from `std::allocator<T>`) holding no object, and the ranges must not overlap; nothing is checked.
 - The primitives exist in the ByteCode evaluator only.
 - The exact list of primitives is the implementation's; this is the set the containers below need.
 
@@ -5227,8 +5240,9 @@ namespace std::meta::raw {
   does (`at` throws; `operator[]` out of range is the caller's error). Like every string it is a value in token
   sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it.
   `gtl::identifier_of(r)` returns a `gtl::string`; `gtl::cat` with a `gtl::string` argument returns one.
-- `gtl::vector<T>` is a vector on raw memory when `T` is raw-storable, and `std::vector<T>` for every other
-  `T`. It has `std::vector`'s interface for use in constant evaluation and converts to and from
+- `gtl::vector<T>` is a vector on raw memory when `T` is raw-storable. For every other `T` it is a vector on
+  the evaluator's memory that moves its elements with `relocate_range` when it grows, inserts or erases, never
+  element by element. gtl's containers always use the fastest of these primitives that applies. It has `std::vector`'s interface for use in constant evaluation and converts to and from
   `std::vector<T>`.
 - `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
   `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
