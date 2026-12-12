@@ -93,15 +93,8 @@ template <class Pred>
 struct inject {
   Pred predicate;
   mixin::at at = mixin::at::front;
-  info handler = {};  // set by the decorator for a handler template
 
   consteval std::meta::decorator_result operator()(info member) const {
-    if (is_function_template(member)) {
-      auto entry = *this;
-      entry.handler = member;
-      std::meta::annotate(parent_of(member), std::meta::reflect_constant(entry));
-      return std::meta::keep();
-    }
     std::meta::annotate(member, std::meta::reflect_constant(*this));
     return std::meta::keep();
   }
@@ -198,7 +191,6 @@ consteval std::vector<info> inject_markers(info r) {
 // {constant_of(annotation), reflect_constant(f)})).
 template <auto Marker, info F> constexpr bool inject_matches = Marker.predicate(F);
 template <auto Marker> constexpr bool inject_at_tail = Marker.at == at::tail;
-template <auto Marker> constexpr info inject_handler = Marker.handler;
 
 // The roles of a mixin member (exactly one is allowed).
 consteval std::vector<std::string_view> roles_of(info m) {
@@ -407,14 +399,20 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
       fail("mixin::with: '" + std::string(display_string_of(mx)) +
            "' is not marked with mixin::mixin_class");
 
-    // Handler templates, recorded on the mixin class by their decorator.
+    // Handler templates: member function templates whose specialization has an
+    // @Inject marker, written as an annotation after the template-head.
     std::vector<info> handler_templates;
-    for (info a : inject_markers(mx)) {
-      info h = extract<info>(substitute(^^inject_handler, {constant_of(a)}));
+    for (info h : members_of(mx, any())) {
+      if (!is_function_template(h))
+        continue;
+      std::vector<info> as = inject_markers(substitute(h, {reflect_constant(^^void)}));
+      if (as.empty())
+        continue;
       handler_templates.push_back(h);
       members += access_of(h);
       members += handler_template(h);
-      inject_calls(a, identifier_of(h), true);
+      for (info a : as)
+        inject_calls(a, identifier_of(h), true);
     }
 
     for (info m : members_of(mx, any())) {

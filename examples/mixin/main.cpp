@@ -42,11 +42,12 @@ private:
 
   // @Inject(at = RETURN) into the named functions, with a handler template:
   // `target` (the parameter must have this name) is the reflection of the
-  // target function being called. The decorator before the template-head runs
-  // once per specialization of vector_mixin, on that specialization's member
-  // template, and records the handler on the specialization.
-  @mixin::inject{ .predicate = logged, .at = mixin::at::tail }
+  // target function being called. The marker is an annotation after the
+  // template-head: a decorator on a function template runs only when one of
+  // its specializations is first used (spec 12.4), too late for the weave,
+  // which reads the marker from a specialization.
   template <std::meta::info target>
+  [[=mixin::inject{ .predicate = logged, .at = mixin::at::tail }]]
   void log_call() const {
     // target is the reflection of the vector member function being wrapped.
     std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
@@ -99,11 +100,11 @@ class counter_mixin {
   @mixin::unique std::size_t modifications = 0;
 
   // @Inject(at = HEAD) with a handler template: `target` is the reflection
-  // of the target function being called. The decorator before the
-  // template-head applies to the template.
-  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
-                                             "clear", "insert", "resize"} }
+  // of the target function being called. The marker is an annotation after
+  // the template-head, as on log_call.
   template <std::meta::info target>
+  [[=mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
+                                               "clear", "insert", "resize"} }]]
   void count() {
     std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
   }

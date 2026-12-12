@@ -28,8 +28,8 @@ public:
 private:
   @mixin::shadow mixin::unknown<T> _M_impl;     // @Shadow
 
-  @mixin::inject{ .predicate = logged, .at = mixin::at::tail }   // logged = mixin::named!{"push_back", ...}
   template <std::meta::info target>             // @Inject(at = RETURN), told the target
+  [[=mixin::inject{ .predicate = logged, .at = mixin::at::tail }]]   // logged = mixin::named!{"push_back", ...}
   void log_call() const {
     std::println("  [log] {} -> size {}", std::meta::identifier_of(target),
                  _M_impl._M_finish - _M_impl._M_start);
@@ -54,9 +54,9 @@ private:
 class counter_mixin {                           // a plain class works too
   @mixin::unique std::size_t modifications = 0;
 
-  @mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
-                                             "clear", "insert", "resize"} }
   template <std::meta::info target>             // @Inject(at = HEAD), told the target
+  [[=mixin::inject{ .predicate = mixin::named!{"push_back", "emplace_back", "pop_back",
+                                               "clear", "insert", "resize"} }]]
   void count() {
     std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
   }
@@ -150,14 +150,14 @@ virtual), so:
    `this->count<^^f>()` for each target function `f` (a reflection cannot be a
    run-time argument, but it can be a template argument; `log_call` prints
    `identifier_of(target)`; `display_string_of(target)` would give the full
-   signature, which tells overloads apart but is long). `inject`'s decorator,
-   written before the template-head, records the handler on the class: it
-   annotates `parent_of(handler)` with an `inject` value whose `handler`
-   member is the template. In a plain class (`counter_mixin`) the decorator
-   runs once, at the definition; in a class template (`vector_mixin<T>`) it
-   runs once per specialization, on that specialization's member template
-   (`vector_mixin<int>::log_call`), so the record is on `vector_mixin<int>`,
-   where `weave` looks. The template is rebuilt in `log_vec`: its return type
+   signature, which tells overloads apart but is long). A handler template's
+   marker is an annotation written after the template-head,
+   `[[=mixin::inject{ ... }]]`, not a decorator: a decorator on a function
+   template runs only when one of its specializations is first used (spec
+   12.4), too late for `weave`, and `annotations_of` takes no template. So
+   `weave` looks for function templates among the members of the mixin class
+   and reads the marker from a specialization (`log_call<^^void>`), which
+   carries the annotations of the declaration. The template is rebuilt in `log_vec`: its return type
    and `const` come from a specialization (`log_call<^^void>`), its body is the
    template's as written (`function_body_of` of a specialization gives the
    pattern). There is no query for the names of a template's parameters and
