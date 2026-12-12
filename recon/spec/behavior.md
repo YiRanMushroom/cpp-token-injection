@@ -3116,6 +3116,31 @@ constexpr bool e2 = is_exported(^^{ a });    // error: a token sequence, not an 
 
 In a translation unit that is not part of a named module it is false for everything declared there.
 
+### 5.4a Using-declarations in `members_of`
+
+`members_of` of a namespace also gives its using-declarations, one reflection each, in declaration order with
+the other members; `is_using_declaration(r)` tells them apart (user, 2026-12-12: "我认为可以给members of让其也返回这个，
+然后可以用is_using_declaration来判断，目前只能获取display string和可以声明export，其他暂时不支持…但是我认为有这个反射是
+需要的").
+
+Such a reflection supports two things for now: `display_string_of`, which gives the using-declaration as
+written in its qualified form, and `add_module_export` (5.3), which exports the name, as `export using` would.
+Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
+later work.
+
+```cpp
+export module m;
+namespace impl { int f(int); int f(long); struct T { }; }
+namespace api { using impl::f; using impl::T; int g(); }
+
+consteval {
+  for (auto r : members_of(^^api, std::meta::access_context::current()))
+    if (is_using_declaration(r)) add_module_export(r);       // export using impl::f; export using impl::T;
+}
+static_assert(display_string_of(members_of(^^api, std::meta::access_context::current())[0]) == "using impl::f");
+constexpr auto e = type_of(members_of(^^api, std::meta::access_context::current())[1]);   // error (exception)
+```
+
 ### 5.5 `import std.all;`
 
 `std.all` is an extension module of this implementation: the whole standard library and everything this
