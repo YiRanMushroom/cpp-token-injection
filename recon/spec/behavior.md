@@ -4027,9 +4027,9 @@ function bodies and static data member definitions are not instantiated unless n
 - a member class, and a member enumeration with a decorated enumerator, run their decorators when their own
   definition is instantiated: once for each `E<X>`, at the first use that needs it, or never.
 
-`define_outside` of a member class run this way puts its tokens after the outermost enclosing class, at namespace
-scope, never into `E<X>`, which is complete by then. A decorator changes only its own entity (11.3), so running it
-later changes nothing else.
+Nothing else is special: what such a decorator does takes effect where the definition is instantiated, as for
+any specialization (12.2). A decorator changes only its own entity (11.3), so running it later changes nothing
+else.
 
 A friend declaration in a class template that names a class or function not depending on the template's
 parameters declares one entity, not one per specialization. Its decorator runs once, where the template is
