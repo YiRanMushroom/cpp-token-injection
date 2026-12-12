@@ -41,6 +41,7 @@ struct enumerator {
   }
 };
 
+@std::meta::macro
 consteval auto enum_str(seq, seq args) -> seq {
   syn::parse_stream in(args, ^^enum_str);
   auto name = in.parse<syn::ident>();
@@ -73,6 +74,7 @@ consteval auto enum_str(seq, seq args) -> seq {
 
 // str_info!("lit" ...) -> prints the spelling, the decoded value and a
 // literal rebuilt from the value.
+@std::meta::macro
 consteval auto str_info(seq, seq args) -> seq {
   auto s = syn::parse<syn::lit_str>(args, ^^str_info);
   std::string v = s.value();

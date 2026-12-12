@@ -21,6 +21,7 @@ consteval bool ident_char(char c) {
   return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
 
+@std::meta::macro
 consteval auto println(seq, seq args) -> seq {
   syn::parse_stream in(args, ^^println);
   if (in.empty()) in.expected("a format string");
