@@ -5149,39 +5149,72 @@ In short:
 - A block must follow each of them, else it is an error naming the macro.
 - `ELIF!` or `ELSE!` anywhere else is an ordinary error: there is no such macro.
 
-### 17.6 `<gtl/vector>`, `<gtl/string>`
+### 17.6 `<gtl/raw>`, `<gtl/string>`, `<gtl/vector>`: unchecked memory for constant evaluation
 
-**What the user means by gtl containers** (2026-12-11: "我的意思是gtl vector是native的std vector，这样所有vector操作都是
-原生的，我说应该显示实例化这些在native当中"; earlier, 2026-12-10: "能不能让gtl去ship一个快速的native的string和vector";
-"可以考虑gtl中有一个template的vector，然后显式实例化几个常用的比如info vector什么的"): a gtl container is the
-native `std::vector` / `std::string`. Its operations run as native code (chapter 4), not in the evaluator and not
-as compiler built-ins; gtl ships a native module that explicitly instantiates the common ones
-(`vector<info>`, `string`, ...), so using them compiles nothing per use. The text below describes what is
-implemented today, which is not that: it was written from a misreading (compiler built-ins) and is to be replaced
-by the native containers once they are implemented and measured.
+User, 2026-12-11: "我认为可以定义一些操作是不检查或是非常快的，然后我们在库实现中提供通过这些操作的东西 ... 能不能弄一个内存分配
+但是返回一个整数代表真实地址，再用内建的一些东西把一些操作逃逸到native层面绕过检查，用户需要保证安全"; "我不在意安全问题，
+那个字节码可以就用真实地址，包括声明周期我也不在乎"; on replacing the built-in `gtl::string` with it: "可以替换".
+Measured before the ruling (Linux, dev build, angelscript bindings, 40 classes, consteval block): `std::string` +
+`std::vector` 34.2 M steps; the containers below 9.7 M.
 
-`gtl::vector<T>` is `std::vector<T>` for every `T`, `std::meta::info` included: `template<class T> using vector =
-std::vector<T>;`. A built-in `gtl::vector<info>` was tried and removed (measured 2026-12-11: 8% of a consteval
-block, against 66% for `gtl::string`; user: "可以啊", and the principle "可以lib提供的最好不要编译器内建").
+**`<gtl/raw>`: the primitives.** The only part the compiler provides. They work on memory outside the evaluator's
+object model: an address is a `std::uintptr_t`, nothing is checked, and the evaluator does not track it.
 
-`gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
-`gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of` and `gtl::annotations_of` are the
-`std::meta` functions of the same name.
+```cpp
+namespace gtl::raw {
+  using address = std::uintptr_t;
+  consteval address alloc(std::size_t bytes);                 // contents unspecified
+  consteval void free(address);
+  template <class T> consteval T load(address);               // T: an integer, character, bool, enumeration,
+  template <class T> consteval void store(address, T);        //    floating-point type, or std::meta::info
+  consteval void copy(address dst, address src, std::size_t bytes);      // may overlap
+  consteval void set(address dst, unsigned char value, std::size_t bytes);
+  consteval int compare(address a, address b, std::size_t bytes);
+  consteval std::size_t find(address a, std::size_t bytes, unsigned char value);   // bytes when not found
+  consteval void copy_from(address dst, std::string_view text);          // characters of the evaluator into raw
+  consteval int compare(address a, std::string_view text);               // first text.size() bytes
+  consteval std::string_view view(address a, std::size_t bytes);         // a new string literal with these bytes
+  consteval std::size_t gather(address dst, std::size_t capacity, std::meta::info r, /* which list */ ...);
+}
+```
 
-`gtl::string` (user, 2026-12-11: "string应该能有不少提升因为总共就那么多操作") is a built-in string: the compiler
-keeps its characters itself, like `token_sequence` (1.2), and does each operation in one step instead of
-evaluating library code. It has `std::string`'s interface for use in constant evaluation (construction from string
-views, characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
-`find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
-comparison) and converts to `std::string_view` (valid while the string is not changed) and `std::string`.
-Iterators are `const char*`; `s[i] = c` writes through a proxy. Like every string it is a value in token
-sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it. It is passed wherever
-`std::meta` takes a `string_view` (`identifier_of`'s results
-come back as `std::string_view`; `gtl::identifier_of(r)` returns a `gtl::string`). `gtl::cat` with a `gtl::string`
-argument returns a `gtl::string`. Native code sees it through `wire` as a `std::string`.
+- A wrong address (freed, out of range, kept after its evaluation) reads or overwrites the compiler's own memory:
+  a wrong result or a crash, with no diagnostic. Whoever calls the primitives guarantees their use; nothing is
+  checked, on purpose.
+- Memory from `alloc` that is not freed is released when the outermost evaluation that allocated it ends, whether
+  it succeeds or fails. An address must not be kept after that (in a `constexpr` variable, a template argument, a
+  `reflect_constant`).
+- `std::meta::info` has a fixed size in raw memory (`sizeof(std::meta::info)`); a stored reflection is the same
+  value when loaded.
+- `view` gives the evaluator a string that no longer depends on the raw memory; `tokenize`, `id`, `str_lit` and
+  everything that takes a `string_view` use it.
+- `gather` writes the list a `std::meta` function would return (`members_of`, `bases_of`, ...; the last arguments
+  say which and pass its arguments) straight into raw memory and returns the count; with too little capacity it
+  writes nothing and returns the count needed.
+- The exact list of primitives is the implementation's; this is the set the containers below need.
 
-A built-in is added only where a measurement shows a significant gain; what a library can provide stays in the
-library.
+**`<gtl/string>`, `<gtl/vector>`: library code on the primitives.** Not built in.
+
+- `gtl::string` has `std::string`'s interface for use in constant evaluation (construction from string views,
+  characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
+  `find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
+  comparison) and converts to `std::string_view` and `std::string`. It checks its own indices as `std::string`
+  does (`at` throws; `operator[]` out of range is the caller's error). Like every string it is a value in token
+  sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it.
+  `gtl::identifier_of(r)` returns a `gtl::string`; `gtl::cat` with a `gtl::string` argument returns one.
+- `gtl::vector<T>` is a vector on raw memory when `T` is a type `load`/`store` accept, and `std::vector<T>`
+  for every other `T`. It has `std::vector`'s interface for use in constant evaluation and converts to and from
+  `std::vector<T>`.
+- `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
+  `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
+  arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
+  through `gather`.
+- Both exist only during constant evaluation and cannot be the value of a `constexpr` variable; convert to
+  `std::string_view`, `std::define_static_string` or `std::define_static_array` to keep a result.
+- Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
+  none needs the compiler.
+
+A built-in is added only where a measurement shows a significant gain and a library cannot provide it.
 
 ## 18. Editor support (clangd)
 
