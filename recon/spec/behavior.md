@@ -233,7 +233,7 @@ struct E {
   int f() { return 1; }
   consteval { auto b = function_body_of(^^E::f); }   // OK: visible as soon as the member has been written,
   consteval { auto c = function_body_of(^^E::g); }   //   also before the class is complete
-  int g() { return 2; }                              // error (exception) on the line above: g is not declared yet
+  int g() { return 2; }                              // error on the line above: g is not declared yet, so ^^E::g names nothing
 };
 
 template <class T> T twice(T t) { return t + t; }
