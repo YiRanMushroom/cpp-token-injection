@@ -1853,7 +1853,7 @@ without `from` cannot be a return type.
 @native_consteval template <class T> consteval int text_size(T t);
 
 // native side
-@native_consteval_implementation int count(std::string s);
+@native_consteval_implementation int count(std::string s) { return int(s.size()); }
 @native_consteval_implementation template <class T> int text_size(T t) { return int(t.size()); }
 
 static_assert(count("abc") == 3);
@@ -1874,7 +1874,7 @@ template <> struct std::meta::wire<const char*> {
 template <> struct std::meta::translate_wire<const char*> { using type = std::string; };
 
 @native_consteval consteval int count(const char* s);                 // compiler side
-@native_consteval_implementation int count(std::string s);            // native side
+@native_consteval_implementation int count(std::string s) { return int(s.size()); }   // native side
 static_assert(count("abcd") == 4);
 @native_consteval consteval const char* name();                       // error: a pointer cannot be returned
 ```
@@ -1889,7 +1889,7 @@ template <> struct std::meta::wire<const shape&> {
 template <> struct std::meta::translate_wire<const shape&> { using type = shape; };
 
 @native_consteval consteval double len(const shape& s);               // compiler side
-@native_consteval_implementation double len(shape s);                 // native side
+@native_consteval_implementation double len(shape s) { /* ordinary code */ }   // native side
 ```
 
 Which `translate_wire<T>` is used is decided where the compiler forms the native call: for a call in a
@@ -2006,14 +2006,14 @@ known as `geo::area` too.
 ```cpp
 namespace geo {
   @native_consteval_implementation(geo::area)       // the same as @native_consteval_implementation:
-  double area(shape s);                             //   geo::area is not declared a second time
+  double area(shape s) { /* ordinary code */ }      //   geo::area is not declared a second time
 }
 ```
 
 ```cpp
 namespace fast {
   @native_consteval_implementation(geo::area)       // this function is known as geo::area;
-  double area_impl(geo::shape s);                   //   geo::area(s) is a call of it
+  double area_impl(geo::shape s) { /* ... */ }      //   geo::area(s) is a call of it
 }
 namespace app {
   @native_consteval(geo::area)                      // this one too: calling app::a runs fast::area_impl
@@ -2175,7 +2175,9 @@ static_assert(return_of(^^area) == "double");        // OK
 **`lookup(scope, name)`** looks `name` up at `scope` by ordinary unqualified lookup, as if written there; a
 qualified name (`"std::vector"`) is looked up as written. The result is `info{}` when nothing is found; an
 ambiguous or overloaded result throws (`lookup` gives one entity). `lookup(scope, tokens)` in `std::meta`
-(text in `native`) takes a type-id or an id-expression, `std::vector<int>` included.
+(text in `native`) takes a type-id or an id-expression, `std::vector<int>` included. Tokens or text that are
+neither give `info{}`, like a name that is not found: `Nope<int>` reads as neither when `Nope` is not declared,
+so the two cases cannot be told apart (decided by main, 2026-12-12).
 
 ```cpp
 namespace app { struct Config {}; consteval { static_assert(std::meta::lookup(^^app, "Config") == ^^Config); } }
@@ -2353,6 +2355,7 @@ the module's own native units see the ordinary one.
 // src/text.cppm
 export native target module text;
 import std;
+import gtl.native;
 @gtl::native_eval std::string read_upper(std::string path) {   // written once; exported by default
   std::ifstream in(path); std::string s(std::istreambuf_iterator<char>(in), {});
   for (char& c : s) c = std::toupper(c);
@@ -2386,8 +2389,10 @@ module has `is_native_module()` false).
 
 ```cpp
 export native target module cppsyn;
+import std;
+import gtl.native;
 export namespace cppsyn {
-@gtl::target_only token_stream from(std::meta::token_sequence s) { ... }   // the program's version only
+@gtl::target_only consteval token_stream from(std::meta::token_sequence s) { ... }   // the program's version only
 @gtl::native_only token_stream from_text(std::string_view text) { ... }    // the native version only
 }
 ```
@@ -2675,7 +2680,7 @@ and a final newline. The same inputs give the same bytes.
   - `version` is 1;
   - `dir` is `<dir>`;
   - `cross` is `true` when the native machine differs from the program's (Cross builds, below);
-  - then `compiles`, `imported`, `links`, `targets`, always present, possibly `[]`.
+  - then `compiles`, `imported`, `links`, `targets`, `runtime-path`, always present, possibly `[]`.
 - **`compiles`** has three entries per unit of `targets.json`, in the order of `targets`, then of `sources`. For
   each unit, in this order: target/program, native/native, target/native. Every unit has all three entries.
   Keys, in this order (absent ones are skipped):
@@ -4919,7 +4924,8 @@ In short:
 - `<gtl/syntax>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
 
 **Modules** (user, 2026-12-10: "我认为可以"). Each header is also a named module of the same name with `.`:
-`import gtl.tokens;`, `gtl.reflect`, `gtl.text`, `gtl.macros`, `gtl.syntax`, and `import gtl;` for all of them.
+`import gtl.tokens;`, `gtl.reflect`, `gtl.text`, `gtl.macros`, `gtl.syntax`, `gtl.native` (4.5), and `import gtl;`
+for all of them.
 A module exports exactly what its header declares, macros included (they are declarations, 3.1). As for
 `import std;`, the package ships the module sources (`share/gtl/*.cppm`), not compiled modules; they are
 compiled in the user's build with the user's options. With CMake: `find_package(gcpp)` and
