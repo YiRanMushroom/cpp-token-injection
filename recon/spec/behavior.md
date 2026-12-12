@@ -3123,8 +3123,11 @@ the other members; `is_using_declaration(r)` tells them apart (user, 2026-12-12:
 然后可以用is_using_declaration来判断，目前只能获取display string和可以声明export，其他暂时不支持…但是我认为有这个反射是
 需要的").
 
-Such a reflection supports two things for now: `display_string_of`, which gives the using-declaration as
-written in its qualified form, and `add_module_export` (5.3), which exports the name, as `export using` would.
+Such a reflection supports three things for now: `display_string_of`, which gives the using-declaration as
+written in its qualified form; `identifier_of` (and `has_identifier`), the name it introduces, which can always
+be written (user, 2026-12-12: "identifier其实应该可以有，因为using了肯定是能写出来的"); and `add_module_export` (5.3),
+which exports the name, as `export using` would. A name that is not an identifier (`using impl::operator+;`)
+has no identifier, as for any operator.
 Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
@@ -3138,6 +3141,7 @@ consteval {
     if (is_using_declaration(r)) add_module_export(r);       // export using impl::f; export using impl::T;
 }
 static_assert(display_string_of(members_of(^^api, std::meta::access_context::current())[0]) == "using impl::f");
+static_assert(identifier_of(members_of(^^api, std::meta::access_context::current())[0]) == "f");
 constexpr auto e = type_of(members_of(^^api, std::meta::access_context::current())[1]);   // error (exception)
 ```
 
