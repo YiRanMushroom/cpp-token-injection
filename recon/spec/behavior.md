@@ -2065,7 +2065,11 @@ In short:
   token sequences as their native counterparts. The compiler knows no library type by name. For a type that is
   structural through its `structural_interface`, the value held is `R`: `extract<T>` gets `R` from the compiler
   and calls `from_structural` in the native code; `reflect_constant` and `gtl::literal_value` call
-  `to_structural` in the native code and give the compiler `R`. Nothing is evaluated on the compiler side.
+  `to_structural` in the native code and give the compiler `R`. The compiler evaluates only what forming a
+  template argument evaluates (user, 2026-12-11: "我认为都应该允许，因为反射和extract本质上都是变成模板"):
+  `reflect_constant` makes the argument object from `R` with `from_structural`, once per distinct `R`, and checks
+  `to_structural(from_structural(R)) == R` (chapter 16); `extract<T>` of a variable whose value has no `R` yet
+  evaluates `to_structural` on that value once, as forming `X<var>` would. Nothing else is evaluated.
   `wire<T>` is only for the arguments and the result of a native call (4.2). The compiler never reads a standard library's private members. `substitute` instantiates, as in `std::meta`, without evaluating anything on the
   way back.
 - A native call may happen inside a native call (the compiler evaluates code that calls another native
