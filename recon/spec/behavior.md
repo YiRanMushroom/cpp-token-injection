@@ -423,7 +423,7 @@ class; tokens injected into a namespace from a class body may not.
 ### 2.4 A block inside a template
 
 The block runs at each instantiation, never at the template definition, also when it does not depend on a
-template parameter.
+template parameter. (The bracketed form `(consteval { })` is the opposite: 2.6.)
 
 ```cpp
 template <class T>
@@ -556,9 +556,37 @@ int x = 1 + 2 * 3;
 ```
 
 The round brackets only mark the construct; they are not an expression. The bracket rule of section 2.5 applies.
-A block that queues nothing is replaced by nothing. In a function body or a class body of a template the block
-runs at each instantiation, like any block (2.4), and what follows it waits as after a macro call (3.7);
-elsewhere in a template it follows the rule for macro calls there (3.7).
+A block that queues nothing is replaced by nothing.
+
+**In a template** the rule is the same: the block runs when the compiler reaches it, so at the template
+definition, once, and not at each instantiation. The tokens that replace it are ordinary template code, as if
+written there by hand: the code after the block sees what was injected, names are looked up as in any template,
+and a member declared after the block can be defined outside the class. Nothing waits.
+
+Where the block runs, the template parameters are not known. If its evaluation reaches an expression that
+depends on a template parameter, that expression is not a constant expression and the program is ill-formed;
+the error is given at that expression and says that the parameter is not known yet (user, 2026-12-12:
+"如果在模板里面常量求值时表达式依赖一个模板类型，程序是非良构的，可以直接在那里throw这个说明这个类型还没有确定，这个反射不是常量表达式").
+A template parameter written in a token literal is only a token, and is fine. Work that needs the parameter
+goes into a plain `consteval { }` block, which runs at the instantiation (2.4); the bracketed block can inject
+one (user: "可以queue inject一个consteval块完成接下来的工作").
+
+```cpp
+template <class T>
+struct S {
+  (consteval { queue_injection(^^{ T value; int count = 0; }); })     // OK: runs once, at the definition
+  int get() { return count; }                                         // OK: count is declared above
+  int twice();
+
+  (consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; }); })   // error: T is not known yet
+
+  (consteval { queue_injection(^^{                                    // OK: the plain block is injected now
+     consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; });        // and runs for each S<T>
+                 else                  queue_injection(^^{ int small; }); }
+  }); })
+};
+template <class T> int S<T>::twice() { return 2 * count; }             // OK
+```
 
 `std::meta::immediate_injection` is not part of the design.
 
@@ -1184,9 +1212,8 @@ int r = g(Pt{4});          // 5
 ```
 
 In a class body it is the same: the member-declaration that contains the call waits, and so does everything
-after it up to the `}` of the class. That part is read only when the class is instantiated. The same holds for
-a `(consteval { })` block (chapter 2) in a template. Until then the class counts as having members that are
-not known yet, as a class with a dependent base does.
+after it up to the `}` of the class. That part is read only when the class is instantiated. Until then the class
+counts as having members that are not known yet, as a class with a dependent base does.
 
 ```cpp
 template <class T> struct S {
@@ -1217,7 +1244,8 @@ evaluation uses something that depends on one. Then:
   on one take part as usual. If no declaration accepts the call, that is an error. A necessarily dependent
   call (below) in such a place is ill-formed.
 
-The same holds for a `(consteval { })` block.
+A `(consteval { })` block is different from a macro call: in a template it always runs at the definition and
+never waits (2.6).
 
 ```cpp
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
