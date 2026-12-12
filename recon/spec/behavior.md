@@ -4016,6 +4016,11 @@ template <class T> void g() {
 }
 ```
 
+A friend declaration in a class template that names a class or function not depending on the template's
+parameters declares one entity, not one per specialization. Its decorator runs once, where the template is
+defined; when that is the entity's first declaration it may replace it (11.3). Specializations do not run it
+again. (Decided by main, 2026-12-11, to avoid a refusal 11.3 does not make.)
+
 ### 12.5 Specializations written by the user
 
 An explicit specialization is an entity of its own. It runs only the decorators written on it, none of the
