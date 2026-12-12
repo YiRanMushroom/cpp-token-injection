@@ -4034,7 +4034,9 @@ else.
 A friend declaration in a class template that names a class or function not depending on the template's
 parameters declares one entity, not one per specialization. Its decorator runs once, where the template is
 defined; when that is the entity's first declaration it may replace it (11.3). Specializations do not run it
-again. (Decided by main, 2026-12-11, to avoid a refusal 11.3 does not make.)
+again. A decorator whose arguments depend on the template's parameters (`@tag<T> friend struct FC;`) cannot run
+before them: it runs for each specialization, on the same entity, and 11.3 decides whether it may replace.
+(Decided by main, 2026-12-11, to avoid a refusal 11.3 does not make.)
 
 ### 12.5 Specializations written by the user
 
