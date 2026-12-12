@@ -563,14 +563,19 @@ definition, once, and not at each instantiation. The tokens that replace it are 
 written there by hand: the code after the block sees what was injected, names are looked up as in any template,
 and a member declared after the block can be defined outside the class. Nothing waits.
 
-Where the block runs, the template parameters are not known. If its evaluation reaches an expression that
-depends on a template parameter, that expression is not a constant expression and the program is ill-formed;
+Where the block runs, the template parameters are not known. If the block contains an expression that depends
+on a template parameter, on a path that is taken or not, that expression is not a constant expression and the
+program is ill-formed (decided by main, 2026-12-12: whether code depends on a template parameter is a property
+of how it is written, as everywhere in C++, not of which path an evaluation takes);
 the error is a hard error (it cannot be caught), given at that expression, and it says why: the template
 parameter is not known where the block runs (user, 2026-12-12: "可以是硬错误，但是要明确是什么原因不行"; and:
 "如果在模板里面常量求值时表达式依赖一个模板类型，程序是非良构的，可以直接在那里throw这个说明这个类型还没有确定，这个反射不是常量表达式").
 A template parameter written in a token literal is only a token, and is fine. Work that needs the parameter
 goes into a plain `consteval { }` block, which runs at the instantiation (2.4); the bracketed block can inject
 one (user: "可以queue inject一个consteval块完成接下来的工作").
+
+A bracketed block in a part of a template that itself waits (after a macro call, 3.7) runs when that part is
+read, so at each instantiation: that is when the compiler reaches it.
 
 ```cpp
 template <class T>
