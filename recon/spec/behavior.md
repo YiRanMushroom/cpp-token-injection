@@ -3475,6 +3475,9 @@ consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^ot
 
 `define_outside` always takes effect after the entity's `on_finalize`. In a decorator, `queue_injection(tokens)`
 means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
+These take effect in the order they happen: what the decorator queues while it runs, in call order, then
+what it returns, in the order written. So `queue_injection(^^{ int a1; }); return define_outside(^^{ int a2 = a1; });`
+declares `a1` before `a2` (decided by main, 2026-12-12).
 
 In these tokens the class of an out-of-class definition may be given by its reflection:
 
