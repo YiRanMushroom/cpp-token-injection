@@ -467,6 +467,20 @@ int x = D<int>{}.get();        // OK: 1; written by hand in D, it would need thi
 Bodies of injected member functions are checked only when the function is used, like members of any class
 template.
 
+In a function body or a class body of a template, what follows a plain `consteval { }` block waits, as after
+`(consteval { })` (2.6) and after a macro call (3.7): it is read at the instantiation, after the block's tokens
+(user, 2026-12-12: "这个当然应该等，这个我可能没有详细定义，我待会想一个详细的定义。short answer to this question应该等").
+The detailed definition is still to come from the user; until then this is not implemented, and in a template
+the code after a plain block is still checked at the definition.
+
+```cpp
+template <class T>
+int f() {
+  consteval { queue_injection(^^{ int k = 1; }); }
+  return k;                    // intended: OK, read at the instantiation; today: error at the definition
+}
+```
+
 A block of a class template may inject into a namespace. This happens when the specialization is instantiated;
 a program that depends on when that is, is ill-formed, no diagnostic required (no warning):
 
