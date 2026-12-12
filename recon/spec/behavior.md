@@ -4804,7 +4804,9 @@ In short:
   is checked where it is used, as for any call: in a function, an `if` or a `switch` that cannot access it, the
   use is an error (user, 2026-12-10: "这个是否考虑用到的之后再报错 ... 这个也应该做访问权限检验").
 - It may be defaulted or deleted (user: "这个可以default或delete。default就是调用默认构造，delete就是触发会报错"):
-  - `= default`: its result is `T()`; `T` must be default-constructible where it is used;
+  - `= default`: its result is `T()`; `T` must be default-constructible where it is used. A defaulted one is
+    `constexpr` when `T()` can be used in a constant expression, as defaulted special members are in standard
+    C++ (decided by main, 2026-12-12);
   - `= delete`: every use is an error. In a function returning `T`, a path that may reach the end of the body
     is then an error, not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
     without `else` and a `switch` without `default` of type `T` are errors as before.
