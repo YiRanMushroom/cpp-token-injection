@@ -5165,8 +5165,8 @@ namespace gtl::raw {
   using address = std::uintptr_t;
   consteval address alloc(std::size_t bytes);                 // contents unspecified
   consteval void free(address);
-  template <class T> consteval T load(address);               // T: an integer, character, bool, enumeration,
-  template <class T> consteval void store(address, T);        //    floating-point type, or std::meta::info
+  template <class T> consteval T load(address);               // T: a raw-storable type (below)
+  template <class T> consteval void store(address, T);
   consteval void copy(address dst, address src, std::size_t bytes);      // may overlap
   consteval void set(address dst, unsigned char value, std::size_t bytes);
   consteval int compare(address a, address b, std::size_t bytes);
@@ -5181,11 +5181,18 @@ namespace gtl::raw {
 - A wrong address (freed, out of range, kept after its evaluation) reads or overwrites the compiler's own memory:
   a wrong result or a crash, with no diagnostic. Whoever calls the primitives guarantees their use; nothing is
   checked, on purpose.
-- Memory from `alloc` that is not freed is released when the outermost evaluation that allocated it ends, whether
-  it succeeds or fails. An address must not be kept after that (in a `constexpr` variable, a template argument, a
-  `reflect_constant`).
-- `std::meta::info` has a fixed size in raw memory (`sizeof(std::meta::info)`); a stored reflection is the same
-  value when loaded.
+- Memory from `alloc` must be freed before the outermost evaluation that allocated it ends, as for `new` in
+  constant evaluation (user, 2026-12-11: "要不要规定常量求值结束后没有释放内存是错误行为"; "可以"). When that evaluation
+  succeeds with such memory still allocated, that is an error; a note points at each `alloc` call concerned (the
+  first few). So a `gtl::string` kept in a `constexpr` variable or a template argument is diagnosed instead of
+  leaving a dangling address. When the evaluation fails for another reason, nothing more is reported (destructors
+  may not have run). In both cases the compiler releases the memory.
+- A type is *raw-storable* when it is an integer, character, `bool`, enumeration or floating-point type,
+  `std::meta::info`, `gtl::raw::address`, an array of a raw-storable type, or a trivially copyable class that is
+  not a union and whose bases and non-static data members are all raw-storable. Pointers, references and
+  pointers to members are not: the evaluator's pointers are not addresses. `load` and `store` use the type's
+  size and layout on the machine the compiler runs on (`sizeof(T)`, members at their offsets); padding is
+  unspecified. A stored `std::meta::info` is the same value when loaded.
 - `view` gives the evaluator a string that no longer depends on the raw memory; `tokenize`, `id`, `str_lit` and
   everything that takes a `string_view` use it.
 - `gather` writes the list a `std::meta` function would return (`members_of`, `bases_of`, ...; the last arguments
@@ -5202,8 +5209,8 @@ namespace gtl::raw {
   does (`at` throws; `operator[]` out of range is the caller's error). Like every string it is a value in token
   sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it.
   `gtl::identifier_of(r)` returns a `gtl::string`; `gtl::cat` with a `gtl::string` argument returns one.
-- `gtl::vector<T>` is a vector on raw memory when `T` is a type `load`/`store` accept, and `std::vector<T>`
-  for every other `T`. It has `std::vector`'s interface for use in constant evaluation and converts to and from
+- `gtl::vector<T>` is a vector on raw memory when `T` is raw-storable, and `std::vector<T>` for every other
+  `T`. It has `std::vector`'s interface for use in constant evaluation and converts to and from
   `std::vector<T>`.
 - `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
   `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
