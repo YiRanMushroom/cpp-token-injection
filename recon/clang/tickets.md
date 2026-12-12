@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 19:19.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:29.
 
-Tickets: done 361, dropped 19, open 32.
+Tickets: claimed 1, done 364, dropped 19, open 35.
 
 ## Workers
 
@@ -396,7 +396,7 @@ Tickets: done 361, dropped 19, open 32.
     - FIX-BC-EXPECTED-UNEX-STRING  [done] Bytecode interpreter: std::expected<double, std::string>{std::unexpect, "bad"} in a constant expression fails (construction of subobject of object outside its lifetime, string in the union of expected); classic evaluator accepts. Repro /opt/clang-ti/scratch/w8/bc1.cpp f()
     - SPEC-NAT-GAP-TALIAS  [done] GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
     - SPEC-NAT-GAP-NTTP  [done] GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
-    - SPEC-FE-SEQ-IL1  [open @w4] READY token_sequence s = {t}; with exactly one token fails (regression of 1b176d1670ac, spec 1.2)
+    - SPEC-FE-SEQ-IL1  [done @w4] token_sequence s = {t}; with exactly one token fails (regression of 1b176d1670ac, spec 1.2)
     - SPEC-FE-IWF-GAPS  [open @w4] READY is_well_formed (spec 2.7, 9380f40d8034): known differences from the spec
     - FIX-BC-MODULE-INCLUDE-MERGE  [dropped] ByteCode interpreter with a standard header and an imported module that has the same std declarations in its global module fragment (the gtl modules): #include <meta> then import gtl; then gtl::import_c_macros in a consteval block fails in std::vector (stl_vector.h:327 initializer of '__max' is not a constant expression, from _M_realloc_append); with import gtl; before #include <meta> it asserts (ByteCode/Block.h:177 Block::invokeDtor IsInitialized, from Program::createGlobal). The classic evaluator cannot run the token-injection builtins, so it cannot be compared. Not reproduced by a plain module using std::vector (scratch/w4/bcmod). Repro /opt/clang-ti/scratch/w4/bcmod2 (pcms from TokenInjection/spec/gtl-modules.cpp; with-std.cpp, after.cpp with -fprebuilt-module-path=.)
     - GAP-NATIVE-FOR-PROGRAM-SELF  [dropped] 4.6 CMake: the fourth compile (native version for the program, t.gcpp-native-for-program) cannot import target modules of its own target t (CMake has no link cycle t <-> t.gcpp-native-for-program); native import from a target unit works when the native version imports only other targets modules. Low priority.
@@ -408,8 +408,15 @@ Tickets: done 361, dropped 19, open 32.
     - FIX-BC-CREATEGLOBAL-ALIAS  [done] Fixed in fork; drop if upstream fixes. Upstream ByteCode Program::createGlobal(const ValueDecl*, ...): when it replaces a redeclaration's block, other indices that hold the same block keep the destroyed one (declarations merged from several modules arrive as siblings and share a block through two indices). Effect: Block::invokeDtor asserts IsInitialized, or a later read sees an uninitialized global ('initializer of __max is not a constant expression'). Fork fix in f63258cdf233: redirect every index of a replaced block. Repro: clang/test/AST/ByteCode/modules-merged-globals.cpp (three modules with a header in their global module fragments, the header included after the imports, -fexperimental-new-constant-interpreter).
     - GAP-NATIVE-WIN-MSVC-CRASH-T197  [done] ti-t197 CI (CMake 4.5, windows-latest): clang +assertions crashes compiling native code of the example for x86_64-pc-windows-msvc (geo_impl, app.gcpp-native rec.cppm, old twin build); log has no assertion text or reproducer
     - GAP-NATIVE-WIN-CLANGD-DLLDIR  [done] ti-t202: clangd on the Windows example cannot load libmathc.dll needed by geo.native.dll: load args named only <dir>/native as -fnative-library-dir; the build worked only from the build dir
-    - GAP-11-REPLACE-OPEN-OTHER  [open @w4] READY 11.3: replace() run at instantiation (the open-entity path, applyOpen) gives "replace in a decorator result is not implemented yet" (err_ti_decorator_action_unsupported) in two cases: (1) SemaDecorator.cpp:866, the member being replaced is not lexically a declaration of the class being instantiated (Class->containsDecl(InClass) is false); (2) SemaDecorator.cpp:936, the entity is not a class being defined that is an instantiation or explicit specialization. 11.3 allows an entity own decorator to replace it at its first declaration, with no such restriction: make both work (find a repro for each first: a member of a nested class of a class template, a decorated member found through an inline namespace or using-declaration).
+    - GAP-11-REPLACE-OPEN-OTHER  [done @w4] 11.3: replace() run at instantiation (the open-entity path, applyOpen) gives "replace in a decorator result is not implemented yet" (err_ti_decorator_action_unsupported) in two cases: (1) SemaDecorator.cpp:866, the member being replaced is not lexically a declaration of the class being instantiated (Class->containsDecl(InClass) is false); (2) SemaDecorator.cpp:936, the entity is not a class being defined that is an instantiation or explicit specialization. 11.3 allows an entity own decorator to replace it at its first declaration, with no such restriction: make both work (find a repro for each first: a member of a nested class of a class template, a decorated member found through an inline namespace or using-declaration).
     - GAP-5-ANNOTATION-MODULES  [open @w4] READY GAP 5.1/10.1: annotation values ([[= v]] and annotate()) seen by importers through modules and PCH; R13 note 2026-12-02 said CXX26AnnotationAttr values are not serialized. Verify, fix if still lost
+    - GAP-12-LOCAL-DECL-TEMPLATE  [open] READY 7.5/12.4: decorators on block-scope declarations other than classes (variables, aliases, enumerations) in a function template never run, neither on the pattern nor on a specialization: template <class T> int f() { @boom int m = 1; return m; } int x = f<int>(); compiles (boom throws). Run them on each specialization when the declaration is instantiated (TemplateInstantiator::TransformDefinition / SubstDecl of a local declaration), as for local classes; replace there must parse the tokens at that place in the instantiated body (SemaDecorator::replaceSpecialization asserts a class for now).
+    - FIX-11-FRIEND-REPLACE-LOOP  [open] READY 11.1: consteval decorator_result rfr(info c) { return replace(^^{ friend struct \\(id(identifier_of(c))); }); } struct O { @rfr friend struct FX; }; gives "'replace' replaced 'FX' more than 256 times in a row": the replacing friend declaration finds the old class FX, which keeps its decorators, so they run again. The old class should leave lookup (as for @r struct NX; at namespace scope, which works) so the tokens declare a new one.
+    - SPEC-NAT-STRUCT-CATEGORY  [claimed @native-2] 4.4 (f893f75): extract/reflect_constant/reflect_constant_array read and build values by language category on both sides (scalars, enums, arrays, all-public classes member by member, info/token sequences as handles); no library type by name (std::pair/std::array are all-public classes)
+    - SPEC-NAT-STRUCT-NOEVAL  [open] waits:SPEC-NAT-STRUCT-CATEGORY 4.4 (f893f75): no evaluation fallback and no wire<T> in extract/reflect_constant/literal_value; structural_interface types cross as R (from_structural/to_structural in native code); a type that is not structural is an error at the query
+    - FIX-GTL-STRING-ASSIGN-CAT  [open @w5] READY 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
+    - PERF-ANNOTATION-STRING-VIEW  [open @w4] READY A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
+    - FIX-DECORATOR-EXCEPTION-NOTE  [open @w4] READY When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
   - GAP-16A-DEPENDENT-VALUE  [done @w5] 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
   - GAP-16A-SWITCH-LATER-RUN-DECL  [done] 16a: in a valued switch, a variable declared in a case group and used in a group after a tail has ended the run (case 1: int k; k = 1; k case 2: k ...) is valid C++ but gives err_ti_value_switch_later_use (not implemented yet). Each run is its own statement expression; hoist such declarations ahead of the runs.
   - GAP-16A-IF-CONSTEVAL-VALUE  [done] 16a: 'if consteval' with blocks that have values gives no value (spec: an if with else whose branches have values has a value). Build it as the branch taken in the evaluation context.
@@ -442,7 +449,7 @@ Tickets: done 361, dropped 19, open 32.
   - FIX-BC-NEW-FOLDING-NOTES  [open] READY ByteCode default interpreter loses notes when folding a read of a new-expression: static_assert(__enable_constant_folding(true ? *new int : 4), ""); is still an error but without 'read of uninitialized object is not allowed in a constant expression' and 'heap allocation performed here' (CXX/drs/cwg3xx.cpp cwg367). (upstream clang/test/CXX expects the classic evaluator; those tests now run with -fno-experimental-new-constant-interpreter, so the gap is not covered by lit; correct with -fno-experimental-new-constant-interpreter; fix in clang/lib/AST/ByteCode or take upstream's fix)
   - FIX-BC-MODULE-NUMERIC-TRAITS  [done] ByteCode default interpreter rejects valid code across C++20 modules: libstdc++ __gnu_cxx::__numeric_traits<ptrdiff_t>::__max (ext/numeric_traits.h:77, through vector::_S_max_size from emplace_back in a consteval function) is 'not a constant expression' when the TU imports three modules (cfg: vector<pair<string,int>>::emplace_back; fmt: a function template using std::vformat, importing cppsyn; cppsyn: an alias of a std type). Plain C++, no fork flags; upstream clang-20 with -fexperimental-new-constant-interpreter reproduces it with host libstdc++ 13, and the classic evaluator accepts it. Repro: side-session-notes/<main>/bc-numeric-traits-max-repro/plain (README there for the commands). Found in the user's starter-native experiment on Linux (Windows/MSVC STL unaffected). Fix in clang/lib/AST/ByteCode or take upstream's fix.
   - PERF-SA-DOUBLE-EVAL  [open] READY static_assert(f() == v) evaluates f() twice: Sema::CheckCompletedExpr -> AnalyzeComparison (-Wtautological-compare analysis, SemaChecking.cpp) calls getIntegerConstantExpr on the operands, a full constant evaluation, before VerifyIntegerConstantExpression evaluates the condition. -fconsteval-profile shows it as a folding evaluation at the static_assert with the same steps (fib(24): 1,575,514 steps twice). Upstream behaviour; doubles the cost of every comparing static_assert in metaprograms. Fix: skip the comparison analysis when the full-expression is a constant-evaluated condition about to be evaluated (or reuse its value).
-  - FIX-BC-MEMCMP-WHOLE-ARRAY  [open] READY ByteCode __builtin_memcmp is linear in the size of the whole arrays, not in the bytes compared: interp__builtin_memcmp reads both arrays from the start to their end (PtrA.getNumElems()) into BitcastBuffers on every call, whatever the offset and the size n. A string_view::find in a 78k-character constant string (gtl::__qualify_result, an importer of a glad module built with gtl::import_c_macros exported) costs ~5.8 ms per memcmp: 7626 calls, 44 s of 45 s of constant evaluation (cuse.cpp against cglad_def; Linux WSL2, RelWithDebInfo -O2, assertions). Read only the bytes from the pointer offset to min(n, remaining) instead.
+  - FIX-BC-MEMCMP-WHOLE-ARRAY  [done] ByteCode __builtin_memcmp is linear in the size of the whole arrays, not in the bytes compared: interp__builtin_memcmp reads both arrays from the start to their end (PtrA.getNumElems()) into BitcastBuffers on every call, whatever the offset and the size n. A string_view::find in a 78k-character constant string (gtl::__qualify_result, an importer of a glad module built with gtl::import_c_macros exported) costs ~5.8 ms per memcmp: 7626 calls, 44 s of 45 s of constant evaluation (cuse.cpp against cglad_def; Linux WSL2, RelWithDebInfo -O2, assertions). Read only the bytes from the pointer offset to min(n, remaining) instead.
 - WIN  [epic] Windows host (later; design now)
   - WIN-DESIGN  [done @coordinator] Windows-host section in architecture.md: DLL loading and naming, export of callbacks (C table, no interposition), build configuration (no BUILD_SHARED_LIBS with MSVC), paths, temp files, process spawning
   - WIN-BUILD  [done] Windows build configuration (clang-cl/lld-link static, or llvm-mingw cross) and CI recipe
@@ -4488,7 +4495,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### SPEC-FE-SEQ-IL1 — token_sequence s = {t}; with exactly one token fails (regression of 1b176d1670ac, spec 1.2)
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - files: `clang/lib/Headers/cxx/__meta/token_sequence.h`, `clang/lib/Frontend/InitPreprocessor.cpp`
 - done when: token_sequence s = {t}; compiles with and without <meta> (and {t1, t2}, token_sequence{t}); std::initializer_list stays out of name lookup without <initializer_list> or <meta>; !is_convertible<token, token_sequence> holds (gcc seq-ctors.cpp); a lit test covers it
   - 2026-12-09 18:58 w4: added
@@ -4496,6 +4503,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-09 18:58 w4: Reason: the core type in <__meta/token_sequence.h> (implicitly included, spec 1.2) has no initializer_list<token> constructor, because the header must not make std::initializer_list visible (main, 2026-12-09). So {t} is copy-list-initialization over the ordinary constructors and picks the explicit one-token constructor, which must stay explicit (!is_convertible<token, token_sequence>, gcc seq-ctors.cpp). Before 1b176d1670ac the initializer_list constructor took {t}.
   - 2026-12-09 18:58 w4: Possible fix (main): declare the initializer_list<token> constructor in the core header, with std::initializer_list declared there but kept out of name lookup until <initializer_list> or <meta> is included, e.g. Clang's hidden-declaration visibility (a declaration not visible to lookup, made visible when the header declares it again). Then the constructor is an initializer-list constructor for list-initialization. Not urgent; land only if cheap.
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 2 (main 2026-12-11)
+  - 2026-12-11 20:05 ?: status done
 
 #### SPEC-FE-IWF-GAPS — is_well_formed (spec 2.7, 9380f40d8034): known differences from the spec
 
@@ -4592,18 +4600,67 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### GAP-11-REPLACE-OPEN-OTHER — 11.3: replace() run at instantiation (the open-entity path, applyOpen) gives "replace in a decorator result is not implemented yet" (err_ti_decorator_action_unsupported) in two cases: (1) SemaDecorator.cpp:866, the member being replaced is not lexically a declaration of the class being instantiated (Class->containsDecl(InClass) is false); (2) SemaDecorator.cpp:936, the entity is not a class being defined that is an instantiation or explicit specialization. 11.3 allows an entity own decorator to replace it at its first declaration, with no such restriction: make both work (find a repro for each first: a member of a nested class of a class template, a decorated member found through an inline namespace or using-declaration).
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - layer: Sema
 - files: `clang/lib/Sema/SemaDecorator.cpp`
 - done when: both sites removed; a lit case per form in clang/test/TokenInjection/spec/decorators-replace.cpp
   - 2026-12-11 19:17 clang-fe: added
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 1 (main 2026-12-11)
+  - 2026-12-11 19:54 ?: status done
 
 #### GAP-5-ANNOTATION-MODULES — GAP 5.1/10.1: annotation values ([[= v]] and annotate()) seen by importers through modules and PCH; R13 note 2026-12-02 said CXX26AnnotationAttr values are not serialized. Verify, fix if still lost
 
 - status: **open**, owner w4
   - 2026-12-11 19:19 integrator: added
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 12 (main 2026-12-11)
+
+#### GAP-12-LOCAL-DECL-TEMPLATE — 7.5/12.4: decorators on block-scope declarations other than classes (variables, aliases, enumerations) in a function template never run, neither on the pattern nor on a specialization: template <class T> int f() { @boom int m = 1; return m; } int x = f<int>(); compiles (boom throws). Run them on each specialization when the declaration is instantiated (TemplateInstantiator::TransformDefinition / SubstDecl of a local declaration), as for local classes; replace there must parse the tokens at that place in the instantiated body (SemaDecorator::replaceSpecialization asserts a class for now).
+
+- status: **open**
+- layer: Sema
+- files: `clang/lib/Sema/SemaTemplateInstantiateDecl.cpp`, `clang/lib/Sema/SemaDecorator.cpp`
+- done when: the boom case errors; replace of a local variable, alias and enumeration of f<int> takes effect; lit cases in clang/test/TokenInjection/spec/decorators-replace.cpp
+  - 2026-12-11 19:54 w4: added
+
+#### FIX-11-FRIEND-REPLACE-LOOP — 11.1: consteval decorator_result rfr(info c) { return replace(^^{ friend struct \\(id(identifier_of(c))); }); } struct O { @rfr friend struct FX; }; gives "'replace' replaced 'FX' more than 256 times in a row": the replacing friend declaration finds the old class FX, which keeps its decorators, so they run again. The old class should leave lookup (as for @r struct NX; at namespace scope, which works) so the tokens declare a new one.
+
+- status: **open**
+- layer: Sema
+- files: `clang/lib/Sema/SemaDecorator.cpp`
+- done when: the case replaces FX once; lit case in clang/test/TokenInjection/spec/decorators-replace.cpp
+  - 2026-12-11 19:54 w4: added
+
+#### SPEC-NAT-STRUCT-CATEGORY — 4.4 (f893f75): extract/reflect_constant/reflect_constant_array read and build values by language category on both sides (scalars, enums, arrays, all-public classes member by member, info/token sequences as handles); no library type by name (std::pair/std::array are all-public classes)
+
+- status: **claimed**, owner native-2, branch `spec-native`
+- files: `clang/lib/Sema/SemaNativeQuery.cpp`, `clang/lib/Headers/cxx/__meta/native_query.h`
+  - 2026-12-11 19:56 native-2: added
+  - 2026-12-11 19:56 native-2: claimed
+
+#### SPEC-NAT-STRUCT-NOEVAL — 4.4 (f893f75): no evaluation fallback and no wire<T> in extract/reflect_constant/literal_value; structural_interface types cross as R (from_structural/to_structural in native code); a type that is not structural is an error at the query
+
+- status: **open**
+- depends on: SPEC-NAT-STRUCT-CATEGORY
+- files: `clang/lib/Sema/SemaNativeQuery.cpp`, `clang/lib/Headers/cxx/__meta/native_query.h`, `clang/lib/Headers/gtl/tokens`
+  - 2026-12-11 19:56 native-2: added
+
+#### FIX-GTL-STRING-ASSIGN-CAT — 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
+
+- status: **open**, owner w5
+  - 2026-12-11 20:29 integrator: added
+  - 2026-12-11 20:29 ?: main 2026-12-11: w5, after relocate. repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 1
+
+#### PERF-ANNOTATION-STRING-VIEW — A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
+
+- status: **open**, owner w4
+  - 2026-12-11 20:29 integrator: added
+  - 2026-12-11 20:29 ?: clang-fe (w4) queue item 13 (main 2026-12-11). repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 3
+
+#### FIX-DECORATOR-EXCEPTION-NOTE — When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
+
+- status: **open**, owner w4
+  - 2026-12-11 20:29 integrator: added
+  - 2026-12-11 20:29 ?: clang-fe (w4) queue item 14 (main 2026-12-11). repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 5
 
 #### GAP-16A-DEPENDENT-VALUE — 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
 
@@ -4904,11 +4961,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### FIX-BC-MEMCMP-WHOLE-ARRAY — ByteCode __builtin_memcmp is linear in the size of the whole arrays, not in the bytes compared: interp__builtin_memcmp reads both arrays from the start to their end (PtrA.getNumElems()) into BitcastBuffers on every call, whatever the offset and the size n. A string_view::find in a 78k-character constant string (gtl::__qualify_result, an importer of a glad module built with gtl::import_c_macros exported) costs ~5.8 ms per memcmp: 7626 calls, 44 s of 45 s of constant evaluation (cuse.cpp against cglad_def; Linux WSL2, RelWithDebInfo -O2, assertions). Read only the bytes from the pointer offset to min(n, remaining) instead.
 
-- status: **open**
+- status: **done**
 - layer: ByteCode
 - files: `clang/lib/AST/ByteCode/InterpBuiltin.cpp`
 - done when: memcmp of n bytes at any offset in a large array costs O(n); a find over a 78k-character constant string is not quadratic in the string size
   - 2026-12-11 18:45 clang-fe: added
+  - 2026-12-11 19:31 ?: status done
 
 ### WIN — Windows host (later; design now)
 
