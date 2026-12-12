@@ -1262,7 +1262,12 @@ arguments, and a type that depends on a template parameter is not known at the d
   parameter when a dependent argument meets a typed parameter of some candidate, or when the call has a
   dependent argument and lookup finds no candidate. Otherwise it does not: every dependent argument goes to a
   `...` parameter in every candidate, and the call is expanded at the definition (`log!(1, t)` with
-  `log!(int level, ...)`). The receiver takes no part in the choice (3.5).
+  `log!(int level, ...)`). The receiver counts as the argument in position 0 for a candidate with a `this`
+  parameter (3.5), and as an argument for argument-dependent lookup, at the definition and at the
+  instantiation; for a candidate without one it is plain tokens, as always (decided by main, 2026-12-13: 3.5
+  says the receiver's type takes part only through a `this` parameter). So `t.size!()` with a dependent `t` is a
+  dependent expression when a candidate has a `this` parameter of a type, or when no candidate is found;
+  `t.decl_from!(k)` above is expanded at the definition.
   Such a call does not see macros that the instantiation would find through the argument types; a macro that
   wants that can inject a plain `consteval { }` block, which runs at each instantiation (user, 2026-12-12: "A大多数时候是
   可以的，然后立即求值的其实我是可以通过定义一个...的去手动推迟…虽然看着十分别扭但是功能是对的").
@@ -1324,7 +1329,7 @@ struct Box : Base<T> {
 
     Box::m!(t);                // OK: Box is the current instantiation; m is found now
     name!(t);                  // OK: an unqualified name, found now
-    t.name!();                 // OK: the receiver takes no part in lookup
+    t.name!();                 // OK: a member access, not a dependent name; t may count as an argument
     name<T>!(t);               // OK: name is found now; a dependent expression, name<T> runs at the instantiation
   }
 };
