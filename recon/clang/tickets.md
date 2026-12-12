@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:31.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:56.
 
-Tickets: claimed 1, done 365, dropped 19, open 36.
+Tickets: claimed 1, done 367, dropped 19, open 35.
 
 ## Workers
 
@@ -362,7 +362,7 @@ Tickets: claimed 1, done 365, dropped 19, open 36.
   - FIX-REFL-AMBIG-FIRST  [done @w6] macro-decl-syntax.cpp (GCC): ^^first reported as ambiguous where GCC accepts; last blocker for enabling that test (found by w5 at T2-FRIENDMAC)
   - FIX-REFL-CTOR-NAME  [done @w6] ^^S::S inside class S: Clang rejects (qualified reference to S is a constructor name); GCC accepts it as a reflection of the constructor(s). set-body-errors.cpp currently expects the Clang error (clang: comment). Found by w4.
   - NAT-TMPL-A  [dropped] Native template variant A (recon/native-template-feasibility.md; Clang only) incl. template native_consteval: decorators built with reflection + token sequences (no split_template text round-trip), parameter packs (reference only: uncommitted GCC header /opt/p3294/scratch/ne/native_eval.packs: const_fmt("{} {}",1,2.5) -> "1 2.5", missing instantiation lists "it has ..."). Absorbs FIX-DEC-TMPL-TOKENS and native-eval-3.
-  - T4-RUNTIME-EOTU  [open @w4] READY at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
+  - T4-RUNTIME-EOTU  [done @w4] at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
   - REF  [open] READY Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
     - REF-I3  [dropped] I3: raw and expression macro of the same name as friends; a call finding both follows the namespace-scope rule for two such macros (remove refusal SemaMacroCall.cpp:225)
     - REF-I4  [done] I4: wide/u16/u32 string literals become tokens with their prefix (remove refusal MetaTokens.cpp:330)
@@ -370,7 +370,7 @@ Tickets: claimed 1, done 365, dropped 19, open 36.
     - REF-I10  [done] I10: on_finalize from a declaration-only class runs when the class is defined (remove refusals SemaDecorator.cpp:1042/1099)
     - REF-I12  [dropped @w8] I12: require_native_library accepts a path: absolute as given, relative with / resolved like #include "..." (current file dir first, then native library search dirs) (remove refusal NativeMacroLibraries.cpp:126)
     - REF-I2  [done] I2: m<T>!(x) with dependent template arguments waits for instantiation (verify/make work)
-    - REF-I6I7  [open @w4] READY I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
+    - REF-I6I7  [done @w4] I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
     - REF-I8  [dropped] I8: replace tokens may carry declarations after the class, landing where define_outside would (part of T4-REPLACE)
     - REF-I9  [done] I9: declaration-only explicit specialization may be decorated (@d template<> struct X<int>;)
     - REF-I1  [done] I1: decorating using-declaration/using-directive/explicit instantiation/static_assert revoked in principle; target semantics pending user answer. DO NOT IMPLEMENT YET
@@ -419,6 +419,7 @@ Tickets: claimed 1, done 365, dropped 19, open 36.
     - FIX-DECORATOR-EXCEPTION-NOTE  [open @w4] READY When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
     - FIX-9-DEFINE-OUTSIDE-LOCAL  [open @w4] READY 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
     - SPEC-FE-IWF-CLASS-LATE  [open @w4] READY 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
+    - SPEC-FE-STATIC-BLOCK  [open @w4] READY 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
   - GAP-16A-DEPENDENT-VALUE  [done @w5] 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
   - GAP-16A-SWITCH-LATER-RUN-DECL  [done] 16a: in a valued switch, a variable declared in a case group and used in a group after a tail has ended the run (case 1: int k; k = 1; k case 2: k ...) is valid C++ but gives err_ti_value_switch_later_use (not implemented yet). Each run is its own statement expression; hoist such declarations ahead of the runs.
   - GAP-16A-IF-CONSTEVAL-VALUE  [done] 16a: 'if consteval' with blocks that have values gives no value (spec: an if with else whose branches have values has a value). Build it as the branch taken in the evaluation context.
@@ -4261,10 +4262,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### T4-RUNTIME-EOTU — at_runtime queued by instantiations performed inside ActOnEndOfTranslationUnit is not emitted (GCC loops over its instantiation pass until no new entries)
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-04 14:40 ?: added
   - 2026-12-04 15:12 w4: not started (user stop 2026-12-04); queued for w4 after T4-REPLACE (a): order I10, I9, I5, EOTU, FIX-FINALIZE-TMPL-SDM, then REPLACE (b)/(c) with I8.
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 6 (main 2026-12-11)
+  - 2026-12-11 20:48 ?: w4: already works at spec-fe 69e24237c34a: entries of instantiations done in ActOnEndOfTranslationUnit run, also in later rounds (g -> g2 -> g3 chain, a decorated class template used from a function template, an out-of-line member defined after use); covered by clang/test/TokenInjection/spec/at-runtime.cpp:61. Closed without a land.
+  - 2026-12-11 20:48 ?: status done
 
 #### REF — Refusal audit (user rulings, milestones P3294 4020df4): remove INVENTED Clang refusals, make I2/I6-I9 forms work
 
@@ -4319,10 +4322,11 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### REF-I6I7 — I6/I7: in a template an expansion may close blocks of the waiting part; only closing a function/class/namespace is an error (verify/make work)
 
-- status: **open**, owner w4
+- status: **done**, owner w4
   - 2026-12-04 14:49 ?: added
   - 2026-12-04 15:09 w5: not started (user stop 2026-12-04)
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 5 (main 2026-12-11)
+  - 2026-12-11 20:47 ?: status done
 
 #### REF-I8 — I8: replace tokens may carry declarations after the class, landing where define_outside would (part of T4-REPLACE)
 
@@ -4682,6 +4686,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
   - 2026-12-11 20:30 w4: added
   - 2026-12-11 20:31 ?: status open: main 2026-12-11: decided by spec 2.7 as written, option (B). 2.7: false iff an error no later tokens (incl. later members) could remove; complete-class parts are parsed in the trial; unsure = not counted.
   - 2026-12-11 20:31 ?: clang-fe (w4) queue: after T4-DEC-NESTED-PARTIAL (item 4a), then FIX-9-DEFINE-OUTSIDE-LOCAL (item 4b) (main 2026-12-11)
+
+#### SPEC-FE-STATIC-BLOCK — 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
+
+- status: **open**, owner w4
+  - 2026-12-11 20:56 integrator: added
+  - 2026-12-11 20:56 ?: clang-fe (w4) queue: right after SPEC-FE-IWF-CLASS-LATE, before FIX-9-DEFINE-OUTSIDE-LOCAL (main 2026-12-11: the user wants features in quickly)
 
 #### GAP-16A-DEPENDENT-VALUE — 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
 
