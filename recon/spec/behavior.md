@@ -4829,7 +4829,7 @@ void f() {
   static { std::puts("first call of f"); }   // runs the first time control reaches it
 }
 template <class T> struct Box {
-  static { registry().add(display_string_of(^^Box<T>)); }   // once for each instantiated Box<X>
+  static { registry().add(std::define_static_string(display_string_of(^^Box<T>))); }   // once per Box<X>
 };
 Box<int> b;                                   // Box<int> is registered at startup
 ```
