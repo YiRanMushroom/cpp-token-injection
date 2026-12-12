@@ -3152,6 +3152,11 @@ declaration (each overload of `show!` is one), and `is_macro(r)` tells them apar
 as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. Every other operation
 throws for now.
 
+**Future work** (user, 2026-12-13: "应该再加上一个future work是来标准化macro的反射，特别是如果有多个宏重载决议不同，
+怎么插入回去等等。现在可以先这样"): a full reflection of macros: the overload set of a macro name and how a choice
+among its declarations is reflected, and how a reflected macro is put back into code (spliced, called, or
+injected). Until then a macro reflection is only what the paragraph above says.
+
 ### 5.5 `import std.all;`
 
 `std.all` is an extension module of this implementation: the whole standard library and everything this
