@@ -1712,6 +1712,11 @@ namespace std::meta {
   is an error, not a wrong value.
 - A wrong use throws `std::meta::bad_wire`: `as<T>()` on a list, on a string for an arithmetic `T`, on a value
   `T` cannot represent; `size()` or `[]` on something that is not a list; an index out of range.
+- How it is built (user ruling, 2026-12-11: "我认为应该按照这个做"): a `wire_data` is one block of raw memory
+  (17.6) holding its encoded bytes. Each scalar is one raw store; `list` copies its elements' bytes with one raw
+  copy; no `std::string` is built. The native call is given the block's address and length: in process the
+  native side reads the block in place, isolated the compiler copies it to the helper. The interface above does
+  not change.
 - A `wire_data` holds allocated memory, so it lives only inside one evaluation:
 
 ```cpp
