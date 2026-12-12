@@ -2647,10 +2647,11 @@ The format, exactly:
       "needed": true,
       "provides": "util@for-native",
       "requires": [],
-      "command": ["clang++", "-std=c++26", "-freflection", "-ftoken-injection", "-fdecorators",
-                  "-fnative-machine", "-c", "/src/util.cppm", "-o", "/b/util.fn.o",
+      "command": ["clang++", "-fnative-machine", "-std=c++26", "-freflection", "-ftoken-injection",
+                  "-fdecorators", "-c", "/src/util.cppm", "-o", "/b/util.fn.o",
                   "-fmodule-output=/b/util.fn.pcm", "-MD", "-MF", "/b/util.fn.o.d"],
       "inputs": ["/src/util.cppm"],
+      "order": [],
       "outputs": ["/b/util.fn.o", "/b/util.fn.pcm"],
       "depfile": "/b/util.fn.o.d"
     }
@@ -2660,9 +2661,9 @@ The format, exactly:
     {
       "target": "app",
       "kind": "native",
-      "inputs": ["/b/cfg.n.o", "/b/util.fn.o"],
+      "inputs": ["/b/util.fn.o", "/b/cfg.n.o"],
       "outputs": ["/b/gcpp/native/libapp.native.so"],
-      "command": ["clang++", "-fnative-machine", "-shared", "/b/cfg.n.o", "/b/util.fn.o",
+      "command": ["clang++", "-fnative-machine", "-shared", "/b/util.fn.o", "/b/cfg.n.o",
                   "-Wl,-rpath,/b/gcpp/native", "-o", "/b/gcpp/native/libapp.native.so"]
     }
   ],
@@ -2672,12 +2673,16 @@ The format, exactly:
       "load": ["-fnative-macro-lib=/b/gcpp/native/libapp.native.so",
                "-fnative-module-dir=/b/gcpp/native-modules"]
     }
-  ]
+  ],
+  "runtime-path": []
 }
 ```
 
+This is the plan of the example at the end of this section, as the fork writes it, with the six entries of
+`cfg.cppm` and `main.cpp` left out of `compiles` and long arrays wrapped to fit the page.
+
 The format, exactly. Paths are absolute, with `.` and `..` components removed and `/` as the separator. Arrays
-of strings are written on one line, wrapped as above; each object key is on its own line. Two-space indentation
+of strings are written on one line, not wrapped; each object key is on its own line. Two-space indentation
 and a final newline. The same inputs give the same bytes.
 
 - Top-level keys, in this order:
@@ -2905,12 +2910,12 @@ clang-scan-deps -format=gcpp-plan -compilation-database=compile_commands.json \
 # Needed: cfg@native (second); util@for-native (third, because cfg's native version imports util).
 # Run plan.json's actions in order (or convert it: cmake -DGCPP_PLAN=/b/gcpp/plan.json -P gcppNinja.cmake,
 # then ninja -f /b/gcpp/native.ninja):
-clang++ $F -fnative-machine -c /src/util.cppm -o /b/util.fn.o -fmodule-output=/b/util.fn.pcm \
+clang++ -fnative-machine $F -c /src/util.cppm -o /b/util.fn.o -fmodule-output=/b/util.fn.pcm \
         -MD -MF /b/util.fn.o.d
-clang++ $F -fmodule-version=native -fnative-machine -c /src/cfg.cppm -o /b/cfg.n.o \
+clang++ -fmodule-version=native -fnative-machine $F -c /src/cfg.cppm -o /b/cfg.n.o \
         -fmodule-output=/b/cfg.n.pcm -fnative-module-dir=/b/gcpp/native-modules \
         -fmodule-file=util@for-native=/b/util.fn.pcm -MD -MF /b/cfg.n.o.d
-clang++ -fnative-machine -shared /b/cfg.n.o /b/util.fn.o -Wl,-rpath,/b/gcpp/native \
+clang++ -fnative-machine -shared /b/util.fn.o /b/cfg.n.o -Wl,-rpath,/b/gcpp/native \
         -o /b/gcpp/native/libapp.native.so
 
 # The program, after the native side, with app's load arguments.
