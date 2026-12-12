@@ -5198,6 +5198,12 @@ namespace gtl::raw {
 - `gather` writes the list a `std::meta` function would return (`members_of`, `bases_of`, ...; the last arguments
   say which and pass its arguments) straight into raw memory and returns the count; with too little capacity it
   writes nothing and returns the count needed.
+- `free` of an address that this evaluation did not allocate, or already freed, is an error.
+- An evaluation the compiler starts inside another one (the implementation of a macro, a decorator, a nested
+  constant expression) is an evaluation of its own: memory it allocates is freed before it ends, and a
+  `gtl::string` or `gtl::vector` cannot be returned out of it; return a `std::string_view`, a token sequence or
+  a `std::vector` instead.
+- The primitives exist in the ByteCode evaluator only.
 - The exact list of primitives is the implementation's; this is the set the containers below need.
 
 **`<gtl/string>`, `<gtl/vector>`: library code on the primitives.** Not built in.
