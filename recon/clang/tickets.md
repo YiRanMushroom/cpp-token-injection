@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:56.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 21:04.
 
-Tickets: claimed 1, done 367, dropped 19, open 35.
+Tickets: claimed 1, done 368, dropped 19, open 36.
 
 ## Workers
 
@@ -326,7 +326,7 @@ Tickets: claimed 1, done 367, dropped 19, open 35.
   - T7-X5  [done] X5 constructor/destructor splices (-fsplice-ctor-dtor)
   - T7-M10  [dropped] M10 declaration cloning
   - T4-HASH  [done @w6] Content hash in the symbol names of added members (milestones-r1 续二十三): Itanium abi_tag carrying a hash of the added declaration tokens; implement the GCC specification and pin its test vectors so Clang and GCC objects merge added members (Itanium only)
-    - FIX-FINALIZE-TMPL-SDM  [open @w4] READY A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
+    - FIX-FINALIZE-TMPL-SDM  [done @w4] A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
   - FIX-T006-NESTED  [done @w4] TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
   - FIX-T007-NARROW  [done @w4] infra/effects-narrowing.cpp line 61: static assertion failed 'bump(3) == 2' (NARROW-EFFECTS)
   - T2-STMTEXPR  [done @w7] Statement expressions ({ ... }) used by macros: when porting the 10 g++.dg/token-injection tests that use them, check on Clang: statement expressions in constant evaluation under the bytecode interpreter; control flow leaving a statement expression (return/break/co_return) with temporaries alive; co_await inside one, incl. the bracketless early-return form ({ auto&& t = (co_await x); if (!t) co_return {}; *t; }) (GCC needed a fix: KNOWN_ISSUES 188, IMPLEMENTATION_NOTES ~line 3070)
@@ -420,6 +420,8 @@ Tickets: claimed 1, done 367, dropped 19, open 35.
     - FIX-9-DEFINE-OUTSIDE-LOCAL  [open @w4] READY 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
     - SPEC-FE-IWF-CLASS-LATE  [open @w4] READY 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
     - SPEC-FE-STATIC-BLOCK  [open @w4] READY 16d: static { ... } blocks in classes, class templates, namespaces and functions (spec P3294 cc67801, aeb1f4b; user ruling). Hint (main): in a class, an inline static data member with a dynamic initializer; at namespace scope, an internal-linkage variable; in a function, a static local. New rule: in a class template the block is instantiated with the specialization, not on use.
+    - PERF-NATIVE-CALL-SUPERLINEAR  [open @native-2] READY The native call grows 11.7-24.7x from 80 to 512 classes while ByteCode steps grow only 1.3x (native-2's table, 2026-12-11; its timings at load 41 must be rerun on a quiet machine)
+    - PERF-INJECT-PARSE-SUPERLINEAR  [open @w4] READY Parsing injected code grows 10.3x for 6.4x more classes (80 -> 512; native-2's table, 2026-12-11)
   - GAP-16A-DEPENDENT-VALUE  [done @w5] 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
   - GAP-16A-SWITCH-LATER-RUN-DECL  [done] 16a: in a valued switch, a variable declared in a case group and used in a group after a tail has ended the run (case 1: int k; k = 1; k case 2: k ...) is valid C++ but gives err_ti_value_switch_later_use (not implemented yet). Each run is its own statement expression; hoist such declarations ahead of the runs.
   - GAP-16A-IF-CONSTEVAL-VALUE  [done] 16a: 'if consteval' with blocks that have values gives no value (spec: an if with else whose branches have values has a value). Build it as the branch taken in the evaluation context.
@@ -3874,11 +3876,12 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### FIX-FINALIZE-TMPL-SDM — A static inline data member that on_finalize adds to a class template specialization (Q<int>::later, added-hash-finalize.cpp) is referenced but never emitted: undefined reference at link (also without content tags, verified ti-t077). P (non-template) works. Likely: the member has no MemberSpecializationInfo and the consumer never sees it after the specialization completed.
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - done when: added-hash-finalize.cpp run line passes
   - 2026-12-04 14:44 w6: added
   - 2026-12-04 15:12 w4: not started (user stop 2026-12-04); queued for w4 after T4-REPLACE (a): order I10, I9, I5, EOTU, FIX-FINALIZE-TMPL-SDM, then REPLACE (b)/(c) with I8.
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 7 (main 2026-12-11)
+  - 2026-12-11 20:58 ?: status done
 
 #### FIX-T006-NESTED — TokenInjection/infra/nested-eval.cpp fails at ti-t006 (G6-NESTED)
 
@@ -4355,6 +4358,7 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **open**, owner w4
   - 2026-12-04 14:49 ?: added
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 9 (main 2026-12-11)
+  - 2026-12-11 21:01 ?: w4: spec 5.2 says reflect_module! of a header unit is later work; left open as later work, not in this queue.
 
 #### T4-DISCARD — T4 discard(): the entity is processed completely, then unbound as the last step (milestones-r1 Part 21; internal linkage + unique symbol, Part 33)
 
@@ -4692,6 +4696,17 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **open**, owner w4
   - 2026-12-11 20:56 integrator: added
   - 2026-12-11 20:56 ?: clang-fe (w4) queue: right after SPEC-FE-IWF-CLASS-LATE, before FIX-9-DEFINE-OUTSIDE-LOCAL (main 2026-12-11: the user wants features in quickly)
+
+#### PERF-NATIVE-CALL-SUPERLINEAR — The native call grows 11.7-24.7x from 80 to 512 classes while ByteCode steps grow only 1.3x (native-2's table, 2026-12-11; its timings at load 41 must be rerun on a quiet machine)
+
+- status: **open**, owner native-2
+  - 2026-12-11 21:04 integrator: added
+
+#### PERF-INJECT-PARSE-SUPERLINEAR — Parsing injected code grows 10.3x for 6.4x more classes (80 -> 512; native-2's table, 2026-12-11)
+
+- status: **open**, owner w4
+  - 2026-12-11 21:04 integrator: added
+  - 2026-12-11 21:04 ?: clang-fe (w4) queue: right after SPEC-FE-STATIC-BLOCK (main 2026-12-11)
 
 #### GAP-16A-DEPENDENT-VALUE — 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
 
