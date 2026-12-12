@@ -1226,6 +1226,10 @@ template <class T> int S<T>::f() { return 1; }     // OK: f is known
 
 **The macro must be visible where the template is defined.** There is no second lookup from the instantiation
 (user, 2026-12-12: "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"; "我主要是看不太出来宏二步查找必要").
+The candidates are the macros that lookup finds at the definition: ordinary lookup, and argument-dependent
+lookup for the arguments that do not depend on a template parameter. Nothing is added at the instantiation; an
+argument that depends on a template parameter brings no namespaces. If lookup finds no macro of that name, the
+call is an error at the definition.
 
 ```cpp
 consteval show!(int) = show_int;         // before the template
@@ -1245,10 +1249,11 @@ void h() {
 **Arguments that depend on a template parameter.** A macro with typed parameters is chosen by the types of its
 arguments, and a type that depends on a template parameter is not known at the definition.
 
-- A call whose choice does not need such a type is expanded at the definition. That is every call of a macro
-  taking raw tokens (`...`), and every call whose typed arguments do not depend on a template parameter. The
-  receiver takes no part in the choice (3.5).
-- Otherwise, where the call stands as an expression (an expression statement, an operand, an initializer, a
+- A call whose choice does not need such a type is expanded at the definition. That is every call whose
+  arguments do not depend on a template parameter, and every call with such an argument when all the candidates
+  take raw tokens (`...`). The receiver takes no part in the choice (3.5).
+- Otherwise (a candidate has a typed parameter, or the call names a macro template with written template
+  arguments that depend on a template parameter, `name<T>!(t)`), where the call stands as an expression (an expression statement, an operand, an initializer, a
   default argument, the operand of `decltype`, a requires-clause, `noexcept( )`), it is a dependent expression,
   as a function call with such an argument is: the macro is chosen at the instantiation, with the actual types,
   from the macros that were visible at the definition, and what it expands to must be an expression. `show!(t)`
@@ -1305,7 +1310,7 @@ struct Box : Base<T> {
     Box::m!(t);                // OK: Box is the current instantiation; m is found now
     name!(t);                  // OK: an unqualified name, found now
     t.name!();                 // OK: the receiver takes no part in lookup
-    name<T>!(t);               // OK: name is found now; T is only an argument
+    name<T>!(t);               // OK: name is found now; a dependent expression, name<T> runs at the instantiation
   }
 };
 ```
