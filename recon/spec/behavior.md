@@ -4253,9 +4253,12 @@ enclosing class is not such a use for a member template's specialization that wa
 
 Instantiating a class runs the decorators of its members then (12.4), since they may change the class. An
 explicit specialization of a member written after that is still allowed where C++ allows it, and runs only its
-own decorators: the template's decorators do not run on it, and what they already did to the class stays. A member template is different: its
-decorators run on each of its specializations when that is formed, so an explicit specialization written
-before one is formed means the template's decorators never run for it.
+own decorators: the template's decorators do not run on it, and what they already did to the class stays. A member
+template follows 12.1: a decorator before its head works on the template, and the template is a declaration of
+the class, so the decorator runs once for each `E<X>`, on `E<X>::MT`, when `E<X>` is instantiated, for function,
+class and variable templates alike; a decorator after its head runs on each specialization of `E<X>::MT`, as 12.4
+says for templates (decided by main, 2026-12-13, from the user's "这个函数模板是一个声明，其不需要等到第一次调用就应该执行";
+this replaces the 2026-12-08 text that ran a member template's decorators per specialization).
 
 ```cpp
 consteval decorator_result boom(info) { throw 1; }
@@ -4265,8 +4268,10 @@ template <class T> struct E {
 };
 E<char> e;                                         // error: boom runs on E<char>::s here
 template <class T> struct F { @boom template <class U> struct MT { }; };
-F<char> f;                                         // OK: no specialization of MT formed yet
-template <> template <class U> struct F<char>::MT { };   // OK: boom never runs for F<char>::MT
+F<char> f;                                         // error: boom runs on the template F<char>::MT here
+template <class T> struct G { template <class U> @boom struct MT { }; };   // after the head
+G<char> g;                                         // OK: no specialization of MT formed yet
+template <> template <class U> struct G<char>::MT { };   // OK: boom never runs for G<char>::MT
 ```
 
 Partial specializations and decorators do not go together at all:
