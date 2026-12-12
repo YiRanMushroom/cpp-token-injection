@@ -3148,7 +3148,9 @@ written in its qualified form; `identifier_of` (and `has_identifier`), the name 
 be written (user, 2026-12-12: "identifier其实应该可以有，因为using了肯定是能写出来的"); and `add_module_export` (5.3),
 which exports the name, as `export using` would. A name that is not an identifier (`using impl::operator+;`)
 has no identifier, as for any operator.
-Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
+The `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false` for it, as
+for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
+main, 2026-12-13). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
 ```cpp
@@ -3169,8 +3171,8 @@ Macro declarations (chapter 3) are given the same way (decided by main, 2026-12-
 above): `members_of` of a namespace or a class also gives its macro declarations, one reflection per
 declaration (each overload of `show!` is one), and `is_macro(r)` tells them apart. Such a reflection supports
 `identifier_of` and `has_identifier` (`"show"`; an operator macro has none), `display_string_of` (the declaration
-as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. Every other operation
-throws for now.
+as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. The other `is_...`
+predicates answer `false`, as above; every other operation throws for now.
 
 **Future work** (user, 2026-12-13: "应该再加上一个future work是来标准化macro的反射，特别是如果有多个宏重载决议不同，
 怎么插入回去等等。现在可以先这样"): a full reflection of macros: the overload set of a macro name and how a choice
