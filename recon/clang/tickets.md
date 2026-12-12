@@ -1,8 +1,8 @@
 # Clang port: ticket tree
 
-Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:29.
+Mirror of `/opt/clang-ti/tickets/tree.json` (source of truth; edit only with `/opt/clang-ti/tickets/tk`). Exported 2026-12-11 20:31.
 
-Tickets: claimed 1, done 364, dropped 19, open 35.
+Tickets: claimed 1, done 365, dropped 19, open 36.
 
 ## Workers
 
@@ -397,7 +397,7 @@ Tickets: claimed 1, done 364, dropped 19, open 35.
     - SPEC-NAT-GAP-TALIAS  [done] GAP ch4.3: a native function template with a name argument (alias for a template) gives not implemented yet; implement the alias template forwarder
     - SPEC-NAT-GAP-NTTP  [done] GAP ch4.3: native template with a non-type template argument that is not integral (err_native_targ); pass it along in the generated TU
     - SPEC-FE-SEQ-IL1  [done @w4] token_sequence s = {t}; with exactly one token fails (regression of 1b176d1670ac, spec 1.2)
-    - SPEC-FE-IWF-GAPS  [open @w4] READY is_well_formed (spec 2.7, 9380f40d8034): known differences from the spec
+    - SPEC-FE-IWF-GAPS  [done @w4] is_well_formed (spec 2.7, 9380f40d8034): known differences from the spec
     - FIX-BC-MODULE-INCLUDE-MERGE  [dropped] ByteCode interpreter with a standard header and an imported module that has the same std declarations in its global module fragment (the gtl modules): #include <meta> then import gtl; then gtl::import_c_macros in a consteval block fails in std::vector (stl_vector.h:327 initializer of '__max' is not a constant expression, from _M_realloc_append); with import gtl; before #include <meta> it asserts (ByteCode/Block.h:177 Block::invokeDtor IsInitialized, from Program::createGlobal). The classic evaluator cannot run the token-injection builtins, so it cannot be compared. Not reproduced by a plain module using std::vector (scratch/w4/bcmod). Repro /opt/clang-ti/scratch/w4/bcmod2 (pcms from TokenInjection/spec/gtl-modules.cpp; with-std.cpp, after.cpp with -fprebuilt-module-path=.)
     - GAP-NATIVE-FOR-PROGRAM-SELF  [dropped] 4.6 CMake: the fourth compile (native version for the program, t.gcpp-native-for-program) cannot import target modules of its own target t (CMake has no link cycle t <-> t.gcpp-native-for-program); native import from a target unit works when the native version imports only other targets modules. Low priority.
     - SPEC-NAT-VECTOR-RESULT  [done] native_consteval returning std::vector<std::string> fails with libstdc++ 17 on Linux: starter-native cfg::load -> consteval block: initializer of __max is not a constant expression (stl_vector.h _S_max_size); also with fe build and old package; not reproducible without the native call
@@ -417,6 +417,8 @@ Tickets: claimed 1, done 364, dropped 19, open 35.
     - FIX-GTL-STRING-ASSIGN-CAT  [open @w5] READY 17.6: gtl::string s; s = gtl::cat("a", 1); is an ambiguous operator= (gtl::cat returns std::string; operator=(string_view) competes with operator=(const string&)). consteval int f() { gtl::string s; s = gtl::cat("a", 1); return s.size(); }
     - PERF-ANNOTATION-STRING-VIEW  [open @w4] READY A string_view-valued annotation is evaluated 3 times (46.6k + 26.6k + 26.5k = 99.8k steps); an int annotation costs almost nothing. struct tag { std::string_view s; }; struct S { [[=tag{"void set_map(map<Node@, Node@>@+)"}]] void f(); }; with -fconsteval-profile: 3 x constant expression at the annotation
     - FIX-DECORATOR-EXCEPTION-NOTE  [open @w4] READY When a decorator throws std::meta::exception, the first 'in call to' note repeats the whole message-building expression (6 source lines); the other notes are the consteval call stack. Cap or drop the argument text in that note. Repro dev/gc_test/raw_pointer_error.cpp
+    - FIX-9-DEFINE-OUTSIDE-LOCAL  [open @w4] READY 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
+    - SPEC-FE-IWF-CLASS-LATE  [open @w4] READY 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
   - GAP-16A-DEPENDENT-VALUE  [done @w5] 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
   - GAP-16A-SWITCH-LATER-RUN-DECL  [done] 16a: in a valued switch, a variable declared in a case group and used in a group after a tail has ended the run (case 1: int k; k = 1; k case 2: k ...) is valid C++ but gives err_ti_value_switch_later_use (not implemented yet). Each run is its own statement expression; hoist such declarations ahead of the runs.
   - GAP-16A-IF-CONSTEVAL-VALUE  [done] 16a: 'if consteval' with blocks that have values gives no value (spec: an if with else whose branches have values has a value). Build it as the branch taken in the evaluation context.
@@ -4507,15 +4509,15 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 
 #### SPEC-FE-IWF-GAPS — is_well_formed (spec 2.7, 9380f40d8034): known differences from the spec
 
-- status: **open**, owner w4
+- status: **done**, owner w4
 - files: `clang/lib/Parse/ParseTokenInjection.cpp`, `clang/lib/Sema/SemaTokenInjectionEffects.cpp`
 - done when: each note below fixed or ruled; a lit case per fix in clang/test/TokenInjection/spec/is-well-formed.cpp
-  - 2026-12-09 20:12 w4: added
   - 2026-12-09 20:12 w4: Redeclaration rollback: is_well_formed(^^{ void g(int); }) with g declared takes the new declaration out of scopes and lookup and finds g again, but the redeclaration chain still has it as the most recent declaration (Redeclarable has no unlink; changing it rebuilds the AST library). It is marked invalid and TIDiscarded. Risk: code that asks getMostRecentDecl() of g before g is declared again.
   - 2026-12-09 20:12 w4: Errors Clang reports earlier than the spec: a member declarator at the cut-off is acted on before the cut-off, so in a class 'struct C { consteval { is_well_formed(^^{ Abs a }); } }' with Abs abstract gives false (a field of abstract type), where 'Abs a();' could follow. Variables are fixed (ParseDecl.cpp Uninitialized: cut off at the cut-off token); members (ParseDeclCXX.cpp, ActOnCXXMemberDeclarator) are not.
   - 2026-12-09 20:12 w4: Places: a decorator is checked in the namespace of the decorated entity; define_outside of a local class (spec 9.2) puts the tokens in the block, which the check does not rebuild. A consteval block evaluated at a template instantiation is checked at a rebuilt site without the locals of the function. A block in a class that is not open (no OpenClass) is not parsed: true.
   - 2026-12-09 21:04 w4: Redeclaration chain fixed (unlinkFromRedeclChain) in the land after 9380f40d8034; the other notes stand.
   - 2026-12-11 19:19 ?: clang-fe (w4) queue item 3 (main 2026-12-11)
+  - 2026-12-11 20:30 ?: status done
 
 #### FIX-BC-MODULE-INCLUDE-MERGE — ByteCode interpreter with a standard header and an imported module that has the same std declarations in its global module fragment (the gtl modules): #include <meta> then import gtl; then gtl::import_c_macros in a consteval block fails in std::vector (stl_vector.h:327 initializer of '__max' is not a constant expression, from _M_realloc_append); with import gtl; before #include <meta> it asserts (ByteCode/Block.h:177 Block::invokeDtor IsInitialized, from Program::createGlobal). The classic evaluator cannot run the token-injection builtins, so it cannot be compared. Not reproduced by a plain module using std::vector (scratch/w4/bcmod). Repro /opt/clang-ti/scratch/w4/bcmod2 (pcms from TokenInjection/spec/gtl-modules.cpp; with-std.cpp, after.cpp with -fprebuilt-module-path=.)
 
@@ -4661,6 +4663,25 @@ Children: T7-REC-HDR (Preprocessor.h addTokenWatcher, ReflectionKind x2, builtin
 - status: **open**, owner w4
   - 2026-12-11 20:29 integrator: added
   - 2026-12-11 20:29 ?: clang-fe (w4) queue item 14 (main 2026-12-11). repro: side-session-notes/local_35709e1a-.../libangelscript-gc-managed-report.md (libangelscript experiment, local_c39003ea) item 5
+
+#### FIX-9-DEFINE-OUTSIDE-LOCAL — 9.2: define_outside of a local class puts the tokens in the enclosing namespace, not in the block right after the class (SemaDecorator.cpp, Outside loop: NS = getEnclosingNamespaceContext()). void f() { int local = 3; @d struct L { }; } with d returning define_outside(^^{ int copy = local; }) gives undeclared identifier 'local'; spec 9.2 example: L make_L(); in this block. is_well_formed already checks there (SPEC-FE-IWF-GAPS).
+
+- status: **open**, owner w4
+- layer: Sema
+- files: `clang/lib/Sema/SemaDecorator.cpp`, `clang/lib/Parse/ParseTokenInjection.cpp`
+- done when: the 9.2 local-class example works, locals visible; lit case in clang/test/TokenInjection/spec/decorators-operations.cpp
+  - 2026-12-11 20:30 w4: added
+  - 2026-12-11 20:31 ?: clang-fe (w4) queue item 4b, after SPEC-FE-IWF-CLASS-LATE (main 2026-12-11)
+
+#### SPEC-FE-IWF-CLASS-LATE — 2.7, needs main's ruling: in a class being parsed (not an instantiation), is_well_formed does not check the complete-class contexts of the tokens (member function bodies, default member initializers): struct A { consteval { is_well_formed(^^{ int f() { return "no"; } }); } }; gives true. They are parsed at the end of the class, after the trial. (A) keep: not checked, as members declared after the block may still make them well-formed; (B) parse them in the trial, not counting errors that later members could remove (undeclared names, incomplete class).
+
+- status: **open**, owner w4
+- layer: Parse
+- files: `clang/lib/Parse/ParseTokenInjection.cpp`
+- done when: ruled; if (B), lit cases in clang/test/TokenInjection/spec/is-well-formed.cpp
+  - 2026-12-11 20:30 w4: added
+  - 2026-12-11 20:31 ?: status open: main 2026-12-11: decided by spec 2.7 as written, option (B). 2.7: false iff an error no later tokens (incl. later members) could remove; complete-class parts are parsed in the trial; unsure = not counted.
+  - 2026-12-11 20:31 ?: clang-fe (w4) queue: after T4-DEC-NESTED-PARTIAL (item 4a), then FIX-9-DEFINE-OUTSIDE-LOCAL (item 4b) (main 2026-12-11)
 
 #### GAP-16A-DEPENDENT-VALUE — 16a: a block expression's value is built when a template is defined. A value-if constexpr with a dependent condition therefore instantiates both branches (spec: the taken branch only), and a valued switch on a dependent enumeration skips the coverage check at instantiation. Fix: keep the if/switch in the template and rebuild the value per instantiation.
 
