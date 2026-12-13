@@ -279,15 +279,13 @@ There is no hygiene beyond this: every plain name means whatever it means where 
 ### 1.5 Helpers
 
 ```cpp
-static_assert(split_commas(^^{ a, f(b, c), {d, e} }).size() == 3);           // OK: ( ) [ ] { } protect commas
-static_assert(split_commas(^^{ A<b, c> }).size() == 2);                       // OK: < > are not brackets
-static_assert(split_commas(^^{ A<b, c> }, {.angle_brackets = true}).size() == 1);
-static_assert(split_commas(^^{ }).size() == 0 && split_commas(^^{ a,,b }).size() == 3);
 static_assert(source_text_of(^^{ a  +  b }) == "a  +  b");    // OK: as written, for one stretch of source
 constexpr auto bad = source_text_of(^^{ a } + ^^{ b });       // error (exception): an assembled sequence
 static_assert(display_string_of(^^{ a + b }).size() > 0);     // OK: for people; spacing not specified
 // std::meta::stringize does not exist.
 ```
+
+Splitting a sequence at commas is library code, in gtl: `gtl::split_commas` (17; user, 2026-12-13: "splite comma什么的，是不是可能适合放在gtl里面"; replaces `std::meta::split_commas`).
 
 **`is_joint(tok)`** (user, 2026-12-08: "我认为可以"): true when the token is directly followed by the next token
 of its sequence, with no whitespace or comment between them. Tokens are still lexed by maximal munch, so
@@ -2329,7 +2327,7 @@ types, the way `native::info` is the counterpart of `info`:
 - They are valid only during the native call in which they were obtained, like `native::info`; using one later
   throws `native::exception`.
 - Every read-only operation of `std::meta::token_sequence` and `std::meta::token` exists with the same name and
-  meaning (size, indexing, `subseq`, equality, iteration, a token's kind, spelling and value, `split_commas`,
+  meaning (size, indexing, `subseq`, equality, iteration, a token's kind, spelling and value,
   `source_text_of`, `display_string_of`), and so do the functions that build sequences without changing the
   program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.5.
 - A token that holds an entity or a value (from interpolation or `tokenize`) gives that entity as a
@@ -2347,7 +2345,7 @@ types, the way `native::info` is the counterpart of `info`:
 std::meta::native::token_sequence getters(std::meta::native::token_sequence fields) {
   using namespace std::meta::native;
   token_sequence out;
-  for (auto f : split_commas(fields))
+  for (auto f : gtl::split_commas(fields))
     out = out + tokenize("auto get_" + source_text_of(f) + "() const { return ") + f + tokenize("; }");
   return out;
 }
@@ -5215,7 +5213,7 @@ parses tokens or walks members wrote them again.
 
 In short:
 
-- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::spelling_of`,
+- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::spelling_of`,
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
@@ -5252,6 +5250,10 @@ using namespace std::meta;
 
 constexpr token_sequence t = ^^{ f(a, b), [c, d], e => g };
 static_assert(gtl::split_top_level(t, ",").size() == 3);        // f(a, b) | [c, d] | e => g
+static_assert(gtl::split_commas(^^{ a, f(b, c), {d, e} }).size() == 3);           // ( ) [ ] { } protect commas
+static_assert(gtl::split_commas(^^{ A<b, c> }).size() == 2);                       // < > are not brackets
+static_assert(gtl::split_commas(^^{ A<b, c> }, {.angle_brackets = true}).size() == 1);
+static_assert(gtl::split_commas(^^{ }).size() == 0 && gtl::split_commas(^^{ a,,b }).size() == 3);
 static_assert(gtl::find_top_level(t, "=>") == 14);              // index of the token; t.size() when absent
 static_assert(gtl::find_top_level(^^{ (a => b) }, "=>") == 6);  // inside brackets: not found (size 6)
 ```
