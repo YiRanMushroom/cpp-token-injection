@@ -51,7 +51,7 @@ Two rules hold at every point of the pass:
   analyzed before the macro runs is decided by its parameter (3.4). At a position with a written type (a
   parameter type, the `this` parameter of the receiver form, an operand of an operator macro, 3.6) the
   argument is analyzed where it is written, so the macro calls in it run there; the implementation receives
-  the resulting tokens, which contain no macro call, and they go back unchanged. At a `...` position the
+  the expanded result (tokens with no macro call left), and what goes back is that expanded result. At a `...` position the
   argument is not looked at: the implementation receives it as written, and a macro call in it first runs
   where the outer call's result puts it. Each macro call runs exactly once, where the parser first reads it
   (in a template, once per instantiation where it is dependent, 3.7); copies of a call in an outer call's
@@ -1153,7 +1153,7 @@ implementation receives the tokens of the argument, with those macro calls repla
 
 ```cpp
 consteval pass!(long) = show_int;
-pass!(1);        // OK: int -> long is accepted for choosing; the tokens `1` are inserted unchanged
+pass!(1);        // OK: int -> long is accepted for choosing; no conversion is written: the tokens `1` go back
 ```
 
 A first parameter marked `this` declares the receiver form, callable only as `obj.name!(...)`:
@@ -1347,7 +1347,7 @@ grammar has already said where the operands end, and a template must not give an
 code).
 
 The operands are analyzed where they are written, so their macro calls run there (0.1), and the implementation
-receives the resulting tokens, which go back unchanged. Nothing runs at run time first, so `&&` and `||` macros
+receives the expanded result, which is what goes back. Nothing runs at run time first, so `&&` and `||` macros
 can short-circuit. When no operator macro accepts, the operands were analyzed exactly as the ordinary operator
 analyzes them, so the expression means what it means without macros.
 Operators in the inserted tokens can select operator macros again. In a fold expression each step selects
