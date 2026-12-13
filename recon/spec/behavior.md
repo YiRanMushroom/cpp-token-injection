@@ -4451,15 +4451,11 @@ template <class T> @d struct Q<T*> { };      // error: a partial specialization 
 @d template <class T> struct Q<T**> { };     // error: the same
 ```
 
-A decorator before the head of the primary template works on the template, not on a definition of it, so it does
-not stop partial specializations. The hooks it attaches (`on_instantiation`, `on_substitution`) run for every
-specialization, whether its definition comes from the primary template or from a partial specialization (decided
-by main, 2026-12-13):
+This holds for a decorator before the head too (user, 2026-12-05: "不要搞那么复杂，不要任何涉及偏特化的东西"):
 
 ```cpp
 @hashable template <class T> struct Box { T v; };
-template <class T> struct Box<T*> { T* p; };   // OK
-Box<int*> b;                                   // mk_hash(^^Box<int*>) runs, as for Box<int>
+template <class T> struct Box<T*> { T* p; };   // error: Box has decorators; it cannot be partially specialized
 ```
 
 ## 13. What may follow `@`
