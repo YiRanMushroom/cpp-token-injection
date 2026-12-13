@@ -47,26 +47,25 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Macros run once.** A macro call, identified by where it is written (and, in a template, by the
-  instantiation), runs exactly once: where the parser first reads it, seeing the tokens around it at that
-  moment. Every later read of the call, and every copy of it, uses that one result: the tokens it returned
-  together with what it queued at the call (`queue_injection(tokens)`, `queue_resume_at`, 2.9).
-  Which read is the first follows from the macro kinds, so the order is determined:
-  - an argument of a typed macro (3.4) or an operand of an operator macro (3.6) is read to find its type
-    before the outer macro runs, so a call in it runs first, where it is written: `current_input` (2.9) sees
-    the argument as written;
-  - an argument of a `...` macro is not read, so a call in it first runs where the outer macro's result puts
-    it, and sees what is around it there.
+- **Macros expand inside out, once.** Before a macro call runs, every macro call in its arguments and its
+  receiver is expanded, inside out and left to right, where it is written, and replaced by its expansion; the
+  expansion is expanded the same way until no macro call is left in it. Only then does the outer call run, and
+  it receives tokens that contain no macro call (3.3). Each call runs exactly once (in a template, once per
+  instantiation where it is dependent, 3.7). A call is found in the tokens by its form (`name!(...)`, a
+  qualified name or template arguments before `!`, `r.name!(...)`, a macro called without `!`, 3.10), not
+  by parsing them, so an argument need not be an expression. Macro calls in the tokens an outer call
+  returns run when the parser reads them.
   ```cpp
-  show!(ix!(peek!()))   // show!, ix! typed; ix! returns \(a) + 0: peek! runs for show!'s type read, sees the
-                        //   end (ix!'s `)`); that result is used again after ix! moved it before `+`
-  wrap!(peek!())        // wrap!(...) returns \(a) + 0: peek! is first read in wrap!'s result, sees `+`
-  twice!(id!(1))        // twice! returns \(a) * \(a): id! runs once, both copies use its result
+  show!(ix!(peek!()))   // peek! runs first, where written: it sees the end; ix! then gets its result
+  wrap!(int x = idc!(1)) // idc! runs before wrap!, although `int x = ...` is not an expression
+  twice!(id!(1))        // twice! gets `(1)`, not `id!(1)`; id! ran once
   ```
+  `current_input` (2.9) of a call in an argument sees the tokens after it as written; calls written after it
+  in the same tokens are not expanded yet.
   User rulings 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的";
-  then "我们应该规定macro只会展开一次，peek和skip看到的永远是替换之前的东西" and, on the two cases,
-  "我认为可以，我们可以保证的是一定求值一次，里面是否展开取决于宏的属性". Effects outside a call's result
-  (injecting into another scope, `define_aggregate`, printing) therefore also happen once.
+  "我们应该规定macro只会展开一次，peek和skip看到的永远是替换之前的东西"; "能不能改成一定是从里面往外张开？如果外层在
+  求值时介绍了新的宏，永远是先展开里面然后是外面"; and, on what the outer call receives, "可以按照已经替换的？这样顺便
+  可以保证宏解析的时候一定看不到其他宏反而更简单" (replaces abe0985, where `...` arguments were not expanded first).
 
 Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
 member initializer are read when the class is complete (the complete-class context), so constructs in them run
@@ -1013,8 +1012,8 @@ int b = M::m!(1);                    // OK
 
 ### 3.3 What the implementation receives
 
-`args` is everything between the brackets of the call, exactly as written: not split at commas, not parsed, not
-evaluated. Round, square and curly brackets are interchangeable.
+`args` is everything between the brackets of the call, as written except that every macro call in it has already
+been replaced by its expansion (0.1, user ruling 2026-12-13): not split at commas, not parsed, not evaluated. Round, square and curly brackets are interchangeable.
 
 ```cpp
 twice!(1 + 2)          // args = `1 + 2`
@@ -1023,7 +1022,7 @@ twice!{1 + 2}          // the same
 show!(a, b; int c)     // args = `a, b; int c`   (it need not be C++; brackets inside must pair up)
 ```
 
-`receiver` is the expression written before `.` or `->`; it is empty when there is none.
+`receiver` is the expression written before `.` or `->`; it is empty when there is none. Macro calls in it are replaced by their expansions first, as in `args`.
 
 ```cpp
 @std::meta::macro
