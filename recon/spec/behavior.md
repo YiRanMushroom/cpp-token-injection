@@ -4044,7 +4044,7 @@ consteval decorator_result fwd(info f) {
 
 ### 10.5 `set_initializer`
 
-Gives a variable its initializer, or a parameter its default argument. A written one is replaced.
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.4); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's) (decided by main, 2026-12-13, as the fork has it).
 
 ```cpp
 consteval decorator_result si(info v) {
@@ -4307,7 +4307,7 @@ written, put its reflection into the tokens with `\( )`.
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates.
+kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error (decided by main, 2026-12-13, as the fork has it).
 
 ```cpp
 consteval void mk_hash(info spec) {
