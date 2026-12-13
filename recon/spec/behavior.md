@@ -2128,6 +2128,14 @@ namespace geo {
 static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 ```
 
+A native call runs only in a constant evaluation that C++ requires: a consteval block, an immediate
+invocation, the initializer of a `constexpr` or `constinit` variable, a template argument, a `static_assert`,
+and the like. An evaluation the compiler only tries, to learn whether something happens to be a constant (the
+initializer of a local reference or `const` variable that is not `constexpr`, folding), does not run it: there
+the call is not a constant expression, quietly, and the variable is not usable in constant expressions. So in
+`consteval { for (auto [n, v] : cfg::load(path)) ... }` the native code runs once, when the block runs (0.1;
+decided by main, 2026-12-13).
+
 In the native code:
 
 ```cpp
