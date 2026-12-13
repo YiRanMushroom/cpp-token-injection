@@ -3590,7 +3590,7 @@ enum class Color { red, @label("light green") green, blue };   // label(^^Color:
 A structured binding declaration (`@d auto [a, b] = f();`) is decorated as the variable that holds the
 initializer: the decorator receives the reflection of that unnamed variable. (This may change.)
 
-A variable declared in a for-init, in the init-statement of an `if` or `switch`, in a condition (`if (@d auto x = f())`) or in a range-for (`for (@d auto& e : v)`) may be decorated too. There a token decorator (13.2) receives the declaration up to the token that ends it in that place (`;`, `)` or `:`), without that token; `replace` tokens are parsed as a declaration of that place, with no terminating `;`; replacing tokens that hold more than one declaration are ill-formed there (user, 2026-12-13: "如果多出声明我认为可以直接非良构").
+A variable declared in a for-init, in the init-statement of an `if` or `switch`, in a condition (`if (@d auto x = f())`) or in a range-for (`for (@d auto& e : v)`) may be decorated too. There a token decorator (13.2) receives the declaration up to the token that ends it in that place (`;`, `)` or `:`), without that token; `replace` tokens are parsed as a declaration of that place, with no terminating `;`; replacing tokens that hold more than one declaration are ill-formed there (user, 2026-12-13: "如果多出声明我认为可以直接非良构"); nothing special is reported: the tokens are parsed as that place's declaration, and what follows it is an ordinary syntax error there (user: "本来这里就不能多出什么东西，就按照正常解析的错误报就行了").
 
 A friend declaration that declares a function or a class may be decorated. The decorator receives the entity
 the friend declaration declares: the namespace-scope function, or the class. On a function it runs when a
