@@ -838,8 +838,9 @@ In short:
 - The tokens are those the compiler would read next: preprocessed (preprocessor macros expanded, `#if` done),
   and including tokens already queued for insertion that are not read yet. Macro calls (`x!(a)`) are not
   expanded: they are the tokens `x`, `!`, `(`, `a`, `)`.
-- The end is the closing bracket, written in the source, of the brackets around the call (at namespace scope,
-  the end of the file): `token_at` gives an empty token there and nothing past it can be read.
+- The end is the closing bracket of the brackets around the call, whether written in the source or inserted by
+  an expansion, since inserted tokens are read as if written there (0.1; decided by main 2026-12-13, as the fork
+  does) (at namespace scope, the end of the file): `token_at` gives an empty token there and nothing past it can be read.
 - `queue_resume_at(p)` is queued like `queue_injection` (2.1): when the block's tokens are inserted, the
   tokens from `current_input()` up to `p` are removed, as if they had not been written. `p` must not be before
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
