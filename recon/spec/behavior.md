@@ -1119,7 +1119,7 @@ show!(1.5);      // show_double; reads as  print_double(1.5)
 show!("text");   // error: no show! accepts a string
 ```
 
-The arguments are parsed as expressions only to find their types. Nothing is evaluated or converted; the
+The arguments are parsed as expressions only to find their types, as the arguments of a function call are: a comma inside an argument, such as one in a template argument list (`show!(std::pair<int, int>{})`), does not separate arguments (decided by main 2026-12-13, matching the implementation). Nothing is evaluated or converted; the
 implementation receives the tokens as written.
 
 ```cpp
