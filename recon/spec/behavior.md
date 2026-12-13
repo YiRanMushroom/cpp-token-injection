@@ -2240,7 +2240,7 @@ namespace app {
 
 **Templates.** The template arguments are passed along, all of them, the deduced ones too. A type argument is
 looked up by its name in the native code and filled in, and so is an argument that is a template
-(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. The native template is the one known under the same name with the same template
+(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. A pointer or reference template argument cannot be sent: across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
 parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
