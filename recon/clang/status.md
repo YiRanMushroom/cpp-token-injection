@@ -6,15 +6,15 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-13)
 
-- Latest tag and release: `ti-t221` = `0a66a48cdb33` (12 lands after t220: native code builds with the static MSVC
-  runtime /MT and /MTd; decorators and replacing tokens at statement places, also at instantiation; extract fixes
-  for member pointers; meta builtin kind arguments checked). Fork branch token-injection ce3deddbda8e,
-  generative-cpp `CLANG_REF=ti-t221` (e4151ed); installed at `D:\gcpp-clang-win64-ucrt` (t220 kept as `.old-t220`).
-  Short chain: lit subset 6816/0, short Windows smoke 49/0/1 (CMake example mingw and MSVC; `import std.all`;
-  clang-format; clangd; starter-native default, /MT and /MTd; native crash cases: null write, abort(), assert()
-  give exit 1 "clang frontend command failed", clangd no hang). Off-cost against t220 (user CPU best of 5,
-  alternating, quiet): oc.cpp 1.66 -> 1.58 s, angelscript b40 8.01 -> 8.06 s (both tags ~8 s that night instead of
-  the usual 6.9 s: background load in WSL).
+- Latest tag and release: `ti-t222` = `00c3a8f1eb57` (5 lands after t221: split_commas and list_builder move to
+  gtl; nested macro calls reuse their expansion while typed-macro arguments are read; `id!(w + w)` as a whole typed
+  macro argument). Fork branch token-injection bf57c98ab0d0, generative-cpp `CLANG_REF=ti-t222` (d411085);
+  installed at `D:\gcpp-clang-win64-ucrt` (t221 kept as `.old-t221`). Short chain: lit subset 6821/0, short
+  Windows smoke 49/0/1 (CMake example mingw and MSVC; `import std.all`; clang-format; clangd; starter-native
+  default, /MT and /MTd; native crash cases). Off-cost against t221 (user CPU best of 5, alternating, quiet):
+  oc.cpp 1.29 -> 1.30 s, angelscript b40 6.76 -> 6.78 s.
+- `ti-t221` = `0a66a48cdb33` (fork ce3deddbda8e, generative-cpp e4151ed, release CI green): native code builds with
+  the static MSVC runtime /MT and /MTd; decorators at statement places.
 - `ti-t220` = `7503c3cc2d8d` (fork 2009caf3484c, generative-cpp 79c1f65): a crash, abort() or assert() in native
   code on Windows ends the compile with an error instead of a dialog.
 - `ti-t219` = `9c05e0cfe5b8` (fork 7e9b6a639fb0, generative-cpp ddf74a7): clang-format in the Windows package, release
@@ -24,7 +24,7 @@ Behaviour: `recon/spec/behavior.md` only.
   `import std.all`, members_of using-declarations and macros. `std.all` precompile: Linux dev 4.29 s user, Windows
   package 4.05 s wall.
 - Known failure: the cppsyn record repro (written native import).
-- Next tag (t222) when the main session asks.
+- Next tag (t223) when the main session asks.
 - Upstream tests failing on ti/main and left alone: `known-fail-filter.txt`; UPSTREAM-SEMA-24 (24 tests in Sema,
   SemaCXX, SemaTemplate; all pass with the classic evaluator, so ByteCode differences). Full check-clang baseline
   postponed until the user says the fork is stabilizing.
