@@ -47,7 +47,7 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Macros expand inside out, once.** Before a macro call runs, every macro call in its arguments and its
+- **Under discussion (user, 2026-12-13: "这个总体设计还是有问题。现在如果宏里面问外层信息又不靠谱了，而且现在这样和宏的定义又不同了。我认为先停下来我们讨论一下再写"): nothing below is to be implemented yet.** **Macros expand inside out, once.** Before a macro call runs, every macro call in its arguments and its
   receiver is expanded, inside out and left to right, where it is written, and replaced by its expansion; the
   expansion is expanded the same way until no macro call is left in it. Only then does the outer call run, and
   it receives tokens that contain no macro call (3.3). Each call runs exactly once (in a template, once per
