@@ -5213,7 +5213,7 @@ parses tokens or walks members wrote them again.
 
 In short:
 
-- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::spelling_of`,
+- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::list_builder` (joins sequences with a delimiter, skipping empty ones; it was in `<meta>` without a spec entry and is library code, so it moves here, decided by main 2026-12-13 under the rule that library code does not go into the compiler's `<meta>`), `gtl::spelling_of`,
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
