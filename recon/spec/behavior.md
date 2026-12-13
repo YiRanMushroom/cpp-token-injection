@@ -302,6 +302,22 @@ static_assert(is_joint(^^{ x>y }[0]) && !is_joint(^^{ x > y }[0]));
 static_assert(!is_joint((^^{ > } + ^^{ > })[0]));
 ```
 
+**Diagnostics at tokens** (written down by main, 2026-12-13, as the fork has them):
+
+```cpp
+namespace std::meta {
+  consteval void error_at(token t, string_view message);              // at t, where it was written
+  consteval void error_at(const token_sequence& s, string_view message); // at the first token of s
+  consteval void warning_at(token t, string_view message);            // and for a sequence; -Wmeta-diagnostics
+  consteval void note_at(token t, string_view message);               // and for a sequence
+  consteval void error_at(info r, string_view message);               // at the declaration r (4.4)
+}
+```
+
+A token of a `^^{ }` literal or of a macro argument is reported where it was written; any other at the
+evaluation. `error_at` makes the program ill-formed and the evaluation goes on, so several errors can be
+reported; it is reported only by a constant evaluation whose diagnostics are reported.
+
 ### 1.6 Token reflections (`-ftoken-reflections`)
 
 ```cpp
@@ -1363,7 +1379,7 @@ arguments, and a type that depends on a template parameter is not known at the d
   parameter when a dependent argument meets, in some candidate, a parameter that accepts or ranks arguments by
   their type, or when the call has a dependent argument and lookup finds no candidate. Otherwise it does not:
   every dependent argument goes, in every candidate, to a parameter that accepts it whatever its type (`...`, or
-  an unconstrained `auto` parameter such as `this auto&&`), and the call is expanded at the definition
+  an unconstrained `auto` parameter in any form, such as `auto`, `const auto&`, `auto&&` or `this auto&&`), and the call is expanded at the definition
   (`log!(1, t)` with `log!(int level, ...)`) (decided by main, 2026-12-13). The receiver counts as the argument in position 0 for a candidate with a `this`
   parameter (3.5), and as an argument for argument-dependent lookup, at the definition and at the
   instantiation; for a candidate without one it is plain tokens, as always (decided by main, 2026-12-13: 3.5
@@ -3945,6 +3961,15 @@ consteval decorator_result vbase(info c) {
 
 struct Done { };
 consteval { add_base(^^Done, ^^Base); }      // error: Done is complete
+```
+
+`define_base` and its options, like `data_member_spec` (written down by main, 2026-12-13, as the fork has them):
+
+```cpp
+namespace std::meta {
+  struct base_options { access_kind access = access_kind::public_; bool is_virtual = false; };
+  consteval info define_base(info type, base_options options = {});   // a base description; add_base takes it
+}
 ```
 
 Any code that works on the class while it is open may add a base, not only the class's own decorators:
