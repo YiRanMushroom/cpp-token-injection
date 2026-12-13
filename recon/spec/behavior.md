@@ -32,6 +32,9 @@ parser reads it, and each may insert tokens:
 | macro call `name!(...)` (3.1) | the call (its closing bracket) | in place of the call |
 | decorator `@d` (8.2) | the part of the declaration that 8.2 names | where its result says (chapter 9) |
 | `queue_injection(scope, tokens)` (2.2) | as the block it is called in | into that scope, when the block ends |
+| `on_substitution` hook (12.3) | the name of a specialization formed for the first time, possibly in the middle of a declaration | into the template's namespace (or the one given), when the hook returns |
+
+(The hook row is a clarification by main, 2026-12-13: like the others, it inserts nothing while it runs; its declarations exist once it has returned.)
 
 The inserted tokens are read next, as if written there, and may contain these constructs again; those run when
 the parser reaches them in turn. So parsing runs constant evaluation, the evaluation produces tokens, and the
@@ -44,6 +47,12 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
+- **Macros are the exception.** How many times the implementation of a macro runs for one call is not
+  specified, and a macro implementation should have no side effects. The compiler may reuse the result of a
+  call it has already expanded at the same place, for example when the arguments of a typed macro (3.4) or the
+  operands of an operator macro (3.6) are read once to find their types and once more when the expansion is
+  parsed: a macro call nested in them is expanded once, not once per read, so nesting costs linear time.
+  User ruling 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的".
 
 Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
 member initializer are read when the class is complete (the complete-class context), so constructs in them run
