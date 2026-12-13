@@ -4340,6 +4340,22 @@ std::unordered_set<Box<int>> s;      // mk_hash(^^Box<int>) runs when Box<int> i
 This is what `on_instantiation` cannot do: by the time `Box<int>` is instantiated, `std::hash<Box<int>>` may
 already have been instantiated from the primary template, and then it can no longer be specialized.
 
+A second use, one a partial specialization cannot cover: a function template has no partial specializations, so a
+library that is extended by explicit specializations of a function template needs one per specialization
+(example added by main, 2026-12-13; the user keeps the hash example: "hash这个例子是可以的，你如果想再找一个例子可以加"):
+
+```cpp
+namespace lib { template <class T> const char* type_name(); }   // extended by explicit specialization only
+
+consteval void mk_name(info spec) {
+  // injects:  template <> const char* lib::type_name<spec>() { return "<display_string_of(spec)>"; }
+}
+consteval decorator_result named(info) { return on_substitution(^^mk_name); }
+
+@named template <class T> struct Box { T v; };
+const char* n = lib::type_name<Box<long>>();   // "Box<long>": the specialization was injected when Box<long> was formed
+```
+
 What `fn` injects goes to the namespace of the template, unless a namespace is given (as `std` here), and takes
 effect at once, also in the middle of the declaration that formed the specialization
 (as in the `std::unordered_set<Box<int>>` line above). While the arguments still contain a template parameter
