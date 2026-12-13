@@ -7,6 +7,91 @@ Every limit of 256 in this document (nesting of macro expansion and injection, r
 a class's work queue) is the default; the option `-fexpansion-depth=N` changes it, as `-fconstexpr-depth=N` does
 for constant evaluation.
 
+## 0. Translation phases: when things happen
+
+User, 2026-12-13: "在翻译阶段可能应该专门加一个是解析(consteval{})特别是对于翻译阶段现在会有一下mutually recursive的语言应该规范一些".
+This chapter says when each construct of this document runs and what it can see; the other chapters give the
+details and refer here. It changes phases 4 and 7 of the standard's translation phases ([lex.phases]); the others
+are as in C++. Text not quoted from the user is decided by main (2026-12-13).
+
+### 0.1 One pass over a stream that the program changes
+
+Phases 4 (preprocessing) and 7 (parsing and analysis) form one pass over one stream of tokens. The preprocessor
+produces tokens as the parser needs them, so code that runs while the parser is at a point sees the
+preprocessor's state at that point: macros `#define`d before it, and the `__COUNTER__` of the translation unit as
+it stands there (3.9). What is written after the point has not been preprocessed yet. In standard C++ the
+difference cannot be observed; here code can run in the middle of phase 7 and ask.
+
+The stream is the preprocessed source with injected tokens inserted into it. Five constructs run code while the
+parser reads it, and each may insert tokens:
+
+| Construct | Runs when the parser has read | Its tokens go |
+|---|---|---|
+| `consteval { }` (2.1) | its `}` | right after the block |
+| `(consteval { })` (2.6) | its closing `)` | in place of the construct |
+| macro call `name!(...)` (3.1) | the call (its closing bracket) | in place of the call |
+| decorator `@d` (8.2) | the part of the declaration that 8.2 names | where its result says (chapter 9) |
+| `queue_injection(scope, tokens)` (2.2) | as the block it is called in | into that scope, when the block ends |
+
+The inserted tokens are read next, as if written there, and may contain these constructs again; those run when
+the parser reaches them in turn. So parsing runs constant evaluation, the evaluation produces tokens, and the
+tokens are parsed: the phases call each other. A nesting deeper than 256 is an error (the limit of the preamble).
+
+Two rules hold at every point of the pass:
+
+- **Order.** A construct sees what precedes it in the stream, written or inserted, as written code would. What it
+  queues exists only after it has finished; nothing is inserted while it runs (2.1).
+- **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
+  that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
+  it checks, so the constructs in them run, and what they queue is dropped.
+
+Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
+member initializer are read when the class is complete (the complete-class context), so constructs in them run
+then, after the class's other members and its decorators (8.2).
+
+### 0.2 Templates: at the definition and at the instantiation
+
+A template is read once, at its definition, in the pass of 0.1. Some constructs in it run there; the others are
+kept with the template and run for each specialization when C++ instantiates the part they are in:
+
+| In a template | Runs |
+|---|---|
+| `(consteval { })` | at the definition, once (2.6) |
+| a macro call | at the definition, once, unless it is a dependent expression (3.7) |
+| a macro call that is a dependent expression | when the expression is instantiated (3.7) |
+| `consteval { }` | at each instantiation of the part it is in: the class, or the function body (2.4) |
+| a decorator before the template-head | at the definition, once, on the template (12.1) |
+| a decorator after the template-head | on each specialization (12.1-12.4) |
+| a decorator on a member | when the part it is on is instantiated (12.4, 12.5) |
+
+At the definition the template parameters are not known: code that runs there and depends on one is an error
+(2.6). Tokens that are inserted at the definition are ordinary template code.
+
+At an instantiation the code that follows a construct has already been read, at the definition. So the tokens a
+construct inserts there are read on their own, at its place in the specialization, and must be complete: a
+sequence of whole member declarations, statements, or declarations of the scope they go to. They cannot continue
+the code after the construct, and `current_input()` (2.9) there is at the end: `token_at` gives the empty token,
+and `queue_resume_at` may only be given that place. Names in them are looked up as in any template: what was
+visible at the definition, plus argument-dependent lookup at the point of instantiation; unqualified names find
+members of every base (2.4). Macro calls in them are chosen with the actual types; 3.7 applies to them only for
+the template parameters that are still open there (of a member template, for example).
+
+### 0.3 Where injected code belongs
+
+Code inserted into the stream belongs where it is inserted: to the scope, the class, the function and the module
+unit being read there. Code inserted at an instantiation belongs to the specialization, and what it declares in a
+namespace (2.4, 2.2, `define_outside` 9.3) is attached to the module of the template, wherever the instantiation
+happens, as a friend function defined in a class template is. A program that depends on when an instantiation
+inserts declarations into a namespace is ill-formed, no diagnostic required (2.4).
+
+### 0.4 After the pass
+
+When the pass reaches the end of the translation unit, the work that waits for it runs: `at_runtime` lookups
+(chapter 14), and the definitions of templates that are instantiated at the end (as in C++, whose point of
+instantiation may be the end of the translation unit). These can run the constructs of 0.2 again; they follow the
+same rules. Then come phases 8 and 9 as in C++. Native code (chapter 4) runs inside the pass, as part of the
+constant evaluation that calls it.
+
 ## 1. Token sequences
 
 ### 1.1 The literal
@@ -315,6 +400,10 @@ consteval { queue_injection(^^{ int oops }); }     // error: `int oops` is follo
 consteval { queue_injection(^^{ int fine }); };    // OK: the same as `int fine ;`
 ```
 
+This holds where the code after the block is read after it. A block that runs at an instantiation (2.4) comes
+after its code was read, so its tokens must be complete there (0.2): in a class template, `int fine }); };`
+is an error at the instantiation, a missing `;`.
+
 Who may call it: only code that runs as part of a consteval block (the block itself, or functions it calls).
 (In a decorator the call has another meaning: sections 9.1 and 9.2.)
 
@@ -341,7 +430,9 @@ A consteval block inside injected tokens is an ordinary consteval block: it runs
 ### 2.2 `queue_injection(namespace, tokens)`
 
 The tokens are parsed as declarations in the given namespace instead of at the block. They must be complete
-declarations, and names in them are looked up from that namespace.
+declarations, and names in them are looked up from that namespace. From a block that runs at an instantiation
+(2.4) that means what was visible there at the template's definition, plus argument-dependent lookup at the
+point of instantiation, as for all tokens parsed at an instantiation (0.2).
 
 ```cpp
 namespace A { }
@@ -365,8 +456,8 @@ struct Done { };
 consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a namespace
 ```
 
-(A class as first argument is possible only in the decorators of that class and of its members: sections 9.1
-and 15.1.)
+(A class as first argument is possible only in code that the class's decorators set going: its decorators and
+those of its members, and the hooks they attach, such as `on_finalize` (sections 9.1 and 15.1).)
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -725,6 +816,13 @@ In short:
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
+- In a block or a macro call that runs at an instantiation (0.2), what follows has been read already, at the
+  definition: `current_input()` is at the end, and `queue_resume_at` may only be given that place.
+- In a part that is read when the class is complete (a member function body, a default argument, a default
+  member initializer; 0.1), the members after it were read already: only the tokens of the part and the token
+  that ends it (`;`, `,` or the closing `}` of a body) can be read, and reading past that is an error (exception),
+  as reading anything already read is. In `struct S { const char *a = peek!(); int b; };` the `;` can be read,
+  `int` cannot (decided by main, 2026-12-13, as the fork does).
 
 ```cpp
 consteval seq peek_impl(seq, seq) {
@@ -808,7 +906,8 @@ consteval two_parts!(...) = two_parts_impl;
 int y = two_parts!();    // reads as:  int y = 1 + 2;
 ```
 
-An implementation may run more than once for one call; a program must not depend on how often it runs.
+The implementation runs once each time the call is read (0.1); a dependent call in a template, once for each
+instantiation that expands it (3.7). `is_well_formed` (2.7) reads the tokens it checks, so calls in them run too.
 
 A call may stand anywhere; the only requirement is that the inserted tokens make sense at that place.
 
@@ -1085,7 +1184,8 @@ non-const receiver from a `this const T&` one. To prefer the typed one, declare 
 
 Two declarations of the same name with the same parameters are an error.
 
-A `@std::meta::macro` function is the declaration `name!(...)`, so it is chosen only when nothing more exact
+A `@std::meta::macro` function declares `name!(...)` (and, for the receiver form, `name!(this auto&&, ...)`; 3.2),
+so it is chosen only when nothing more exact
 accepts:
 
 ```cpp
@@ -1204,8 +1304,8 @@ W w4 = w1[from 1 to 3];      // left = `w1`, right = `from 1 to 3`
 
 ### 3.7 Macros in templates
 
-A macro call in a template is expanded where the template is defined, in every position, like a
-`(consteval { })` block (2.6): a call stands for a block that injects the macro's result (user, 2026-12-12:
+A macro call in a template is expanded where the template is defined, like a `(consteval { })` block (2.6),
+except a call that is a dependent expression (below), which is expanded at the instantiation: a call stands for a block that injects the macro's result (user, 2026-12-12:
 "宏调用属于这个部分，因为宏相当于那个consteval注入那个结果"). The tokens that replace the call are ordinary template
 code. Nothing waits: the code after the call sees what it declared, and a member declared after it can be
 defined outside the class.
@@ -1224,7 +1324,7 @@ int r = g(Pt{4});          // 4
 
 template <class T> struct S {
   static typ!(T) x;          // expanded here (typ! and field! take raw tokens)
-  field!(T)
+  field!(count)               // int count = 0;
   int f();
 };
 template <class T> int S<T>::f() { return 1; }     // OK: f is known
@@ -1232,7 +1332,8 @@ template <class T> int S<T>::f() { return 1; }     // OK: f is known
 
 **Where the macro is looked up.** A call is looked up where the template is defined, and a call that does not
 depend on a template parameter must find its macro there: there is no second lookup for it (user, 2026-12-12:
-"函数中我认为干脆就放弃macro的二步查找，定义处必须可见"). A call that is a dependent expression (below) is looked up as a
+"函数中我认为干脆就放弃macro的二步查找，定义处必须可见"; a call with a dependent argument that finds no macro at the
+definition is a dependent expression, by the later ruling of that day quoted below: "…但是在定义处找不到的"). A call that is a dependent expression (below) is looked up as a
 dependent function call is: the macros found at the definition, and at the instantiation those found through the
 actual types of its arguments, friends included (user, 2026-12-12: "显然像是在表达式运算符那里应该是查找的").
 
@@ -1281,9 +1382,24 @@ arguments, and a type that depends on a template parameter is not known at the d
   template arguments that depend on a template parameter (`name<T>!(t)`) is one too. The macro is chosen at the
   instantiation with the actual types, and what it expands to must be one expression, which stands there as one
   operand (as if in parentheses). The code after it does not wait, as after any dependent expression.
+  This differs from a call expanded where it is written, whose tokens are read in place (3.1): the expression
+  around a dependent call is read at the definition, before the expansion exists, so the expansion can only be
+  one operand of it (decided by main, 2026-12-13):
+
+  ```cpp
+  consteval seq inc_impl(seq, seq a) { return ^^{ \(a) + 1 }; }
+  consteval inc!(int) = inc_impl;
+  int a = inc!(2) * 3;                                      // 2 + 1 * 3 == 5: the tokens are read in place
+  template <class T> int b(T t) { return inc!(t) * 3; }     // b(2) == (2 + 1) * 3 == 9: one operand
+  ```
+
+  A macro meant for both writes its result in parentheses.
 - Anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition
   without the types that are not known: an argument that depends on a template parameter is plain tokens and is
-  accepted only by a `...` parameter. If no declaration accepts the call, that is an error.
+  accepted only by a parameter that accepts any type (`...`, or an unconstrained `auto` parameter, as above). If
+  no declaration accepts the call, that is an error. A call of a macro template whose template arguments depend
+  on a template parameter (`name<T>!()`) cannot run at the definition: there it is the error of 2.6. In a type,
+  write `decltype(name<T>!())`, whose operand is an expression (decided by main, 2026-12-13).
 
 If a macro that runs at the definition evaluates something that depends on a template parameter (it interpolates
 the value of an argument that names one, for example), that is the error of 2.6: the parameter is not known
@@ -1337,10 +1453,15 @@ struct Box : Base<T> {
 };
 ```
 
-**Operators** in a template go through four steps, stopping at the first that gives a result: operator macros
-found at the definition; operator functions found at the definition (and the built-in meaning); operator macros
-found through the operand types at the instantiation, friends included; operator functions found at the
-instantiation. With an operand that depends on a template parameter the expression is a dependent expression.
+**Operators** in a template: an operator expression with an operand whose type depends on a template parameter
+is a dependent expression. At the instantiation, with the actual types, the choice is the one of 3.6: first the
+operator macros, those visible at the definition and those found through the operand types at the point of
+instantiation (friends included), considered together; if none accepts the operands, the operator functions and
+the built-in meaning, found as standard C++ finds them (the definition plus argument-dependent lookup, one
+overload set). So a template gives what the same expression gives outside it (3.6). An operator expression whose
+operands do not depend on a template parameter is chosen at the definition, with what is visible there. (Decided
+by main, 2026-12-13: the earlier four steps stopped at operator functions found at the definition before those
+found through the operand types, which changed the meaning of templates that use no macros.)
 
 ```cpp
 struct W { int v; };
@@ -1351,6 +1472,12 @@ T sum(T a, T b) { return a + b; }
 
 sum(W{1}, W{2});     // the macro
 sum(1, 2);           // the macro does not accept int: the built-in +
+
+struct B { };
+int operator+(B, B) { return 1; }
+template <class T> int add(T a, T b) { return a + b; }
+struct D : B { friend int operator+(D, D) { return 2; } };
+int r = add(D{}, D{});   // 2, as in standard C++: both operator+ are candidates, the friend is better
 ```
 
 **Names in the inserted tokens** are looked up as in any template: what was visible at the template
@@ -1401,7 +1528,7 @@ export using impl::show;              // exports the function show and the macro
 export using impl::operator+;         // the operator+ functions and operator+ macros of impl
 ```
 
-The preprocessor runs before all of this. A macro call may come out of a `#define`; tokens returned by a macro
+The preprocessor runs ahead of the parser, in the same pass (0.1). A macro call may come out of a `#define`; tokens returned by a macro
 are never preprocessed again, unless code passes them to `preprocess` (3.9).
 
 ### 3.9 Preprocessor macros from code
@@ -1449,8 +1576,9 @@ constexpr auto bad2 = std::meta::preprocessor_definitions(
 
 **`current_preprocessor_context()`** is the context of the point of the program where the evaluation that calls it takes place.
 For the initializer of a `constexpr` variable the point is that initializer; in the implementation of a
-macro, the macro call being expanded; for a decorator, where it runs (8.2); in a template, the point of
-instantiation. To be sure of the point, take the context in a `constexpr` variable right after the
+macro, the macro call being expanded; for a decorator, where it runs (8.2). In a template it is where the
+evaluation runs by 0.2: at the definition for a macro call expanded there and for a `(consteval { })` block, at
+the point of instantiation for a plain `consteval { }` block and a dependent macro call. To be sure of the point, take the context in a `constexpr` variable right after the
 `#include`s.
 
 The parts are values that never change. They keep their meaning wherever they are used afterwards: later in
@@ -1686,7 +1814,7 @@ Compile-time code normally runs in the compiler's constant evaluator. Native com
 compiled code, which the compiler loads and calls while it compiles. It runs on the machine that compiles
 (Linux and Windows hosts).
 
-The whole feature is three things:
+The whole feature is these parts:
 
 - where the native code comes from: native versions of modules, compiled by the build system (4.1);
 - `wire<T>`, which says how a value of type `T` is copied across (4.2);
@@ -2025,7 +2153,7 @@ Values are copied. A parameter of reference or pointer type is an error unless i
 (4.2); then its value is sent. A reference or a pointer as return type is an error.
 
 ```cpp
-@native_consteval consteval double len(const shape&);               // error: const shape& has no translate_wire
+@native_consteval consteval double len(const shape&);               // error, unless shape's wire has a translate_wire (4.2)
 @native_consteval consteval int& first(std::vector<int>);           // error: returns a reference
 @native_consteval consteval std::vector<int> filled();              // OK
 ```
@@ -2796,7 +2924,7 @@ and a final newline. The same inputs give the same bytes.
   with the native options (`-print-file-name=` of the runtime's shared library, for example `libstdc++.so.6`),
   `[]` when they are the ones the compiler itself runs with. Native code is compiled against that runtime but runs
   inside the compiler process, so every compile that loads native libraries (a non-empty `load`, and the
-  native-machine compiles of rule 4 in Order) runs with these directories first in the loader's search path:
+  native-machine compiles of step 2 in Order) runs with these directories first in the loader's search path:
   `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS, `PATH` on Windows. The commands in `plan.json` do not
   set it; whoever runs them does.
 
@@ -3141,7 +3269,7 @@ the other members; `is_using_declaration(r)` tells them apart (user, 2026-12-12:
 然后可以用is_using_declaration来判断，目前只能获取display string和可以声明export，其他暂时不支持…但是我认为有这个反射是
 需要的").
 
-Such a reflection supports three things for now: `display_string_of`, which gives the using-declaration as
+Such a reflection supports these for now: `display_string_of`, which gives the using-declaration as
 written in its qualified form; `identifier_of` (and `has_identifier`), the name it introduces, which can always
 be written (user, 2026-12-12: "identifier其实应该可以有，因为using了肯定是能写出来的"); and `add_module_export` (5.3),
 which exports the name, as `export using` would. A name that is not an identifier (`using impl::operator+;`)
@@ -3447,8 +3575,9 @@ struct HF {
 };
 ```
 
-In a class template a decorated friend is treated as a decorated member is (chapter 12): the friend function
-comes into being with each specialization of the class, and the decorator runs for each.
+In a class template a decorated friend that depends on the template's parameters is treated as a decorated
+member is (chapter 12): the friend comes into being with each specialization of the class, and the decorator
+runs for each. A friend that does not depend on them is one entity, and its decorator runs once (12.4).
 
 ```cpp
 template <class T> struct H { @same friend int get(H) { return 0; } };
@@ -3646,8 +3775,10 @@ void f() {
 }
 ```
 
-For a class nested in a class, "after" would be inside the outer class. The declarations go to the namespace
-of the outermost class instead, after that class is complete:
+For a member of a class (a nested class, a data member, a member function), "after" would be inside the
+class. The declarations go to the namespace of the outermost class instead, after that class is complete
+(decided by main, 2026-12-13, for members that are not classes too: `struct G { @fac int v; };` declares at
+namespace scope, after `G`):
 
 ```cpp
 namespace n {
@@ -3663,7 +3794,9 @@ A second argument names the namespace:
 consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^other); }   // other::g
 ```
 
-`define_outside` always takes effect after the entity's `on_finalize`. In a decorator, `queue_injection(tokens)`
+`define_outside` always takes effect after the entity's `on_finalize`. For a declaration that is not a
+definition (`@fac struct L2;`), that is after the definition, where `on_finalize` runs (9.3); with no definition
+in the translation unit, at its end (decided by main, 2026-12-13). In a decorator, `queue_injection(tokens)`
 means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
 These take effect in the order they happen: what the decorator queues while it runs, in call order, then
 what it returns, in the order written. So `queue_injection(^^{ int a1; }); return define_outside(^^{ int a2 = a1; });`
@@ -3960,11 +4093,17 @@ consteval decorator_result rep(info) { return replace(^^{ struct Q1 { }; }); }
 @am @rep      struct Q1 { };         // Q1 { }: rep did not write extra, so it is gone
 ```
 
-Decorators written in the replacing tokens on the new declaration run after those: `@c @x D2` if the tokens
-are `@x D2`.
+Decorators written in the replacing tokens on the new declaration join the queue of 8.1 with the ones still
+waiting: the order of kinds holds (a token decorator runs first, before it is parsed), and within a kind the
+waiting ones run before the new ones: `@c @x D2` if the tokens are `@x D2` and both take `info` (decided by main,
+2026-12-13).
 
 What does not go over: anything that came from the members of the old class. Their decorators' work is
-dropped with them. Members of the new class that are written with decorators run those decorators.
+dropped with them. Members of the new class that are written with decorators run those decorators. What the old
+class's consteval blocks already declared in a namespace (`queue_injection(ns, ...)`, 2.2) was read into the
+stream when each block ended (0.1) and stays; a member's `define_outside`, which waits for the class to be
+complete, is dropped with the member (decided by main, 2026-12-13):
+`@empty struct N { consteval { queue_injection(^^::, ^^{ int from_n = 1; }); } };` leaves `::from_n` declared.
 
 ```cpp
 consteval decorator_result note(info c) { annotate(c, reflect_constant(1)); return on_finalize(^^log_it); }
@@ -4126,7 +4265,8 @@ V<void> bad;                         // error: `void v;` is invalid before rep g
 ```
 
 Names in tokens parsed at an instantiation are looked up as in any template: what was visible at the template
-definition, plus argument-dependent lookup. To use something that is visible only where the decorator is
+definition, plus argument-dependent lookup; unqualified names also find members of every base, a dependent one
+too, as in 2.4. To use something that is visible only where the decorator is
 written, put its reflection into the tokens with `\( )`.
 
 ### 12.3 `on_substitution`: when a specialization is first formed
@@ -4175,8 +4315,11 @@ template <class T> @d T fn(T);       // d runs on each specialization of fn when
 ```
 
 For a function template, overload resolution and deduction use the declaration as written; the decorator runs
-afterwards, once for each specialization in a translation unit. It may give the specialization a body with
-`set_body`, but not replace it; the function template can be replaced only by a decorator before the head.
+afterwards, once for each specialization in a translation unit: when the specialization is first named after
+it was chosen, also in an unevaluated operand such as `decltype` (decided by main, 2026-12-13). That is before
+the specialization's body is instantiated, so the decorator may give it a body with `set_body` (10.4: "before a
+body has been parsed" means, for a specialization, before its body is instantiated), which it then has instead
+of the template's; it may not replace the specialization; the function template can be replaced only by a decorator before the head.
 
 For a variable template the decorator runs when a specialization is first formed, before anything sees its
 type. Nothing has been chosen from the declaration as written, so the specialization may be replaced, as a
@@ -4283,6 +4426,17 @@ template <class T> @d struct Q<T*> { };      // error: a partial specialization 
 @d template <class T> struct Q<T**> { };     // error: the same
 ```
 
+A decorator before the head of the primary template works on the template, not on a definition of it, so it does
+not stop partial specializations. The hooks it attaches (`on_instantiation`, `on_substitution`) run for every
+specialization, whether its definition comes from the primary template or from a partial specialization (decided
+by main, 2026-12-13):
+
+```cpp
+@hashable template <class T> struct Box { T v; };
+template <class T> struct Box<T*> { T* p; };   // OK
+Box<int*> b;                                   // mk_hash(^^Box<int*>) runs, as for Box<int>
+```
+
 ## 13. What may follow `@`
 
 Three things, told apart by what the name is. A macro of that name is looked for first; only if there is none
@@ -4345,6 +4499,10 @@ yet. Written before the template-head it receives the tokens with the head, writ
 @before template <class T> struct X { };     // decl = `template <class T> struct X { };`
 template <class T> @before struct Y { };     // decl = `struct Y { };`
 ```
+
+An `info` decorator it brings in with `then` runs as a decorator written at the same place would (12.1): before
+the head, once, on the template; after the head, on each specialization. So `template <class T> @entity struct
+Y { };` runs `add_id` on each `Y<X>` (decided by main, 2026-12-13).
 
 The other direction works too: a decorator with an `info` parameter may bring in one that takes the tokens.
 By the queue of 8.1 that one runs next. The declaration has been parsed by then, so it receives the tokens of
@@ -4871,7 +5029,7 @@ int f(int c) {
 }
 ```
 
-A `match!` macro (17) can therefore translate to a block expression with an `if` chain; arms that write
+A `match!` macro can therefore translate to a block expression with an `if` chain; arms that write
 `return` return from the function that contains the `match!`.
 
 | Case | Message |
@@ -5122,7 +5280,7 @@ struct token_cursor {
 ```
 
 ```cpp
-consteval token_sequence pair_impl(token_sequence args) {   // pair!(k => v)
+consteval token_sequence pair_impl(token_sequence, token_sequence args) {   // pair!(k => v)
   gtl::token_cursor c(args);
   auto k = c.until_top_level("=>");
   if (!c.expect("=>", "pair!: expected '=>'")) return ^^{ 0 };
@@ -5498,7 +5656,7 @@ through a file that includes it, a token sequence is completed through a place t
 ```cpp
 namespace app { int port = 8080; }
 
-consteval info make(info scope) {
+consteval token_sequence make(info scope) {
   return ^^{ int copy = app::po/*cursor*/; };     // definition scope: offers app::port
 }
 
