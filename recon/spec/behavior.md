@@ -942,7 +942,7 @@ template <> consteval first!(std::vector<char>) = first_char;         // OK: T =
 template <class T> consteval first<T*>!(std::vector<T*>) = first_ptr<T>;   // error: a partial specialization
 ```
 
-A macro cannot be reflected, and cannot be named by a splice.
+A macro declaration is reflected only through `members_of` (5.4a), and cannot be named by `^^name!` or by a splice.
 
 ### 3.3a The place of the expansion, and types not deduced yet
 
