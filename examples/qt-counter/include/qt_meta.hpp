@@ -277,21 +277,21 @@ consteval token_sequence fixed_members(info cls) {
   return ^^{
   private:
     template <typename> static constexpr auto qt_create_metaobjectdata() {
-      (consteval { queue_injection(::qt::detail::metadata_body(\(self))); })
+      consteval { queue_injection(::qt::detail::metadata_body(\(self))); }
     }
   public:
     const QMetaObject *metaObject() const override {
       return QObject::d_ptr->metaObject ? QObject::d_ptr->dynamicMetaObject() : &staticMetaObject;
     }
     void *qt_metacast(const char *_clname) override {
-      (consteval { queue_injection(::qt::detail::metacast_body(\(self))); })
+      consteval { queue_injection(::qt::detail::metacast_body(\(self))); }
     }
     int qt_metacall(QMetaObject::Call _c, int _id, void **_a) override {
-      (consteval { queue_injection(::qt::detail::metacall_body(\(self))); })
+      consteval { queue_injection(::qt::detail::metacall_body(\(self))); }
     }
   private:
     static void qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void **_a) {
-      (consteval { queue_injection(::qt::detail::static_metacall_body(\(self))); })
+      consteval { queue_injection(::qt::detail::static_metacall_body(\(self))); }
     }
   \(shared)
   private:
@@ -313,7 +313,7 @@ consteval token_sequence fixed_members(info cls) {
     };
   public:
     static constexpr const QMetaObject &staticMetaObject = qt_meta_object_holder<qt_meta_tag>::value;
-    (consteval { queue_injection(::qt::detail::class_members(\(self))); })
+    consteval { queue_injection(::qt::detail::class_members(\(self))); }
   };
 }
 
