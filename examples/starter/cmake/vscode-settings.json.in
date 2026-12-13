@@ -9,5 +9,8 @@
   // it without C++26 and reflection, and show errors).
   "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"],
   // The Microsoft C++ extension's IntelliSense does not know the syntax either.
-  "C_Cpp.intelliSenseEngine": "disabled"
+  "C_Cpp.intelliSenseEngine": "disabled",
+  // Format with clangd (it has the package's clang-format, which knows the
+  // syntax); the Microsoft extension would format with its own clang-format.
+  "[cpp]": { "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd" }
 }
