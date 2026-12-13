@@ -8,6 +8,7 @@
 // Needs -std=c++26 -freflection -ftoken-injection -fdecorators -ftoken-reflections.
 #pragma once
 
+#include <gtl/tokens>
 #include <meta>
 #include <string>
 #include <string_view>
@@ -144,7 +145,7 @@ inline constexpr auto all_public = [](info) consteval { return true; };
 @std::meta::macro
 consteval token_sequence named(token_sequence, token_sequence names) {
   token_sequence test = ^^{ false };
-  for (token_sequence n : std::meta::split_commas(names))
+  for (token_sequence n : gtl::split_commas(names))
     test = ^^{ \(test) || ::mixin::name_of(f) == \(n) };
   return ^^{ [](::std::meta::info f) consteval { return \(test); } };
 }

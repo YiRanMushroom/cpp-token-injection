@@ -6,6 +6,7 @@
 //
 // Compile: clang++ -std=c++26 -freflection -ftoken-injection println.cpp
 
+#include <gtl/tokens>
 #include <meta>
 #include <print>
 #include <string>
@@ -37,7 +38,7 @@ consteval bool literal_text(seq s, std::string& text) {
 }
 
 consteval auto println(seq, seq args) -> seq {
-  auto parts = std::meta::split_commas(args);
+  auto parts = gtl::split_commas(args);
   if (parts.empty())
     throw std::meta::exception("println!: expected a format string", ^^println);
 

@@ -47,7 +47,7 @@ extern "C" tin_result println_native(const tin_api *api, tin_seq args, tin_seq *
       return ts[i].kind == gtl::native::token_kind::punctuator && ts[i].spelling == p;
     };
 
-    // Split at the commas outside (), [] and {} (what std::meta::split_commas does).
+    // Split at the commas outside (), [] and {} (what gtl::split_commas does).
     std::vector<range> parts;
     int depth = 0;
     std::size_t start = 0;

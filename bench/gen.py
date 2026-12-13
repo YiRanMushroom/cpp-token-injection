@@ -321,12 +321,13 @@ def w5_H(n):
 
 
 W5_DECORATOR = r"""
+#include <gtl/tokens>
 int ncalls = 0;
 // Replacing decorator: the body under a reserved name, and a wrapper that counts and forwards.
 consteval seq logged(std::meta::info f) {
   auto impl = std::meta::id("__logged_", identifier_of(f));
-  auto params = std::meta::list_builder(^^{ , });
-  auto args = std::meta::list_builder(^^{ , });
+  auto params = gtl::list_builder(^^{ , });
+  auto args = gtl::list_builder(^^{ , });
   for (auto p : parameters_of(f)) {
     auto pn = std::meta::id(identifier_of(p));
     params += ^^{ \(type_of(p)) \(pn) };
@@ -340,10 +341,11 @@ consteval seq logged(std::meta::info f) {
 """
 
 W5_BLOCK = r"""
+#include <gtl/tokens>
 int ncalls = 0;
 // Reads the body of an existing function and injects a counting copy under another name.
 consteval seq wrap(std::meta::info f, std::string_view name) {
-  auto params = std::meta::list_builder(^^{ , });
+  auto params = gtl::list_builder(^^{ , });
   for (auto p : parameters_of(f))
     params += ^^{ \(type_of(p)) \(std::meta::id(identifier_of(p))) };
   return ^^{ \(return_type_of(f)) \(std::meta::id(name))(\(params)) {

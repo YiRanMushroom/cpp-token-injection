@@ -123,7 +123,7 @@ Also re-exported: `token_sequence`, `token`, `token_kind`, `punctuator`.
 ## Restrictions
 
 - `expr` does not parse C++; `<` is not a bracket, so `f<a, b>(x)` is two
-  arguments (the same as `std::meta::split_commas` without
+  arguments (the same as `gtl::split_commas` without
   `angle_brackets`).
 - `lit_str::value()` returns bytes; for `u`/`U`/`L` literals it gives the
   UTF-8 text, and `from_value` always makes an ordinary literal.

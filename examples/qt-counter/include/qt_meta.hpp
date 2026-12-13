@@ -25,6 +25,7 @@
 // Everything is derived from the class by reflection.
 #pragma once
 
+#include <gtl/tokens>
 #include <meta>
 #include <string>
 #include <string_view>
@@ -365,14 +366,14 @@ consteval token_sequence metadata_body(info cls) {
   str.add(cname);
 
   // Methods.
-  list_builder method_data(^^{ , });
+  gtl::list_builder method_data(^^{ , });
   for (info f : methods) {
     std::vector<info> params = parameters_of(f);
     unsigned name = str.add(identifier_of(f));
     unsigned tag = str.add("");
     info ret = return_type_of(f);
     unsigned ret_name = str.add_type(ret);
-    list_builder param_data(^^{ , });
+    gtl::list_builder param_data(^^{ , });
     for (info p : params) {
       info pt = type_of(p);
       unsigned pt_name = str.add_type(pt);
@@ -388,7 +389,7 @@ consteval token_sequence metadata_body(info cls) {
   }
 
   // Properties.
-  list_builder prop_data(^^{ , });
+  gtl::list_builder prop_data(^^{ , });
   for (info m : props) {
     std::string pname = property_name(m);
     info type = type_of(m);
@@ -412,10 +413,10 @@ consteval token_sequence metadata_body(info cls) {
   }
 
   // Enums: name, alias (the same), flags, then the enumerators.
-  list_builder enum_data(^^{ , });
+  gtl::list_builder enum_data(^^{ , });
   for (info e : enums) {
     unsigned ename = str.add(identifier_of(e));
-    list_builder entries(^^{ , });
+    gtl::list_builder entries(^^{ , });
     for (info en : enumerators_of(e))
       entries += ^^{ { \(num(str.add(identifier_of(en)))), \(e)::\(id(identifier_of(en))) } };
     token_sequence eflags = is_flag_enum(e) ? ^^{ uint(QtMocConstants::EnumIsFlag) } : ^^{ 0u };
@@ -424,7 +425,7 @@ consteval token_sequence metadata_body(info cls) {
     };
   }
 
-  list_builder string_data(^^{ , });
+  gtl::list_builder string_data(^^{ , });
   for (const std::string &s : str.items)
     string_data += ^^{ \(str_lit(s)) };
 
@@ -450,7 +451,7 @@ consteval token_sequence static_metacall_body(info cls) {
     info f = methods[i];
     std::vector<info> params = parameters_of(f);
     info ret = return_type_of(f);
-    list_builder call_args(^^{ , });
+    gtl::list_builder call_args(^^{ , });
     for (unsigned k = 0; k < params.size(); ++k)
       call_args += ^^{
         *reinterpret_cast<std::add_pointer_t<std::remove_cvref_t<\(type_of(params[k]))>>>(_a[\(num(k + 1))])
@@ -644,7 +645,7 @@ consteval std::meta::decorator_result signal(std::meta::info f) {
   using namespace std::meta;
   annotate(f, reflect_constant(detail::signal_tag{}));
   std::vector<info> params = parameters_of(f);
-  list_builder args(^^{ , });
+  gtl::list_builder args(^^{ , });
   for (info p : params)   // by reflection: a parameter may have no name
     args += ^^{ \(p) };
   token_sequence index = ^^{ ::qt::detail::signal_index(\(reflect_constant(f))) };
