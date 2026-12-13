@@ -4168,6 +4168,8 @@ obtained without lookup (the `info` a decorator receives, `members_of`), do not 
 this: if something in the program depends on a definition that a metafunction later changes, so that it would
 mean something else when looked at again, the program is ill-formed, no diagnostic required.
 
+In a template, a decorated local declaration is replaced in each instantiation (12.4). A lookup of it in the template's definition found the template's declaration, not the one of the instantiation, so it does not count: in the instantiation every use after it, dependent or not, means the replacing declaration (`using A = int;` replaced by `using A = long;` makes `sizeof(A)` 8 there) (decided by main, 2026-12-13).
+
 In one result, `replace` cannot be joined with `add_members`, `discard` or a second `replace`; with
 `define_outside` and the `on_...` hooks it can, and they apply to the new entity.
 
