@@ -47,18 +47,26 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Macros are the exception.** How many times the implementation of a macro runs for one call is not
-  specified, and a macro implementation should have no side effects. The compiler may reuse the result of a
-  call it has already expanded at the same place, for example when the arguments of a typed macro (3.4) or the
-  operands of an operator macro (3.6) are read once to find their types and once more when the expansion is
-  parsed: a macro call nested in them is expanded once, not once per read, so nesting costs linear time.
-  User ruling 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的".
-  What a call reads and what it queues at the call are not side effects (decided by main, 2026-12-13, on the
-  user's question whether peeking and skipping count): its input is its arguments, its receiver and the tokens
-  after it that it reads through `current_input` (2.9); its result is the tokens it returns together with what
-  it queues at the call, `queue_injection(tokens)` and `queue_resume_at` (2.9). A reused expansion reuses the
-  whole result, and only where the input is the same. Side effects are everything else: injecting into another
-  scope, `define_aggregate`, printing. They happen as many times as the implementation runs.
+- **Macros run once.** A macro call, identified by where it is written (and, in a template, by the
+  instantiation), runs exactly once: where the parser first reads it, seeing the tokens around it at that
+  moment. Every later read of the call, and every copy of it, uses that one result: the tokens it returned
+  together with what it queued at the call (`queue_injection(tokens)`, `queue_resume_at`, 2.9).
+  Which read is the first follows from the macro kinds, so the order is determined:
+  - an argument of a typed macro (3.4) or an operand of an operator macro (3.6) is read to find its type
+    before the outer macro runs, so a call in it runs first, where it is written: `current_input` (2.9) sees
+    the argument as written;
+  - an argument of a `...` macro is not read, so a call in it first runs where the outer macro's result puts
+    it, and sees what is around it there.
+  ```cpp
+  show!(ix!(peek!()))   // show!, ix! typed; ix! returns \(a) + 0: peek! runs for show!'s type read, sees the
+                        //   end (ix!'s `)`); that result is used again after ix! moved it before `+`
+  wrap!(peek!())        // wrap!(...) returns \(a) + 0: peek! is first read in wrap!'s result, sees `+`
+  twice!(id!(1))        // twice! returns \(a) * \(a): id! runs once, both copies use its result
+  ```
+  User rulings 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的";
+  then "我们应该规定macro只会展开一次，peek和skip看到的永远是替换之前的东西" and, on the two cases,
+  "我认为可以，我们可以保证的是一定求值一次，里面是否展开取决于宏的属性". Effects outside a call's result
+  (injecting into another scope, `define_aggregate`, printing) therefore also happen once.
 
 Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
 member initializer are read when the class is complete (the complete-class context), so constructs in them run
