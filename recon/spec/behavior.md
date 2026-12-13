@@ -47,25 +47,26 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Under discussion (user, 2026-12-13: "这个总体设计还是有问题。现在如果宏里面问外层信息又不靠谱了，而且现在这样和宏的定义又不同了。我认为先停下来我们讨论一下再写"): nothing below is to be implemented yet.** **Macros expand inside out, once.** Before a macro call runs, every macro call in its arguments and its
-  receiver is expanded, inside out and left to right, where it is written, and replaced by its expansion; the
-  expansion is expanded the same way until no macro call is left in it. Only then does the outer call run, and
-  it receives tokens that contain no macro call (3.3). Each call runs exactly once (in a template, once per
-  instantiation where it is dependent, 3.7). A call is found in the tokens by its form (`name!(...)`, a
-  qualified name or template arguments before `!`, `r.name!(...)`, a macro called without `!`, 3.10), not
-  by parsing them, so an argument need not be an expression. Macro calls in the tokens an outer call
-  returns run when the parser reads them.
+- **Macros: a written type is evaluated first; each call runs once.** Whether an argument of a macro is
+  analyzed before the macro runs is decided by its parameter (3.4). At a position with a written type (a
+  parameter type, the `this` parameter of the receiver form, an operand of an operator macro, 3.6) the
+  argument is analyzed where it is written, so the macro calls in it run there; the implementation receives
+  the resulting tokens, which contain no macro call, and they go back unchanged. At a `...` position the
+  argument is not looked at: the implementation receives it as written, and a macro call in it first runs
+  where the outer call's result puts it. Each macro call runs exactly once, where the parser first reads it
+  (in a template, once per instantiation where it is dependent, 3.7); copies of a call in an outer call's
+  result use that one result. `current_input` (2.9) sees what follows the call where it runs.
   ```cpp
-  show!(ix!(peek!()))   // peek! runs first, where written: it sees the end; ix! then gets its result
-  wrap!(int x = idc!(1)) // idc! runs before wrap!, although `int x = ...` is not an expression
-  twice!(id!(1))        // twice! gets `(1)`, not `id!(1)`; id! ran once
+  show!(id!(x))         // show!(int): id!(x) runs first, where written; show_int receives its expansion
+  wrap!(peek!())        // wrap!(...): wrap! runs first; peek! runs in wrap!'s result, sees what wrap! put after it
+  twice!(id!(1))        // twice!(...) returns \(a) * \(a): id! runs once; both copies use its result
   ```
-  `current_input` (2.9) of a call in an argument sees the tokens after it as written; calls written after it
-  in the same tokens are not expanded yet.
   User rulings 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的";
-  "我们应该规定macro只会展开一次，peek和skip看到的永远是替换之前的东西"; "能不能改成一定是从里面往外张开？如果外层在
-  求值时介绍了新的宏，永远是先展开里面然后是外面"; and, on what the outer call receives, "可以按照已经替换的？这样顺便
-  可以保证宏解析的时候一定看不到其他宏反而更简单" (replaces abe0985, where `...` arguments were not expanded first).
+  "我们应该规定macro只会展开一次"; then, after the inside-out rule was dropped ("这个总体设计还是有问题。现在如果宏里面问
+  外层信息又不靠谱了，而且现在这样和宏的定义又不同了"): "写类型的地方会被先求值然后原封不动地放回。普通宏也可以写类型，
+  但是匹配规则有改。任何时候如果重载集合存在...和类型的选择，程序非良构。第二个我认为不会出现不过你想一下，如果用于类型
+  重载进行求值的macro最终在那一步不匹配任何重载集合，程序非良构"; on the summary: "我认为可以，这样逻辑酒比较自洽合理了"
+  (replaces abe0985 and c5d0197).
 
 Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
 member initializer are read when the class is complete (the complete-class context), so constructs in them run
@@ -905,7 +906,11 @@ call. Exactly: the call `r.m!(a)`, receiver included, means
 (consteval { queue_injection(impl(^^{ r }, ^^{ a })); })
 ```
 
-(section 2.6), where `impl` is the implementation of the chosen declaration. So:
+(section 2.6), where `impl` is the implementation of the chosen declaration. At a position with a written type
+(3.4), and for the receiver, the braces hold `\(t)` instead of the tokens as written, where `t` is the token
+sequence of that argument after it was analyzed where it is written, its macro calls replaced by their
+expansions (0.1): with `show!(int)`, `show!(id!(x))` means
+`(consteval { queue_injection(show_int(^^{ }, ^^{ \(t) })); })`, `t` being the expansion of `id!(x)`. So:
 
 ```cpp
 int x = twice!(3) + 1;
@@ -1012,17 +1017,18 @@ int b = M::m!(1);                    // OK
 
 ### 3.3 What the implementation receives
 
-`args` is everything between the brackets of the call, as written except that every macro call in it has already
-been replaced by its expansion (0.1, user ruling 2026-12-13): not split at commas, not parsed, not evaluated. Round, square and curly brackets are interchangeable.
+`args` is everything between the brackets of the call, not split at commas. At `...` positions it is exactly as
+written: not parsed, not evaluated. At a position with a written type (3.4) the argument was analyzed where it
+is written, and the macro calls in it are replaced by their expansions (0.1). Round, square and curly brackets are interchangeable.
 
 ```cpp
 twice!(1 + 2)          // args = `1 + 2`
 twice![1 + 2]          // the same
 twice!{1 + 2}          // the same
-show!(a, b; int c)     // args = `a, b; int c`   (it need not be C++; brackets inside must pair up)
+show!(a, b; int c)     // with show!(...): args = `a, b; int c`   (it need not be C++; brackets inside must pair up)
 ```
 
-`receiver` is the expression written before `.` or `->`; it is empty when there is none. Macro calls in it are replaced by their expansions first, as in `args`.
+`receiver` is the expression written before `.` or `->`, analyzed where it is written like an argument at a typed position (its macro calls replaced by their expansions, 0.1); it is empty when there is none.
 
 ```cpp
 @std::meta::macro
@@ -1142,8 +1148,8 @@ show!(1.5);      // show_double; reads as  print_double(1.5)
 show!("text");   // error: no show! accepts a string
 ```
 
-The arguments are parsed as expressions only to find their types, as the arguments of a function call are: a comma inside an argument, such as one in a template argument list (`show!(std::pair<int, int>{})`), does not separate arguments (decided by main 2026-12-13, matching the implementation). Nothing is evaluated or converted; the
-implementation receives the tokens as written.
+The arguments at positions with a written type are analyzed as expressions where they are written, as the arguments of a function call are: a comma inside an argument, such as one in a template argument list (`show!(std::pair<int, int>{})`), does not separate arguments (decided by main 2026-12-13, matching the implementation). The macro calls in them run there (0.1). Nothing is converted, and nothing runs at run time first; the
+implementation receives the tokens of the argument, with those macro calls replaced by their expansions.
 
 ```cpp
 consteval pass!(long) = show_int;
@@ -1180,24 +1186,23 @@ arguments are expressions convertible to the parameter types, and there are exac
 at least N (with `...`). Among the accepting declarations the best is found as for functions with a trailing
 `...`:
 
-- position by position, conversions are ranked as in overload resolution; a position that falls into `...` is
-  worse than any parameter;
+- position by position, conversions are ranked as in overload resolution;
 - a declaration is better than another when it is not worse in any position and better in at least one;
 - when all positions are equal, the declaration without `...` is better (added to the function rules, so that
   a catch-all never collides with an exact declaration);
 - otherwise the call is ambiguous: an error.
 
 ```cpp
-consteval pick!(int, ...)      = impl_a;
-consteval pick!(int, int, ...) = impl_b;
-consteval pick!(int, int)      = impl_c;
+consteval pick!(int, ...)  = impl_a;
+consteval pick!(long, ...) = impl_b;
+consteval pick!(int)       = impl_c;
 
-pick!(1, x y z);             // impl_a: only it accepts
-pick!(1, 2, x y z);          // impl_b: position 2 is a parameter there, `...` in impl_a
-pick!(1, 2);                 // impl_c: equal to impl_b in every position, and has no `...`
+pick!(1, x y z);             // impl_a: int is exact for 1; position 2 is `...` in both, not looked at
+pick!(1L, x y z);            // impl_b
+pick!(1);                    // impl_c: equal to impl_a in position 1, and has no `...`
 
-consteval amb!(long, int, ...) = impl_d;
-consteval amb!(int, ...)       = impl_e;
+consteval amb!(long, int) = impl_d;
+consteval amb!(int, long) = impl_e;
 amb!(1, 2);                  // error, ambiguous: impl_e is better in position 1, impl_d in position 2
 ```
 
@@ -1219,19 +1224,33 @@ d.tag!();                    // tag_any: `auto&&` becomes Derived&, which binds 
 `const` and references count exactly as they do for functions, so a `this auto&&` declaration takes a
 non-const receiver from a `this const T&` one. To prefer the typed one, declare it for `T&` as well.
 
+**No mixing.** If, at a position the call has, one declaration found for the call has a written type and
+another has `...`, the program is ill-formed. So whether an argument is analyzed first never depends on which
+declaration is chosen; a declaration that does not reach the position (it takes fewer arguments) does not count.
+
+```cpp
+consteval mix!(int, ...) = impl_f;
+consteval mix!(int, int) = impl_g;
+mix!(1, 2);                  // error: position 2 is `...` in one declaration and int in the other
+mix!(1);                     // OK: impl_f; the call has no position 2
+```
+
+**No match.** When no declaration accepts the call, the program is ill-formed, also when arguments were
+analyzed already: their macro calls ran, and nothing is undone. An argument at a typed position that is not an
+expression is accepted by nothing. (Operator macros differ: the operator then means what it means without
+macros, 3.6.)
+
 Two declarations of the same name with the same parameters are an error.
 
 A `@std::meta::macro` function declares `name!(...)` (and, for the receiver form, `name!(this auto&&, ...)`; 3.2),
-so it is chosen only when nothing more exact
-accepts:
+so a declaration of the same name with a written type cannot be found with it (no mixing, above):
 
 ```cpp
 @std::meta::macro consteval seq dual(seq, seq) { return ^^{ 10 }; }
 consteval seq dual_impl(seq, seq)              { return ^^{ 20 }; }
 consteval dual!(int) = dual_impl;
 
-int d1 = dual!(1);       // 20: dual!(int) is more exact
-int d2 = dual!(int);     // 10: `int` is not an expression; only dual!(...) accepts
+int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in dual!(int)
 ```
 
 ### 3.5 How the macro is found
@@ -1240,6 +1259,12 @@ Lookup of `name!` finds macro declarations only. A variable or function called `
 neither hides a macro nor is hidden by one. Among macro declarations the ordinary rules hold: an inner scope
 hides outer ones, a qualified name looks in the named scope, and argument-dependent lookup adds the macros
 declared in the namespaces of the argument types.
+Only arguments at typed positions have types: when ordinary lookup finds declarations, the arguments at the
+positions where they have a written type are used; when they have `...` at every position, nothing is
+analyzed and argument-dependent lookup adds nothing, as for functions when ordinary lookup finds a
+non-function. When ordinary lookup finds no macro, every argument is analyzed for it, so a declaration that
+argument-dependent lookup then finds with `...` at one of those positions makes the program ill-formed (no
+mixing, 3.4) (decided by main, 2026-12-13, from the user ruling of 0.1 and 3.4).
 
 ```cpp
 namespace lib {
@@ -1321,7 +1346,10 @@ be one expression, and the operators around it apply to the whole of it, in a te
 grammar has already said where the operands end, and a template must not give another value than ordinary
 code).
 
-Because the operands arrive as tokens and nothing is evaluated first, `&&` and `||` macros can short-circuit.
+The operands are analyzed where they are written, so their macro calls run there (0.1), and the implementation
+receives the resulting tokens, which go back unchanged. Nothing runs at run time first, so `&&` and `||` macros
+can short-circuit. When no operator macro accepts, the operands were analyzed exactly as the ordinary operator
+analyzes them, so the expression means what it means without macros.
 Operators in the inserted tokens can select operator macros again. In a fold expression each step selects
 separately.
 
@@ -1452,8 +1480,9 @@ consteval pick!(long) = pick_long;
 template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
 template <class T> pick!(T{}) h(T);                // error: the return type itself, and no pick takes plain tokens
 
-consteval pick!(...) = pick_any;
-template <class T> pick!(T{}) k(T);                // OK: pick_any, chosen here; never pick_int or pick_long
+consteval raw!(...) = raw_impl;
+template <class T> raw!(T{}) k(T);                 // OK: raw!(...) takes the tokens as written and runs here
+consteval pick!(...) = pick_any;                   // with pick!(int) and pick!(long): a later call of pick! is ill-formed (3.4)
 ```
 
 A call that was expanded at the definition stays as it is, also when a macro declared later would be more exact:
