@@ -1831,6 +1831,10 @@ Compile-time code normally runs in the compiler's constant evaluator. Native com
 compiled code, which the compiler loads and calls while it compiles. It runs on the machine that compiles
 (Linux and Windows hosts).
 
+Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap.
+
+Native code is compiled with the compiler machine's options, not the program's (user: "只可能以编译器所在机器和选项编译"). So the program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`/MT` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+
 The whole feature is these parts:
 
 - where the native code comes from: native versions of modules, compiled by the build system (4.1);
