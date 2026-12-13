@@ -1474,7 +1474,8 @@ is a dependent expression. At the instantiation, with the actual types, the choi
 operator macros, those visible at the definition and those found through the operand types at the point of
 instantiation (friends included), considered together; if none accepts the operands, the operator functions and
 the built-in meaning, found as standard C++ finds them (the definition plus argument-dependent lookup, one
-overload set). So a template gives what the same expression gives outside it (3.6). An operator expression whose
+overload set) (user, 2026-12-13: "按照现在规则吧。就是在二步查找的时候优先找宏对吗"; this replaces the four steps of
+2026-12-05). So a template gives what the same expression gives outside it (3.6). An operator expression whose
 operands do not depend on a template parameter is chosen at the definition, with what is visible there. (Decided
 by main, 2026-12-13: the earlier four steps stopped at operator functions found at the definition before those
 found through the operand types, which changed the meaning of templates that use no macros.)
