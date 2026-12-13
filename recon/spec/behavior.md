@@ -2519,8 +2519,6 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 | `native import` | says there is no native import; native versions are seen only by the compiler |
 | a unit of a version its module does not have | says so |
 
-### 4.6" up to (not including) "## 5. Modules". Base: P3294 099c766. -->
-
 ### 4.6 Building: the interface for build systems
 
 User, 2026-12-10: "这个应该规范一下，我认为cmake也应该采用这种通用的接口。总之就是要思路明确，设计的好一些"; "可以依赖一个模块扫描器去处理
