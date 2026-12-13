@@ -53,6 +53,12 @@ Two rules hold at every point of the pass:
   operands of an operator macro (3.6) are read once to find their types and once more when the expansion is
   parsed: a macro call nested in them is expanded once, not once per read, so nesting costs linear time.
   User ruling 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的".
+  What a call reads and what it queues at the call are not side effects (decided by main, 2026-12-13, on the
+  user's question whether peeking and skipping count): its input is its arguments, its receiver and the tokens
+  after it that it reads through `current_input` (2.9); its result is the tokens it returns together with what
+  it queues at the call, `queue_injection(tokens)` and `queue_resume_at` (2.9). A reused expansion reuses the
+  whole result, and only where the input is the same. Side effects are everything else: injecting into another
+  scope, `define_aggregate`, printing. They happen as many times as the implementation runs.
 
 Phase 7 still works by declaration, as in C++: a class member's function body, default argument and default
 member initializer are read when the class is complete (the complete-class context), so constructs in them run
