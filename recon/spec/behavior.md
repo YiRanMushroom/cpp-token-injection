@@ -2134,7 +2134,7 @@ static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 
 A native call runs only in a constant evaluation that C++ requires: a consteval block, an immediate
 invocation, the initializer of a `constexpr` or `constinit` variable, a template argument, a `static_assert`,
-and the like. An evaluation the compiler only tries, to learn whether something happens to be a constant (the
+and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (the
 initializer of a local reference or `const` variable that is not `constexpr`, folding), does not run it: there
 the call is not a constant expression, quietly, and the variable is not usable in constant expressions. So in
 `consteval { for (auto [n, v] : cfg::load(path)) ... }` the native code runs once, when the block runs (0.1;
@@ -2626,7 +2626,7 @@ native libraries for the native target. Headers that exist only on the machine t
 -Xnative <arg>             one more argument for native builds (compiling and linking); may be repeated
 ```
 
-With the same target, a native build takes all of the program's options. With another target it takes the
+With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes the
 language and preprocessor options (`-std`, language `-f` options, `-D`, `-U`, include directories) and none of
 the target or code-generation options (`--target`, `--sysroot`, `-m...`, `-O...`, runtime library choice).
 `-Xnative` arguments come last, so they can add or override anything, libraries to link included. Libraries
