@@ -697,8 +697,13 @@ needs a diagnostic: syntax, name lookup, types, constraints, redefinition, acces
 constant evaluation, an error from a nested consteval block. Warnings and `[[deprecated]]` are not errors; rules
 that need no diagnostic are not checked.
 
-**Side effects.** None remain. The names the tokens declare do not exist afterwards; a consteval block in the
-tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Template instantiations and
+**Side effects.** None remain inside the compiler. The names the tokens declare do not exist afterwards; a
+consteval block in the tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Everything
+else the check does in the compiler is undone too: `at_runtime` entries, `depends_on` records, hooks attached with
+`queue_meta_function`, and `__COUNTER__`, which has its old value again. An `error_at` called during the check makes
+the result `false`, and its diagnostic is not shown. What native code called during the check does outside the
+compiler (a file written) cannot be undone and stays; do not rely on it (user, 2026-12-14: "可以按照你说的来",
+review item [3.31]). Template instantiations and
 implicit definitions that the check causes remain, as for a `requires` expression, and an error inside such an
 instantiation is an error of the program, not `false`, as in a `requires` expression.
 
@@ -5513,7 +5518,8 @@ Box<int> b;                                   // Box<int> is registered at start
 ```
 
 `static` followed by a compound statement is a declaration that may appear at namespace scope, as a member, and
-as a statement in a function body. It declares no name. `static {` is ill-formed in C++ in all three places, so no
+as a statement in a function body. There is no `inline static { }`: for work done once in the program from a header,
+use an inline variable's initializer (user, 2026-12-14: "我认为还是不支持了吧，其实这种情况一定是可以采用变量的方式的"). It declares no name. `static {` is ill-formed in C++ in all three places, so no
 existing program changes meaning.
 
 **In a class.** The block runs once in the program, at the time of dynamic initialization, like the initializer of
