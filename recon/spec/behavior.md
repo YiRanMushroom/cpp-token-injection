@@ -1378,7 +1378,7 @@ constexpr auto bad2 = std::meta::preprocessor_definitions(
 For the initializer of a `constexpr` variable the point is that initializer; in the implementation of a
 macro, the macro call being expanded; for a decorator, where it runs (8.2). In a template it is where the
 evaluation runs (3a.2): at the definition for a macro call expanded there and for a `(consteval { })` block, at
-the point of instantiation for a plain `consteval { }` block and a dependent macro call. With `-fexperimental-macro-support`: 3a.8, question 3. To be sure of the point, take the context in a `constexpr` variable right after the
+the point of instantiation for a plain `consteval { }` block and a dependent macro call. With `-fexperimental-macro-support`: where the construct is written in the template (3a.8, decision 3). To be sure of the point, take the context in a `constexpr` variable right after the
 `#include`s.
 
 The parts are values that never change. They keep their meaning wherever they are used afterwards: later in
@@ -2026,9 +2026,10 @@ element of a pack being expanded, an operand whose type comes from a generic lam
 as one operand and is chosen when the type is known. Since a typed call is one operand and does not read what
 follows (3.4a), waiting gives what choosing at once would.
 
-In a part read at the definition, a macro call that depends on a template parameter is ill-formed (user,
-2026-12-14: "声明部分不能依赖模板参数 ... 同样是，声明和重载在实例化之前需要的地方，不能依赖模板参数"). A call that does not
-runs there, as by default. (Open: 3a.8, question 1.)
+In a part read at the definition, macro calls follow the default rules above: a dependent call that stands as an
+expression waits and is chosen when the template parameters are known; a call that choosing the template or
+deducing its arguments needs cannot depend on a template parameter (3a.8, decision 1). A macro name that depends
+on a template parameter is allowed in a part read late (3a.8, decision 4).
 
 ```cpp
 consteval show!(int) = show_int;
@@ -2041,8 +2042,7 @@ template <class T> struct S { fld<T>!() };
 // by default: error: fld<T>! cannot run at the definition, its template arguments depend on T
 // with the option: OK; S<int> has a member extra
 
-template <class T> void p(pick!(T) x);             // with the option: error, a dependent macro in a parameter type
-                                                   // (by default too: no pick takes plain tokens)
+template <class T> void p(pick!(T) x);             // error in both: deducing T needs the parameter type
 ```
 
 ### 3a.6 `typename` and `template`
@@ -2071,36 +2071,33 @@ template <class T> void f(T t) {
 | `(consteval { })` and macro calls that run in a part read late | run once, at the definition | run once for each specialization |
 | Macro template with dependent arguments where no expression stands (`fld<T>!()`) | error (3a.5) | OK in a part read late |
 | Typed macro call with a dependent argument | waits, chosen at the instantiation (3a.5) | chosen when the part is read; the same result |
-| Dependent macro call in a function's declaration | allowed inside `decltype`, as an expression (3a.5) | ill-formed (3a.5; question 1) |
-| Macro name that depends on `T` (`T::name!(t)`) | ill-formed (3a.5) | question 4 |
+| Dependent macro call in a function's declaration | allowed inside `decltype`, as an expression (3a.5) | the same (3a.8, 1) |
+| Macro name that depends on `T` (`T::name!(t)`) | ill-formed (3a.5) | allowed in a part read late (3a.8, 4) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late (3a.6) |
 | Errors in a part with a block or macro | reported at the definition, where it is read | reported at the instantiation; never-instantiated templates unchecked there |
 | Names, dependent bases, operators, typed macros | 3a.1 | 3a.1 |
 
-### 3a.8 Open questions
+### 3a.8 Decisions on the option (user, 2026-12-14)
 
-1. **A dependent macro call in a template's declaration, with the option.** By default `template <class T>
-   decltype(pick!(T{})) g(T);` is allowed: the call is an expression and is chosen when `T` is known. The ruling
-   for the option makes it ill-formed. Should the option instead keep the default rules for the parts read at the
-   definition? Then nothing valid by default becomes invalid with the option there; a call that the declaration
-   needs before the instantiation (`void p(pick!(T) x)`) is an error in both modes anyway.
-2. **Constructs that run once per specialization.** With the option, a `(consteval { })` block or a macro call in a
-   part read late runs for each specialization; by default it runs once. If it injects a definition into a
-   namespace, the second specialization redefines it. Accept this as the consequence of reading the part as
-   non-template code (3a.1's rule on injecting into a namespace then covers it)?
-3. **The preprocessor context** (3.9) of a construct that runs in a part read late, with the option. By default it is
-   the definition for a `(consteval { })` block and for a macro call expanded there, and the point of instantiation
-   for a plain block and a dependent call. Proposal: with the option, the point of instantiation for every construct
-   that runs at the instantiation, as for a plain block today.
-4. **A macro name that depends on a template parameter** (`T::name!(t)`), with the option, in a part read late:
-   `T` is known when the part is read, so the name could be looked up then. Allow it, or keep it ill-formed as by
-   default?
+1. **A dependent macro call in a template's declaration** follows the default rules (3a.5): it is allowed where an
+   expression stands, as in `template <class T> decltype(pick!(T{})) g(T);`, and is chosen when `T` is known. A
+   call that choosing the template or deducing its arguments needs (`void p(pick!(T) x);`) is an error, as by
+   default. User: "我认为可以，因为本身这个不应该算是需要的一部分，这块定义和措辞可能需要修改，可以记录一下". To do: reword
+   3a.2's "read at the definition" so that it names what choosing and deducing use, not whole declarations.
+2. **Constructs in a part read late run once for each specialization.** A `(consteval { })` block or macro call
+   there that defines something in a namespace defines it again for the next specialization, which is an error, as
+   it would be in code that is not a template. User: "我认为可以".
+3. **The preprocessor context** (3.9) of a construct that runs in a part read late is that of the place where the
+   construct is written in the template definition, not the point of instantiation. It should agree with
+   `std::source_location`, whose meaning for injected and expanded tokens is still to be defined. User: "我认为应该是
+   定义处，这个应该和source location一致，我认为对于source location需要有更明确的定义，现在是不准确的".
+4. **A macro name that depends on a template parameter** (`T::name!(t)`) is allowed in a part read late: it is
+   looked up when the part is read, with `T` known. User: "允许".
 5. **A decorator on a friend declaration** that names an entity not depending on the template's parameters runs
-   once, where the template is defined (12.4). With the option the member list is read at the first instantiation,
-   so the decorator would run then, still once. Accept?
-6. **Mixing the modes across modules and precompiled headers.** Proposal: a template follows the mode of the
-   translation unit that defines it, wherever it is instantiated, so a module built in one mode can be imported by
-   a translation unit in the other.
+   once, when the member list is first read (the first instantiation). User: "接受".
+6. **The two modes do not mix.** A module or precompiled header built with `-fexperimental-macro-support` cannot be
+   used by a translation unit built without it, nor the other way round: that is an error. User: "绝对不行，这两个应该
+   被认为是完全不同的版本".
 
 ## 4. Native compile-time code
 
