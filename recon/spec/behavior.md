@@ -697,7 +697,8 @@ and a member declared after the block can be defined outside the class. Nothing 
 Where the block runs, the template parameters are not known. If the block contains an expression that depends
 on a template parameter, on a path that is taken or not, that expression is not a constant expression and the
 program is ill-formed (decided by main, 2026-12-12: whether code depends on a template parameter is a property
-of how it is written, as everywhere in C++, not of which path an evaluation takes);
+of how it is written, as everywhere in C++, not of which path an evaluation takes; user confirmed 2026-12-14:
+"我认为可以是b");
 the error is a hard error (it cannot be caught), given at that expression. It names the expression that is not
 a constant expression and the reason, that it is a template parameter, and nothing more (user, 2026-12-12:
 "可以是硬错误，但是要明确是什么原因不行"; "能不能提出来哪个不是常量表达式？因为这个是模板参数"; and:
@@ -1864,7 +1865,8 @@ In short:
 
 - The declaration is `consteval name(...) = impl;`. Any other parameter list is an error.
 - The name may not be declared again in the same scope as anything else: another macro (with or without `!`),
-  a function, a variable, a type. That is an error.
+  a function, a variable, a type. That is an error (decided by main; user, 2026-12-14: "可以按照你的想法，同样这块
+  规则还不是很明确，需要讨论": kept for now, the rules of no-`!` macros are to be discussed).
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
   where a name is being declared, except right after `.` or `->`: there is no receiver form. Qualified names
   work (`gl::GL_TRIANGLES`).
@@ -4527,7 +4529,8 @@ template follows 12.1: a decorator before its head works on the template, and th
 the class, so the decorator runs once for each `E<X>`, on `E<X>::MT`, when `E<X>` is instantiated, for function,
 class and variable templates alike; a decorator after its head runs on each specialization of `E<X>::MT`, as 12.4
 says for templates (decided by main, 2026-12-13, from the user's "这个函数模板是一个声明，其不需要等到第一次调用就应该执行";
-this replaces the 2026-12-08 text that ran a member template's decorators per specialization).
+this replaces the 2026-12-08 text that ran a member template's decorators per specialization; user confirmed
+2026-12-14: "应该是a").
 
 ```cpp
 consteval decorator_result boom(info) { throw 1; }
