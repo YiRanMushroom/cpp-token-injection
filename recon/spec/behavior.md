@@ -806,7 +806,7 @@ In short:
 - Places only go forward: what the compiler has read cannot be read again.
 - In a template, the same: the part is read with what follows (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
-  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,` or the closing `}` of
+  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,`, the `)` after a last default argument, or the closing `}` of
   a body) can be read. Reading or skipping past that is ill-formed, no diagnostic required: such a part is not
   part of the class definition's order, and the members after it were read already (user, 2026-12-14: "我认为干脆
   不能看和跳过，因为函数体不应该算类定义的一部分 ... 我认为应该是非良构无需诊断的", review item [4.5]). In
@@ -1594,7 +1594,7 @@ consteval { queue_injection(r); }                                // error: it wo
 ```
 
 **`gtl::import_macro`** writes such a forwarding macro. It returns the tokens of the declaration of a macro
-`name!`, to be injected:
+`name!(...)`, whose arguments are not looked at (3.4), to be injected:
 
 ```cpp
 namespace gtl {
@@ -1672,13 +1672,16 @@ In short:
   lookup would find it: an identifier that ordinary lookup finds to be such a macro is a call of the macro, and no
   argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
-  where a name is being declared, except right after `.` or `->`: there is no receiver form. Qualified names
-  work (`gl::GL_TRIANGLES`).
+  where a name is being declared, except right after `.` or `->` (there is no receiver form), in a
+  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), and right after `^^`, where it names the
+  macro (decided by main 2026-12-14, as the fork does). Qualified names work (`gl::GL_TRIANGLES`).
 - What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
   included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
   implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
-  again (as in C, a macro is not replaced inside its own replacement); other macros are.
+  again (as in C, a macro is not replaced inside its own replacement); other macros are. The name in tokens that
+  another construct produces later (an outer macro that puts it back in its result) is a call again (decided by
+  main 2026-12-14).
 - "Wherever it stands" means wherever tokens are read. Tokens at a `...` position of another macro's call are
   not read (0.1): `outer!(GL_TRIANGLES)` hands `outer` the token `GL_TRIANGLES`, and the call happens when
   `outer`'s result is read. At a typed position the argument is analyzed, so the call happens there (decided by
@@ -2112,7 +2115,8 @@ Compile-time code normally runs in the compiler's constant evaluator. Native com
 compiled code, which the compiler loads and calls while it compiles. It runs on the machine that compiles
 (Linux and Windows hosts).
 
-Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap.
+Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap (decided by
+main, following the user's choice of the evaluator).
 
 Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
@@ -5428,8 +5432,9 @@ In short:
   `int`.
 - `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
-  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则").
-  So `else` is not required, and `operator return void` (16c) is not used for it.
+  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则",
+  said of the rule that a statement with a value takes the value of the branch taken; the consequences in this
+  item are decided by main). So `else` is not required, and `operator return void` (16c) is not used for it.
 - Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
   value. Nested blocks, `if` and `switch` work the same way at any depth.
 - The type is that of the conditional operator between the values (`c ? a : b`). The value is a prvalue, made
