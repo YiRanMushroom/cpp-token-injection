@@ -5651,7 +5651,8 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
 - `consteval info literal_of(info tok)`: the value of a literal token, as `reflect_constant` gives it (`^^{ 0x10 }[0]`
   gives the reflection of the `int` 16, `3.5` of the `double` 3.5, correctly rounded); for a string literal, as
   `reflect_constant_string` gives it, with its character type. A token that is not a literal is an error
-  (`std::meta::exception`). The compiler already knows these values, so gtl does not parse spellings;
+  (`std::meta::exception`). It exists in `std::meta::native` too (4.4), so native code gets the same value,
+  correctly rounded and independent of the locale. The compiler already knows these values, so gtl does not parse spellings;
   `gtl::literal_value<T>` converts the result (decided by main 2026-12-14, native item N13).
 - `std::meta::token` is default-constructible: a default token is the empty token (`is_empty()` true, `is(...)`
   false), the one `token_at` gives at the end of the input (2.9) and `gtl::token_cursor::peek()` gives past the
