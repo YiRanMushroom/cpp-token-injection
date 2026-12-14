@@ -1686,7 +1686,7 @@ In short:
   error.
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
-`gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
+`gtl::import_c_macros` (17.4) uses this form for every macro whose name is free (17.4): the
 implementation forwards to `preprocess`, giving the C macro's result at each use.
 
 ## 3a. Templates: blocks and macros
@@ -2097,7 +2097,7 @@ compiled code, which the compiler loads and calls while it compiles. It runs on 
 
 Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap.
 
-Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`/MT` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
 The whole feature is these parts:
 
@@ -2894,7 +2894,7 @@ native libraries for the native target. Headers that exist only on the machine t
 -Xnative <arg>             one more argument for native builds (compiling and linking); may be repeated
 ```
 
-With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes all of
+With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`-fms-runtime-lib=static`, `static_dbg`) becomes the dynamic one of the same kind (`dll`, `dll_dbg`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes all of
 them except the options that choose the target machine, its system, its toolchain and its runtime: `--target`,
 `--sysroot`, `--gcc-toolchain`, `-m...` (such as `-march=`), `-fuse-ld=`, `-static...`, `-rtlib=`, `-unwindlib=`,
 `-stdlib=` and `-fms-runtime-lib=`. Everything else is kept: optimization and debug options (`-O...`, `-g`), the
@@ -4367,7 +4367,7 @@ consteval decorator_result fwd(info f) {
 
 ### 10.5 `set_initializer`
 
-Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's) (decided by main, 2026-12-13, as the fork has it).
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's). Both follow standard C++: an in-class declaration of a non-inline static data member is not its definition, and an explicit specialization may not have default arguments ([temp.expl.spec]) (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
 
 ```cpp
 consteval decorator_result si(info v) {
@@ -4636,7 +4636,7 @@ written, put its reflection into the tokens with `\( )`.
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error (decided by main, 2026-12-13).
+kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error, because a result such as `add_members` or `replace` acts on a definition and the specialization has none yet when `fn` runs (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
 
 ```cpp
 consteval void mk_hash(info spec) {
@@ -5620,7 +5620,7 @@ IF!(sizeof(void*) == 8) { using word = unsigned long long; } ELSE! { using word 
 ### 17.1 `<gtl/tokens>`
 
 Every helper here works on both `std::meta` and `std::meta::native` token types (4.4), with the same meaning:
-`gtl::spelling_of(tok)` is how native code gets a token's spelling as written.
+Native code gets a token's spelling as written with `std::meta::native::spelling_of` (17 intro).
 
 Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given. A spelling to look
 for may be several tokens (`"=>"` is `=` then `>`); it matches those tokens in a row, and the result is the
@@ -6090,8 +6090,8 @@ without profiling the compiler.
 - The unit of cost is the **step**: one instruction of the evaluator. Steps do not depend on the machine's load,
   so two reports can be compared. Wall time is recorded too.
 - For each function evaluated (instantiations by their full name), the report gives: calls, self steps, total
-  steps (with what it calls), self and total time, and its location. Reflection functions (`std::meta`, gtl
-  built-ins, 17.6) appear as entries of their own, with their calls and time, so a costly query is visible.
+  steps (with what it calls), self and total time, and its location. Reflection functions (`std::meta`, including
+  `std::meta::raw`, 17.6) appear as entries of their own, with their calls and time, so a costly query is visible.
 - For each evaluation (one `consteval` block, one decorator, ...): its location, steps, time, the time spent
   parsing what it injected, and the five functions with the most self steps inside it.
 - The report is plain text: first the evaluations, then the functions, each sorted by cost, highest first, cut
