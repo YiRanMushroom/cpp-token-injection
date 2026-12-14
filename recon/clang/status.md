@@ -6,11 +6,16 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-13)
 
-- Latest tag and release: `ti-t223` = `a94be06b27bd` (3 lands after t222: clang-format handles `template for` and
-  splices; clangd inlay hints and hover on macro calls). Fork branch token-injection 8cd89702a72a, generative-cpp
-  `CLANG_REF=ti-t223` (e846706); installed at `D:\gcpp-clang-win64-ucrt` (t222 kept as `.old-t222`). Short chain:
-  lit subset 6821/0, short Windows smoke 49/0/1 with every section passing. Off-cost against t222 (user CPU best of
-  5, alternating, quiet): oc.cpp 1.39 -> 1.35 s, angelscript b40 6.88 -> 6.97 s (+1.3%; no compiler change).
+- Latest tag and release: `ti-t224` = `57c02663cc02` (2 lands after t223, TOOL-PACKAGE-UPGRADE: installing a new
+  package over an old one makes CMake projects rebuild and clangd drop its module cache; a native module built by
+  another version gives an error; a fast version check in the CMake package). Fork branch token-injection
+  1116e57687cb, generative-cpp `CLANG_REF=ti-t224` (750d753); installed at `D:\gcpp-clang-win64-ucrt` (t223 kept
+  as `.old-t223`). Short chain: lit subset 6821/0, short Windows smoke 49/0/1 with every section passing (the new
+  package-upgrade section skips until the installed package has the fix: first real run t225). Off-cost against
+  t223 (user CPU best of 5, alternating, quiet): oc.cpp 1.31 -> 1.30 s; angelscript b40 6.72 -> 6.89 s best, but
+  the 5-run ranges overlap (6.72-6.98 / 6.89-6.94 s; medians 6.87 / 6.91 s), so no regression.
+- `ti-t223` = `a94be06b27bd` (fork 8cd89702a72a, generative-cpp e846706): clang-format `template for` and splices;
+  clangd hints and hover on macro calls.
 - `ti-t222` = `00c3a8f1eb57` (fork bf57c98ab0d0, generative-cpp d411085, release CI green): split_commas and
   list_builder in gtl; nested macro calls reuse their expansion.
 - `ti-t221` = `0a66a48cdb33` (fork ce3deddbda8e, generative-cpp e4151ed, release CI green): native code builds with
@@ -24,7 +29,7 @@ Behaviour: `recon/spec/behavior.md` only.
   `import std.all`, members_of using-declarations and macros. `std.all` precompile: Linux dev 4.29 s user, Windows
   package 4.05 s wall.
 - Known failure: the cppsyn record repro (written native import).
-- Next tag (t224) when the main session asks.
+- Next tag (t225) when the main session asks.
 - Upstream tests failing on ti/main and left alone: `known-fail-filter.txt`; UPSTREAM-SEMA-24 (24 tests in Sema,
   SemaCXX, SemaTemplate; all pass with the classic evaluator, so ByteCode differences). Full check-clang baseline
   postponed until the user says the fork is stabilizing.
