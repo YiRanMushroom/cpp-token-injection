@@ -5869,9 +5869,12 @@ already the same imported macro (the same macro of the same `definitions`, impor
 importing twice is harmless; a name that is already a different macro without `!` cannot take the `name!` form
 either, and is an error naming both (decided by main 2026-12-14).
 
-Measured after the change (Linux x86_64, Release with assertions, user CPU, one run each; glad 2 `gl.h`, 8754
-macros, all `GL*`, `gl*` and `APIENTRY*` imported and exported): the module's translation unit 33.97 s (34.64 s with
-the old constant form), a translation unit using it 0.08 s. The constant form saved nothing measurable.
+Measured (Linux x86_64, Release with assertions, user CPU, quiet machine, two alternating runs each; glad 2 `gl.h`,
+8754 macros, all `GL*`, `gl*` and `APIENTRY*` imported and exported): the module's translation unit 15.9-16.3 s
+with every macro forwarding, 12.2-12.3 s with the old constant form; a translation unit using it 0.02-0.03 s either
+way. So the constant form saved about a quarter of the module's time. (A first measurement under load, 34 s either
+way, was wrong.) Most of the time is the library's string handling in the evaluator and parsing two injected
+declarations per macro; fixing those is expected to bring it to about 6-7 s.
 
 With `exported`, the names a macro's result uses must be visible to the importer too: glad's
 `#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
