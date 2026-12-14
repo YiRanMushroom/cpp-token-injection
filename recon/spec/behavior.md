@@ -216,7 +216,8 @@ int main() { auto t = ^^{ a }; }                   // error: consteval-only type
 constexpr seq f() { return ^^{ a }; }              // OK: becomes consteval (6a)
 
 static_assert(^^{ a  +  b } == ^^{ a + /*c*/ b }); // OK: equality ignores whitespace, comments, locations
-static_assert(^^{ a => b } == ^^{ a = > b });      // OK: and jointness (1.5); compare `is_joint` where it matters
+static_assert(^^{ a => b } == ^^{ a = > b });      // OK: and jointness (1.5) (user, 2026-12-14: "干脆那个是否连接
+                                                   //   不考虑了"); compare `is_joint` where it matters
 static_assert(^^{ a + b } != ^^{ a + c });         // OK
 static_assert(seq{}.empty() && ^^{ }.size() == 0); // OK
 static_assert(^^{ a b c }.subseq(1, 1) == ^^{ b });// OK
@@ -4028,8 +4029,11 @@ For a class `C`:
 Only an entity's own decorators may change or remove it; a function that a base class's `on_derived` runs on it
 counts as one of them (9.4). Other code that works on a class (the decorators of its members, hooks, consteval
 blocks in it) can only add to it. A member's decorator adds to its class with
-`queue_injection(parent_of(m), tokens)`; the tokens go right after the member, with the access in effect there
-(decided by main 2026-12-14, review item [3.10], as the fork does):
+`queue_injection(parent_of(m), tokens)`; the tokens go right after the member, as if written there (user,
+2026-12-14: "可以直接在这个成员后面", review item [3.10]): so the order of data members, and with it the layout and
+the order of initialization, is that order. The access in effect there applies, unless the tokens write their own
+access specifier, which applies to the injected tokens only, not to the members written after them (decided by
+main 2026-12-14):
 
 ```cpp
 consteval decorator_result acc(info m) {
@@ -4620,10 +4624,21 @@ A program that depends on when that is, is ill-formed, no diagnostic required.
 A query that needs the finished class instantiates it first, so what the decorators add is seen:
 `annotations_of(^^H<int>)` instantiates `H<int>`.
 
-`replace` for a specialization replaces that specialization only. Its tokens name the class as the template
-does, without arguments (`struct V { long v; };` for `V<int>`), as for variable and alias templates (12.4); the
-`template <>` form is not used (decided by main 2026-12-14, review item [3.13]). The class the template itself
-gives for these arguments must be valid first:
+`replace` for a specialization replaces that specialization only. Its tokens may name the class in any of these
+ways (user, 2026-12-14: "我认为应该都允许", review item [3.13]):
+
+```cpp
+consteval decorator_result rep(info c) {     // c is ^^V<int>
+  return replace(^^{ struct \(c) { long v; }; });               // the specialization interpolated
+  // or:   ^^{ template <> struct \(c) { long v; }; }           // as an explicit specialization
+  // or:   ^^{ struct \(id(identifier_of(template_of(c)))) { long v; }; }   // the template's name, no arguments
+}
+```
+
+A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in P2996), so
+`\(id(identifier_of(c)))` is an error; the template's name comes from `template_of(c)`. The same three forms
+apply to variable and alias templates (12.4). The class the template itself gives for these arguments must be
+valid first:
 
 ```cpp
 template <class T> @rep struct V { T v; };
