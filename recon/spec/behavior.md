@@ -3157,7 +3157,9 @@ It writes, each only when its content changed (written to a temporary file, then
   - when `runtime-path` is not empty, every command is run through `cmake -E env` with the loader variable set
     (`runtime-path` first, then the variable's old value).
 
-  Arguments are quoted for the host shell (POSIX `sh`, or `cmd` on Windows) and paths escaped for Ninja (`$ `,
+  Arguments are quoted so that the program gets them back: for POSIX `sh`, or by `CommandLineToArgvW`'s rules on
+  Windows (Ninja starts commands without a shell there). A link's arguments are in a response file (Ninja's
+  `rspfile`), quoted as the driver reads response files on the host. Paths are escaped for Ninja (`$ `,
   `$:`, `$$`). Edges come in `plan.json` order.
 - `<dir>/load/<name>.rsp` for each entry of `targets`: its `load` arguments, one per line, quoted as in a
   response file. Response files of targets that are no longer listed are deleted.
