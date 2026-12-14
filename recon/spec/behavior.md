@@ -1428,7 +1428,11 @@ arguments, and a type that depends on a template parameter is not known at the d
   parameter when a dependent argument meets, in some candidate, a parameter that accepts or ranks arguments by
   their type, or when the call has a dependent argument and lookup finds no candidate. Otherwise it does not:
   every dependent argument goes, in every candidate, to a parameter that accepts it whatever its type (`...`, or
-  an unconstrained `auto` parameter in any form, such as `auto`, `const auto&`, `auto&&` or `this auto&&`), and the call is expanded at the definition
+  an unconstrained `auto` parameter in any form, such as `auto`, `const auto&`, `auto&&` or `this auto&&`), and the
+  candidates rank equally at that position whatever the type, and the call is expanded at the definition. If the
+  ranking at such a position would differ by the argument's type (`m!(auto&&)` against `m!(const auto&)`), the
+  choice depends on a template parameter and the call waits as below (decided by main 2026-12-14; the
+  implementation must not invent a type to rank with)
   (`log!(1, t)` with `log!(int level, ...)`) (decided by main, 2026-12-13). The receiver counts as the argument in position 0 for a candidate with a `this`
   parameter (3.5), and as an argument for argument-dependent lookup, at the definition and at the
   instantiation; for a candidate without one it is plain tokens, as always (decided by main, 2026-12-13: 3.5
@@ -1866,6 +1870,10 @@ In short:
   implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
   again (as in C, a macro is not replaced inside its own replacement); other macros are.
+- "Wherever it stands" means wherever tokens are read. Tokens at a `...` position of another macro's call are
+  not read (0.1): `outer!(GL_TRIANGLES)` hands `outer` the token `GL_TRIANGLES`, and the call happens when
+  `outer`'s result is read. At a typed position the argument is analyzed, so the call happens there (decided by
+  main 2026-12-14, from the user's rule that a `...` position is not looked at).
 - The `!` form `X!(a)` calls the same macro, with `( a )`, the brackets included, as its arguments.
 - In a template the identifier is looked up at the definition, as every name is decided there when it could
   be a macro: found as such a macro, it is a call there; otherwise it is not a macro. A dependent name that
@@ -4312,7 +4320,8 @@ template <class T> @d struct Box2 { T v; };   // after:  d runs on every special
 - `define_outside(tokens)` takes effect once, after the template;
 - `replace(tokens)` replaces the whole template declaration;
 - `on_instantiation(^^fn)` and `on_substitution(^^fn)` attach a function that runs for each specialization
-  (12.2, 12.3).
+  (12.2, 12.3). Both work on every kind of template; `on_instantiation` runs where and when a decorator after
+  the head runs for that kind (12.2, 12.4) (decided by main 2026-12-14).
 
 **After the head**, the decorator runs for each specialization, when it is instantiated; it receives the
 reflection of that specialization. Its arguments may use the template parameters:
@@ -4369,7 +4378,7 @@ written, put its reflection into the tokens with `\( )`.
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error (decided by main, 2026-12-13, as the fork has it).
+kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error (decided by main, 2026-12-13).
 
 ```cpp
 consteval void mk_hash(info spec) {
@@ -5255,7 +5264,11 @@ an inline static data member, and is ordered with the other dynamic initializati
 complete-class context, like a member function body: it may use members declared after it (decided by main,
 2026-12-11: a block of statements reads like a function body, and refusing later members is no rule of the user's).
 A block in a local class is an error for now, as a static data member of a local class is in standard C++ (user,
-2026-12-11: "我认为暂时就不支持那个了……暂时和标准一样，不想费工夫在这上面").
+2026-12-11: "我认为暂时就不支持那个了……暂时和标准一样，不想费工夫在这上面"). The same holds for an unnamed class,
+which in standard C++ cannot have a static data member either (decided by main 2026-12-14 from that ruling).
+A `return`, `break`, `continue`, `goto` or `co_await`/`co_yield`/`co_return` in a block that would leave the
+block or act on the enclosing function is ill-formed, as in a static variable's initializer; a block is not a
+function body of its own (decided by main 2026-12-14).
 
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
