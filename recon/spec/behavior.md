@@ -5018,7 +5018,12 @@ have external linkage. Two translation units may add different things to the sam
 of added members carry a hash of the added tokens (`[abi:inj...]`): different content does not clash, equal
 content merges.
 
-In a named module there is no hash; the members belong to the module.
+In a named module there is no hash. What code run at an instantiation or by a hook declares belongs to the module
+of the class or template it was run for, wherever that happens, as a friend function defined in a class template
+does (0.3): two importers that make the same declaration (`std::hash<Box<long>>` from a hook of `Box`, in modules
+`b` and `c`) make one entity, and different ones with the same name clash. Code that should belong to the global
+module instead is written inside `extern "C++" { ... }` in the tokens, as standard C++ allows in a module (user,
+2026-12-14: "可以按照这样", review item [3.15]).
 
 Non-static data members, bases, virtual functions and special members are part of the class definition
 itself: they must be the same in every translation unit, as for any class.
@@ -5998,8 +6003,9 @@ namespace std::meta::raw {
   arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
   through `gather`.
 - Both exist only during constant evaluation. Memory they hold must be freed before the evaluation ends
-  (above), so one that holds memory cannot be the value of a `constexpr` variable or a template argument; an
-  empty one, which holds none, can. Convert to `std::string_view`, `std::define_static_string` or
+  (above), so one that holds memory cannot be the value of a `constexpr` variable; an empty one, which holds
+  none, can. Neither is a structural type (their members are private, as `std::vector`'s are), so neither is a
+  template argument (decided by main 2026-12-14). Convert to `std::string_view`, `std::define_static_string` or
   `std::define_static_array` to keep a result.
 - `<gtl/map>` (`gtl::map<K, V, Compare>`, sorted) and `<gtl/hash_map>` (`gtl::hash_map<K, V, Hash>`, in insertion
   order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
