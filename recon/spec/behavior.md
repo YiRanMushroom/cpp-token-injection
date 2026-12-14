@@ -1764,11 +1764,9 @@ int r = add(D2{}, D2{});   // 2, as in standard C++: both operator+ are candidat
 | a partial specialization's template arguments | a member defined outside its class |
 | a concept's definition, a deduction guide | |
 
-The left column is what choosing a template, deducing its arguments and forming a specialization use. The
-constructor declarations are there because the implicit deduction guides are made from them (decided by main,
-2026-12-14). To do: reword the left column so that it names what choosing and deducing use rather than whole
-declarations; a dependent macro call inside `decltype` in a return type, for example, is not used by them (user,
-2026-12-14: "本身这个不应该算是需要的一部分，这块定义和措辞可能需要修改，可以记录一下"; see 3a.5).
+The left column is what choosing a template, deducing its arguments and forming a specialization use; a return
+type is among them, since substitution into it takes part in choosing. The constructor declarations are there
+because the implicit deduction guides are made from them (decided by main, 2026-12-14).
 
 "When C++ instantiates it" follows the user's "直到需要使用": a class's members are read when the class is
 instantiated, and a member function's body when that function is; a macro in the body of a member function that is
@@ -1886,41 +1884,27 @@ template <class U> consteval fld!(...) = fld_impl;
 template <class T> struct S { fld<T>!() };         // OK: S<int> has a member extra
 ```
 
-**In a part read at the definition** (3a.2) a macro call runs there, once, except a call that is a dependent
-expression, which waits and is chosen when the template parameters are known (user, 2026-12-14, on such calls in a
-declaration: "我认为可以"):
-
-- An argument is *dependent* when, read as an expression, it is type-dependent in the sense of standard C++. The
-  choice of a macro depends on a template parameter when a dependent argument meets, in some candidate, a parameter
-  that accepts or ranks arguments by their type, or when the call has a dependent receiver and lookup finds no
-  candidate. If every dependent argument goes, in every candidate, to a parameter that accepts it whatever its type
-  (`...`, or an unconstrained `auto` parameter in any form) and the candidates rank equally there, the choice does not
-  depend on a template parameter (decided by main, 2026-12-13); if the ranking would differ by the argument's type
-  (`m!(auto&&)` against `m!(const auto&)`), it does (decided by main, 2026-12-14). The receiver counts as the
-  argument in position 0 for a candidate with a typed `this` parameter; with `this ...` it is plain tokens.
-- A call whose choice depends on a template parameter is a *dependent expression* when it stands where an expression
-  can stand (an operand, an initializer, the operand of `decltype`, a `requires` clause, `noexcept( )`), and so is a
-  call of a macro template whose written template arguments depend on a template parameter (`name<T>!(t)`). It is
-  chosen when the template parameters are known, and stands as one operand (3.4a). Such a call in a function
-  signature is part of the mangled name as written, the same in every translation unit.
-- Anywhere else no expression can stand, so only a macro whose positions are all `...` can be called there (3.4a),
-  and it runs at the definition with its arguments as plain tokens. A call there of a macro template whose template
-  arguments depend on a template parameter cannot run at the definition: that is the error of 3a.4. A call that
-  choosing the template or deducing its arguments needs cannot wait either: it is an error when its choice depends
-  on a template parameter.
-- A macro that runs at the definition and evaluates something that depends on a template parameter (it interpolates
-  the value of an argument that names one, for example) gives the error of 3a.4.
+**In a part read at the definition** (3a.2) a macro call runs there, once, like a `(consteval { })` block (3a.4).
+Nothing there waits for the instantiation. A call that needs the type or the value of a template parameter is
+ill-formed: a typed macro whose choice depends on a template parameter (an argument whose type depends on one
+meets a parameter that accepts or ranks arguments by type), a macro template whose template arguments depend on
+one, a macro name that depends on one (`T::name!`), and a macro whose implementation evaluates something that
+depends on one (3a.4). A macro whose positions are all `...` takes its arguments as plain tokens and is fine. The
+return type is in this part also when it is a `decltype`: substitution into it takes part in choosing the template.
+Where a result needs a template parameter, let the function body compute it, with a deduced return type (user,
+2026-12-14, on "声明部分依赖 T 就非良构", replacing the earlier allowance of a waiting call in `decltype`: "你说的那个
+返回值的可以").
 
 ```cpp
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
 template <class T> typ!(T) f(T);                   // OK: reads as  template <class T> std::vector<T> f(T);
 template <class T> using A = typ!(T);              // OK
 
-consteval pick!(int)  = pick_int;                  // pick_int returns an expression
+consteval pick!(int)  = pick_int;
 consteval pick!(long) = pick_long;
-template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
-template <class T> pick!(T{}) h(T);                // error: the return type itself, and no pick takes plain tokens
-template <class T> void p(pick!(T) x);             // error: deducing T needs the parameter type
+template <class T> decltype(pick!(T{})) g(T);      // error: choosing pick needs T
+template <class T> auto g2(T t) { return pick!(t); }   // OK: the body is read when T is known
+template <class T> void p(pick!(T) x);             // error: choosing pick needs T
 ```
 
 ### 3a.6 `typename` and `template`
@@ -1972,6 +1956,7 @@ template <class T> void f(T t) {
 | `(consteval { })` using `T` in a body | error | OK; runs once per specialization |
 | Macro template with dependent arguments where no expression stands | error | OK in a part read late |
 | Macro name that depends on `T` (`T::name!(t)`) | error | OK in a part read late |
+| Dependent macro call in a declaration (`decltype(pick!(T{}))` as return type) | waits, chosen at substitution | error: write a deduced return type (3a.5) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late |
 | Errors in a part with a block or macro | at the definition | at the instantiation |
 | Preprocessor context of a plain block at an instantiation | the point of instantiation | where the block is written (0.3a) |
