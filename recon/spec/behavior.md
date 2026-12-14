@@ -1113,8 +1113,10 @@ at least N (with `...`). Among the accepting declarations the best is found as f
 
 - position by position, conversions are ranked as in overload resolution;
 - a declaration is better than another when it is not worse in any position and better in at least one;
-- when all positions are equal, the declaration without `...` is better (added to the function rules, so that
-  a catch-all never collides with an exact declaration);
+- when all positions are equal, the function rules decide first (a non-template is better than a template, then
+  the more specialized and the more constrained); only when they leave a tie, the declaration without `...` is
+  better (added to the function rules, so that a catch-all never collides with an exact declaration; user,
+  2026-12-14: "普通优先"). With `m!(int, ...)` and `template <class T> m!(T)`, `m!(1)` chooses `m!(int, ...)`;
 - otherwise the call is ambiguous: an error.
 
 ```cpp
@@ -1152,6 +1154,9 @@ non-const receiver from a `this const T&` one. To prefer the typed one, declare 
 **No mixing.** If, at a position the call has, one declaration found for the call has a written type and
 another has `...`, the program is ill-formed. So whether an argument is analyzed first never depends on which
 declaration is chosen; a declaration that does not reach the position (it takes fewer arguments) does not count.
+The check is made for each call, with the declarations that call finds, not when the declarations are written:
+which declarations a call finds depends on where it is and on the receiver's and operands' types (user,
+2026-12-14: "可以按照调用算，因为可能还带有不限定查找和adl查找什么的，可以统一推迟到使用时再报错").
 
 ```cpp
 consteval mix!(int, ...) = impl_f;
@@ -5223,7 +5228,10 @@ In short:
   2026-12-10: "如果是enum所有都全了可以不提供这个，但是实际全部不匹配是未定义行为"). If the value at run time matches
   no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
 - No `never` type is introduced (user, 2026-12-12: "不做丢弃"), but control flow behaves as if: `return`, `break`, `continue`
-  and `throw` give no value and take the type of the other branches.
+  and `throw` give no value and take the type of the other branches. This holds for a branch or a case group that
+  ends with one of them, written as an expression or as a statement with `;`, in an `if` and a `switch` alike
+  (user, 2026-12-14: "可以按照a 同时像是switch什么的直接跳出也可以"): `({ if (c > 9) { c } else { return -1; } })` is
+  `int`.
 - `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
   `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则").
@@ -5399,7 +5407,7 @@ dynamic initializations is implementation-defined.
 
 **In a function.** The block runs the first time control passes through it, like the initialization of a
 static local variable, and not again. If two threads reach it at once, one runs it and the other waits until
-it has finished. Reaching the block again while it is running (recursion) is undefined behavior, as for a
+it has finished. Reaching the block again while it is running (recursion) is undefined behavior (user, 2026-12-14: "未定义行为"), as for a
 static local variable.
 
 **Exceptions.** An exception leaving a block in a class or at namespace scope calls `std::terminate`, as for
