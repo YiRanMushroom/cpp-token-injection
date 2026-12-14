@@ -3207,7 +3207,11 @@ nobody imports from native code are never compiled for it.
 - Each target that uses gcpp gets `@<dir>/load/<name>.rsp` in its compile options and is ordered after the
   native step.
 - The package makes no targets of its own for native code: the `.gcpp-native` targets of earlier versions are
-  gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`.
+  gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`. The one target the package does add is the compiler
+  stamp `<build>/gcpp/compiler`, which makes every gcpp compile depend on the installed compiler's version so
+  that installing a new package rebuilds the project (decided by main 2026-12-14).
+- Compiles through `clang-cl` are not supported by the native step; the compilation database it reads is the
+  one the `clang++` driver writes (decided by main 2026-12-14).
 - Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
   compiles are not in `compile_commands.json`, so clangd sees the program's compiles only.
 
@@ -5277,7 +5281,11 @@ A `static` block may also come from injected tokens or a decorator; it is then w
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
 one could be written by a user with the features of chapters 1-16. They are here because every library that
-parses tokens or walks members wrote them again.
+parses tokens or walks members wrote them again. So a gtl header uses only public names: where a helper needs
+something the compiler knows (a token's spelling, the name a type is known under in native code), that query
+is a public part of `<meta>` and is specified with it; gtl does not call `std::meta::__` helpers or compiler
+builtins (decided by main 2026-12-14 after the native review; a builtin used only to make a public operation
+faster is allowed).
 
 In short:
 
@@ -5717,7 +5725,8 @@ namespace std::meta::raw {
   `src` holds no object, and every pointer and reference into the objects at `src` (also one from inside them,
   such as a short string's pointer to its own buffer) points to the same place at `dst`. So any `T` relocates
   this way, also one C++ does not call trivially relocatable. `dst` must be storage for `n` objects of `T`
-  (from `std::allocator<T>`) holding no object, and the ranges must not overlap; nothing is checked.
+  (from `std::allocator<T>`) holding no object. The ranges may overlap, as with `memmove` (decided by main
+  2026-12-14 after the native review: gtl's containers rely on it); nothing is checked.
 - The primitives exist in the ByteCode evaluator only.
 - The exact list of primitives is the implementation's; this is the set the containers below need.
 
