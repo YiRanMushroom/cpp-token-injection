@@ -4624,25 +4624,33 @@ A program that depends on when that is, is ill-formed, no diagnostic required.
 A query that needs the finished class instantiates it first, so what the decorators add is seen:
 `annotations_of(^^H<int>)` instantiates `H<int>`.
 
-`replace` for a specialization replaces that specialization only. The replacing class is declared with
-`std::meta::class_decl_of(c)`, which gives the tokens that begin its declaration: the class-key the original was
-declared with and the class's name, an entity token for `c` (so for `V<int>`, no `template <>` and no arguments
-to write). Bases and the body follow as usual (user, 2026-12-14: "就是直接\(class_decl_of(original)) : base... {}",
-review item [3.13]):
+`replace` for a specialization replaces that specialization only. The replacing declaration begins with
+`std::meta::decl_of(r)`, which gives the tokens that begin a declaration of the same kind as `r`, up to and
+including its name, the name as an entity token for `r` (so for `V<int>` there is no `template <>` and no argument
+list to write). The rest follows as usual (user, 2026-12-14: "就是直接\(class_decl_of(original)) : base... {}", then
+"干脆来一个decl_of(info)可以直接返回相同类型的decl，可以直接插入，比如using或是变量声明", review item [3.13]):
+
+| `r` is | `decl_of(r)` gives | for example |
+|---|---|---|
+| a class | its class-key and name: `struct V<int>` | `\(decl_of(c)) : Base { long v; };` |
+| an alias | `using` and its name | `\(decl_of(a)) = long;` |
+| a variable | its specifiers, type and name: `constexpr int var<int>` | `\(decl_of(v)) = 7;` |
+| a function | its specifiers, return type, name and parameters | `\(decl_of(f)) { return 2; }` |
 
 ```cpp
-namespace std::meta { consteval token_sequence class_decl_of(info c); }   // c: a class, or a specialization
+namespace std::meta { consteval token_sequence decl_of(info r); }
 
 consteval decorator_result rep(info c) {     // c is ^^V<int>
-  return replace(^^{ \(class_decl_of(c)) : Base { long v; }; });     // OK
+  return replace(^^{ \(decl_of(c)) : Base { long v; }; });           // OK
 }
-// `template <> struct \(c) { ... };` and `struct V { ... };` (the template's name) are errors: write class_decl_of
+// `template <> struct \(c) { ... };` and `struct V { ... };` (the template's name) are errors: write decl_of
 ```
 
-A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in P2996), which is why
-its name is not spelled out. `class_decl_of` works for every class `replace` can replace, templates or not. For
-variable and alias templates the name is interpolated: `long \(v) = 7;` (12.4) (decided by main 2026-12-14). The
-class the template itself gives for these arguments must be
+To change what `decl_of` would give (a variable's type), write the declaration yourself with the name interpolated:
+`long \(v) = 7;` (12.4). A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in
+P2996), which is why its name is not spelled out. `decl_of` works for every declaration `replace` can replace,
+templates or not; it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
+(decided by main 2026-12-14: the table's contents). The class the template itself gives for these arguments must be
 valid first:
 
 ```cpp
