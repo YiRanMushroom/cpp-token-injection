@@ -4740,7 +4740,7 @@ An alias template is treated as a variable template: the decorator runs when `A<
 replace it with an alias of the same name, which is then what `A<X>` names.
 
 ```cpp
-consteval decorator_result rep(info a) { return replace(^^{ using \(id(identifier_of(template_of(a)))) = long; }); }
+consteval decorator_result rep(info a) { return replace(^^{ using \(a) = long; }); }
 template <class T> @rep using A = T;
 
 A<int> x = 0;                        // long: rep ran when A<int> was formed
