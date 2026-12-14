@@ -1261,14 +1261,17 @@ int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in 
 
 Lookup of `name!` finds macro declarations only. A variable or function called `name` is not a candidate: it
 neither hides a macro nor is hidden by one. Among macro declarations the ordinary rules hold: an inner scope
-hides outer ones, a qualified name looks in the named scope, and argument-dependent lookup adds the macros
-declared in the namespaces of the argument types.
-Only arguments at typed positions have types: when ordinary lookup finds declarations, the arguments at the
-positions where they have a written type are used; when they have `...` at every position, nothing is
-analyzed and argument-dependent lookup adds nothing, as for functions when ordinary lookup finds a
-non-function. When ordinary lookup finds no macro, every argument is analyzed for it, so a declaration that
-argument-dependent lookup then finds with `...` at one of those positions makes the program ill-formed (no
-mixing, 3.4) (decided by main, 2026-12-13, from the user ruling of 0.1 and 3.4).
+hides outer ones and a qualified name looks in the named scope.
+
+Argument-dependent lookup applies only to the receiver form and to operator macros (3.6). For `r.name!(...)`
+it adds the macros declared in the namespaces of the receiver's type and as friends of its class; only a
+candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. For an
+operator expression it adds those of the operand types. A call `name!(...)` is found by ordinary lookup alone,
+unqualified or qualified: if that finds no macro, the call is an error, whatever its arguments are (user,
+2026-12-14: "应该是只有接受者和运算符的宏有adl查找", then "我认为可以先规定成这样"). This is subject to change. The
+user considers the design of macro lookup and of macro calls in expressions not settled ("我实际上觉得宏这块lookup和
+表达式设计依然存在问题，但是考虑到大部分宏根本不会遇到类似的问题，我认为可以这样"), and recommends calling a macro by its
+qualified name, in the receiver form, or as an operator.
 
 ```cpp
 namespace lib {
@@ -1280,9 +1283,11 @@ namespace lib {
 }
 
 lib::Pt p{1};
-show!(p);                    // OK: found through the type of p
+show!(p);                    // error: no macro show is visible here (no argument-dependent lookup for name!(...))
+lib::show!(p);               // OK: qualified name
+using lib::show;
 int show = 0;                // does not get in the way
-show!(p);                    // still OK
+show!(p);                    // OK
 
 std::string s;
 auto a = s.len!();           // error: no macro len is visible here
@@ -1295,7 +1300,8 @@ The type of the receiver takes part in choosing only through a `this` parameter.
 into the class of `obj`.
 
 A macro declaration may be a member of a class; it is then named through the class. It may also be a friend
-of a class; it is then found through arguments of that class, as a friend function is.
+of a class; it is then found through a receiver or an operand of that class, as a friend function is found
+through its arguments.
 
 There is no macro with an implicit object. A macro declared in a class is like a static member function: its
 parameters are exactly the ones written, and an object is taken only by a `this` parameter. A macro declaration
@@ -1304,11 +1310,11 @@ has no `const` or `&` after its parameter list.
 ```cpp
 struct S {
   consteval make!(int) = make_impl;                // a member:  S::make!(1)
-  friend consteval describe!(const S&) = describe_impl;
+  friend consteval describe!(this const S&) = describe_impl;
 };
 S s;
 auto a = S::make!(1);        // OK
-auto b = describe!(s);       // OK: found through the type of s
+auto b = s.describe!();      // OK: found through the type of the receiver s
 ```
 
 ### 3.6 Operator macros
@@ -1402,23 +1408,28 @@ template <class T> int S<T>::f() { return 1; }     // OK: f is known
 **Where the macro is looked up.** A call is looked up where the template is defined, and a call that does not
 depend on a template parameter must find its macro there: there is no second lookup for it (user, 2026-12-12:
 "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"; a call with a dependent argument that finds no macro at the
-definition is a dependent expression, by the later ruling of that day quoted below: "…但是在定义处找不到的"). A call that is a dependent expression (below) is looked up as a
-dependent function call is: the macros found at the definition, and at the instantiation those found through the
-actual types of its arguments, friends included (user, 2026-12-12: "显然像是在表达式运算符那里应该是查找的").
+definition is a dependent expression, by the later ruling of that day quoted below: "…但是在定义处找不到的"; since
+argument-dependent lookup applies only to the receiver form and to operators (3.5, 2026-12-14), this holds for a
+call whose receiver is dependent). A call that is a dependent expression (below) is looked up with the macros
+found at the definition and, at the instantiation, for the receiver form, those found through the actual type of
+the receiver, friends included (user, 2026-12-12: "显然像是在表达式运算符那里应该是查找的").
 
 ```cpp
-consteval show!(int) = show_int;         // before the template
+consteval show!(this int) = show_int;    // before the template
 
 template <class T>
-void dump(T t) { show!(t); }             // a dependent expression: show!(int) has a typed parameter
+void dump(T t) { t.show!(); }            // a dependent expression: show!(this int) has a typed receiver
 
-struct Pt2 { int x; };
-consteval show!(Pt2) = show_pt2;         // after the template, in Pt2's namespace
+namespace geo {
+  struct Pt2 { int x; };
+  consteval show!(this Pt2) = show_pt2;  // after the template, in Pt2's namespace
+}
 
 void h() {
-  dump(1);          // show!(int)
-  dump(Pt2{2});     // show!(Pt2): found through the argument's type at the instantiation
+  dump(1);            // show!(this int)
+  dump(geo::Pt2{2});  // show!(this geo::Pt2): found through the receiver's type at the instantiation
 }
+// Written show!(t), the call would see only the macros visible at the definition.
 
 template <class T> void bad() { later!(1); }   // error here: no macro `later` is visible, and nothing depends on T
 ```
@@ -1430,7 +1441,8 @@ arguments, and a type that depends on a template parameter is not known at the d
   written. An argument is *dependent* when, read as an expression, it is type-dependent in the sense of standard
   C++. The arguments are matched to each candidate's parameters by position. The choice depends on a template
   parameter when a dependent argument meets, in some candidate, a parameter that accepts or ranks arguments by
-  their type, or when the call has a dependent argument and lookup finds no candidate. Otherwise it does not:
+  their type, or when the call has a dependent receiver and lookup finds no candidate (a call `name!(...)` that finds
+  no candidate is an error, 3.5). Otherwise it does not:
   every dependent argument goes, in every candidate, to a parameter that accepts it whatever its type (`...`, or
   an unconstrained `auto` parameter in any form, such as `auto`, `const auto&`, `auto&&` or `this auto&&`), and the
   candidates rank equally at that position whatever the type, and the call is expanded at the definition
