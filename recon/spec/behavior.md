@@ -589,6 +589,8 @@ Unqualified names in the tokens are looked up as in standard C++: they do not fi
 depends on a template parameter, as if the tokens had been written in the template by hand; macro names
 (`name!`) are found the same way (user, 2026-12-14: "我说我认为这个是语言缺陷，但是这个应该依然是和标准一致（这个
 时候找不到基类的）"; this replaces the 2026-12-12 text under which they were found).
+A base added by `add_base` in a template's block is dependent exactly when its argument depends on a template
+parameter, as for a written base (decided by main 2026-12-14).
 
 ```cpp
 template <class T> struct B { int base_v = 1; };
