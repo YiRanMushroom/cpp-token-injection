@@ -1012,7 +1012,7 @@ tokens and expands to a different metafunction for each.)
 
 // what they declare:
 consteval c!(...) = c;
-consteval b!(this auto&&, ...) = b;                     // a receiver of any type
+consteval b!(this ..., ...) = b;                       // a receiver taken as plain tokens
 // and for a, both
 ```
 
@@ -1253,7 +1253,7 @@ macros, 3.6.)
 
 Two declarations of the same name with the same parameters are an error.
 
-A `@std::meta::macro` function declares `name!(...)` (and, for the receiver form, `name!(this auto&&, ...)`; 3.2),
+A `@std::meta::macro` function declares `name!(...)` (and, for the receiver form, `name!(this ..., ...)`; 3.2),
 so a declaration of the same name with a written type cannot be found with it (no mixing, above):
 
 ```cpp
@@ -1277,7 +1277,11 @@ parameter; every operator macro, 3.6) is a *typed macro* (user, 2026-12-14: "我
 - Its implementation cannot read or skip what follows the call: `current_input()` is at the end, and
   `queue_resume_at` may be given only that place (2.9).
 
-A macro whose positions are all `...` (also every macro without `!`, 3.10) keeps the rule of 3.1: its tokens are
+A receiver may be declared `this ...`: the receiver is then plain tokens, not analyzed, with no type, so it adds
+nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&`
+are written types: the receiver is analyzed.
+
+A macro whose positions are all `...` (a `this ...` receiver included, and every macro without `!`, 3.10) keeps the rule of 3.1: its tokens are
 read in place with the tokens around it, and may be declarations, part of an expression or anything else.
 So a macro that writes declarations, or reads what follows its call, takes `...` only (`t.decl_from!(k)` in 3.7
 is one: its receiver is plain tokens).
