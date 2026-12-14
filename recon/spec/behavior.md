@@ -633,6 +633,11 @@ A consteval block in round brackets may stand at any place in the program, also 
 or an expression. It runs when the compiler reaches it. Then the whole construct, brackets included, is
 replaced by the tokens it queued, and reading goes on from the first of them.
 
+A `(` followed directly by `consteval {` always opens the construct, also where the `(` would otherwise be the
+bracket of a call, a cast or a declarator. So `f(consteval { queue_injection(^^{ 1 }); })` reads as `f 1`, an
+error; to pass the result as an argument, write `f((consteval { queue_injection(^^{ 1 }); }))`, which reads as
+`f(1)` (user, 2026-12-14: "按照a。因为consteval块不是表达式，放在函数里面不是合理的", review item [3.6]).
+
 ```cpp
 int x = 1 + (consteval { queue_injection(^^{ 2 * 3 }); });
 // the compiler reads this as:
@@ -2339,9 +2344,12 @@ static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 
 A native call runs only in a constant evaluation that C++ requires: a consteval block, an immediate
 invocation, the initializer of a `constexpr` or `constinit` variable, a template argument, a `static_assert`,
-and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (the
-initializer of a local reference or `const` variable that is not `constexpr`, folding), does not run it: there
-the call is not a constant expression, quietly, and the variable is not usable in constant expressions. So in
+and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (folding), does not
+run it. A native function is consteval, and a `constexpr` function that calls one becomes consteval (6a), so a
+call of native code is always part of an immediate invocation or of another required evaluation, and runs there,
+also in the initializer of a `const` variable that is not `constexpr`: with
+`@native_consteval int count(std::string_view s);`, `const int n = count("abc");` runs `count` (user, 2026-12-14:
+"可以这样", review item [1.3]). So in
 `consteval { for (auto [n, v] : cfg::load(path)) ... }` the native code runs once, when the block runs (0.1;
 decided by main, 2026-12-13).
 
@@ -5446,7 +5454,9 @@ member does (user, 2026-12-11, on why per-specialization work was impossible bef
 
 **At namespace scope.** The block runs once in each translation unit that contains it, at the time of dynamic
 initialization, like the initializer of a variable with internal linkage; the order among such blocks and other
-dynamic initializations is implementation-defined.
+dynamic initializations is implementation-defined. A block in a module unit runs once, in the translation unit of
+that module unit; a translation unit that imports the module does not run it (user, 2026-12-14: "应该在模块所属的
+translation unit只做一次", review item [4.10]).
 
 **In a function.** The block runs the first time control passes through it, like the initialization of a
 static local variable, and not again. If two threads reach it at once, one runs it and the other waits until
