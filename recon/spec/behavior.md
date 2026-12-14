@@ -636,7 +636,16 @@ A partial specialization's block runs for the specializations made from it; an e
 ordinary class whose blocks run where it is written. An injection that fails at instantiation is a hard error,
 not a substitution failure.
 
-### 2.4a Template bodies are read at each instantiation (new model, 2026-12-14)
+### 2.4a Template bodies are read at each instantiation (with `-fdeferred-template-bodies`)
+
+This model is an option: with `-fdeferred-template-bodies` the rules of this section hold; without it, the rules
+of 2.4, 2.6, 2.9 and 3.7 hold as written, unchanged (user, 2026-12-14: "可以考虑应该支持两种不同的规则，spec不要改动，
+现在相当于我们是分叉了，之前的保留，编译器加一个选项和这个相关"; the option's name decided by main). Every other
+rule of this document holds in both.
+
+The principle (user, 2026-12-14): "一个实体本生的生命不能推迟，但是其内部的内容可以推迟直到需要使用，例子就是像那个模板的
+requires，函数的参数，这些不能推迟，其他都可以" (what makes an entity exist cannot wait; what is inside it can wait
+until it is used).
 
 User, 2026-12-14: "我现在想我们是否可以多想办法推迟一下其他东西，并且应该规定所有模板都推迟，但是不能影响之前的代码",
 then, on the parts that must be known before an instantiation: "第一个我们可以规定如果是函数，声明部分不能依赖模板
@@ -708,14 +717,21 @@ template <class T> void p(pick!(T) x);                  // error: a dependent ma
 template <class T> struct D : B<T> { int g() { return base_v; } };   // error, as in C++: this->base_v
 ```
 
-**Open (for the user).** A body read at the instantiation could know what `T::name` is, so `typename` and
-`template` before a dependent name would not be needed there (`T::type x;`, `t.get<0>()`). Standard C++ requires
-them. The body is re-read as template code with the arguments held by the compiler, which keeps standard
-two-phase rules (packs, dependent bases, `typename`); leaving them out would need code of its own. To be decided.
+**`typename` and `template` may be left out** before a dependent name in a body read at the instantiation, where
+what the name is is known (user, 2026-12-14: "我认为可以允许省略"):
 
-This replaces the rules for macros and blocks in templates where they differ: 2.4 (a plain block), 2.6 (the
-error for an expression that depends on a template parameter), 2.9 (a call at an instantiation reads nothing
-after it), 3.7 (dependent calls). Those sections are to be rewritten to this model.
+```cpp
+template <class T> void f(T t) {
+  T::type x;           // OK with the option: typename T::type x;
+  t.get<0>();          // OK with the option: t.template get<0>();
+}
+```
+
+A body without macro calls or blocks that leaves them out is read at the instantiation too.
+
+With the option, this replaces the rules for macros and blocks in templates where they differ: 2.4 (a plain
+block), 2.6 (the error for an expression that depends on a template parameter), 2.9 (a call at an instantiation
+reads nothing after it), 3.7 (dependent calls). Without it, those sections hold.
 
 ### 2.5 What injected tokens may not do
 
