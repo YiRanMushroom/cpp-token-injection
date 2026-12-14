@@ -2762,9 +2762,11 @@ native libraries for the native target. Headers that exist only on the machine t
 -Xnative <arg>             one more argument for native builds (compiling and linking); may be repeated
 ```
 
-With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes the
-language and preprocessor options (`-std`, language `-f` options, `-D`, `-U`, include directories) and none of
-the target or code-generation options (`--target`, `--sysroot`, `-m...`, `-O...`, runtime library choice).
+With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes all of
+them except the options that choose the target machine, its system and its runtime (`--target`, `--sysroot`,
+`-m...` such as `-march=`, the runtime library choice); optimization and debug options (`-O...`, `-g`) are kept,
+as are the language and preprocessor options (decided by main 2026-12-14: one rule for this section and the plan
+step of 4.6).
 `-Xnative` arguments come last, so they can add or override anything, libraries to link included. Libraries
 the program links are not options: native code links only what is declared for native builds (`-Xnative`, or
 in CMake the `target_native_*` commands below). The scanner reports native compilations with these options.
@@ -2832,7 +2834,7 @@ In short:
   `-fmodule-version=native` (default: the target version) and `-fnative-machine` (default: the program's target).
   The rest of the command line is the unit's own. A compile produces one object and at most one module file.
 - `-fnative-machine` makes the driver compile for the native target with the native options (4.5): it applies
-  `-fnative-target`, drops the target and code-generation options, adds `-fPIC` where the system has it, and puts
+  `-fnative-target`, drops the options that choose the target, its system and its runtime (4.5), adds `-fPIC` where the system has it, and puts
   the `-Xnative` arguments last. A cross build needs no second toolchain and no sub-build.
 - Logical names carry the version and the machine: `m`, `m@native`, `m@for-native`.
 - The plan step reads the program's compilation database and a description of its targets (`targets.json`), and
