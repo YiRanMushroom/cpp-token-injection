@@ -1785,20 +1785,37 @@ int r = add(D2{}, D2{});   // 2, as in standard C++: both operator+ are candidat
 The left column is what choosing a template, deducing its arguments and forming a specialization use; a return
 type is among them, since substitution into it takes part in choosing.
 
-Class template argument deduction needs the class's constructors and, for an aggregate, its members, before any
-specialization exists. A class template whose member list is read late (it holds a block, a macro or a decorator)
-therefore has only its written deduction guides and the copy deduction candidate: no guides made from its
-constructors and no aggregate deduction. A class template whose member list is not read late is deduced as in
-standard C++ (decided by main, 2026-12-14, replacing an earlier note that read constructor declarations at the
-definition: their parameter types can name members, and blocks can inject constructors).
+Class template argument deduction needs the class's constructors before any specialization exists. So the
+constructor declarations written in a class template's body count as part of the template's own declaration, the
+one exception among the members (user, 2026-12-14: "我们把构造函数声明看成类模板声明的一部分，算是一个例外"):
+
+- At the definition, the compiler finds each constructor declaration written at the top level of the class body
+  (brackets of macro calls and blocks always match, so the top level is known without reading them) and reads
+  its declaration, not its body or member initializers, as it reads a function template's declaration. The
+  implicit deduction guides are made from these.
+- A macro call or block in such a declaration that needs a template parameter is ill-formed, as in any part read
+  at the definition (3a.5). One that does not runs there, once; each specialization uses the declaration as read.
+- A constructor whose parameter types use a name not visible at the definition (a member such as `value_type`)
+  gives no guide; from such a parameter, standard C++ could not deduce the argument either.
+- A constructor that a block, a macro or a decorator adds, or that stands inside a macro call's brackets, gives no
+  guide: write a deduction guide for it.
+- If a macro or block in the class removes or changes a constructor that gave a guide (by reading ahead, 2.9), the
+  program is ill-formed, no diagnostic required.
+- Aggregate deduction is made only for a class template whose member list is not read late; for one that is,
+  write a deduction guide.
 
 ```cpp
-template <class T> struct Plain { Plain(T); };
-Plain p{1};                                    // OK: Plain<int>, as in standard C++
+template <class T> struct Box {
+  field!(count)                   // the member list is read late
+  Box(T);                         // written: read at the definition too
+  using value_type = T;
+  Box(value_type, int);           // uses a member: gives no guide
+};
+Box b{1};                         // OK: Box<int>, from Box(T)
 
-template <class T> struct Late { field!(count) Late(T); };
-Late q{1};                                     // error: Late has no deduction guide
-template <class T> Late(T) -> Late<T>;         // with this guide: OK, Late<int>
+template <class T> struct Bad {
+  Bad(decltype(sz!(T{})));        // error: a macro needing T in a constructor declaration
+};
 ```
 
 **Templates inside templates.** A member template, a member class, a local class or a generic lambda of a template
@@ -2029,7 +2046,7 @@ template <class T> void f(T t) {
 | Macro template with dependent arguments where no expression stands | error | OK in a part read late |
 | Macro name that depends on `T` (`T::name!(t)`) | error | OK in a part read late |
 | Result of a typed macro (`inc!(2) * 3`) | one operand: 9 | read in place: 5 (3.4a) |
-| Deduction (`Late q{1};`) for a class whose member list is read late | from its constructors | written guides only (3a.2) |
+| Deduction for a class whose member list is read late | from its constructors | from its written constructors and guides; not from added ones (3a.2) |
 | Dependent macro call in a declaration (`decltype(pick!(T{}))` as return type) | waits, chosen at substitution | error: write a deduced return type (3a.5) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late |
 | Errors in a part with a block or macro | at the definition | at the instantiation |
