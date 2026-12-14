@@ -1800,7 +1800,8 @@ one exception among the members (user, 2026-12-14: "我们把构造函数声明�
 - A constructor that a block, a macro or a decorator adds, or that stands inside a macro call's brackets, gives no
   guide: write a deduction guide for it.
 - A macro or block in a class template's body may not read ahead (2.9) past the start of a constructor declaration
-  found at the definition, nor change its tokens: that is ill-formed, and the compiler reports it when the macro
+  that gave a deduction guide, nor change its tokens (one that gave no guide, such as `Box(value_type, int)`, is
+  not protected: skipping it changes no guide; decided by main 2026-12-14): that is ill-formed, and the compiler reports it when the macro
   or block runs, since it recorded where each such declaration is (user, 2026-12-14: "按这样定"). Reading ahead
   that stops before the next constructor, and adding constructors, are unaffected; classes that are not templates
   have no such rule.
