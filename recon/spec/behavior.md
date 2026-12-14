@@ -5678,6 +5678,8 @@ In short:
 - `IF!(c)` reads the tokens after its call (2.9): its block, then each `ELIF!(c) { ... }` and an optional last
   `ELSE! { ... }` (also written `ELSE!() { ... }`) that follow right after. It skips them all
   (`queue_resume_at`) and expands to what `gtl::conditional_compile!` gives for the same chain.
+- clang-format lays the chain out as an `if` statement when the style has `IfMacros: [IF, ELIF, ELSE]`; the
+  examples' `.clang-format` files have it (decided by main 2026-12-14).
 - `ELIF` and `ELSE` are not macros, only words `IF!` reads (user: "其他那几个根本就不是宏"); so only `IF` needs a
   using-declaration. The chain is handled by one expansion, and a nested `IF!` in a block is expanded when that
   block is read.
