@@ -359,7 +359,8 @@ Splitting a sequence at commas is library code, in gtl: `gtl::split_commas` (17;
 **`is_joint(tok)`** (user, 2026-12-08: "我认为可以"): true when the token is directly followed by the next token
 of its sequence, with no whitespace or comment between them. Tokens are still lexed by maximal munch, so
 `^^{ a >> b }` has one `>>` token and `^^{ a > > b }` two `>` tokens, and the two sequences stay unequal;
-`is_joint` is what tells `>` `>` written together apart from `> >`. For tokens from source it follows the
+`is_joint` is what tells tokens that form a longer operator only for a library apart: `=>` is the two tokens `=`
+and `>`, joint, and `= >` the same two tokens, not joint (17.1 builds such operators on it). For tokens from source it follows the
 source; for `tokenize` it follows the string; where two sequences are joined with `+`, or around a token from
 interpolation, it is false. It exists in `std::meta::native` too (4.4).
 
@@ -766,7 +767,7 @@ It exists for speed: one call checks a whole batch in one pass, instead of one c
 everything queued before it.
 
 An item that needs an earlier item that was dropped is dropped too; to retry, a library calls it again with the
-dropped items, which are then checked after everything accepted so far (`gtl::import_c_macros` does so).
+dropped items, which are then checked after everything accepted so far.
 
 ### 2.9 The tokens after a block or a macro call: `current_input`
 
@@ -790,7 +791,9 @@ In short:
   implementation, right after the macro call (the receiver, `!` and the brackets of the call included). A place
   is an `info`, usable only in constant evaluation.
 - The tokens are those the compiler would read next: preprocessed (preprocessor macros expanded, `#if` done),
-  and including tokens already queued for insertion that are not read yet. Macro calls (`x!(a)`) are not
+  and including tokens already queued for insertion by earlier constructs that are not read yet; what the running
+  block itself has queued is inserted when it ends and is not among them (decided by main 2026-12-14, as the fork
+  does). Macro calls (`x!(a)`) are not
   expanded: they are the tokens `x`, `!`, `(`, `a`, `)`.
 - The end is the closing bracket of the brackets around the call, whether written in the source or inserted by
   an expansion, since inserted tokens are read as if written there (0.1; decided by main 2026-12-13, as the fork
@@ -5418,7 +5421,7 @@ In short:
 - A `switch` with a value on an enumeration needs no `default` when its labels cover every enumerator (user,
   2026-12-10: "如果是enum所有都全了可以不提供这个，但是实际全部不匹配是未定义行为"). If the value at run time matches
   no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
-- No `never` type is introduced (user, 2026-12-12: "不做丢弃"), but control flow behaves as if: `return`, `break`, `continue`
+- No `never` type is introduced (user, 2026-12-12: "不做丢弃"). `return`, `break`, `continue`
   and `throw` give no value and take the type of the other branches. This holds for a branch or a case group that
   ends with one of them, written as an expression or as a statement with `;`, in an `if` and a `switch` alike
   (user, 2026-12-14: "可以按照a 同时像是switch什么的直接跳出也可以"): `({ if (c > 9) { c } else { return -1; } })` is
@@ -5617,7 +5620,7 @@ A `static` block may also come from injected tokens or a decorator; it is then w
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
-one could be written by a user with the features of chapters 1-16. They are here because every library that
+one could be written by a user with the features of chapters 1-16 and the public queries listed below. They are here because every library that
 parses tokens or walks members wrote them again. So a gtl header uses only public names: where a helper needs
 something the compiler knows (a token's spelling, the name a type is known under in native code), that query
 is a public part of `<meta>` and is specified with it; gtl does not call `std::meta::__` helpers or compiler
@@ -5857,7 +5860,7 @@ In short:
   where that block stands; to put them in a namespace, write the block in it. With `exported` each one is
   exported.
 - Nothing is checked with `is_well_formed`: a macro's meaning is decided where it is used, as in C.
-- It returns what it declared, one entry per selected macro, in the order of `preprocessor_definitions`.
+- It returns what it declared, one entry per selected macro, in the order `definitions` gives them (3.9).
 
 User, 2026-12-14: "我认为应该全部preprocess，我不认为这个展开会慢多少 ... classify可以去掉". This replaces two earlier
 designs: classifying each macro as a variable, type alias or function (`classify`), and turning a macro whose
