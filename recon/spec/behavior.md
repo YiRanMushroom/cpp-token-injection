@@ -95,6 +95,51 @@ namespace (2.4, 2.2, `define_outside` 9.3) is attached to the module of the temp
 happens, as a friend function defined in a class template is. A program that depends on when an instantiation
 inserts declarations into a namespace is ill-formed, no diagnostic required (2.4).
 
+### 0.3a The location of inserted tokens
+
+Every token has a location: the file, line and column that `std::source_location` reports, and the point whose
+preprocessor state `current_preprocessor_context()` gives (3.9). A token written in the source is where it is
+written. A token that a construct inserts is where that construct is:
+
+- the tokens a `consteval { }` or `(consteval { })` block queues: where the block's `consteval` is;
+- the tokens a macro call is replaced by: where the call is (its name);
+- what a decorator or another metafunction adds, `define_outside` included: where the decorator is written (its
+  `@`), or where the metafunction is called;
+- what an `on_substitution` hook (12.3) inserts: where the specialization was first formed (decided by main,
+  2026-12-14, from the rule for metafunctions);
+- if the construct was itself inserted, its location is the one this rule gave it. So every inserted token ends up
+  at a construct written in the source.
+
+The location does not depend on where the tokens go: a declaration injected into a namespace, or defined outside
+its class, is at the construct that queued it. In a template a token is where it is written in the template, also
+when the part is read at an instantiation.
+
+`std::source_location::current()` gives this location in its line, column and file name; `function_name()` names
+the function the tokens are read in, as in standard C++ (decided by main, 2026-12-14). `source_location_of(r)` for
+an entity declared by inserted tokens gives the location of the tokens that declare it, by the same rule.
+Diagnostics may show more, such as the line of a macro's implementation that the tokens come from.
+
+```cpp
+consteval seq where_impl(seq, seq) {
+  return ^^{ std::source_location::current().line() };     // line 2: not the location of the result
+}
+consteval where!(...) = where_impl;
+
+int a = where!();                                          // line 6: a == 6
+consteval {                                                // line 7
+  queue_injection(^^::, ^^{ void f(); });                  // line 8
+}
+                                                           // source_location_of(^^f).line() == 7
+template <class T> int g() { return where!(); }           // line 11
+int x = g<int>();                                          // line 12: x == 11
+@d struct W { };                                           // line 13: what d adds, outside W too, is at line 13
+```
+
+User, 2026-12-14: "块或宏插入的 token，按照那个consteval块所在的地方来规定"; on templates read late, confirmed as "位置算在
+模板里写它的地方" ("是这个意思"); "如果一个实体注入在某个命名空间，也是在对应consteval块的位置"; "如果是元函数中出现的，就在
+对应元函数调用点来决定，包括define outside中，这样注入成员的source location就是那个consteval块"; "宏的读取直接和source
+location完全挂钩".
+
 ### 0.4 After the pass
 
 When the pass reaches the end of the translation unit, the work that waits for it runs: `at_runtime` lookups
@@ -603,10 +648,7 @@ A block that queues nothing is replaced by nothing.
 
 `std::meta::immediate_injection` is not part of the design.
 
-**Source location.** What `std::source_location::current()` gives when it is written in injected tokens is not
-specified: there is no one place such tokens are "at". The call is valid and gives a value; which location it
-names is not specified, so do not rely on it. The location of an entity is
-available as `source_location_of(r)`.
+**Source location.** Tokens a block inserts are where the block is: 0.3a.
 
 ### 2.7 `is_well_formed(tokens)`: would the injection still be well-formed
 
@@ -1374,12 +1416,13 @@ constexpr auto bad2 = std::meta::preprocessor_definitions(
                                                                                  // not its macro definitions
 ```
 
-**`current_preprocessor_context()`** is the context of the point of the program where the evaluation that calls it takes place.
-For the initializer of a `constexpr` variable the point is that initializer; in the implementation of a
-macro, the macro call being expanded; for a decorator, where it runs (8.2). In a template it is where the
-evaluation runs (3a.2): at the definition for a macro call expanded there and for a `(consteval { })` block, at
-the point of instantiation for a plain `consteval { }` block and a dependent macro call. With `-fexperimental-macro-support`: where the construct is written in the template (3a.8, decision 3). To be sure of the point, take the context in a `constexpr` variable right after the
-`#include`s.
+**`current_preprocessor_context()`** is the context at the location (0.3a) of the construct whose evaluation calls
+it: for the initializer of a `constexpr` variable, that initializer; in the implementation of a macro, the macro
+call being expanded; for a decorator, where it is written; for a block, where the block is. In a template that is
+where the construct is written in the template, also when it runs at an instantiation (user, 2026-12-14: "宏的读取直接
+和source location完全挂钩"). Without `-fexperimental-macro-support`, a plain `consteval { }` block and a dependent
+macro call that run at an instantiation take the context at the point of instantiation instead. To be sure of the
+point, take the context in a `constexpr` variable right after the `#include`s.
 
 The parts are values that never change. They keep their meaning wherever they are used afterwards: later in
 the file, after an `#undef`, and in importers of a module that kept them.
@@ -2089,7 +2132,7 @@ template <class T> void f(T t) {
    it would be in code that is not a template. User: "我认为可以".
 3. **The preprocessor context** (3.9) of a construct that runs in a part read late is that of the place where the
    construct is written in the template definition, not the point of instantiation. It should agree with
-   `std::source_location`, whose meaning for injected and expanded tokens is still to be defined. User: "我认为应该是
+   `std::source_location`; both are defined in 0.3a. User: "我认为应该是
    定义处，这个应该和source location一致，我认为对于source location需要有更明确的定义，现在是不准确的".
 4. **A macro name that depends on a template parameter** (`T::name!(t)`) is allowed in a part read late: it is
    looked up when the part is read, with `T` known. User: "允许".
