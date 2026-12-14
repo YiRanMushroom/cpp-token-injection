@@ -4,16 +4,21 @@ Current state only; earlier versions of this page are in git history. Rules and 
 `/opt/clang-ti/scratch/coord/INTEGRATION.md`. Tickets: `recon/clang/tickets.md` (live tickets, mirror of tk).
 Behaviour: `recon/spec/behavior.md` only.
 
-## Where it stands (2026-12-13)
+## Where it stands (2026-12-14)
 
-- Latest tag and release: `ti-t224` = `57c02663cc02` (2 lands after t223, TOOL-PACKAGE-UPGRADE: installing a new
-  package over an old one makes CMake projects rebuild and clangd drop its module cache; a native module built by
-  another version gives an error; a fast version check in the CMake package). Fork branch token-injection
-  1116e57687cb, generative-cpp `CLANG_REF=ti-t224` (750d753); installed at `D:\gcpp-clang-win64-ucrt` (t223 kept
-  as `.old-t223`). Short chain: lit subset 6821/0, short Windows smoke 49/0/1 with every section passing (the new
-  package-upgrade section skips until the installed package has the fix: first real run t225). Off-cost against
-  t223 (user CPU best of 5, alternating, quiet): oc.cpp 1.31 -> 1.30 s; angelscript b40 6.72 -> 6.89 s best, but
-  the 5-run ranges overlap (6.72-6.98 / 6.89-6.94 s; medians 6.87 / 6.91 s), so no regression.
+- Latest tag: `ti-t225` = `f26e1c22193f` (23 lands after t224): the front-end and native review fixes (front-end
+  batches 1-2, native batches 1-11), SPEC-SOURCE-LOCATION, string literals join across insertion and
+  is_well_formed gives back depends_on and __COUNTER__, SPEC-TEMPLATE-REREAD step 1 (`-fexperimental-macro-support`),
+  the glad import_c_macros fixes, gtl modules gtl.map/hash_map/wire/preprocessor, and gtl names clear of MSVC sal.h
+  and MinGW macros. Fork branch token-injection 1bb310bcecea, generative-cpp `CLANG_REF=ti-t225` (739e02a); release
+  CI 49402213119 smoke-tests both packages before it releases. Short chain: lit subset 6854/0, the timing-sensitive
+  tests serially 22/22; local Windows smoke: smoke-win 50/0/1, package sections 10/10 including the first real
+  package-upgrade run over t224. The first cut at c54041a1ff2e failed that smoke (gtl/tokens: `__out` is a sal.h
+  macro; floating std::from_chars missing in the package's libc++), so the chain now also runs a MinGW sweep of every
+  test module. Off-cost against t224 (user CPU best of 5, alternating, quiet): oc.cpp 1.40 -> 1.40 s, b40 7.43 ->
+  7.55 s (+1.6%).
+- `ti-t224` = `57c02663cc02` (fork 1116e57687cb, generative-cpp 750d753, release CI green): installing a new
+  package over an old one rebuilds CMake projects and clangd's module cache.
 - `ti-t223` = `a94be06b27bd` (fork 8cd89702a72a, generative-cpp e846706): clang-format `template for` and splices;
   clangd hints and hover on macro calls.
 - `ti-t222` = `00c3a8f1eb57` (fork bf57c98ab0d0, generative-cpp d411085, release CI green): split_commas and
