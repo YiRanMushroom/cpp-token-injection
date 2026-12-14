@@ -5649,6 +5649,9 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
   `reflect_constant_string` gives it, with its character type. A token that is not a literal is an error
   (`std::meta::exception`). The compiler already knows these values, so gtl does not parse spellings;
   `gtl::literal_value<T>` converts the result (decided by main 2026-12-14, native item N13).
+- `std::meta::token` is default-constructible: a default token is the empty token (`is_empty()` true, `is(...)`
+  false), the one `token_at` gives at the end of the input (2.9) and `gtl::token_cursor::peek()` gives past the
+  end (17.1) (decided by main 2026-12-14, native item N13).
 
 In short:
 
