@@ -1,0 +1,3 @@
+BasedOnStyle: LLVM
+# gtl::IF! / ELIF! / ELSE! chains are laid out as if statements (spec 17.5).
+IfMacros: [IF, ELIF, ELSE]
