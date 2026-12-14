@@ -669,6 +669,42 @@ then, on the parts that must be known before an instantiation: "第一个我们�
 - **Errors in a body that holds a macro call or a block are reported at the instantiation.** A body without
   them may be read at the definition, since that gives the same result; then its errors are reported there.
 
+**What this allows.** Under the old rules (2.4, 2.6, 2.9, 3.7), or in standard C++ where there is no counterpart,
+each of these was an error or meant something else; with bodies read at each instantiation they are allowed:
+
+```cpp
+consteval show!(int) = show_int;
+consteval show!(Pt)  = show_pt;            // both visible at the definition
+
+template <class T> void dump(T t) {
+  show!(t);                                // chosen with the real type: show!(Pt) for dump(Pt{})
+  (consteval { if (size_of(^^T) > 8) queue_injection(^^{ big(t); }); });   // was the error of 2.6
+  locked!(t.mtx) { t.work(); }             // a macro that takes the block after it, in a template (2.9)
+  auto n = count<T>!();                    // a macro template with a dependent argument (was 2.6)
+}
+
+template <class T> struct S {
+  consteval { queue_injection(^^{ T k = 1; }); }
+  int f() { return k; }                    // OK: was an error at the definition (2.4); needed this->k
+  IF!(sizeof(T) == 8) { void wide(); } ELSE! { void narrow(); }
+};
+template <class T> void S<T>::wide() { }   // OK: matched at the instantiation of S<double>
+```
+
+**What stays as in standard C++.** A name that does not depend on a template parameter is found where the
+template is defined; a member of a dependent base is not found unqualified; a macro in the parts read at the
+definition (2.4a) may not depend on a template parameter:
+
+```cpp
+template <class T> void h(T t) { later!(t); }           // error: no macro later is visible at the definition
+template <class T> void p(pick!(T) x);                  // error: a dependent macro in the signature
+template <class T> struct D : B<T> { int g() { return base_v; } };   // error, as in C++: this->base_v
+```
+
+**Open (for the user).** A body read at the instantiation knows what `T::name` is, so `typename` and `template`
+before a dependent name would not be needed there (`T::type x;`, `t.get<0>()`). Standard C++ requires them. To be
+decided whether they may be left out in a body read at the instantiation.
+
 This replaces the rules for macros and blocks in templates where they differ: 2.4 (a plain block), 2.6 (the
 error for an expression that depends on a template parameter), 2.9 (a call at an instantiation reads nothing
 after it), 3.7 (dependent calls). Those sections are to be rewritten to this model.
