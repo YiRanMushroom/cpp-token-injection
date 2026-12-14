@@ -2957,12 +2957,15 @@ The format, exactly:
 
   `kind` decides how a native copy is made and whether `file` can be linked.
 - `sources` are the target's units:
-  - `file` is absolute, in the form of `plan.json`'s `file`;
-  - `object` is the object path of the first compile, absolute.
+  - `object` is the object path of the first compile, absolute;
+  - `file` is absolute, in the form of `plan.json`'s `file`. It may be left out: then the unit's file is the `file`
+    of the database entry whose object is `object`, and no such entry is an error naming the object. A build system
+    that knows only a target's objects when it writes `targets.json` (CMake, below) leaves it out (decided by main
+    2026-12-14: no guessing of object names).
 
-  The database entry of a unit is the one with that file and that object (its `output`, or its `-o` made
-  absolute against its `directory`). So a database with one entry per configuration still selects one. A unit
-  belongs to one target.
+  The database entry of a unit is the one with that object (its `output`, or its `-o` made absolute against its
+  `directory`), and that file when `file` is given. So a database with one entry per configuration still selects
+  one. A unit belongs to one target.
 - `links`: the names of the project targets this target links, in link order, directly (not their own links).
 - `link`: the target's other link items (files, `-l` and other flags), in link order, absolute where they are
   paths. Only native copies use them.
@@ -3304,7 +3307,8 @@ nobody imports from native code are never compiled for it.
 **CMake.** The package uses only the above.
 
 - At the end of the configuration, `file(GENERATE)` writes `<build>/gcpp/targets.json`, with one file per
-  configuration in Ninja Multi-Config (`<build>/gcpp/<config>/`). It resolves `target_native_*` the way CMake
+  configuration in Ninja Multi-Config (`<build>/gcpp/<config>/`). Its `sources` list each target's objects
+  (`$<TARGET_OBJECTS:t>`) without `file`. It resolves `target_native_*` the way CMake
   resolves usage requirements (`PRIVATE`, `PUBLIC`, `INTERFACE`, through `links`), and imported targets to their
   files.
 - One custom command runs the plan step on `<build>/compile_commands.json` and `targets.json`, then the
