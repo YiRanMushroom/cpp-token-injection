@@ -636,6 +636,43 @@ A partial specialization's block runs for the specializations made from it; an e
 ordinary class whose blocks run where it is written. An injection that fails at instantiation is a hard error,
 not a substitution failure.
 
+### 2.4a Template bodies are read at each instantiation (new model, 2026-12-14)
+
+User, 2026-12-14: "我现在想我们是否可以多想办法推迟一下其他东西，并且应该规定所有模板都推迟，但是不能影响之前的代码",
+then, on the parts that must be known before an instantiation: "第一个我们可以规定如果是函数，声明部分不能依赖模板
+参数 ... 同样是，声明和重载在实例化之前需要的地方，不能依赖模板参数", and on the rest: "前三个我都同意，我认为这个是取舍了".
+
+- **Bodies are read at each instantiation.** The parts of a template that are used only once a specialization is
+  chosen are kept as tokens and read for each instantiation, with the template parameters known: a function
+  body, a function's default arguments and `noexcept`, a class's base clause and member list, a variable
+  template's initializer, and the definition of a member outside its class. Macro calls and blocks in them run
+  then and see the real types, exactly as in a non-template: everything chapter 3 says of ordinary code holds.
+- **The parts used before an instantiation are read at the definition.** The template head (default template
+  arguments included), a function template's return type, parameter types and `requires` clause, a partial
+  specialization's arguments, and an alias template's definition are needed to choose a template or to deduce
+  its arguments. A macro call in them that depends on a template parameter is ill-formed.
+- **Names keep their meaning.** In a body read at an instantiation, a name that does not depend on a template
+  parameter finds only what was visible at the template's definition, plus argument-dependent lookup at the
+  instantiation, as in standard C++:
+
+  ```cpp
+  void g(int);
+  template <class T> void f(T) { g(1.5); }   // the body is read at the instantiation
+  void g(double);
+  int r = (f(0), 0);                         // calls g(int), as in standard C++
+  ```
+
+  Unqualified names do not find members of a dependent base, as in standard C++, also in tokens a macro expands
+  to (user, 2026-12-14: "这种情况具体查找按照标准情况来定，就算展开过后有h()依然是匹配外面的").
+- **A member defined outside its class** is matched to its declaration at the instantiation; if the class has no
+  such member, that is an error then.
+- **Errors in a body that holds a macro call or a block are reported at the instantiation.** A body without
+  them may be read at the definition, since that gives the same result; then its errors are reported there.
+
+This replaces the rules for macros and blocks in templates where they differ: 2.4 (a plain block), 2.6 (the
+error for an expression that depends on a template parameter), 2.9 (a call at an instantiation reads nothing
+after it), 3.7 (dependent calls). Those sections are to be rewritten to this model.
+
 ### 2.5 What injected tokens may not do
 
 **The bracket rule** (the same for tokens from consteval blocks and from macros). Take any pair of brackets
