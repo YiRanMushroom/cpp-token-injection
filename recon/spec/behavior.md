@@ -5644,6 +5644,11 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
   system headers) and whose `where()` is that call's location; this is what `<meta>`'s own checks do.
 - `consteval std::size_t hash_of(info r)`: equal reflections give equal values; the value is otherwise
   unspecified. (A hash of `display_string_of` is not one: two unnamed classes spell the same.)
+- `consteval info literal_of(info tok)`: the value of a literal token, as `reflect_constant` gives it (`^^{ 0x10 }[0]`
+  gives the reflection of the `int` 16, `3.5` of the `double` 3.5, correctly rounded); for a string literal, as
+  `reflect_constant_string` gives it, with its character type. A token that is not a literal is an error
+  (`std::meta::exception`). The compiler already knows these values, so gtl does not parse spellings;
+  `gtl::literal_value<T>` converts the result (decided by main 2026-12-14, native item N13).
 
 In short:
 
