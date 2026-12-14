@@ -931,6 +931,10 @@ consteval seq locked_impl(seq, seq mtx) {
 
 ## 3. Macros
 
+In the examples of this chapter, a call written alone as a statement (`show!(1);`) stands in a function body,
+unless the example shows it at namespace or class scope; a call of a typed macro may stand only where an
+expression can (3.4a).
+
 ### 3.1 What a macro is
 
 A macro declaration gives a name, a parameter list and an implementation:
@@ -3349,7 +3353,7 @@ import lib;
 Widget w;  int i = w.id;                    // OK: importers see the completed class: added members, bases,
                                             //   annotations
 const char* g = (consteval { queue_injection(greeting); });   // OK: an exported token sequence
-show!(1);                                   // OK: an exported macro
+void use() { show!(1); }                    // OK: an exported macro
 @traced void f();                           // OK: an exported decorator
 ```
 
