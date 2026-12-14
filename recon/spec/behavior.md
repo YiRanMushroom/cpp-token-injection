@@ -1804,7 +1804,7 @@ template <class T> Late(T) -> Late<T>;         // with this guide: OK, Late<int>
 **Templates inside templates.** A member template, a member class, a local class or a generic lambda of a template
 is read with the part it is in. Its own declaration is read then, with the enclosing template's arguments known; in
 it only its own template parameters, still unknown there, make a macro or block ill-formed (3a.5). Its inside is
-read when C++ instantiates it.
+read when C++ instantiates it (user, 2026-12-14: "当然是应该这样的，完全正确").
 
 "When C++ instantiates it" follows the user's "直到需要使用": a class's members are read when the class is
 instantiated, and a member function's body when that function is; a macro in the body of a member function that is
