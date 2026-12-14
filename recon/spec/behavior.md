@@ -4635,7 +4635,7 @@ list to write). The rest follows as usual (user, 2026-12-14: "就是直接\(clas
 | a class | its class-key and name: `struct V<int>` | `\(decl_of(c)) : Base { long v; };` |
 | an alias | `using` and its name | `\(decl_of(a)) = long;` |
 | a variable | its specifiers, type and name: `constexpr int var<int>` | `\(decl_of(v)) = 7;` |
-| a function | its specifiers, return type, name and parameters | `\(decl_of(f)) { return 2; }` |
+| a function | its specifiers, return type, name and parameters; for a member function also its cv- and ref-qualifiers (`const`, `&&`) and `noexcept`; for a constructor, not its member initializers, which are written after it | `\(decl_of(f)) { return 2; }`, `\(decl_of(ctor)) : v(1) { }` |
 
 ```cpp
 namespace std::meta { consteval token_sequence decl_of(info r); }
@@ -4650,7 +4650,8 @@ To change what `decl_of` would give (a variable's type), write the declaration y
 `long \(v) = 7;` (12.4). A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in
 P2996), which is why its name is not spelled out. `decl_of` works for every declaration `replace` can replace,
 templates or not; it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
-(decided by main 2026-12-14: the table's contents). The class the template itself gives for these arguments must be
+(the table's contents decided by main 2026-12-14; user: "可以，就这样规定，如果是成员函数，cvref限定会包括，ctor的
+初始化器需要手动写"). The class the template itself gives for these arguments must be
 valid first:
 
 ```cpp
