@@ -1232,7 +1232,10 @@ hides outer ones and a qualified name looks in the named scope.
 
 Argument-dependent lookup applies only to the receiver form and to operator macros (3.6). For `r.name!(...)`
 it adds the macros declared in the namespaces of the receiver's type and as friends of its class; only a
-candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. For an
+candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. Since the
+receiver is read before the call (3a.1), the candidates are complete, those found through it included, before any
+other argument is looked at; so a position that only a candidate found through the receiver has a type for is
+analyzed like any typed position (decided by main 2026-12-14, review item [3.3]). For an
 operator expression it adds those of the operand types. A call `name!(...)` is found by ordinary lookup alone,
 unqualified or qualified: if that finds no macro, the call is an error, whatever its arguments are (user,
 2026-12-14: "应该是只有接受者和运算符的宏有adl查找", then "我认为可以先规定成这样"). This is subject to change. The
