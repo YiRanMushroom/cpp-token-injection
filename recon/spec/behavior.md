@@ -3119,7 +3119,9 @@ native link requirements must already be built for the native machine.
 - then `-fnative-module-dir=<dir>/native-modules`;
 - on Windows, `-fnative-library-dir=<dir>/native`, then one `-fnative-library-dir=` for the directory of each
   shared library a native link names (4.4: the build passes their locations). This assumes a DLL sits next to its
-  import library; a library whose DLL is elsewhere gives that directory in `native-link` itself.
+  import library; a library whose DLL is elsewhere gives that directory in `native-link` itself. On Windows the
+  DLLs a native library needs are looked for in the compiler's directory, the system's and the
+  `-fnative-library-dir=` directories, not on `PATH`; the compiler does not change `PATH`.
 
 A build system can add the list to every compile of every target without knowing beforehand which ones load
 native code: it is empty for a target with no native library in reach.
