@@ -684,11 +684,10 @@ template <class T> void dump(T t) {
 }
 
 template <class T> struct S {
-  consteval { queue_injection(^^{ T k = 1; }); }
+  consteval { queue_injection(^^{ T k = 1; void g(); }); }
   int f() { return k; }                    // OK: was an error at the definition (2.4); needed this->k
-  IF!(sizeof(T) == 8) { void wide(); } ELSE! { void narrow(); }
 };
-template <class T> void S<T>::wide() { }   // OK: matched at the instantiation of S<double>
+template <class T> void S<T>::g() { }      // OK: g is injected; matched at the instantiation
 ```
 
 **What stays as in standard C++.** A name that does not depend on a template parameter is found where the
