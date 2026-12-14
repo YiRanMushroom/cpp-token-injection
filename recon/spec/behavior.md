@@ -3219,11 +3219,14 @@ so in `cross`.
   (its `load` list, directly or in its load file); with it, the targets it reaches through `links`. Otherwise its
   `file` is linked as it is.
 
+A target of kind `interface` has no units and gets no copy; the targets it reaches through `links` are reached
+through it and get theirs as above.
+
 Example: `app` is native-linked with `util`, a static library whose code calls `@native_consteval` functions of
 `dbcore`. `util`'s compiles wait for `dbcore`'s native library, which is built in the native step; so `util` gets
 a native copy, made from its third compiles in the same step after `dbcore`'s library. When a native library that
-those compiles load has a link that reaches the copy again, there is a cycle: the plan step reports it and names
-each step and its target ("the native library of 'lib' needs / the native copy of 'util' needs / the compile of
+those compiles load has a link that reaches the copy again, there is a cycle. The plan step reports any cycle among
+the native step's compiles and links, this one included, and names each step and its target ("the native library of 'lib' needs / the native copy of 'util' needs / the compile of
 u.cppm for the native machine (target 'util')"). An executable in `native-link` is an error of the plan step,
 naming both targets (decided by main 2026-12-14, review items B16, B21).
 
