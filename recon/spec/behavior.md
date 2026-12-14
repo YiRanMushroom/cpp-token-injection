@@ -50,10 +50,9 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Macros: a macro with a written type is an expression.** A call of a macro that has a written type at some
-  position (3.4a) expands to exactly one expression, which stands as one operand, as if in parentheses, and it
-  does not read or skip what follows it; otherwise the program is ill-formed. A macro whose positions are all
-  `...` is read in place and may expand to anything (user, 2026-12-14).
+- **Macros: a call is read in place.** What a macro call expands to is read in place with the tokens around it,
+  typed or not, and may be anything (3.4a). An operator macro's tokens replace the operator expression as one
+  operand, since it is chosen after that expression has been read (3.6).
 - **Macros: a written type is evaluated first; each call runs once.** Whether an argument of a macro is
   analyzed before the macro runs is decided by its parameter (3.4). At a position with a written type (a
   parameter type, the `this` parameter of the receiver form, an operand of an operator macro, 3.6) the
@@ -777,8 +776,6 @@ In short:
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
-- In the implementation of a typed macro (3.4a), `current_input()` is at the end and `queue_resume_at` may only
-  be given that place: a call of it is one expression and does not take what follows.
 - In a template, the same: the part is read with what follows (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
   member initializer; 0.1), the members after it were read already: only the tokens of the part and the token
@@ -809,8 +806,7 @@ consteval seq locked_impl(seq, seq mtx) {
 ## 3. Macros
 
 In the examples of this chapter, a call written alone as a statement (`show!(1);`) stands in a function body,
-unless the example shows it at namespace or class scope; a call of a typed macro may stand only where an
-expression can (3.4a).
+unless the example shows it at namespace or class scope.
 
 ### 3.1 What a macro is
 
@@ -849,8 +845,8 @@ int x = (3) * 2 + 1;
 ```
 
 The inserted tokens are read exactly as if they had been written there: names are looked up at the call, and
-the tokens need not be complete on their own. This holds for a macro whose positions are all `...`; a macro
-with a written type is an expression instead (3.4a).
+the tokens need not be complete on their own. This holds for every macro call except an operator
+macro (3.4a, 3.6).
 
 ```cpp
 consteval seq begin_decl_impl(seq, seq name) { return ^^{ int \(name) = }; }
@@ -1182,40 +1178,39 @@ consteval dual!(int) = dual_impl;
 int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in dual!(int)
 ```
 
-### 3.4a A macro with a written type is an expression
+### 3.4a Every macro call is read in place
 
-A macro declaration with a written type at some position (a parameter type, `auto` in any form, a `this`
-parameter; every operator macro, 3.6) is a *typed macro* (user, 2026-12-14: "我在想能不能规定定义了任何类型参数的宏，结果一定是一个表达式，否则程序非良构", then "我认为可以这样吧"). A call of a typed macro is an expression:
+A macro declaration with a written type at some position (a parameter type, `auto` in any form, a typed `this`
+parameter) is a *typed macro*. The types only choose the declaration (3.4) and decide which arguments are analyzed
+first (0.1). What the call expands to is read in place with the tokens around it, as for a macro whose positions
+are all `...`: it may be declarations, part of an expression or anything else, and the implementation may read and
+skip what follows the call (2.9). So `inc!(2) * 3`, with `inc!(int)` returning `\(a) + 1`, reads as `2 + 1 * 3`,
+as a C macro would; to get `(2 + 1) * 3`, write the parentheses in the tokens.
 
-- The tokens it expands to must be exactly one expression, which stands as one operand, as if in parentheses.
-  Otherwise the program is ill-formed. So `inc!(2) * 3` with `inc!(int)` returning `\(a) + 1` is
-  `(2 + 1) * 3 == 9`, in a template and outside one.
-- It may be written only where an expression can stand (an expression statement included); elsewhere it is
-  ill-formed.
-- Its implementation cannot read or skip what follows the call: `current_input()` is at the end, and
-  `queue_resume_at` may be given only that place (2.9).
+An operator macro is the exception: it is chosen only after the operator expression has been read, so what it
+returns replaces that expression as one operand (3.6).
 
 A receiver may be declared `this ...`: the receiver is then plain tokens, not analyzed, with no type, so it adds
-nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&`
-are written types: the receiver is analyzed.
-
-A macro whose positions are all `...` (a `this ...` receiver included, and every macro without `!`, 3.10) keeps the rule of 3.1: its tokens are
-read in place with the tokens around it, and may be declarations, part of an expression or anything else.
-So a macro that writes declarations, or reads what follows its call, takes `...` only (`t.decl_from!(k)` in 3a.5
-is one: its receiver is plain tokens).
+nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&` are
+written types: the receiver is analyzed.
 
 ```cpp
 consteval seq inc_impl(seq, seq a)  { return ^^{ \(a) + 1 }; }
 consteval inc!(int) = inc_impl;
 consteval seq plus_impl(seq, seq a) { return ^^{ \(a) + }; }
 consteval plus!(int) = plus_impl;
-consteval plus_raw!(...) = plus_impl;
+consteval seq make_impl(seq, seq a) { return ^^{ int v = \(a); }; }
+consteval make!(int) = make_impl;
 
-int a = inc!(2) * 3;                                     // 9
-template <class T> int b(T t) { return inc!(t) * 3; }    // b(2) == 9
-int c = plus!(2) 3;                                      // error: `2 +` is not an expression
-int d = plus_raw!(2) 3;                                  // 5: read in place as `2 + 3`
+int a = inc!(2) * 3;                                     // 5: read in place as 2 + 1 * 3
+template <class T> int b(T t) { return inc!(t) * 3; }    // b(2) == 5, as outside a template
+int c = plus!(2) 3;                                      // 5: read in place as 2 + 3
+int f() { make!(3) return v; }                           // 3: make! declares v
 ```
+
+User, 2026-12-14: "我认为还是应该drop这个", on the earlier rule that a typed macro is one expression, whose reason
+was calls that wait for a type; in this version none waits (3a.2). On operator macros as the one exception:
+"可以，就这样定". The restrictive version keeps the earlier rule (`recon/spec/archive/behavior-restrictive.md`, 3.4a).
 
 ### 3.5 How the macro is found
 
@@ -1985,6 +1980,7 @@ template <class T> void f(T t) {
 | `(consteval { })` using `T` in a body | error | OK; runs once per specialization |
 | Macro template with dependent arguments where no expression stands | error | OK in a part read late |
 | Macro name that depends on `T` (`T::name!(t)`) | error | OK in a part read late |
+| Result of a typed macro (`inc!(2) * 3`) | one operand: 9 | read in place: 5 (3.4a) |
 | Dependent macro call in a declaration (`decltype(pick!(T{}))` as return type) | waits, chosen at substitution | error: write a deduced return type (3a.5) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late |
 | Errors in a part with a block or macro | at the definition | at the instantiation |
