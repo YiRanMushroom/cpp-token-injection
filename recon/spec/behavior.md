@@ -1229,6 +1229,13 @@ it, and the implementation receives the receiver's tokens. The receiver itself i
 the `.` or `->` (3.3), so its type is known and is used for argument-dependent lookup (3.5) whatever the candidates
 take. `this auto&&` and `this const S&` are written types: they accept and rank receivers by type (decided by
 main, 2026-12-14: the receiver is read before the call, so it cannot be left unread).
+Not ranking the receiver works as for a static member function's object argument in standard overload
+resolution: the receiver is left out of the comparison for that candidate, the other arguments are compared as
+usual, and the usual tie-breakers follow. So with equally good arguments a declaration with a written receiver type
+is chosen over `this ...`, whose receiver counts as a template parameter (`q.sel!(1)` with `sel!(this const Pt&,
+int)` and `sel!(this ..., int)` picks the first), and a better argument wins whatever the receivers are
+(`q.sel!(1L)` with `sel!(this const Pt&, long)` and `sel!(this ..., int)` picks the first, not ambiguous) (decided
+by main 2026-12-14, as the fork does).
 
 ```cpp
 consteval seq inc_impl(seq, seq a)  { return ^^{ \(a) + 1 }; }
