@@ -1649,8 +1649,10 @@ In short:
   main 2026-12-14, from the user's rule that a `...` position is not looked at).
 - The `!` form `X!(a)` calls the same macro, with `( a )`, the brackets included, as its arguments.
 - In a template the identifier is looked up at the definition, as every name is decided there when it could
-  be a macro: found as such a macro, it is a call there; otherwise it is not a macro. A dependent name that
-  finds such a macro only at the instantiation (argument-dependent lookup, `T::X`) is an error.
+  be a macro: found as such a macro, it is a call there; otherwise it is not a macro. A qualified name whose left
+  side depends on a template parameter (`T::X`) is looked up when the part it is in is read, with `T` known, as
+  `T::name!` is (3a.1; user, 2026-12-14: "我认为可以允许T::X"); in a part read at the definition (3a.2) it is an
+  error.
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
 `gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
