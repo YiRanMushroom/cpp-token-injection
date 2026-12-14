@@ -2881,6 +2881,8 @@ The format, exactly:
 - `native-link`: items of the target's native library's link, in link order. A string is a file (absolute) or a
   flag. `{ "target": "<name>" }` is a project target in `targets.json`. Like `native-compile-options`, they
   include the requirements of what the target links.
+  A target item must be a library (static, object or shared); an executable cannot be linked, so naming one is
+  an error of the plan step that names both targets (decided by main 2026-12-14).
 - `native-link-options`: options of the native library's link.
 - `imported-modules`: modules of imported libraries that the target's units may import (`name`; `source`,
   absolute). `std` and `std.compat` are listed here when the target uses them.
