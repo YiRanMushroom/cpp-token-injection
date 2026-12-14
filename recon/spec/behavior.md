@@ -1785,10 +1785,38 @@ an operator macro is chosen with the operator (3a.1).
 Errors in a part read at the instantiation are reported at the instantiation. Inside such a part, a template that is
 never instantiated is not checked (no diagnostic required).
 
-A generic lambda's body is read where the lambda is, since what it captures must be known where its closure object is
-made; in a template that is during the reading of the enclosing part. A typed macro call whose argument type is not
-known there (it depends on the lambda's own `auto` parameters, or it is an element of a pack being expanded) waits
-as one operand and is chosen when the type is known (3a.5). (Decided by main, 2026-12-14.)
+**Packs.** A pack expansion that holds a macro call or a block is expanded first; each element's copy of the pattern
+is then read on its own, with that element's type known (user, 2026-12-14: "第一个可以放开"):
+
+```cpp
+template <class... Ts>
+int g(Ts... ts) { return (inc!(ts) * 3 + ...); }   // g(1, 2.5): inc!(ts0) * 3 + inc!(ts1) * 3, then each is read:
+                                                   //   inc!(int) for the first, inc!(double) for the second
+```
+
+**Generic lambdas.** What a lambda captures is part of its closure type and must be known where the lambda is. A
+generic lambda without a capture-default (`[]`, `[y, &z]`) has its captures written out, so its body is read like a
+template body: when its call operator is instantiated, with the types of its `auto` parameters known. A generic
+lambda with a capture-default (`[=]`, `[&]`) captures what its body names, so its body is read where the lambda is;
+if the body holds a macro call or a block that needs the type of the lambda's own parameters, what the default
+captures cannot be decided, and the program is ill-formed (user, 2026-12-14: "在lambda里面如果有可能依赖一个类型不知道
+的宏的代码，这个捕获就不能默认捕获"). The diagnostic, in Clang's style:
+
+```
+error: cannot determine what the default capture of this lambda captures: the call of macro 'inc!' depends on
+       the type of lambda parameter 'x'
+note: list the captures explicitly
+```
+
+```cpp
+int y = 1;
+auto f = [y](auto x) { return inc!(x) * 3 + y; };   // OK: the body is read for f(1) with x of type int
+auto g = [&](auto x) { return inc!(x) * 3 + y; };   // error: as above
+auto h = [&](auto x) { return x + y; };             // OK: nothing in the body needs x's type to be read
+```
+
+So nothing in this version waits for a type: a part is read when what it needs is known, or the program is
+ill-formed.
 
 ### 3a.3 A plain `consteval { }` block
 
@@ -1858,10 +1886,9 @@ void f((consteval { queue_injection(size_of(^^T) > 4 ? ^^{ long } : ^^{ int }); 
 
 **In a part read at the instantiation** a macro call is looked up as 3a.1 says, and is chosen and run when the part
 is read, with the actual types, as in code that is not a template: it is read in place, a macro whose positions are
-all `...` may expand to anything, and it may read what follows (2.9). A typed call whose argument type is still not
-known there (an element of a pack being expanded, an operand whose type comes from a generic lambda's own `auto`
-parameter) waits as one operand and is chosen when the type is known. Since a typed call is one operand and does not
-read what follows (3.4a), waiting gives what choosing at once would.
+all `...` may expand to anything, and it may read what follows (2.9). In a pack expansion each element's copy is
+read with its type known, and a generic lambda's body is read when its parameter types are known, or is ill-formed
+(3a.2): no call waits.
 
 ```cpp
 struct Pt { int v; };
