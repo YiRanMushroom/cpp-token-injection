@@ -14,8 +14,13 @@ for constant evaluation.
 
 User, 2026-12-13: "在翻译阶段可能应该专门加一个是解析(consteval{})特别是对于翻译阶段现在会有一下mutually recursive的语言应该规范一些".
 This chapter says when each construct of this document runs and what it can see; the other chapters give the
-details and refer here. It changes phases 4 and 7 of the standard's translation phases ([lex.phases]); the others
-are as in C++. Text not quoted from the user is decided by main (2026-12-13).
+details and refer here. It changes phases 4 and 7 of the standard's translation phases ([lex.phases]) by making
+them one pass (0.1), rather than adding a phase for consteval blocks: a block runs in the middle of parsing, asks
+the preprocessor's state and inserts tokens that are preprocessed in turn, which separate phases cannot express
+(user, 2026-12-14: "我认为是合理的"). Phases 5 and 6 act on the tokens as they reach the parser, inserted ones
+included: adjacent string literals are joined whether written or inserted, so `"a" bstr!()` with `bstr!()` giving
+`"b"` is `"ab"`, as in C (user, 2026-12-14: "我认为可以，除非有巨大实现困难"). The other phases are as in C++. Text not
+quoted from the user is decided by main (2026-12-13).
 
 ### 0.1 One pass over a stream that the program changes
 
@@ -1649,8 +1654,10 @@ In short:
 
 - The declaration is `consteval name(...) = impl;`. Any other parameter list is an error.
 - The name may not be declared again in the same scope as anything else: another macro (with or without `!`),
-  a function, a variable, a type. That is an error (decided by main; user, 2026-12-14: "可以按照你的想法，同样这块
-  规则还不是很明确，需要讨论": kept for now, the rules of no-`!` macros are to be discussed).
+  a function, a variable, a type. That is an error (user, 2026-12-14: "不应该允许，依然是对于这种明显的可以报错，按照
+  adl查找的不算"). A function of the same name in another namespace does not count, even when argument-dependent
+  lookup would find it: an identifier that ordinary lookup finds to be such a macro is a call of the macro, and no
+  argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
   where a name is being declared, except right after `.` or `->`: there is no receiver form. Qualified names
   work (`gl::GL_TRIANGLES`).
@@ -5430,7 +5437,8 @@ In short:
     `constexpr` when `T()` can be used in a constant expression, as defaulted special members are in standard
     C++ (decided by main, 2026-12-12);
   - `= delete`: every use is an error. In a function returning `T`, a path that may reach the end of the body
-    is then an error, not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
+    is then an error (user, 2026-12-14: "我认为应该报错"; write `std::unreachable();` where the compiler cannot see
+    that the end is not reached), not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
     without `else` and a `switch` without `default` of type `T` are errors as before.
 - Reflection knows it like the other operators (as `operator co_await` was added):
   `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
@@ -5528,8 +5536,9 @@ member does (user, 2026-12-11, on why per-specialization work was impossible bef
 模板每个实例都自动在一个registry里面注册一下都做不到"; decided by main 2026-12-14, review item [4.9]).
 
 **At namespace scope.** The block runs once in each translation unit that contains it, at the time of dynamic
-initialization, like the initializer of a variable with internal linkage; the order among such blocks and other
-dynamic initializations is implementation-defined. A block in a module unit runs once, in the translation unit of
+initialization, like the initializer of a variable with internal linkage: in one translation unit, in the order
+written, together with the variables (`int a = f(); static { use(a); }` sees `a` initialized); across translation
+units the order is implementation-defined (user, 2026-12-14: "按照书写顺序"). A block in a module unit runs once, in the translation unit of
 that module unit; a translation unit that imports the module does not run it (user, 2026-12-14: "应该在模块所属的
 translation unit只做一次", review item [4.10]).
 
