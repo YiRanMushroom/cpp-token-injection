@@ -53,13 +53,16 @@ Two rules hold at every point of the pass:
   argument is analyzed where it is written, so the macro calls in it run there; the implementation receives
   the expanded result (tokens with no macro call left), and what goes back is that expanded result. At a `...` position the
   argument is not looked at: the implementation receives it as written, and a macro call in it first runs
-  where the outer call's result puts it. Each macro call runs exactly once, where the parser first reads it
-  (in a template, once per instantiation where it is dependent, 3.7); copies of a call in an outer call's
-  result use that one result. `current_input` (2.9) sees what follows the call where it runs.
+  where the outer call's result puts it. Each macro call runs exactly once where it stands: it is not run
+  again to analyze a typed position, and in a template it runs once per instantiation where it is dependent
+  (3.7). A call that an outer call's result holds twice (the outer macro interpolated a `...` argument twice) is
+  two calls, each run where it is read, each with its own `current_input` (2.9), which sees what follows the
+  call where it runs (user, 2026-12-14: "我说宏只跑一次指的是展开的时候相同位置的宏只有一次，按照规则这个tw会先展开，
+  所以这个是两个宏，应该分开求值").
   ```cpp
   show!(id!(x))         // show!(int): id!(x) runs first, where written; show_int receives its expansion
   wrap!(peek!())        // wrap!(...): wrap! runs first; peek! runs in wrap!'s result, sees what wrap! put after it
-  twice!(id!(1))        // twice!(...) returns \(a) * \(a): id! runs once; both copies use its result
+  twice!(id!(1))        // twice!(...) returns \(a) * \(a): two calls of id!, each run where it is read
   ```
   User rulings 2026-12-13: "我们是否可以规定宏本身不应该有副作用，一个宏在相同位置可能被evaluate几次不是被保证的";
   "我们应该规定macro只会展开一次"; then, after the inside-out rule was dropped ("这个总体设计还是有问题。现在如果宏里面问
@@ -1891,7 +1894,7 @@ compiled code, which the compiler loads and calls while it compiles. It runs on 
 
 Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap.
 
-Native code is compiled with the compiler machine's options, not the program's (user: "只可能以编译器所在机器和选项编译"). So the program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`/MT` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`/MT` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
 The whole feature is these parts:
 
@@ -2656,9 +2659,9 @@ std::string h() { return read_upper("x"); }     // OK: the ordinary function of 
 **`@gtl::native_only` and `@gtl::target_only`** (from `<gtl/native>`) are library decorators that keep a
 declaration in one version only (user, 2026-12-08: "在gtl里面可以考虑加上@native_only和@target_only如果不是对应的会直接把
 不对的给discard掉"). Where `is_native_module()` is true, `@gtl::target_only` declarations are dropped; where it is
-false, `@gtl::native_only` declarations are dropped. A dropped declaration is as if it were not written: name
-lookup does not find it, and its parts not yet parsed when the decorator runs (8.2: a function body, an
-initializer, member function bodies) are never parsed, so they may use what exists only in the other version.
+false, `@gtl::native_only` declarations are dropped. They are token decorators (13.2): a dropped declaration
+is as if it were not written, and no part of it is parsed, its declarator included, so it may use what exists
+only in the other version (user, 2026-12-14: "应该完全不解析，因为可能解析会非良构").
 The kept declaration is unchanged. They apply in every module and outside modules (a unit that is not a native
 module has `is_native_module()` false).
 
