@@ -216,6 +216,7 @@ int main() { auto t = ^^{ a }; }                   // error: consteval-only type
 constexpr seq f() { return ^^{ a }; }              // OK: becomes consteval (6a)
 
 static_assert(^^{ a  +  b } == ^^{ a + /*c*/ b }); // OK: equality ignores whitespace, comments, locations
+static_assert(^^{ a => b } == ^^{ a = > b });      // OK: and jointness (1.5); compare `is_joint` where it matters
 static_assert(^^{ a + b } != ^^{ a + c });         // OK
 static_assert(seq{}.empty() && ^^{ }.size() == 0); // OK
 static_assert(^^{ a b c }.subseq(1, 1) == ^^{ b });// OK
@@ -684,8 +685,10 @@ In short:
   add is not looked at.
 - It changes nothing, except the template instantiations it causes, as a `requires` expression.
 
-**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). The
-tokens are checked at the place where `queue_injection(tokens)` called at this point would put them, after the
+**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). In a
+decorator or a hook, whose `queue_injection` puts tokens at a place that does not exist yet (9.2), the tokens are
+checked right after the decorated declaration, in its scope (decided by main 2026-12-14, review item [3.7]).
+Otherwise the tokens are checked at the place where `queue_injection(tokens)` called at this point would put them, after the
 tokens this evaluation has queued so far, in the order of the calls (2.1, 2.2). The source after the block is not
 part of the check.
 
@@ -2504,7 +2507,8 @@ namespace app {
 
 **Templates.** The template arguments are passed along, all of them, the deduced ones too. A type argument is
 looked up by its name in the native code and filled in, and so is an argument that is a template
-(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. A pointer or reference template argument cannot be sent: across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
+(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. A non-type template argument of pointer or reference type cannot be sent (a type argument such as
+`T = const char*` is a type, sent by name as above; decided by main 2026-12-14, review item [3.16]): across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
 parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
@@ -3459,8 +3463,9 @@ nobody imports from native code are never compiled for it.
   gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`. The one target the package does add is the compiler
   stamp `<build>/gcpp/compiler`, which makes every gcpp compile depend on the installed compiler's version so
   that installing a new package rebuilds the project (decided by main 2026-12-14).
-- Compiles through `clang-cl` are not supported by the native step; the compilation database it reads is the
-  one the `clang++` driver writes (decided by main 2026-12-14).
+- The supported driver is `clang++`, for every target, the MSVC ABI included (`--target=x86_64-pc-windows-msvc`,
+  `-fms-runtime-lib=`). The `clang-cl` driver is not supported yet, for the program's compiles or the native
+  step: that is a gap, not a rule (decided by main 2026-12-14, review item [5.2]).
 - Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
   compiles are not in `compile_commands.json`, so clangd sees the program's compiles only.
 
@@ -3606,8 +3611,9 @@ written in its qualified form; `identifier_of` (and `has_identifier`), the name 
 be written (user, 2026-12-12: "identifier其实应该可以有，因为using了肯定是能写出来的"); and `add_module_export` (5.3),
 which exports the name, as `export using` would. A name that is not an identifier (`using impl::operator+;`)
 has no identifier, as for any operator.
-The `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false` for it, as
-for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
+`is_using_declaration` answers `true` for it and `is_exported` gives the real answer (after `add_module_export`,
+`true`); the other `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false`
+for it (decided by main 2026-12-14, review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
 main, 2026-12-13). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
@@ -4018,7 +4024,8 @@ For a class `C`:
 Only an entity's own decorators may change or remove it; a function that a base class's `on_derived` runs on it
 counts as one of them (9.4). Other code that works on a class (the decorators of its members, hooks, consteval
 blocks in it) can only add to it. A member's decorator adds to its class with
-`queue_injection(parent_of(m), tokens)`:
+`queue_injection(parent_of(m), tokens)`; the tokens go right after the member, with the access in effect there
+(decided by main 2026-12-14, review item [3.10], as the fork does):
 
 ```cpp
 consteval decorator_result acc(info m) {
@@ -4273,7 +4280,8 @@ Adds a base class, while the class is still open.
 struct Base { };
 
 consteval decorator_result base(info c) {
-  add_base(c, ^^Base);                       // as if `: Base` (or `, Base`) had been written
+  add_base(c, ^^Base);                       // as if `: Base` (or `, Base`) had been written: public for a
+                                             //   struct, private for a class, as the class-key gives
   return keep();
 }
 @base struct D { };
@@ -4608,8 +4616,10 @@ A program that depends on when that is, is ill-formed, no diagnostic required.
 A query that needs the finished class instantiates it first, so what the decorators add is seen:
 `annotations_of(^^H<int>)` instantiates `H<int>`.
 
-`replace` for a specialization replaces that specialization only. The class the template itself gives for
-these arguments must be valid first:
+`replace` for a specialization replaces that specialization only. Its tokens name the class as the template
+does, without arguments (`struct V { long v; };` for `V<int>`), as for variable and alias templates (12.4); the
+`template <>` form is not used (decided by main 2026-12-14, review item [3.13]). The class the template itself
+gives for these arguments must be valid first:
 
 ```cpp
 template <class T> @rep struct V { T v; };
