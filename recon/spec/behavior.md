@@ -5708,13 +5708,11 @@ predicate和什么name transform什么的。"
 
 ```cpp
 namespace gtl {
-  enum class macro_form { constant, reference, type, function, macro };
   struct imported_macro {
     std::string macro;          // the preprocessor macro's name
     std::string name;           // the name declared for it
-    macro_form form;
   };
-  struct import_options { bool exported = false; bool classify = false; };
+  struct import_options { bool exported = false; };
   template <class Select = select_all, class Rename = keep_name>
   consteval std::vector<imported_macro> import_c_macros(std::meta::info definitions, Select select = {},
                                                         Rename rename = {}, import_options options = {},
@@ -5728,66 +5726,33 @@ names.
 
 In short:
 
-- For each macro of `definitions` (3.9) that `select(name, replacement)` accepts, it declares one entity named
-  `rename(name)`: a constant when the macro is a plain value, and otherwise a macro called without `!` (3.10) that
-  forwards to the preprocessor, so that the name is used as in C. With `classify`, it first tries a variable, a
-  reference, a type alias or a function, as below.
+- For each macro of `definitions` (3.9) that `select(name, replacement)` accepts, it declares a macro called
+  without `!` (3.10) named `rename(name)`, which forwards to the preprocessor. So every imported name is used as
+  in C, constants, function-like macros, `do { } while (0)` macros, `#` and `##` included.
 - It queues the declarations itself (`queue_injection`, 2.1), so it is called from a consteval block, and they go
   where that block stands; to put them in a namespace, write the block in it. With `exported` each one is
   exported.
-- Without `classify` nothing is checked with `is_well_formed`: the constants are recognised by their tokens, and
-  the rest needs no check. With `classify`, each declaration is checked (`is_well_formed`, 2.7, or
-  `try_queue_injection`, 2.8) before it is queued. With `exported` each declaration is exported.
+- Nothing is checked with `is_well_formed`: a macro's meaning is decided where it is used, as in C.
+- It returns what it declared, one entry per selected macro, in the order of `preprocessor_definitions`.
 
-User, 2026-12-10, on the default: macros without `!` let C code be copied as it is ("这样我可以直接抄C的代码"); the
-default is fast and keeps every macro's C meaning.
+User, 2026-12-14: "我认为应该全部preprocess，我不认为这个展开会慢多少 ... classify可以去掉". This replaces two earlier
+designs: classifying each macro as a variable, type alias or function (`classify`), and turning a macro whose
+value is one literal into a `constexpr` constant (the old default). Earlier, 2026-12-10, on macros without `!`:
+"这样我可以直接抄C的代码".
 
-**Default.** For an object-like macro whose tokens after `preprocess` are one literal, optionally with a sign,
-brackets or a cast to a type name (`0x0004`, `(-1)`, `((GLenum)0x8B31)`, `"4.6"`, `1.0f`),
-`constexpr decltype(auto) N = ( v );` (form `constant`). Every other macro, object-like or function-like, becomes
-`consteval N(...) = impl;` with an implementation that returns `preprocess(definitions, translation_unit_of(c),
-evaluation_place_of(c), m)`, `c` the context of the use and `m` the tokens `M` followed by the arguments it got
-(3.10: the brackets included, or nothing). So `glClear(mask)` with glad's `#define glClear glad_glClear` is
-`glad_glClear(mask)`, and `MAX(a, b)`, `do { } while (0)` macros, `#` and `##` work as in C (form `macro`).
-
-**With `classify`.**
-- It returns what it made, one entry per selected macro, in the order of `preprocessor_definitions`.
+**What a declaration does.** Each macro `M`, object-like or function-like, becomes `consteval N(...) = impl;`
+with an implementation that returns `preprocess(definitions, translation_unit_of(c), evaluation_place_of(c), m)`,
+`c` the context of the use and `m` the tokens `M` followed by the arguments it got (3.10: the brackets included,
+or nothing). So with glad, `#define GL_TRIANGLES 0x0004` makes `GL_TRIANGLES` read as `0x0004` (usable in
+constant expressions, as in C), `#define glClear glad_glClear` makes `glClear(mask)` read as
+`glad_glClear(mask)`, and `MAX(a, b)` reads as its C expansion.
 
 `select` is called as `select(std::string_view name, std::string_view replacement)` and returns `bool`; `name` is
 without the parameter list. `rename` is called as `rename(std::string_view name)` and returns something a
 `std::string` can be made from. The defaults accept every macro and keep the name.
 
-**The forms, tried in order.** For an object-like macro `M`, with `v` the tokens of
-`preprocess(definitions, {}, {}, tokenize("M"))` (`__LINE__`, `__FILE__` and `__COUNTER__` are not replaced):
-
-1. `constexpr decltype(auto) N = ( v );`: a constant when `v` is a prvalue (`#define GL_TRIANGLES 0x0004` gives
-   a `const int` usable in constant expressions), a reference when `v` is an lvalue of static storage duration
-   (a string literal, or glad's `#define glClear glad_glClear`, which then calls through the pointer's current
-   value). The form is `constant` or `reference` accordingly.
-2. `using N = v;`: when `v` is a type (`#define GLchar char`). Form `type`.
-3. Otherwise a macro without `!`, as in the default (the empty `#define GLAPI`, the calling convention
-   `#define APIENTRY __stdcall`, `#define NOW time(0)`, which must be evaluated at each use). Form `macro`.
-
-For a function-like macro `M(p1, ..., pn)`:
-
-1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
-   each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
-   right of `&&` or `||`, not in an unevaluated operand (`sizeof`, `alignof`, `decltype`, `noexcept`,
-   `typeid`, `typeof`, a `requires` expression, or an extension that does not evaluate its operand, such as
-   `__builtin_constant_p`), and the macro has no `...`. Precedence is not checked: in
-   `#define V(a, b) (a * 10000 + b)` the function takes `1 + 1` as one value, so `V(1 + 1, 2)` gives 20002 where
-   the macro gives 10003 (user, 2026-12-10: "我感觉这个不太用管"). Then
-   `constexpr auto N(auto&& p1, ..., auto&& pn) -> R { return b; }`, with `b` the tokens of
-   `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))` in which each `pi` is
-   `static_cast<decltype(pi)&&>(pi)`, and `R` is `decltype((b))` with an rvalue reference made a value type: an
-   lvalue argument gives an lvalue, as the macro does (`&ID(v) == &v` for `#define ID(x) (x)`), and `ID(1 + 2)`
-   gives an `int`, not a reference to a temporary. It is queued if it is well-formed. A macro that
-   expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
-2. Otherwise a macro without `!`, as in the default. Form `macro`.
-
-A name that is already declared at that place makes the forms that declare it fail. Then the macro is the
-`name!` form (`gtl::import_macro`, 3.9) in both modes, since a macro without `!` may not share its name with
-anything (3.10).
+A name that is already declared at that place cannot be a macro without `!`, which may not share its name with
+anything (3.10). Then the macro is declared in the `name!` form instead (`gtl::import_macro`, 3.9).
 
 With `exported`, the names a macro's result uses must be visible to the importer too: glad's
 `#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
@@ -5821,7 +5786,7 @@ namespace gl {
 
 // an importer:
 import gl;
-static_assert(gl::TRIANGLES == 0x0004);    // OK: a constant
+static_assert(gl::TRIANGLES == 0x0004);    // OK: reads as 0x0004
 ```
 
 ### 17.5 `<gtl/syntax>`: compile-time branches, as `#if`
