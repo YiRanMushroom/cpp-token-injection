@@ -4624,20 +4624,25 @@ A program that depends on when that is, is ill-formed, no diagnostic required.
 A query that needs the finished class instantiates it first, so what the decorators add is seen:
 `annotations_of(^^H<int>)` instantiates `H<int>`.
 
-`replace` for a specialization replaces that specialization only. Its tokens may name the class in any of these
-ways (user, 2026-12-14: "我认为应该都允许", review item [3.13]):
+`replace` for a specialization replaces that specialization only. The replacing class is declared with
+`std::meta::class_decl_of(c)`, which gives the tokens that begin its declaration: the class-key the original was
+declared with and the class's name, an entity token for `c` (so for `V<int>`, no `template <>` and no arguments
+to write). Bases and the body follow as usual (user, 2026-12-14: "就是直接\(class_decl_of(original)) : base... {}",
+review item [3.13]):
 
 ```cpp
+namespace std::meta { consteval token_sequence class_decl_of(info c); }   // c: a class, or a specialization
+
 consteval decorator_result rep(info c) {     // c is ^^V<int>
-  return replace(^^{ struct \(c) { long v; }; });               // the specialization interpolated
-  // or:   ^^{ template <> struct \(c) { long v; }; }           // as an explicit specialization
-  // or:   ^^{ struct \(id(identifier_of(template_of(c)))) { long v; }; }   // the template's name, no arguments
+  return replace(^^{ \(class_decl_of(c)) : Base { long v; }; });     // OK
 }
+// `template <> struct \(c) { ... };` and `struct V { ... };` (the template's name) are errors: write class_decl_of
 ```
 
-A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in P2996), so
-`\(id(identifier_of(c)))` is an error; the template's name comes from `template_of(c)`. The same three forms
-apply to variable and alias templates (12.4). The class the template itself gives for these arguments must be
+A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in P2996), which is why
+its name is not spelled out. `class_decl_of` works for every class `replace` can replace, templates or not. For
+variable and alias templates the name is interpolated: `long \(v) = 7;` (12.4) (decided by main 2026-12-14). The
+class the template itself gives for these arguments must be
 valid first:
 
 ```cpp
@@ -4724,7 +4729,7 @@ type. Nothing has been chosen from the declaration as written, so the specializa
 specialization of a class template may. The replacing tokens declare a variable of the same name (11.4).
 
 ```cpp
-consteval decorator_result rv(info v) { return replace(^^{ long \(id(identifier_of(template_of(v)))) = 7; }); }
+consteval decorator_result rv(info v) { return replace(^^{ long \(v) = 7; }); }
 template <class T> @rv T var = T();
 
 decltype(var<int>) a = 0;            // long: rv ran when var<int> was formed
