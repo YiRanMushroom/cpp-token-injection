@@ -1815,22 +1815,34 @@ Class template argument deduction needs the class's constructors before any spec
 constructor declarations written in a class template's body count as part of the template's own declaration, the
 one exception among the members (user, 2026-12-14: "我们把构造函数声明看成类模板声明的一部分，算是一个例外"):
 
-- At the definition, the compiler finds each constructor declaration written at the top level of the class body
-  (brackets of macro calls and blocks always match, so the top level is known without reading them) and reads
-  its declaration, not its body or member initializers, as it reads a function template's declaration. The
-  implicit deduction guides are made from these.
+- At the definition, the compiler scans the class body without running anything in it. At the top level (inside
+  no bracket; brackets of macro calls and blocks always match, so the top level is known), a declaration may
+  start at the beginning of the body, after `;`, after a `{...}` group, after an access specifier (`public:`),
+  and after a macro call or a block, which counts as one opaque item. From such a start, past specifiers
+  (`explicit`, `constexpr`, `template <...>`, attributes, decorators), the class's name followed by `(` begins a
+  constructor declaration: the compiler tries to read it as one, its declaration only, not its body or member
+  initializers, as it reads a function template's declaration; if that fails, it goes on scanning. The implicit
+  deduction guides are made from the constructors read (user, 2026-12-14: "可以这样").
+- Macros are not expanded in this scan, also those that need no template parameter: the member list is read for
+  each specialization (3a.2), and a macro expanded at the definition too would run twice (decided by main
+  2026-12-14; the user had proposed expanding those that do not depend on a template parameter).
+- A decorated constructor gives a guide like any other. Its decorator runs when the member list is read, and may
+  replace or discard it, as a function's decorator may (11.3); the guide stays as made, like a written deduction
+  guide, and the initialization then uses the constructors the class has, an error as usual if none fits (user,
+  2026-12-14: "想象和函数规则类似，这样是允许的").
 - A macro call or block in such a declaration that needs a template parameter is ill-formed, as in any part read
   at the definition (3a.5). One that does not runs there, once; each specialization uses the declaration as read.
 - A constructor whose parameter types use a name not visible at the definition (a member such as `value_type`)
   gives no guide; from such a parameter, standard C++ could not deduce the argument either.
 - A constructor that a block, a macro or a decorator adds, or that stands inside a macro call's brackets, gives no
   guide: write a deduction guide for it.
-- A macro or block in a class template's body may not read ahead (2.9) past the start of a constructor declaration
-  that gave a deduction guide, nor change its tokens (one that gave no guide, such as `Box(value_type, int)`, is
-  not protected: skipping it changes no guide; decided by main 2026-12-14): that is ill-formed, and the compiler reports it when the macro
-  or block runs, since it recorded where each such declaration is (user, 2026-12-14: "按这样定"). Reading ahead
-  that stops before the next constructor, and adding constructors, are unaffected; classes that are not templates
-  have no such rule.
+- Each constructor declaration that gave a guide must be read, when the member list is read for a
+  specialization, as the declaration found at the definition: a macro or block that reads ahead (2.9) past its
+  start, or changes its tokens, or an item before it that turns it into something else, is ill-formed, and the
+  compiler reports it, since it recorded where each such declaration is (user, 2026-12-14: "按这样定"; one check
+  for all three, decided by main 2026-12-14). A constructor that gave no guide, such as `Box(value_type, int)`, is
+  not checked. Reading ahead that stops before the next constructor, adding constructors, and a constructor's own
+  decorator replacing it are unaffected; classes that are not templates have no such rule.
 
   ```cpp
   template <class T> struct Box {
