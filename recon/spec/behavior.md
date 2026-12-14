@@ -47,6 +47,10 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
+- **Macros: a macro with a written type is an expression.** A call of a macro that has a written type at some
+  position (3.4a) expands to exactly one expression, which stands as one operand, as if in parentheses, and it
+  does not read or skip what follows it; otherwise the program is ill-formed. A macro whose positions are all
+  `...` is read in place and may expand to anything (user, 2026-12-14).
 - **Macros: a written type is evaluated first; each call runs once.** Whether an argument of a macro is
   analyzed before the macro runs is decided by its parameter (3.4). At a position with a written type (a
   parameter type, the `this` parameter of the receiver form, an operand of an operator macro, 3.6) the
@@ -858,6 +862,8 @@ In short:
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
+- In the implementation of a typed macro (3.4a), `current_input()` is at the end and `queue_resume_at` may only
+  be given that place: a call of it is one expression and does not take what follows.
 - In a block or a macro call that runs at an instantiation (0.2), what follows has been read already, at the
   definition: `current_input()` is at the end, and `queue_resume_at` may only be given that place.
 - In a part that is read when the class is complete (a member function body, a default argument, a default
@@ -925,7 +931,8 @@ int x = (3) * 2 + 1;
 ```
 
 The inserted tokens are read exactly as if they had been written there: names are looked up at the call, and
-the tokens need not be complete on their own.
+the tokens need not be complete on their own. This holds for a macro whose positions are all `...`; a macro
+with a written type is an expression instead (3.4a).
 
 ```cpp
 consteval seq begin_decl_impl(seq, seq name) { return ^^{ int \(name) = }; }
@@ -1257,6 +1264,37 @@ consteval dual!(int) = dual_impl;
 int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in dual!(int)
 ```
 
+### 3.4a A macro with a written type is an expression
+
+A macro declaration with a written type at some position (a parameter type, `auto` in any form, a `this`
+parameter; every operator macro, 3.6) is a *typed macro* (user, 2026-12-14: "我在想能不能规定定义了任何类型参数的宏，结果一定是一个表达式，否则程序非良构", then "我认为可以这样吧"). A call of a typed macro is an expression:
+
+- The tokens it expands to must be exactly one expression, which stands as one operand, as if in parentheses.
+  Otherwise the program is ill-formed. So `inc!(2) * 3` with `inc!(int)` returning `\(a) + 1` is
+  `(2 + 1) * 3 == 9`, in a template and outside one.
+- It may be written only where an expression can stand (an expression statement included); elsewhere it is
+  ill-formed.
+- Its implementation cannot read or skip what follows the call: `current_input()` is at the end, and
+  `queue_resume_at` may be given only that place (2.9).
+
+A macro whose positions are all `...` (also every macro without `!`, 3.10) keeps the rule of 3.1: its tokens are
+read in place with the tokens around it, and may be declarations, part of an expression or anything else.
+So a macro that writes declarations, or reads what follows its call, takes `...` only (`t.decl_from!(k)` in 3.7
+is one: its receiver is plain tokens).
+
+```cpp
+consteval seq inc_impl(seq, seq a)  { return ^^{ \(a) + 1 }; }
+consteval inc!(int) = inc_impl;
+consteval seq plus_impl(seq, seq a) { return ^^{ \(a) + }; }
+consteval plus!(int) = plus_impl;
+consteval plus_raw!(...) = plus_impl;
+
+int a = inc!(2) * 3;                                     // 9
+template <class T> int b(T t) { return inc!(t) * 3; }    // b(2) == 9
+int c = plus!(2) 3;                                      // error: `2 +` is not an expression
+int d = plus_raw!(2) 3;                                  // 5: read in place as `2 + 3`
+```
+
 ### 3.5 How the macro is found
 
 Lookup of `name!` finds macro declarations only. A variable or function called `name` is not a candidate: it
@@ -1465,24 +1503,12 @@ arguments, and a type that depends on a template parameter is not known at the d
   just defined (user, 2026-12-12: "应该推迟的是这个情况，原先位置可能是
   表达式，同时重载决议取决于参数类型，或者依赖参数类型，但是在定义处找不到的"). A call of a macro template with written
   template arguments that depend on a template parameter (`name<T>!(t)`) is one too. The macro is chosen at the
-  instantiation with the actual types, and what it expands to must be one expression, which stands there as one
-  operand (as if in parentheses). The code after it does not wait, as after any dependent expression.
-  This differs from a call expanded where it is written, whose tokens are read in place (3.1): the expression
-  around a dependent call is read at the definition, before the expansion exists, so the expansion can only be
-  one operand of it (decided by main, 2026-12-13):
-
-  ```cpp
-  consteval seq inc_impl(seq, seq a) { return ^^{ \(a) + 1 }; }
-  consteval inc!(int) = inc_impl;
-  int a = inc!(2) * 3;                                      // 2 + 1 * 3 == 5: the tokens are read in place
-  template <class T> int b(T t) { return inc!(t) * 3; }     // b(2) == (2 + 1) * 3 == 9: one operand
-  ```
-
-  A macro meant for both writes its result in parentheses.
-- Anywhere else the tokens are needed to have a declaration at all, so the macro is chosen at the definition
-  without the types that are not known: an argument that depends on a template parameter is plain tokens and is
-  accepted only by a parameter that accepts any type (`...`, or an unconstrained `auto` parameter, as above). If
-  no declaration accepts the call, that is an error. A call of a macro template whose template arguments depend
+  instantiation with the actual types, and what it expands to is one expression standing as one operand, as for
+  every call of a typed macro (3.4a), so a template gives what ordinary code gives. The code after it does not
+  wait, as after any dependent expression.
+- Anywhere else an expression cannot stand, so only a macro whose positions are all `...` can be called there
+  (3.4a); it is chosen and run at the definition, with its arguments as plain tokens. If no declaration accepts
+  the call, that is an error. A call of a macro template whose template arguments depend
   on a template parameter (`name<T>!()`) cannot run at the definition: there it is the error of 2.6. In a type,
   write `decltype(name<T>!())`, whose operand is an expression (decided by main, 2026-12-13).
 
