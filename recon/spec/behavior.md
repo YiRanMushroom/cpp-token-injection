@@ -5399,7 +5399,9 @@ function body of its own (decided by main 2026-12-14).
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
 So every instantiated specialization runs its block once in the program. A specialization that is never
-instantiated runs nothing.
+instantiated runs nothing. This is the reason the block exists, and why it does not wait for use as a static data
+member does (user, 2026-12-11, on why per-specialization work was impossible before: "实际上这个会导致在之前如果我想让一个
+模板每个实例都自动在一个registry里面注册一下都做不到"; decided by main 2026-12-14, review item [4.9]).
 
 **At namespace scope.** The block runs once in each translation unit that contains it, at the time of dynamic
 initialization, like the initializer of a variable with internal linkage; the order among such blocks and other
