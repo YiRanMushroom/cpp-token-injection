@@ -664,6 +664,14 @@ then, on the parts that must be known before an instantiation: "第一个我们�
 
   Unqualified names do not find members of a dependent base, as in standard C++, also in tokens a macro expands
   to (user, 2026-12-14: "这种情况具体查找按照标准情况来定，就算展开过后有h()依然是匹配外面的").
+- **Also read at the definition** (decided by main 2026-12-14 from the user's rule that what is needed before an
+  instantiation may not depend on a template parameter): a class template's constructor declarations, since the
+  implicit deduction guides come from them (a dependent macro call in them is ill-formed); concept definitions;
+  deduction guides. A generic lambda's body is read where the lambda is (inside the re-read of the enclosing body,
+  with the enclosing arguments known), since its captures must be known where the closure is made; a typed macro
+  call that depends on the lambda's own `auto` parameters waits as one operand (3.4a).
+- **What makes a body deferred** is a `name!` call, a name of a macro without `!`, a block or a decorator in its
+  tokens. An operator expression does not: an operator macro is chosen when the operator is (3.6).
 - **A member defined outside its class** is matched to its declaration at the instantiation; if the class has no
   such member, that is an error then.
 - **Errors in a body that holds a macro call or a block are reported at the instantiation.** A body without
@@ -700,9 +708,10 @@ template <class T> void p(pick!(T) x);                  // error: a dependent ma
 template <class T> struct D : B<T> { int g() { return base_v; } };   // error, as in C++: this->base_v
 ```
 
-**Open (for the user).** A body read at the instantiation knows what `T::name` is, so `typename` and `template`
-before a dependent name would not be needed there (`T::type x;`, `t.get<0>()`). Standard C++ requires them. To be
-decided whether they may be left out in a body read at the instantiation.
+**Open (for the user).** A body read at the instantiation could know what `T::name` is, so `typename` and
+`template` before a dependent name would not be needed there (`T::type x;`, `t.get<0>()`). Standard C++ requires
+them. The body is re-read as template code with the arguments held by the compiler, which keeps standard
+two-phase rules (packs, dependent bases, `typename`); leaving them out would need code of its own. To be decided.
 
 This replaces the rules for macros and blocks in templates where they differ: 2.4 (a plain block), 2.6 (the
 error for an expression that depends on a template parameter), 2.9 (a call at an instantiation reads nothing
