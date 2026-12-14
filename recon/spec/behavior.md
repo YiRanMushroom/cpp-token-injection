@@ -22,8 +22,12 @@ are as in C++. Text not quoted from the user is decided by main (2026-12-13).
 Phases 4 (preprocessing) and 7 (parsing and analysis) form one pass over one stream of tokens. The preprocessor
 produces tokens as the parser needs them, so code that runs while the parser is at a point sees the
 preprocessor's state at that point: macros `#define`d before it, and the `__COUNTER__` of the translation unit as
-it stands there (3.9). What is written after the point has not been preprocessed yet. In standard C++ the
-difference cannot be observed; here code can run in the middle of phase 7 and ask.
+it stands there (3.9). What is written after the point has not been preprocessed yet, unless code read ahead
+(2.9): tokens are preprocessed once, when they are first needed, by the parser or by a read-ahead. So a
+`__COUNTER__` that a read-ahead reaches takes its value then, and a directive (`#define`, `#include`, `#pragma`,
+`#error`) acts when the read-ahead first reaches it, also in tokens that are then removed (user, 2026-12-14:
+"可以按照你这样", review item [3.5]). In standard C++ the difference cannot be observed; here code can run in the
+middle of phase 7 and ask.
 
 The stream is the preprocessed source with injected tokens inserted into it. Five constructs run code while the
 parser reads it, and each may insert tokens:
@@ -777,16 +781,18 @@ In short:
   an expansion, since inserted tokens are read as if written there (0.1; decided by main 2026-12-13, as the fork
   does) (at namespace scope, the end of the file): `token_at` gives an empty token there and nothing past it can be read.
 - `queue_resume_at(p)` is queued like `queue_injection` (2.1): when the block's tokens are inserted, the
-  tokens from `current_input()` up to `p` are removed, as if they had not been written. `p` must not be before
+  tokens from `current_input()` up to `p` are removed: they are not parsed. Their preprocessing was done when they
+  were read ahead and stays (0.1): a `#define` among them is in effect. `p` must not be before
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
 - In a template, the same: the part is read with what follows (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
-  member initializer; 0.1), the members after it were read already: only the tokens of the part and the token
-  that ends it (`;`, `,` or the closing `}` of a body) can be read, and reading past that is an error (exception),
-  as reading anything already read is. In `struct S { const char *a = peek!(); int b; };` the `;` can be read,
-  `int` cannot (decided by main, 2026-12-13, as the fork does).
+  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,` or the closing `}` of
+  a body) can be read. Reading or skipping past that is ill-formed, no diagnostic required: such a part is not
+  part of the class definition's order, and the members after it were read already (user, 2026-12-14: "我认为干脆
+  不能看和跳过，因为函数体不应该算类定义的一部分 ... 我认为应该是非良构无需诊断的", review item [4.5]). In
+  `struct S { const char *a = peek!(); int b; };` the `;` can be read, `int` cannot; the fork reports an error.
 
 ```cpp
 consteval seq peek_impl(seq, seq) {
@@ -3997,8 +4003,9 @@ For a class `C`:
 
 ### 8.4 Who may change what
 
-Only an entity's own decorators may change or remove it. Other code that works on a class (the decorators of
-its members, hooks, consteval blocks in it) can only add to it. A member's decorator adds to its class with
+Only an entity's own decorators may change or remove it; a function that a base class's `on_derived` runs on it
+counts as one of them (9.4). Other code that works on a class (the decorators of its members, hooks, consteval
+blocks in it) can only add to it. A member's decorator adds to its class with
 `queue_injection(parent_of(m), tokens)`:
 
 ```cpp
@@ -4110,9 +4117,12 @@ A second argument names the namespace:
 consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^other); }   // other::g
 ```
 
-`define_outside` always takes effect after the entity's `on_finalize`. For a declaration that is not a
-definition (`@fac struct L2;`), that is after the definition, where `on_finalize` runs (9.3); with no definition
-in the translation unit, at its end (decided by main, 2026-12-13). In a decorator, `queue_injection(tokens)`
+For a definition, `define_outside` takes effect after the entity's `on_finalize`. For a declaration that is not a
+definition (`@fac struct L2;`, `@fac int f();`) it does not wait for a definition: it takes effect right after
+the declaration, before `on_finalize`, which still waits (9.3). If the tokens need the definition (the members of
+`L2`), they fail there and the program is ill-formed, as when they are written there by hand (user, 2026-12-14:
+"这个不用等，如果因为没有定义失败这个是非良构的", review item [3.8]; replaces waiting until the definition or the end of
+the translation unit). In a decorator, `queue_injection(tokens)`
 means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
 These take effect in the order they happen: what the decorator queues while it runs, in call order, then
 what it returns, in the order written. So `queue_injection(^^{ int a1; }); return define_outside(^^{ int a2 = a1; });`
@@ -4174,7 +4184,9 @@ struct S {
 ```
 
 `on_derived(^^fn)`, returned by the decorator of a class: `fn` runs as a decorator on every class derived
-from it.
+from it. It counts as a decorator of that class, so it may change or replace it within 11.3, as the class's own
+decorators may; that is allowed, though not recommended (user, 2026-12-14: "我认为没有具体理由不允许，只是可以不建议那么
+做，我认为没有必要编译器层面禁止", review item [3.12]).
 
 ```cpp
 consteval decorator_result reg(info derived) {
@@ -4761,22 +4773,26 @@ G<char> g;                                         // OK: no specialization of M
 template <> template <class U> struct G<char>::MT { };   // OK: boom never runs for G<char>::MT
 ```
 
-Partial specializations and decorators do not go together at all:
+Partial specializations and decorators may be combined (user, 2026-12-14: "改成也可以偏特化"; replaces the ban of
+2026-12-05, "不要任何涉及偏特化的东西"):
+
+- A template with decorators, on itself or on its members, may be partially specialized.
+- What the primary template's decorators and hooks do for each specialization (a decorator after the
+  template-head, `on_substitution`, `on_instantiation`, and hooks attached with `queue_meta_function`, 15.3) runs
+  only for specializations made from the primary template, not for those made from a partial specialization
+  (user: "第二种可以").
+- A partial specialization may be decorated. A decorator on it that takes an `info` receives a null reflection
+  (`std::meta::info{}`) for now; one that takes tokens (13.2) receives its tokens as usual. What such a decorator
+  should receive is future work (user: "暂时是空的，我还不知道这块怎么实现，所以先这样").
 
 ```cpp
 template <class T> @d struct P { };
-template <class T> struct P<T*> { };         // error: P has decorators; it cannot be partially specialized
+template <class T> struct P<T*> { };         // OK
+P<int>  a;                                   // d runs on P<int>
+P<int*> b;                                   // d does not run: P<int*> is made from P<T*>
 
 template <class T> struct Q { };
-template <class T> @d struct Q<T*> { };      // error: a partial specialization cannot be decorated
-@d template <class T> struct Q<T**> { };     // error: the same
-```
-
-This holds for a decorator before the head too (user, 2026-12-05: "不要搞那么复杂，不要任何涉及偏特化的东西"):
-
-```cpp
-@hashable template <class T> struct Box { T v; };
-template <class T> struct Box<T*> { T* p; };   // error: Box has decorators; it cannot be partially specialized
+template <class T> @e struct Q<T*> { };      // OK: e receives std::meta::info{} for now
 ```
 
 ## 13. What may follow `@`
