@@ -2055,10 +2055,14 @@ template <class T> void p(pick!(T) x);             // error: choosing pick needs
 
 ### 3a.6 `typename` and `template`
 
-`typename` and `template` may be left out before a dependent name in a part read at the instantiation, since what
-the name is is known there (user, 2026-12-14: "我认为可以允许省略"). A part that leaves one out is read at the
-instantiation even when it holds no block or macro. In a part read at the definition they are needed, as in
-standard C++.
+With `-frelaxed-dependent-names`, `typename` and `template` may be left out before a dependent name in a part read
+at the instantiation, since what the name is is known there (user, 2026-12-14: "我认为可以允许省略"). The option is
+off by default and has effect only with `-fexperimental-macro-support`: leaving them out has nothing to do with
+macros, and code that does is not portable (user, 2026-12-14: "省略 typename/template 这个是不是应该加一个编译选项？",
+then "按这样定"). A part that leaves one out is read at the instantiation even when it holds no block or macro. A
+template's parts are read with the setting of the translation unit that defines the template, not of the one
+that instantiates it, so a module or precompiled header built with the option works in a unit built without it.
+In a part read at the definition they are needed, as in standard C++.
 
 ```cpp
 template <class T> void f(T t) {
