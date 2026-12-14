@@ -5432,9 +5432,8 @@ In short:
   `int`.
 - `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
-  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则",
-  said of the rule that a statement with a value takes the value of the branch taken; the consequences in this
-  item are decided by main). So `else` is not required, and `operator return void` (16c) is not used for it.
+  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则";
+  the quote does not say which rule, so the consequences in this item are decided by main). So `else` is not required, and `operator return void` (16c) is not used for it.
 - Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
   value. Nested blocks, `if` and `switch` work the same way at any depth.
 - The type is that of the conditional operator between the values (`c ? a : b`). The value is a prvalue, made
