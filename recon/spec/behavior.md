@@ -686,9 +686,10 @@ In short:
 - It changes nothing, except the template instantiations it causes, as a `requires` expression.
 
 **Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). In a
-decorator or a hook, whose `queue_injection` puts tokens at a place that does not exist yet (9.2), the tokens are
-checked right after the decorated declaration, in its scope (decided by main 2026-12-14, review item [3.7]).
-Otherwise the tokens are checked at the place where `queue_injection(tokens)` called at this point would put them, after the
+decorator or a hook it is an error, and so is `try_queue_injection` (2.8): their `queue_injection` puts tokens at a
+place that does not exist yet (9.2), so there is nothing to check against (user, 2026-12-14: "我认为可以直接禁止",
+review item [3.7]; the user considers `is_well_formed` a subject for later discussion). Elsewhere the tokens are
+checked at the place where `queue_injection(tokens)` called at this point would put them, after the
 tokens this evaluation has queued so far, in the order of the calls (2.1, 2.2). The source after the block is not
 part of the check.
 
@@ -2507,8 +2508,11 @@ namespace app {
 
 **Templates.** The template arguments are passed along, all of them, the deduced ones too. A type argument is
 looked up by its name in the native code and filled in, and so is an argument that is a template
-(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. A non-type template argument of pointer or reference type cannot be sent (a type argument such as
-`T = const char*` is a type, sent by name as above; decided by main 2026-12-14, review item [3.16]): across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
+(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. No pointer or reference crosses as it is. A type argument that is a pointer or reference type is replaced by its
+`translate_wire` type, as a function argument of that type is (4.2): `text_size("abcd")` with `T = const char*`
+calls the native `text_size<std::string>`; without a `translate_wire` it is an error. A non-type template argument
+of pointer or reference type cannot be sent (user, 2026-12-14: "这种情况应该要translate wire一下，不应该允许这个",
+review item [3.16]): across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
 parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
@@ -3464,8 +3468,8 @@ nobody imports from native code are never compiled for it.
   stamp `<build>/gcpp/compiler`, which makes every gcpp compile depend on the installed compiler's version so
   that installing a new package rebuilds the project (decided by main 2026-12-14).
 - The supported driver is `clang++`, for every target, the MSVC ABI included (`--target=x86_64-pc-windows-msvc`,
-  `-fms-runtime-lib=`). The `clang-cl` driver is not supported yet, for the program's compiles or the native
-  step: that is a gap, not a rule (decided by main 2026-12-14, review item [5.2]).
+  `-fms-runtime-lib=`). The `clang-cl` driver is not supported, for the program's compiles or the native step,
+  and will not be (user, 2026-12-14: "clang-cl永远不会支持", review item [5.2]).
 - Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
   compiles are not in `compile_commands.json`, so clangd sees the program's compiles only.
 
@@ -3613,7 +3617,7 @@ which exports the name, as `export using` would. A name that is not an identifie
 has no identifier, as for any operator.
 `is_using_declaration` answers `true` for it and `is_exported` gives the real answer (after `add_module_export`,
 `true`); the other `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false`
-for it (decided by main 2026-12-14, review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
+for it (user, 2026-12-14: "对的", review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
 main, 2026-12-13). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
@@ -4280,8 +4284,8 @@ Adds a base class, while the class is still open.
 struct Base { };
 
 consteval decorator_result base(info c) {
-  add_base(c, ^^Base);                       // as if `: Base` (or `, Base`) had been written: public for a
-                                             //   struct, private for a class, as the class-key gives
+  add_base(c, ^^Base);                       // as if `: public Base` had been written: ^^Base means
+                                             //   define_base(^^Base), whose access is public unless given
   return keep();
 }
 @base struct D { };
