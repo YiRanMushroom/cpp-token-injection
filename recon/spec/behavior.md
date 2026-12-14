@@ -537,7 +537,7 @@ consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a na
 ```
 
 (A class as first argument is possible only in code that the class's decorators set going: its decorators and
-those of its members, and the hooks they attach, such as `on_finalize` (sections 9.1 and 15.1).)
+those of its members, and the hooks they attach, such as `on_finalize` (9.3; members adding to their class, 8.4).)
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -2599,7 +2599,7 @@ types, the way `native::info` is the counterpart of `info`:
 - Every read-only operation of `std::meta::token_sequence` and `std::meta::token` exists with the same name and
   meaning (size, indexing, `subseq`, equality, iteration, a token's kind, spelling and value,
   `source_text_of`, `display_string_of`), and so do the functions that build sequences without changing the
-  program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.5.
+  program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.3 and 1.5.
 - A token that holds an entity or a value (from interpolation or `tokenize`) gives that entity as a
   `native::info`.
 - `wire<token_sequence>` exists in both directions: the program passes `^^{ ... }`, and the native function
@@ -3307,7 +3307,7 @@ native link requirements must already be built for the native machine.
   target's own first, then in breadth-first order of `links`;
 - then `-fnative-module-dir=<dir>/native-modules`;
 - on Windows, `-fnative-library-dir=<dir>/native`, then one `-fnative-library-dir=` for the directory of each
-  shared library a native link names (4.4: the build passes their locations). This assumes a DLL sits next to its
+  shared library a native link names (4.1: the build passes their locations). This assumes a DLL sits next to its
   import library; a library whose DLL is elsewhere gives that directory in `native-link` itself. On Windows the
   DLLs a native library needs are looked for in the compiler's directory, the system's and the
   `-fnative-library-dir=` directories, not on `PATH`; the compiler does not change `PATH`.
@@ -4367,7 +4367,7 @@ consteval decorator_result fwd(info f) {
 
 ### 10.5 `set_initializer`
 
-Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.4); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's) (decided by main, 2026-12-13, as the fork has it).
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's) (decided by main, 2026-12-13, as the fork has it).
 
 ```cpp
 consteval decorator_result si(info v) {
@@ -6098,5 +6098,5 @@ without profiling the compiler.
   at 100 lines per table (`-fconsteval-profile-limit=<n>`, 0 = all).
 - With `-ftime-trace`, each evaluation and each function taking at least the `-ftime-trace-granularity` appears
   in the trace too, named as in the report.
-- Native calls (4.4) appear as entries of their own, with the time the call took and, separately, the one-time
+- Native calls (4.3) appear as entries of their own, with the time the call took and, separately, the one-time
   cost of compiling and loading it.
