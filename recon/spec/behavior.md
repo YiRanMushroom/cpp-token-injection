@@ -2972,8 +2972,8 @@ and a final newline. The same inputs give the same bytes.
       (step 3), adding its target's `load` arguments; `plan.json` does not describe it further.
     - For a second or third compile, the command is complete: the entry's arguments, the version flags after
       the compiler, the target's `native-compile-options`, then the arguments below, in this order.
-      - The object path given with `-o` becomes `<stem>.<suffix>.o`: suffix `n` for the second compile, `fn`
-        for the third.
+      - The object path given with `-o` becomes `<stem>.<suffix><ext>`, `<ext>` the object's own extension
+        (`.o`, `.obj`): suffix `n` for the second compile, `fn` for the third.
       - For an interface unit or partition, `-fmodule-output=<stem>.<suffix>.pcm`.
       - For a second compile of an interface unit or partition, `-fnative-module-dir=<dir>/native-modules`.
       - `-fmodule-file=<name>=<module file>` for each required name, in `requires` order. The module file is
@@ -3029,7 +3029,8 @@ clang++ <program target flags> -fnative-machine -shared <its second and third co
   applies the same native target.
 - `-Wl,-rpath` is added on systems that have run paths, for `<dir>/native` and for the directory of each shared
   library the link names.
-- On Windows the link adds `-Wl,-export-all-symbols` for the MSVC ABI (a DLL exports nothing otherwise) and
+- On Windows the link adds `-Wl,-export-all-symbols` for both ABIs (with any `dllexport` in its objects, and the
+  generated entries have one, MinGW's linker exports only those) and
   `-Wl,--out-implib,<file without .dll>.lib` for mingw; the import library sits next to the DLL, and whatever
   links the native library links that import library.
 - "The native libraries of its links" are those of the targets in `links`. For a linked target without one, the
@@ -3050,7 +3051,8 @@ so in `cross`. Then a project target named in `native-link`, and every project t
 
 - the third compiles of all its units (for a non-module unit too);
 - for kind `static` or `object` (`copy-static`): archived into `<dir>/native/lib<name>.native-copy.a`
-  (`<name>.native-copy.lib` for MSVC), with the archiver beside the compiler (`llvm-ar`);
+  (`<name>.native-copy.lib` for MSVC), with the driver's static-library link (`clang++ <flags> -fnative-machine
+  --emit-static-lib ...`), which runs the archiver beside the compiler (`llvm-ar`);
 - for kind `shared` (`copy-shared`): linked into `<dir>/native/lib<name>.native-copy.so` (`.dylib` on macOS,
   `<name>.native-copy.dll` with its import library `<name>.native-copy.lib` on Windows), with the link step
   above, its `link` items and its `links`' copies. The names keep a target's copy apart from its native library.
@@ -5298,7 +5300,21 @@ parses tokens or walks members wrote them again. So a gtl header uses only publi
 something the compiler knows (a token's spelling, the name a type is known under in native code), that query
 is a public part of `<meta>` and is specified with it; gtl does not call `std::meta::__` helpers or compiler
 builtins (decided by main 2026-12-14 after the native review; a builtin used only to make a public operation
-faster is allowed).
+faster is allowed). The public queries this needs, in `std::meta` (decided by main 2026-12-14):
+
+- `consteval std::string_view spelling_of(info tok)`: the characters of a token: for a token from source, as
+  written (a literal with its prefix and quotes: the spelling of `u8"a\n"` is `u8"a\n"`); for a token of
+  `tokenize`, its characters in the string. A token that holds an entity or a value (interpolation, 1.3) has a
+  spelling for people only, as `display_string_of`. It exists in `std::meta::native` too (4.4), returning
+  `std::string`. `gtl::spelling_of` is this function.
+- `consteval std::string_view native_name_of(info type)`: the name under which the type is known in native code
+  (4.2): its own qualified name, or the one `wire_as` (or `@wire`, `implement_wire`) gave it. A type that does
+  not cross is an error (`std::meta::exception`).
+- `[[noreturn]] consteval void library_error(std::string_view what)`: throws `std::meta::exception` whose
+  `from()` is the function the program called (the first call on the evaluation's stack made from outside
+  system headers) and whose `where()` is that call's location; this is what `<meta>`'s own checks do.
+- `consteval std::size_t hash_of(info r)`: equal reflections give equal values; the value is otherwise
+  unspecified. (A hash of `display_string_of` is not one: two unnamed classes spell the same.)
 
 In short:
 
@@ -5755,13 +5771,24 @@ namespace std::meta::raw {
 - `gtl::vector<T>` is a vector on raw memory when `T` is raw-storable. For every other `T` it is a vector on
   the evaluator's memory that moves its elements with `relocate_range` when it grows, inserts or erases, never
   element by element. gtl's containers always use the fastest of these primitives that applies. It has `std::vector`'s interface for use in constant evaluation and converts to and from
-  `std::vector<T>`.
+  `std::vector<T>`. For a raw-storable `T` the elements are in raw memory, which the evaluator's references
+  cannot point into: element access and iteration give values; `v[i] = x` assigns (through a proxy), but there is
+  no reference to an element (`v[i].m = x`, `auto& e = v[i]`, `for (auto& e : v)` and `data()` do not work). For
+  any other `T` it is a vector on the evaluator's memory, with references as `std::vector` has them.
+- `gtl::string`'s iterators are `const char*` into its characters as they were when `begin()` was called; a
+  change to the string does not show through them.
 - `gtl::members_of`, `gtl::bases_of`, `gtl::static_data_members_of`, `gtl::nonstatic_data_members_of`,
   `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
   arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
   through `gather`.
-- Both exist only during constant evaluation and cannot be the value of a `constexpr` variable; convert to
-  `std::string_view`, `std::define_static_string` or `std::define_static_array` to keep a result.
+- Both exist only during constant evaluation. Memory they hold must be freed before the evaluation ends
+  (above), so one that holds memory cannot be the value of a `constexpr` variable or a template argument; an
+  empty one, which holds none, can. Convert to `std::string_view`, `std::define_static_string` or
+  `std::define_static_array` to keep a result.
+- `<gtl/map>` (`gtl::map<K, V, Compare>`, sorted) and `<gtl/hash_map>` (`gtl::hash_map<K, V, Hash>`, in insertion
+  order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
+  usable in consteval code; so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
+  same name (`gtl.map`, ...). (Decided by main 2026-12-14.)
 - Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
   none needs the compiler.
 
