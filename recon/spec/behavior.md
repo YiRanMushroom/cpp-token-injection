@@ -1862,8 +1862,9 @@ one exception among the members (user, 2026-12-14: "我们把构造函数声明�
     skip_next!()          // reads ahead and skips the next declaration
     Box(T);
   };
-  Box<int> b{1};          // error: the macro 'skip_next!' skips the constructor 'Box(T)', which a deduction
-                          //   guide was made from
+  Box<int> b{1};          // error: the constructor 'Box(T)', which a deduction guide was made from, is not
+                          //   read as declared when the member list is read for 'Box<int>'; note: at the
+                          //   constructor
   ```
 - Aggregate deduction is made only for a class template whose member list is not read late; for one that is,
   write a deduction guide.
