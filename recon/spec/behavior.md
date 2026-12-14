@@ -5831,7 +5831,14 @@ without the parameter list. `rename` is called as `rename(std::string_view name)
 `std::string` can be made from. The defaults accept every macro and keep the name.
 
 A name that is already declared at that place cannot be a macro without `!`, which may not share its name with
-anything (3.10). Then the macro is declared in the `name!` form instead (`gtl::import_macro`, 3.9).
+anything (3.10). Then the macro is declared in the `name!` form instead (`gtl::import_macro`, 3.9). A name that is
+already the same imported macro (the same macro of the same `definitions`, imported before) is skipped, so
+importing twice is harmless; a name that is already a different macro without `!` cannot take the `name!` form
+either, and is an error naming both (decided by main 2026-12-14).
+
+Measured after the change (Linux x86_64, Release with assertions, user CPU, one run each; glad 2 `gl.h`, 8754
+macros, all `GL*`, `gl*` and `APIENTRY*` imported and exported): the module's translation unit 33.97 s (34.64 s with
+the old constant form), a translation unit using it 0.08 s. The constant form saved nothing measurable.
 
 With `exported`, the names a macro's result uses must be visible to the importer too: glad's
 `#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
