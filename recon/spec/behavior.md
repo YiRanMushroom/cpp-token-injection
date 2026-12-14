@@ -2840,10 +2840,11 @@ native libraries for the native target. Headers that exist only on the machine t
 ```
 
 With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes all of
-them except the options that choose the target machine, its system and its runtime (`--target`, `--sysroot`,
-`-m...` such as `-march=`, the runtime library choice); optimization and debug options (`-O...`, `-g`) are kept,
-as are the language and preprocessor options (decided by main 2026-12-14: one rule for this section and the plan
-step of 4.6).
+them except the options that choose the target machine, its system, its toolchain and its runtime: `--target`,
+`--sysroot`, `--gcc-toolchain`, `-m...` (such as `-march=`), `-fuse-ld=`, `-static...`, `-rtlib=`, `-unwindlib=`,
+`-stdlib=` and `-fms-runtime-lib=`. Everything else is kept: optimization and debug options (`-O...`, `-g`), the
+rest of code generation (LTO, sanitizers, profiles), and the language and preprocessor options (decided by main
+2026-12-14: one rule for this section and the plan step of 4.6).
 `-Xnative` arguments come last, so they can add or override anything, libraries to link included. Libraries
 the program links are not options: native code links only what is declared for native builds (`-Xnative`, or
 in CMake the `target_native_*` commands below). The scanner reports native compilations with these options.
@@ -3197,9 +3198,8 @@ clang++ <program target flags> -fnative-machine -shared <its second and third co
   links the native library links that import library.
 - "The native libraries of its links" are those of the targets in `links`. For a linked target without one, the
   libraries of its own `links` are used instead, and so on.
-- `{ "target": r }` in `native-link` resolves to:
-  - in a build whose native machine is the program's, `r`'s `file`;
-  - in a cross build, `r`'s native copy.
+- `{ "target": r }` in `native-link` resolves to `r`'s native copy when `r` has one, else to `r`'s `file`. Which
+  targets have a copy is said under "Native copies" below.
 
 **Native compiles that load.** A compile for the native machine loads the native libraries of the targets in its
 target's `links` (their load arguments, in its command), so native code can call another module's
@@ -3208,8 +3208,26 @@ relinked library reruns only the compiles whose `depfile` shows they loaded it.
 
 **Cross builds.** The native machine differs from the program's when a compile's triple changes with
 `-fnative-machine` (the driver's `-print-effective-triple`, with and without it); the plan step checks, and says
-so in `cross`. Then a project target named in `native-link`, and every project target it reaches through
-`links`, gets a native copy:
+so in `cross`.
+
+**Native copies.** A project target gets a native copy, built in the native step:
+
+- in a cross build: every project target named in some `native-link`, and every project target it reaches
+  through `links`;
+- in a build whose native machine is the program's: a target named in some `native-link` whose own build waits
+  for the native step, that is, its compiles or those of a target it reaches through `links` carry load arguments
+  (its `load` list, directly or in its load file); with it, the targets it reaches through `links`. Otherwise its
+  `file` is linked as it is.
+
+Example: `app` is native-linked with `util`, a static library whose code calls `@native_consteval` functions of
+`dbcore`. `util`'s compiles wait for `dbcore`'s native library, which is built in the native step; so `util` gets
+a native copy, made from its third compiles in the same step after `dbcore`'s library. When a native library that
+those compiles load has a link that reaches the copy again, there is a cycle: the plan step reports it and names
+each step and its target ("the native library of 'lib' needs / the native copy of 'util' needs / the compile of
+u.cppm for the native machine (target 'util')"). An executable in `native-link` is an error of the plan step,
+naming both targets (decided by main 2026-12-14, review items B16, B21).
+
+A native copy is made of:
 
 - the third compiles of all its units (for a non-module unit too);
 - for kind `static` or `object` (`copy-static`): archived into `<dir>/native/lib<name>.native-copy.a`
