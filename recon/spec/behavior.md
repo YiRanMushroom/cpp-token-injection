@@ -1429,11 +1429,11 @@ arguments, and a type that depends on a template parameter is not known at the d
   their type, or when the call has a dependent argument and lookup finds no candidate. Otherwise it does not:
   every dependent argument goes, in every candidate, to a parameter that accepts it whatever its type (`...`, or
   an unconstrained `auto` parameter in any form, such as `auto`, `const auto&`, `auto&&` or `this auto&&`), and the
-  candidates rank equally at that position whatever the type, and the call is expanded at the definition. If the
-  ranking at such a position would differ by the argument's type (`m!(auto&&)` against `m!(const auto&)`), the
-  choice depends on a template parameter and the call waits as below (decided by main 2026-12-14; the
-  implementation must not invent a type to rank with)
-  (`log!(1, t)` with `log!(int level, ...)`) (decided by main, 2026-12-13). The receiver counts as the argument in position 0 for a candidate with a `this`
+  candidates rank equally at that position whatever the type, and the call is expanded at the definition
+  (`log!(1, t)` with `log!(int level, ...)`) (decided by main, 2026-12-13). If the ranking at such a position
+  would differ by the argument's type (`m!(auto&&)` against `m!(const auto&)`), the choice depends on a template
+  parameter and the call waits as below (decided by main 2026-12-14; the implementation must not invent a type
+  to rank with). The receiver counts as the argument in position 0 for a candidate with a `this`
   parameter (3.5), and as an argument for argument-dependent lookup, at the definition and at the
   instantiation; for a candidate without one it is plain tokens, as always (decided by main, 2026-12-13: 3.5
   says the receiver's type takes part only through a `this` parameter). So `t.size!()` with a dependent `t` is a
