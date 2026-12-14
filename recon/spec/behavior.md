@@ -5776,7 +5776,9 @@ namespace std::meta::raw {
   `src` holds no object, and every pointer and reference into the objects at `src` (also one from inside them,
   such as a short string's pointer to its own buffer) points to the same place at `dst`. So any `T` relocates
   this way, also one C++ does not call trivially relocatable. `dst` must be storage for `n` objects of `T`
-  (from `std::allocator<T>`) holding no object. The ranges may overlap, as with `memmove` (decided by main
+  (from `std::allocator<T>`) holding no object, and `src` must be elements of such storage too: an object from
+  `new` or a local ends its life only by `delete` or its scope, which would destroy it a second time (decided by
+  main 2026-12-14). The ranges may overlap, as with `memmove` (decided by main
   2026-12-14 after the native review: gtl's containers rely on it); nothing is checked.
 - The primitives exist in the ByteCode evaluator only.
 - The exact list of primitives is the implementation's; this is the set the containers below need.
