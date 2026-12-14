@@ -638,16 +638,17 @@ A partial specialization's block runs for the specializations made from it; an e
 ordinary class whose blocks run where it is written. An injection that fails at instantiation is a hard error,
 not a substitution failure.
 
-### 2.4a Template bodies are read at each instantiation (with `-fdeferred-template-bodies`)
+### 2.4a Template bodies are read at each instantiation (with `-fexperimental-macro-support`)
 
-This model is an option: with `-fdeferred-template-bodies` the rules of this section hold; without it, the rules
+This model is an option: with `-fexperimental-macro-support` the rules of this section hold; without it, the rules
 of 2.4, 2.6, 2.9 and 3.7 hold as written, unchanged (user, 2026-12-14: "可以考虑应该支持两种不同的规则，spec不要改动，
-现在相当于我们是分叉了，之前的保留，编译器加一个选项和这个相关"; the option's name decided by main). Every other
+现在相当于我们是分叉了，之前的保留，编译器加一个选项和这个相关"; the name, user: "这个选项可以叫做experimental macro
+support因为这个和我们很多功能都相关"). Every other
 rule of this document holds in both.
 
 The principle (user, 2026-12-14): "一个实体本生的生命不能推迟，但是其内部的内容可以推迟直到需要使用，例子就是像那个模板的
-requires，函数的参数，这些不能推迟，其他都可以" (what makes an entity exist cannot wait; what is inside it can wait
-until it is used).
+requires，函数的参数，这些不能推迟，其他都可以", corrected: "实体本身的声明，不是生命" (an entity's own declaration
+cannot wait; what is inside it can wait until it is used).
 
 User, 2026-12-14: "我现在想我们是否可以多想办法推迟一下其他东西，并且应该规定所有模板都推迟，但是不能影响之前的代码",
 then, on the parts that must be known before an instantiation: "第一个我们可以规定如果是函数，声明部分不能依赖模板
