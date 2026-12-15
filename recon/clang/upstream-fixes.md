@@ -359,6 +359,25 @@ to the PR's review.
 - **Test.** `clang/test/CodeGenCXX/rtti-float16-local.cpp` (x86_64 mingw and Linux, ppc64le).
 - **Commit.** ti/main 3c173da5ec73. Upstream filing postponed by the user.
 
+### 31. Bytecode interpreter: a range-based for destroys its loop variable twice after `continue`
+
+- **Upstream behavior.** `Compiler::visitCXXForRangeStmt` (`clang/lib/AST/ByteCode/Compiler.cpp`) registers the
+  loop's break and continue targets (`LoopScope`) before the scope of the loop variable. So a `continue` in the
+  body destroys the loop variable and jumps to the increment, and the end of the iteration destroys it again.
+  The loop variable was also destroyed after `++__begin`, not before it. `visitForStmt` registers its targets
+  inside the iteration's scope and is correct. Upstream main is unchanged at c120945cedc6 (2026-12-15).
+- **How it shows.** Valid code is rejected. `consteval int f() { int n = 0; for (std::string op : {"+", "-"})
+  { if (op == "+") continue; ++n; } return n; } static_assert(f() == 1);` fails with "read of object outside its
+  lifetime" in `op.~basic_string()`. Any by-value loop variable with a destructor fails the same way; without
+  the `continue` it works. The tree walker (`-fno-experimental-new-constant-interpreter`) accepts it. Found in a
+  usability study of generator code.
+- **Fix.** The targets are registered inside the loop variable's scope. `continue` goes to a label that destroys
+  the loop variable and then increments, as [stmt.ranged] orders it. `break` goes to a label that destroys it
+  and then leaves the loop, so the exit through the condition does not destroy it.
+- **Test.** `clang/test/AST/ByteCode/gcpp-range-for-continue-dtor.cpp`, with both interpreters: `continue` and
+  `break`, the order of destruction, and nested loops.
+- **Commit.** ti/main 3646b58a561c. Upstream filing postponed by the user.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
