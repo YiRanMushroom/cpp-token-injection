@@ -11,7 +11,7 @@ Behaviour: `recon/spec/behavior.md` only.
   link; decl_of and SPEC-REPLACE-SPEC-FORMS, is_well_formed in decorators, decorators on partial specializations,
   R7/R8 (gcpp-test-depends; stale generated headers removed at configure), B25, R6/N5, wider _BitInt on the wire,
   libclang exports the native host. Fork branch token-injection 4634a742a0c8, generative-cpp `CLANG_REF=ti-t227`
-  (84a7efe), release CI 49594352448. Short chain: lit subset 6886/0, serial 22/22, MinGW sweep 0 MinGW-only;
+  (84a7efe), release CI 49594352448 green, installed on D: (t225 kept as .old-t225). Short chain: lit subset 6886/0, serial 22/22, MinGW sweep 0 MinGW-only;
   check-matrix.sh 12/12; local Windows smoke: smoke-win 58/0/1, package sections 10/10. Off-cost against t226
   (Linux WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user CPU best of 5, quiet): oc.cpp 1.27 -> 1.30 s
   (+2.4%, 5-run ranges overlap: 1.27-1.39 / 1.30-1.37, so no regression), b40 7.05 -> 6.95 s.
