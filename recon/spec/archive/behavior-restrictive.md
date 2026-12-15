@@ -1932,14 +1932,16 @@ parameter is a dependent expression, as in standard C++. Its macro is chosen at 
 the operator macros visible at the definition and those found through the operand types at the point of
 instantiation, friends included; if none accepts, the operator functions and the built-in meaning. It expands to
 one expression (3.4a), so the code after it is read at the definition without waiting, and a template gives what
-the same expression gives outside one.
+the same expression gives outside one. Names in the expansion are looked up as in any template (3a.1): what was
+visible at the definition, plus argument-dependent lookup; a macro writes qualified names or interpolates
+reflections for anything else.
 
 ```cpp
 template <class T> int twice(T a) { return (a + a).v * 2; }   // chosen when T is known
 
 namespace geo {
   struct P { int v; };
-  consteval operator+(P, P) = add_p;     // after the template; add_p gives  P{ (l).v + (r).v }
+  consteval operator+(P, P) = add_p;     // after the template; add_p gives  geo::P{ (l).v + (r).v }
 }
 int r = twice(geo::P{3});                // 12: geo's macro, found through P at the instantiation
 ```
@@ -2062,15 +2064,16 @@ element of a pack being expanded, an operand whose type comes from a generic lam
 as one operand and is chosen when the type is known. Since a typed call is one operand and does not read what
 follows (3.4a), waiting gives what choosing at once would.
 
-In a part read at the definition, macro calls follow the default rules above: a dependent call that stands as an
-expression waits and is chosen when the template parameters are known; a call that choosing the template or
-deducing its arguments needs cannot depend on a template parameter (3a.8, decision 1). A macro name that depends
+In a part read at the definition, a call whose choice needs a type that depends on a template parameter is
+ill-formed, in both modes; only a call in a part read at the instantiation, whose type is still not known there,
+waits (decided by main 2026-12-15, from clang-fe's question; behavior.md 3a.2 says the same). A macro name that depends
 on a template parameter is allowed in a part read late (3a.8, decision 4).
 
 ```cpp
 consteval show!(int) = show_int;
 consteval show!(Pt)  = show_pt;
-template <class T> void dump(T t) { show!(t); }    // in both: show!(Pt) for dump(Pt{})
+template <class T> void dump(T t) { show!(t); }    // with the option: show!(Pt) for dump(Pt{})
+                                                   // by default: error, show! needs t's type
 
 consteval seq fld_impl(seq, seq) { return ^^{ int extra = 3; }; }
 template <class U> consteval fld!(...) = fld_impl;
