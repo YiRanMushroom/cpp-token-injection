@@ -2005,6 +2005,22 @@ struct P {
 static_assert(P<int>::seen == 2);   // the block sees `int`
 ```
 
+Members a class template's decorators or a base's hooks add are treated the same way (decided by main 2026-12-15, from a
+usability study): a class template whose own decorators (written after the head, or `on_instantiation` from one written
+before it) or whose bases' `on_derived` hooks may add members counts as having members that are not known yet, as a
+class with a dependent base does. `this->m` and `S::m` in its member bodies are looked up at the instantiation and
+find the added member, also when a non-dependent base has a member of that name; an unqualified `m` follows the
+standard dependent-base lookup (3a.1).
+
+```cpp
+consteval decorator_result addq(info) { return add_members(^^{ static const char* q() { return "added"; } }); }
+struct Base { static const char* q() { return "base"; } };
+template <class T> @addq struct T1 : Base {
+  const char* f() { return this->q(); }   // "added": looked up in T1<int>, after addq ran
+  const char* g() { return q(); }         // "base": unqualified, found at the definition
+};
+```
+
 ### 3a.4 A `(consteval { })` block
 
 In a part read at the instantiation, a bracketed block runs there, once for each specialization, with the template

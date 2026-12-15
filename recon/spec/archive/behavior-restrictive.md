@@ -1851,6 +1851,22 @@ a dependent base does: `this->k` is accepted and looked up at the instantiation.
 as written can be defined outside it; an injected member cannot. `current_input()` in the block is at the end,
 and `queue_resume_at` may only be given that place: what follows was read already (2.9).
 
+Members a class template's decorators or a base's hooks add are treated the same way (decided by main 2026-12-15, from a
+usability study): a class template whose own decorators (written after the head, or `on_instantiation` from one written
+before it) or whose bases' `on_derived` hooks may add members counts as having members that are not known yet, as a
+class with a dependent base does. `this->m` and `S::m` in its member bodies are looked up at the instantiation and
+find the added member, also when a non-dependent base has a member of that name; an unqualified `m` follows the
+standard dependent-base lookup (3a.1).
+
+```cpp
+consteval decorator_result addq(info) { return add_members(^^{ static const char* q() { return "added"; } }); }
+struct Base { static const char* q() { return "base"; } };
+template <class T> @addq struct T1 : Base {
+  const char* f() { return this->q(); }   // "added": looked up in T1<int>, after addq ran
+  const char* g() { return q(); }         // "base": unqualified, found at the definition
+};
+```
+
 **With the option** the block runs while the part is read for the specialization, as in code that is not a
 template. The code after it sees what it injected, an injected member can be defined outside the class, and
 `current_input()` sees what follows, as 2.9 says.
