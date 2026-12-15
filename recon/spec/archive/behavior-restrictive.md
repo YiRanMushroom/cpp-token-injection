@@ -3538,6 +3538,14 @@ nobody imports from native code are never compiled for it.
   gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`. The one target the package does add is the compiler
   stamp `<build>/gcpp/compiler`, which makes every gcpp compile depend on the installed compiler's version so
   that installing a new package rebuilds the project (decided by main 2026-12-14).
+- The package ships a toolchain file, `<package>/lib/cmake/gcpp/gcpp-toolchain.cmake`, so the whole setup of a
+  project is `cmake -G Ninja -S <src> -B <build> -DCMAKE_TOOLCHAIN_FILE=<package>/lib/cmake/gcpp/gcpp-toolchain.cmake`
+  (main 2026-12-15, from a usability study: the package is found only after `project()` chose the compiler, so
+  without it every user wrote their own). It sets `CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER` and clang-scan-deps to
+  the package's `bin/`, found from the file's own location, and puts the package on `CMAKE_PREFIX_PATH`. It
+  chooses no target: the MSVC ABI or a cross build adds `-DCMAKE_CXX_COMPILER_TARGET=...` as usual. Which C++
+  standard library the compiler uses is the compiler's own setting (on Linux the system's libstdc++, or a Clang
+  config file next to the driver), not the toolchain file's.
 - Compiles through `clang-cl` are not supported by the native step; the compilation database it reads is the
   one the `clang++` driver writes (decided by main 2026-12-14).
 - Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
