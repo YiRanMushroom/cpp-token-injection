@@ -2029,7 +2029,8 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
 - An argument whose type depends on a template parameter may stand only at a `...` position of the declarations
   found. At a position with a written type (`int`, `const S&`, `auto` in any form) the call is ill-formed, since
   the type that would choose or analyze it is not known yet, unless only one declaration found reaches that
-  position: then that position is bound as if it were `...` (user, 2026-12-15: "如果是模板里面T可以直接绑定...").
+  position and takes the call's number of arguments (the count is known without types, so it may choose; decided
+  by main 2026-12-15): then that position is bound as if it were `...` (user, 2026-12-15: "如果是模板里面T可以直接绑定...").
   The declaration is chosen, and its implementation receives the argument's analyzed tokens, as at any typed
   position; it cannot ask their type (2.6), and the expansion is checked as template code at the instantiation.
   When more than one declaration reaches the position, the type would decide, and the call is ill-formed
@@ -2042,6 +2043,9 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
   consteval show!(int) = show_int;
   consteval show!(Pt)  = show_pt;
   template <class T> void g(T t) { show!(t); }  // error: the type of t would choose between two declarations
+  consteval two!(int) = two_a;
+  consteval two!(int, int) = two_b;
+  template <class T> int h(T t) { return two!(t) + two!(t, t); }  // OK: one argument picks two_a, two pick two_b
   ```
 - The receiver is the same. A receiver whose type depends on a template parameter is plain tokens, and adds
   nothing to the lookup: the declarations found must take `this ...`, and one with a written `this` type makes the
