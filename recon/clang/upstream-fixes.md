@@ -410,6 +410,23 @@ to the PR's review.
   constant expression" warning; they are listed in `/opt/clang-ti/scratch/coord/INTEGRATION.md` and excluded
   from the fork's tag runs by name. Not investigated further; owner: none yet.
 
+### 32. Bytecode interpreter: CodeGen tests that fail with it (upstream-wait)
+
+- **Upstream behavior.** Upstream Clang at 300a2bcecfda built with `CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON`
+  (the fork's default interpreter), checked 2026-12-15 with `/opt/clang-ti/build`; both pass with
+  `-fno-experimental-new-constant-interpreter`. The fork fails them identically.
+  - `CodeGenCXX/cxx11-initializer-aggregate.cpp` runs out of memory ("LLVM ERROR: out of memory" after 325 s,
+    2.7 GB) on `unsigned char data_1[1024 * 1024 * 1024 * 2u] = { 0 };` and the other 2 GB zero-filled
+    arrays: `Pointer::toRValue` (clang/lib/AST/ByteCode/Pointer.cpp) makes the APValue of an array with
+    every element (`APValue(UninitArray, NumElems, NumElems)`), never with a filler, from
+    `Context::evaluateAsInitializer`. The tree walker gives the filler and compiles the test in 0.15 s. Upstream
+    main c120945cedc6 (2026-12-15) still builds every element.
+  - `CodeGenCXX/alloc-size.cpp`: `__builtin_object_size(my_malloc(sizeof(T)), 0)` on a function with
+    `alloc_size` is not folded (no `ret i32 16`, lines 26, 34, 65, 85, 98, 104), the same gap as
+    `SemaCXX/builtin-object-size-cxx14.cpp` in 14.
+- Valid code fails only for a namespace-scope array of gigabytes, and `__builtin_object_size` falls back to
+  run-time `llvm.objectsize`, so both wait for upstream. Owner: none.
+
 ## Not upstream defects (listed to avoid confusion)
 
 - `return` out of a statement expression in the bytecode interpreter (2ed87fa23de5): only under
