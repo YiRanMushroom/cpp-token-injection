@@ -6143,7 +6143,9 @@ namespace std::meta::raw {
   `std::define_static_array` to keep a result.
 - `<gtl/map>` (`gtl::map<K, V, Compare>`, sorted) and `<gtl/hash_map>` (`gtl::hash_map<K, V, Hash>`, in insertion
   order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
-  usable in consteval code; so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
+  usable in consteval code. `gtl::hash_map`'s iterators are forward iterators; its `erase` is O(1) amortized and
+  invalidates every iterator except the one it returns, since it may compact the entries (decided by main
+  2026-12-15); so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
   same name (`gtl.map`, ...). (Decided by main 2026-12-14.)
 - Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
   none needs the compiler.
