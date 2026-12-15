@@ -1933,7 +1933,7 @@ body's tokens (user, 2026-12-14: "对宏的参数扫描，就按照原始token�
   one of the lambda's own parameters) is captured, by copy for `[=]` and by reference for `[&]`. The token
   `this`, or the name of a non-static member of the enclosing class, captures `this` as the capture-default
   would by the standard rules.
-- Names the body declares itself are not captured where they are in scope (user, 2026-12-15: "好歹要知道自己里面声明了
+- Names the body declares itself are not captured where they are in scope (user, 2026-12-14: "好歹要知道自己里面声明了
   什么"). At each statement start in the body that is not inside a macro call, the compiler tells a declaration from an
   expression with the standard disambiguation (the one that decides whether `T(x);` declares `x`), looking names up
   where the lambda is; the names a declaration declares belong to the body until the end of the enclosing braces.
@@ -1942,7 +1942,7 @@ body's tokens (user, 2026-12-14: "对宏的参数扫描，就按照原始token�
   are captured as before. So `[=](auto x) { NoCopy p; return inc!(x) + p.v; }` does not capture an outer `p`.
 - This may still capture more than the body uses: a name declared in a statement that cannot be told, or one a
   macro uses only as a member name. A variable captured this way is captured as if listed: by `[=]`, one that cannot be copied is the usual
-  error, with a note that the body names it, not silently left out (user, 2026-12-15: "p如果被认为是独立token并且不可复制
+  error, with a note that the body names it, not silently left out (user, 2026-12-14: "p如果被认为是独立token并且不可复制
   可以直接报错，而不是悄悄忽略"); otherwise only the closure's size changes. Standard C++ does the same for an expression that depends on
   a generic lambda's parameter: a variable it names is captured even if the overload finally chosen does not use
   it ([expr.prim.lambda.capture]; decided by main 2026-12-14).
@@ -4704,7 +4704,23 @@ To change what `decl_of` would give (a variable's type), write the declaration y
 P2996), which is why its name is not spelled out. `decl_of` works for every declaration `replace` can replace,
 templates or not; it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
 (the table's contents decided by main 2026-12-14; user: "可以，就这样规定，如果是成员函数，cvref限定会包括，ctor的
-初始化器需要手动写"). The class the template itself gives for these arguments must be
+初始化器需要手动写"). A token decorator brought in with `then` while a specialization is decorated receives that specialization's
+declaration, beginning as `decl_of` writes it, then the rest as the template has it. So the first tokens already
+begin a valid replacement (decided by main 2026-12-14, question from SPEC-REPLACE-SPEC-FORMS):
+
+```cpp
+consteval decorator_result swap_body(seq d) {   // d = `struct \(^^X<int>) { T v; };`
+  return replace(^^{ \(d.subseq(0, 2)) { long w; }; });   // struct X<int> { long w; };
+}
+consteval decorator_result th(info) { return then(^^swap_body); }
+template <class T> @th struct X { T v; };
+X<int> x;                            // x.w
+```
+
+The name is an entity token and there is no template-head. A name such as `T` in the tokens is read as in the
+class's own tokens, so here it is `int`.
+
+The class the template itself gives for these arguments must be
 valid first:
 
 ```cpp
@@ -6149,7 +6165,7 @@ namespace std::meta::raw {
   order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
   usable in consteval code. `gtl::hash_map`'s iterators are forward iterators; its `erase` is O(1) amortized and
   invalidates every iterator except the one it returns, since it may compact the entries (decided by main
-  2026-12-15); so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
+  2026-12-14); so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
   same name (`gtl.map`, ...). (Decided by main 2026-12-14.)
 - Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
   none needs the compiler.
