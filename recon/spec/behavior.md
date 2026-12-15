@@ -507,6 +507,20 @@ consteval { queue_injection(^^{ int x = "no"; }); }   // error, reported at "no"
                                                       //   with a note pointing at the block
 ```
 
+An escaping `std::meta::exception` is reported at its `where()`, the location the thrower gave (by default where it
+was constructed), with its `what()` as the message; when its `from()` names an entity, a note points at that
+entity. The notes of the evaluation's call stack leave out frames in system headers (`<meta>`, gtl), so a failing
+query shows the user's call, not the library's internal helpers (decided by main 2026-12-15, from a usability study
+whose `where()` was ignored in favour of `from()`, and whose notes showed `__throw_meta_exception` and `__trait`):
+
+```cpp
+consteval void check(info m) {
+  if (!is_public(m)) throw std::meta::exception(u8"must be public", m, source_location_of(m));
+}
+struct S { int a; private: int b; };
+consteval { check(^^S::b); }   // error: must be public, reported at `int b;` (its where()), note at the block
+```
+
 A consteval block inside injected tokens is an ordinary consteval block: it runs when the parser reaches it.
 
 ### 2.2 `queue_injection(namespace, tokens)`
