@@ -5701,6 +5701,34 @@ it runs again the next time control reaches it.
 
 A `static` block may also come from injected tokens or a decorator; it is then where those tokens are put.
 
+## 16e. Reflection queries the fork adds
+
+Three queries in `std::meta`, for generators that walk declarations (user, 2026-12-15: "行，就用你提出的名字和方案",
+from usability studies: a binding generator bound macro implementation functions as Python functions, and a
+fast-cast library had no identity of a type that is the same in every translation unit).
+
+- `is_constexpr(r)`: `r` is a function, or a variable, declared `constexpr` (or `consteval` for a function). It
+  says how the entity is declared; whether a given call is a constant expression depends on its arguments and is not
+  asked.
+- `is_immediate_function(r)`: `r` is a function that can only be called at compile time: declared `consteval`, or a
+  `constexpr` function that became immediate because it must (chapter 6a). A generator that produces run-time
+  code skips these.
+- `linkage_name_of(r)` and `has_linkage_name(r)`: the name the entity has for the linker (its mangled name under the
+  target's ABI), the same in every translation unit and different for different entities. Only an entity with linkage
+  has one: an entity that is local to its translation unit (in an unnamed namespace, or a specialization with such
+  an argument) has none, and `linkage_name_of` throws for it. A local class of an inline function has one.
+
+```cpp
+namespace geo { struct Pet { }; consteval int sq(int x) { return x * x; } constexpr int dbl(int x) { return 2 * x; } }
+namespace { struct X { }; }
+inline auto f() { struct L { }; return L{}; }
+
+static_assert(is_immediate_function(^^geo::sq) && is_constexpr(^^geo::sq));
+static_assert(!is_immediate_function(^^geo::dbl) && is_constexpr(^^geo::dbl));
+static_assert(linkage_name_of(^^geo::Pet) == "N3geo3PetE");   // Itanium ABI; another ABI gives its own spelling
+static_assert(has_linkage_name(type_of(^^f)) && !has_linkage_name(^^X));
+```
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
