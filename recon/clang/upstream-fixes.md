@@ -327,6 +327,23 @@ to the PR's review.
   postponed by the user, 2026-12-15): `/opt/clang-ti/scratch/w8/upstream/0001-clang-format-Don-t-align-code-after-a-broken-trailin.patch`
   (commit 513bbe94ed5b on the upstream base 300a2bcecfda).
 
+### 29. Windows: a child process inherits the redirect handles of children started by other threads
+
+- **Upstream behavior.** `llvm::sys::Execute` (`llvm/lib/Support/Windows/Program.inc`) opens redirect files as
+  inheritable handles, without `FILE_SHARE_DELETE`, and starts the child with `bInheritHandles=TRUE`, so the child
+  inherits every inheritable handle of the process. When two threads start redirected children at the same time,
+  each child can inherit the other's redirect files and keep them open while it runs.
+- **How it shows.** Deleting a redirect file after its own child has ended fails (`ERROR_SHARING_VIOLATION`) while
+  another child runs. Here the native compiles run in parallel from a thread pool and left `cache/tmp/*.out`
+  behind (native review N14).
+- **Fix.** With redirects, the child inherits only its three standard handles (`STARTUPINFOEXW` with
+  `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), the way Python's `subprocess` does.
+- **Test.** No lit test (Windows only, timing-dependent). Measured with 8 threads that each run 25 redirected
+  `cmd /c echo` children through `ExecuteAndWait` and remove their output, on Windows 11 with an llvm-mingw build of
+  LLVMSupport: 187 and 165 of 200 removes failed before, 0 after. An upstream patch would need a unit test
+  (`unittests/Support/ProgramTest.cpp`).
+- **Commit.** ti/main ed944890ea96. Upstream filing postponed by the user.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
