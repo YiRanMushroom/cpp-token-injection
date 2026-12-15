@@ -5726,7 +5726,7 @@ inline auto f() { struct L { }; return L{}; }
 static_assert(is_immediate_function(^^geo::sq) && is_constexpr(^^geo::sq));
 static_assert(!is_immediate_function(^^geo::dbl) && is_constexpr(^^geo::dbl));
 static_assert(linkage_name_of(^^geo::Pet) == "N3geo3PetE");   // Itanium ABI; another ABI gives its own spelling
-static_assert(has_linkage_name(type_of(^^f)) && !has_linkage_name(^^X));
+static_assert(has_linkage_name(^^decltype(f())) && !has_linkage_name(^^X));   // L has one, X has none
 ```
 
 ## 17. gtl helpers for library authors
