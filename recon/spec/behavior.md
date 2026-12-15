@@ -2760,7 +2760,9 @@ static_assert(std::meta::lookup(^^::, ^^{ std::vector<int> }) == ^^std::vector<i
 
 **`depends_on(path)`** records that this compilation read the file: it is written to the dependency output
 (`-MD`), so the build system recompiles when the file changes, and clangd checks again. A relative path is
-relative to the directory of the source file of the call.
+relative to the directory of the source file of the call. It returns that path, made absolute, so native code opens the same file it
+records: `std::ifstream in(depends_on("../schema/shop.schema"));` (decided by main 2026-12-15, from a usability study
+whose native code opened files relative to the compiler's working directory).
 
 **`error_in_file(path, line, column, message)`** reports an error located in that file (for a file read at
 compile time); **`error_at(r, message)`** reports at the declaration `r`. Both are like `error_at` on tokens:
@@ -3650,6 +3652,17 @@ consteval { add_module_export(^^f); }               // error (exception): not a 
 "As if declared with `export`" covers everything `export` does: from that point the entity is visible to
 importers and has the linkage of an exported declaration. What this translation unit did with the entity
 before that point stays as it was.
+
+Given the reflection of a namespace of this module unit, it exports the namespace and every declaration in it
+that `export` could be written on, nested namespaces included, as if they had been declared inside
+`export namespace`; the others (an unnamed namespace, members of classes) are left as they are, with no error
+(decided by main 2026-12-15; before, a namespace was accepted and nothing was exported):
+
+```cpp
+export module gen;
+namespace g { int a(); namespace in { struct T { }; } }
+consteval { add_module_export(^^g); }      // g, g::a, g::in and g::in::T are exported
+```
 
 Given the reflection of an imported module, it exports the module, as `export import` does:
 
