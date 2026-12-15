@@ -6053,6 +6053,7 @@ namespace std::meta::raw {
   consteval void set(address dst, unsigned char value, std::size_t bytes);
   consteval int compare(address a, address b, std::size_t bytes);
   consteval std::size_t find(address a, std::size_t bytes, unsigned char value);   // bytes when not found
+  consteval std::size_t rfind(address a, std::size_t bytes, unsigned char value);  // the last one; bytes when not found
   consteval void copy_from(address dst, std::string_view text);          // characters of the evaluator into raw
   consteval int compare(address a, std::string_view text);               // first text.size() bytes
   consteval std::string_view view(address a, std::size_t bytes);         // a new string literal with these bytes
