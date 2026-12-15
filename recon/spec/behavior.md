@@ -1921,23 +1921,36 @@ void g(Ts... ts) { (show!(ts), ...); }   // g(1, 2.5): show!(ts0), show!(ts1); t
 
 **Generic lambdas.** What a lambda captures is part of its closure type and must be known where the lambda is. A
 generic lambda without a capture-default (`[]`, `[y, &z]`) has its captures written out, so its body is read like a
-template body: when its call operator is instantiated, with the types of its `auto` parameters known. A generic
-lambda with a capture-default (`[=]`, `[&]`) captures what its body names, so its body is read where the lambda is;
-if the body holds a macro call or a block that needs the type of the lambda's own parameters, what the default
-captures cannot be decided, and the program is ill-formed (user, 2026-12-14: "在lambda里面如果有可能依赖一个类型不知道
-的宏的代码，这个捕获就不能默认捕获"). The diagnostic, in Clang's style:
+template body: when its call operator is instantiated, with the types of its `auto` parameters known. A generic lambda with a capture-default (`[=]`, `[&]`) captures what its body names, so its body is read where the
+lambda is, by the standard rules. If the body holds a macro call or a block that needs the type of the lambda's
+own parameters, it cannot be read there; then its body is kept and read when its call operator is instantiated,
+like one without a capture-default, and what the default captures is decided where the lambda is by scanning the
+body's tokens (user, 2026-12-14: "对宏的参数扫描，就按照原始token拆开匹配外部的变量……其他都捕获", then
+"那我认为就先按照第二个实现吧"; it replaces the error of the same day):
+
+- Each identifier in the body's tokens, macro calls' arguments and receivers included, except one right after
+  `.`, `->` or `::`, is looked up where the lambda is. One that names a variable of an enclosing function (not
+  one of the lambda's own parameters) is captured, by copy for `[=]` and by reference for `[&]`. The token
+  `this`, or the name of a non-static member of the enclosing class, captures `this` as the capture-default
+  would by the standard rules.
+- This may capture more than the body uses: a name the body declares again, or one a macro uses only as a member
+  name. That changes nothing but the closure's size. Standard C++ does the same for an expression that depends on
+  a generic lambda's parameter: a variable it names is captured even if the overload finally chosen does not use
+  it ([expr.prim.lambda.capture]; decided by main 2026-12-14).
+- When the body is read, a use of a variable of an enclosing function that was not captured, which only an
+  expansion can introduce, is an error naming the variable and the macro:
 
 ```
-error: cannot determine what the default capture of this lambda captures: the call of macro 'inc!' depends on
-       the type of lambda parameter 'x'
-note: list the captures explicitly
+error: the expansion of macro 'show!' uses 'z', which this lambda does not capture
+note: pass it to the macro, or list it in the captures
 ```
 
 ```cpp
-int y = 1;
+int y = 1, z = 2;
 auto f = [y](auto x) { return inc!(x) * 3 + y; };   // OK: the body is read for f(1) with x of type int
-auto g = [&](auto x) { return inc!(x) * 3 + y; };   // error: as above
-auto h = [&](auto x) { return x + y; };             // OK: nothing in the body needs x's type to be read
+auto g = [&](auto x) { return inc!(x) * 3 + y; };   // OK: y is named in the body, so it is captured by reference
+auto h = [&](auto x) { return x + y; };             // OK: read where the lambda is, by the standard rules
+auto k = [=](auto x) { return uses_z!(x); };        // error when k(1) is read, if the expansion uses z
 ```
 
 So no macro call and no block in this version waits for a type: a part is read when what it needs is known, or the
