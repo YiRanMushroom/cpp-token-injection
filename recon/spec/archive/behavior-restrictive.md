@@ -906,6 +906,20 @@ void f() { field!(k) k = twice!(k); }   // as a statement, and inside an express
 
 The bracket rule of section 2.5 applies. Module and import declarations cannot come from a macro.
 
+**Keywords as macro names** (user, 2026-12-15: "这两个我都非常支持", from a usability study that wanted `try!`). A macro
+may be named by a keyword when the keyword followed by `!` `(` never begins standard code: `try!`, `if!`, `for!`,
+`while!`, `switch!`, `catch!`, `class!`, `struct!`, `enum!`, `namespace!`, `template!`, `using!`, ... It may
+not be named by a keyword after which an operand can stand, since `kw !(x)` already means something there:
+`return`, `throw`, `co_return`, `co_yield`, `co_await`, `sizeof`, `alignof`, `new`, `delete`, `do`, `else`, `case`,
+`requires`, nor by `operator`, `this` or an alternative token (`and`, `not`, ...) (decided by main 2026-12-15).
+Such a macro is declared and called like any other; its implementation has an ordinary name.
+
+```cpp
+consteval try!(...) = try_impl;     // OK
+auto v = try!(parse(s));            // the macro
+consteval return!(...) = r_impl;    // error: `return !(x)` is a return statement
+```
+
 ### 3.2 `@std::meta::macro`
 
 `std::meta::macro` is a macro of the library, used after `@` (section 13.3). Written on a consteval function
@@ -1161,18 +1175,23 @@ d.tag!();                    // tag_any: `auto&&` becomes Derived&, which binds 
 `const` and references count exactly as they do for functions, so a `this auto&&` declaration takes a
 non-const receiver from a `this const T&` one. To prefer the typed one, declare it for `T&` as well.
 
-**No mixing.** If, at a position the call has, one declaration found for the call has a written type and
-another has `...`, the program is ill-formed. So whether an argument is analyzed first never depends on which
-declaration is chosen; a declaration that does not reach the position (it takes fewer arguments) does not count.
+**Written types and `...` together.** One name may have declarations with a written type and a declaration with
+`...` at the same position (user, 2026-12-15: "这两个我都非常支持，或者说我一直以为第一个是一直都是这样的，第一个绝对应该这样", from a usability study). The argument at that position is then always analyzed first, as at a typed
+position (3.1), so the order of analysis never depends on which declaration is chosen. The declarations with a written
+type are tried with the analyzed argument; the `...` declaration takes the call when none of them accepts it: when the
+argument's type depends on a template parameter where the call is read (restrictive 3a.5), when it is not an
+expression, or when no written type fits. It then receives the analyzed tokens, their macro calls already expanded
+(decided by main 2026-12-15).
 
 ```cpp
-consteval mix!(int, ...) = impl_f;
-consteval mix!(int, int) = impl_g;
-mix!(1, 2);                  // error: position 2 is `...` in one declaration and int in the other
-mix!(1);                     // OK: impl_f; the call has no position 2
+consteval dbg!(int) = dbg_int;               // type-driven output for an int
+consteval dbg!(...) = dbg_any;               // the fallback
+dbg!(3);                                     // dbg_int
+dbg!("s");                                   // dbg_any: no written type fits
+template <class T> void f(T t) { dbg!(t); }  // dbg_any where t's type is not known (restrictive version)
 ```
 
-**No match.** When no declaration accepts the call, the program is ill-formed, also when arguments were
+**No match.** When no declaration accepts the call (there is no `...` declaration to take it), the program is ill-formed, also when arguments were
 analyzed already: their macro calls ran, and nothing is undone. An argument at a typed position that is not an
 expression is accepted by nothing. (Operator macros differ: the operator then means what it means without
 macros, 3.6.)
@@ -2014,8 +2033,9 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
 
 - An argument whose type depends on a template parameter may stand only at a `...` position of the declarations
   found. At a position with a written type (`int`, `const S&`, `auto` in any form) the call is ill-formed, since
-  the type that would choose or analyze it is not known yet. (Mixing `...` and a type at one position among the
-  declarations found is already ill-formed, 3.4, so it is one or the other.)
+  the type that would choose or analyze it is not known yet, unless a `...` declaration of the same name also
+  takes that position: then the `...` declaration takes the call, with the analyzed tokens (3.4, user ruling
+  2026-12-15).
 - The receiver is the same. A receiver whose type depends on a template parameter is plain tokens, and adds
   nothing to the lookup: the declarations found must take `this ...`, and one with a written `this` type makes the
   call ill-formed (user, 2026-12-15: "接收者允许后面放不是表达式的，只允许在定义处查找"). A receiver whose type is known is analyzed, and its type's
