@@ -3659,6 +3659,19 @@ In a translation unit that is not part of a named module it is false for everyth
 
 ### 5.4a Using-declarations in `members_of`
 
+A member function whose return type is still an undeduced placeholder (`auto f() { ... }` in a class template
+specialization whose `f` has not been used yet) is not listed by `members_of`, as in P2996 (it is not
+members-of-representable); it is listed once its type is deduced. A generator that adds members it wants other
+generators to see writes their return types (decided by main, 2026-12-15, from clang-fe's analysis of a
+usability-study report):
+
+```cpp
+template <class T> struct W { T y; constexpr auto g() const { return 1; } };
+members_of(^^W<long>, ctx)            // { y }: g's return type is not deduced yet
+int k = W<long>{}.g();
+members_of(^^W<long>, ctx)            // { y, g }
+```
+
 `members_of` of a namespace also gives its using-declarations, one reflection each, in declaration order with
 the other members; `is_using_declaration(r)` tells them apart (user, 2026-12-12: "我认为可以给members of让其也返回这个，
 然后可以用is_using_declaration来判断，目前只能获取display string和可以声明export，其他暂时不支持…但是我认为有这个反射是
@@ -3672,7 +3685,8 @@ has no identifier, as for any operator.
 `is_using_declaration` answers `true` for it and `is_exported` gives the real answer (after `add_module_export`,
 `true`); the other `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false`
 for it (user, 2026-12-14: "对的", review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
-main, 2026-12-13). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
+main, 2026-12-13); for the same reason `annotations_of` gives an empty list (decided by main, 2026-12-15, from a
+usability study whose member walker had to filter them out first). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
 ```cpp
@@ -3694,7 +3708,7 @@ above): `members_of` of a namespace or a class also gives its macro declarations
 declaration (each overload of `show!` is one), and `is_macro(r)` tells them apart. Such a reflection supports
 `identifier_of` and `has_identifier` (`"show"`; an operator macro has none), `display_string_of` (the declaration
 as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. The other `is_...`
-predicates answer `false`, as above; every other operation throws for now.
+predicates answer `false` and `annotations_of` gives an empty list, as above; every other operation throws for now.
 
 **Future work** (user, 2026-12-13: "应该再加上一个future work是来标准化macro的反射，特别是如果有多个宏重载决议不同，
 怎么插入回去等等。现在可以先这样"): a full reflection of macros: the overload set of a macro name and how a choice
