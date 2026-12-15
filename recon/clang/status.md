@@ -6,7 +6,16 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-15)
 
-- Latest tag: `ti-t226` = `84585be47b21`, tagged, not released (CI gate: _Float16 mingw; release CI 49481363156
+- Latest tag: `ti-t227` = `4434695d1ecc` (12 lands after t226; carries t226's changes, t226 was never released):
+  clang emits the typeinfo of `_Float16` and `__ibm128` where used, so mingw native libraries crossing `_Float16`
+  link; decl_of and SPEC-REPLACE-SPEC-FORMS, is_well_formed in decorators, decorators on partial specializations,
+  R7/R8 (gcpp-test-depends; stale generated headers removed at configure), B25, R6/N5, wider _BitInt on the wire,
+  libclang exports the native host. Fork branch token-injection 4634a742a0c8, generative-cpp `CLANG_REF=ti-t227`
+  (84a7efe), release CI 49594352448. Short chain: lit subset 6886/0, serial 22/22, MinGW sweep 0 MinGW-only;
+  check-matrix.sh 12/12; local Windows smoke: smoke-win 58/0/1, package sections 10/10. Off-cost against t226
+  (Linux WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user CPU best of 5, quiet): oc.cpp 1.27 -> 1.30 s
+  (+2.4%, 5-run ranges overlap: 1.27-1.39 / 1.30-1.37, so no regression), b40 7.05 -> 6.95 s.
+- `ti-t226` = `84585be47b21`, tagged, not released (CI gate: _Float16 mingw; release CI 49481363156
   failed its Windows smoke on raw-memory.cpp, so no GitHub release; D: stays on t225). 38 lands after t225: SPEC-TEMPLATE-REREAD (function, class, member,
   lambda and pack bodies read per instantiation), `-frelaxed-dependent-names`, receiver calls do ADL through the
   receiver only (spec 3.5: `p.only!(other::A{})` no longer finds a macro of `other`), every arithmetic type crosses
