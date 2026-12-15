@@ -1933,8 +1933,15 @@ body's tokens (user, 2026-12-14: "对宏的参数扫描，就按照原始token�
   one of the lambda's own parameters) is captured, by copy for `[=]` and by reference for `[&]`. The token
   `this`, or the name of a non-static member of the enclosing class, captures `this` as the capture-default
   would by the standard rules.
-- This may capture more than the body uses: a name the body declares again, or one a macro uses only as a member
-  name. A variable captured this way is captured as if listed: by `[=]`, one that cannot be copied is the usual
+- Names the body declares itself are not captured where they are in scope (user, 2026-12-15: "好歹要知道自己里面声明了
+  什么"). At each statement start in the body that is not inside a macro call, the compiler tells a declaration from an
+  expression with the standard disambiguation (the one that decides whether `T(x);` declares `x`), looking names up
+  where the lambda is; the names a declaration declares belong to the body until the end of the enclosing braces.
+  The same holds for a `for` init, a range-`for` variable, a `catch` parameter and a nested lambda's parameters. A
+  statement where a macro call comes before what would be its declarator (`inc!(x) p;`) cannot be told, so its names
+  are captured as before. So `[=](auto x) { NoCopy p; return inc!(x) + p.v; }` does not capture an outer `p`.
+- This may still capture more than the body uses: a name declared in a statement that cannot be told, or one a
+  macro uses only as a member name. A variable captured this way is captured as if listed: by `[=]`, one that cannot be copied is the usual
   error, with a note that the body names it, not silently left out (user, 2026-12-15: "p如果被认为是独立token并且不可复制
   可以直接报错，而不是悄悄忽略"); otherwise only the closure's size changes. Standard C++ does the same for an expression that depends on
   a generic lambda's parameter: a variable it names is captured even if the overload finally chosen does not use
