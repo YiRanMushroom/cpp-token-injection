@@ -4,19 +4,23 @@ Current state only; earlier versions of this page are in git history. Rules and 
 `/opt/clang-ti/scratch/coord/INTEGRATION.md`. Tickets: `recon/clang/tickets.md` (live tickets, mirror of tk).
 Behaviour: `recon/spec/behavior.md` only.
 
-## Where it stands (2026-12-14)
+## Where it stands (2026-12-14, night)
 
-- Latest tag: `ti-t225` = `f26e1c22193f` (23 lands after t224): the front-end and native review fixes (front-end
-  batches 1-2, native batches 1-11), SPEC-SOURCE-LOCATION, string literals join across insertion and
-  is_well_formed gives back depends_on and __COUNTER__, SPEC-TEMPLATE-REREAD step 1 (`-fexperimental-macro-support`),
-  the glad import_c_macros fixes, gtl modules gtl.map/hash_map/wire/preprocessor, and gtl names clear of MSVC sal.h
-  and MinGW macros. Fork branch token-injection 1bb310bcecea, generative-cpp `CLANG_REF=ti-t225` (739e02a); release
-  CI 49402213119 smoke-tests both packages before it releases. Short chain: lit subset 6854/0, the timing-sensitive
-  tests serially 22/22; local Windows smoke: smoke-win 50/0/1, package sections 10/10 including the first real
-  package-upgrade run over t224. The first cut at c54041a1ff2e failed that smoke (gtl/tokens: `__out` is a sal.h
-  macro; floating std::from_chars missing in the package's libc++), so the chain now also runs a MinGW sweep of every
-  test module. Off-cost against t224 (user CPU best of 5, alternating, quiet): oc.cpp 1.40 -> 1.40 s, b40 7.43 ->
-  7.55 s (+1.6%).
+- Latest tag: `ti-t226` = `84585be47b21` (38 lands after t225): SPEC-TEMPLATE-REREAD (function, class, member,
+  lambda and pack bodies read per instantiation), `-frelaxed-dependent-names`, receiver calls do ADL through the
+  receiver only (spec 3.5: `p.only!(other::A{})` no longer finds a macro of `other`), every arithmetic type crosses
+  native calls exactly, diagnostics carry local stable IDs (a new diagnostic rebuilds about 50 objects, not about
+  1900), the native host comes from the executable (N4), native options read by the driver table, gtl modules import
+  each other. Fork branch token-injection 4a316a95dcab, generative-cpp `CLANG_REF=ti-t226` (64fe2ea), release CI
+  49481363156. Short chain: lit subset 6879/0, serial 22/22, MinGW sweep 0 MinGW-only errors; check-matrix.sh 12/12;
+  local Windows smoke: package sections 10/10, smoke-win 57/1. Known issue: on mingw a native library whose calls
+  cross a `_Float16` value does not link (typeinfo for `_Float16` missing from the mingw runtime), fixed in t227. The
+  default native cache directory is now `gcpp-native` (first compile after upgrading is cold); Windows child
+  processes inherit only their own std handles. The first cut at 6b255c325a81 failed that smoke (MSVC native
+  libraries needed `__fixunssfti`; fixed by 84585be47b21 with a Linux test). Off-cost against t225 (user CPU best of
+  5, quiet): oc.cpp 1.53 -> 1.52 s, b40 8.44 -> 7.99 s.
+- `ti-t225` = `f26e1c22193f` (fork 1bb310bcecea, generative-cpp 739e02a, release CI green): the front-end and native
+  review fixes, SPEC-TEMPLATE-REREAD step 1, string literals join across insertion.
 - `ti-t224` = `57c02663cc02` (fork 1116e57687cb, generative-cpp 750d753, release CI green): installing a new
   package over an old one rebuilds CMake projects and clangd's module cache.
 - `ti-t223` = `a94be06b27bd` (fork 8cd89702a72a, generative-cpp e846706): clang-format `template for` and splices;
