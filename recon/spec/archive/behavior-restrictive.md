@@ -2049,6 +2049,11 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
   namespaces and friends are searched, as in code that is not a template (3.5).
 - A macro template whose template arguments depend on a template parameter (`name<T>!(t)`, `fld<T>!()`) cannot
   run at the definition: ill-formed.
+- A macro whose implementation is a member of the class template the call is in (`consteval m!(...) = m_impl;`
+  with `static consteval seq m_impl(seq, seq)` a member of `Box<T>`) cannot run at the definition either: there is
+  no `Box<int>::m_impl` yet. The call is ill-formed and the error says to declare the implementation outside the
+  template. With the option the call is read in each specialization and uses that specialization's `m_impl`
+  (decided by main 2026-12-15, from a usability study where the call silently expanded to nothing).
 - If a macro that runs at the definition evaluates something that depends on a template parameter (it
   interpolates the value of an argument that names one, for example), that is the error of 3a.4.
 
