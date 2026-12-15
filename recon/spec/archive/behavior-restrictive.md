@@ -2,6 +2,11 @@
 > (without `-fexperimental-macro-support`) in chapter 3a; the "with the option" text there is superseded by
 > `recon/spec/behavior.md`, which describes the permissive version. Not maintained until work on the restrictive
 > version starts (user, 2026-12-14: "现在的可以先归档…以前的会逐渐develop成一个更加restrictive的版本").
+>
+> **Work on the restrictive version started 2026-12-15** with its macro rule: in a template only an operator
+> expression waits for the instantiation, and it is one expression; every other macro call is looked up and
+> expanded where the template is defined, and may expand to anything (3.4a, 3a.5). User, 2026-12-15: "如果我们放弃非运算符版本的任何类型查找和限制，运算符版本结果必须是一个表达式";
+> on receivers "接收者允许后面放不是表达式的，只允许在定义处查找"; then "我认为可以这样，要不然就按照这个规定restrictive版本的吧".
 
 # Intended behavior, by example
 
@@ -52,10 +57,10 @@ Two rules hold at every point of the pass:
 - **Once.** A construct runs once each time the parser reads it. Tokens that are never read (an `#if` group
   that is skipped, tokens removed by `queue_resume_at`, 2.9) run nothing. `is_well_formed` (2.7) reads the tokens
   it checks, so the constructs in them run, and what they queue is dropped.
-- **Macros: a macro with a written type is an expression.** A call of a macro that has a written type at some
-  position (3.4a) expands to exactly one expression, which stands as one operand, as if in parentheses, and it
-  does not read or skip what follows it; otherwise the program is ill-formed. A macro whose positions are all
-  `...` is read in place and may expand to anything (user, 2026-12-14).
+- **Macros: an operator macro is an expression.** An operator macro (3.6) expands to exactly one expression,
+  which stands as one operand, as if in parentheses, and it does not read or skip what follows it; otherwise the
+  program is ill-formed. Every other macro call is read in place and may expand to anything (3.4a; user,
+  2026-12-15).
 - **Macros: a written type is evaluated first; each call runs once.** Whether an argument of a macro is
   analyzed before the macro runs is decided by its parameter (3.4). At a position with a written type (a
   parameter type, the `this` parameter of the receiver form, an operand of an operator macro, 3.6) the
@@ -781,8 +786,8 @@ In short:
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
-- In the implementation of a typed macro (3.4a), `current_input()` is at the end and `queue_resume_at` may only
-  be given that place: a call of it is one expression and does not take what follows.
+- In the implementation of an operator macro (3.4a), `current_input()` is at the end and `queue_resume_at` may
+  only be given that place: it is one expression and does not take what follows.
 - In a template, what a block can read depends on the mode (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
   member initializer; 0.1), the members after it were read already: only the tokens of the part and the token
@@ -813,8 +818,7 @@ consteval seq locked_impl(seq, seq mtx) {
 ## 3. Macros
 
 In the examples of this chapter, a call written alone as a statement (`show!(1);`) stands in a function body,
-unless the example shows it at namespace or class scope; a call of a typed macro may stand only where an
-expression can (3.4a).
+unless the example shows it at namespace or class scope.
 
 ### 3.1 What a macro is
 
@@ -853,8 +857,8 @@ int x = (3) * 2 + 1;
 ```
 
 The inserted tokens are read exactly as if they had been written there: names are looked up at the call, and
-the tokens need not be complete on their own. This holds for a macro whose positions are all `...`; a macro
-with a written type is an expression instead (3.4a).
+the tokens need not be complete on their own. This holds for every macro except an operator macro, which is an
+expression instead (3.4a).
 
 ```cpp
 consteval seq begin_decl_impl(seq, seq name) { return ^^{ int \(name) = }; }
@@ -1186,40 +1190,38 @@ consteval dual!(int) = dual_impl;
 int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in dual!(int)
 ```
 
-### 3.4a A macro with a written type is an expression
+### 3.4a An operator macro is an expression
 
-A macro declaration with a written type at some position (a parameter type, `auto` in any form, a `this`
-parameter; every operator macro, 3.6) is a *typed macro* (user, 2026-12-14: "我在想能不能规定定义了任何类型参数的宏，结果一定是一个表达式，否则程序非良构", then "我认为可以这样吧"). A call of a typed macro is an expression:
+The tokens an operator macro (3.6) returns must be exactly one expression, which stands as one operand, as if in
+parentheses; otherwise the program is ill-formed. Its implementation cannot read or skip what follows the
+expression: `current_input()` is at the end, and `queue_resume_at` may be given only that place (2.9). This is what
+lets an operator expression in a template wait for the instantiation while the code after it is read (3a.5).
 
-- The tokens it expands to must be exactly one expression, which stands as one operand, as if in parentheses.
-  Otherwise the program is ill-formed. So `inc!(2) * 3` with `inc!(int)` returning `\(a) + 1` is
-  `(2 + 1) * 3 == 9`, in a template and outside one.
-- It may be written only where an expression can stand (an expression statement included); elsewhere it is
-  ill-formed.
-- Its implementation cannot read or skip what follows the call: `current_input()` is at the end, and
-  `queue_resume_at` may be given only that place (2.9).
-
-A receiver may be declared `this ...`: the receiver is then plain tokens, not analyzed, with no type, so it adds
-nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&`
-are written types: the receiver is analyzed.
-
-A macro whose positions are all `...` (a `this ...` receiver included, and every macro without `!`, 3.10) keeps the rule of 3.1: its tokens are
-read in place with the tokens around it, and may be declarations, part of an expression or anything else.
-So a macro that writes declarations, or reads what follows its call, takes `...` only (`t.decl_from!(k)` in 3a.5
-is one: its receiver is plain tokens).
+Every other macro call (a call with `!`, with or without written types, a receiver call, a macro template, a name
+without `!`, 3.10) keeps the rule of 3.1: its tokens are read in place with the tokens around it, and may be
+declarations, part of an expression or anything else; it may read what follows (2.9). Its written types choose
+among the declarations found, as 3.4 says; in a template, a written type may not meet an argument whose type
+depends on a template parameter (3a.5). (User, 2026-12-15, quoted at the top; this replaces the rule of 2026-12-14
+under which every macro with a written type was an expression.)
 
 ```cpp
 consteval seq inc_impl(seq, seq a)  { return ^^{ \(a) + 1 }; }
 consteval inc!(int) = inc_impl;
-consteval seq plus_impl(seq, seq a) { return ^^{ \(a) + }; }
-consteval plus!(int) = plus_impl;
-consteval plus_raw!(...) = plus_impl;
+int a = inc!(2) * 3;                                     // 5: read in place as  2 + 1 * 3
 
-int a = inc!(2) * 3;                                     // 9
-template <class T> int b(T t) { return inc!(t) * 3; }    // b(2) == 9
-int c = plus!(2) 3;                                      // error: `2 +` is not an expression
-int d = plus_raw!(2) 3;                                  // 5: read in place as `2 + 3`
+struct W { int v; };
+consteval seq add_w(seq l, seq r) { return ^^{ W{ (\(l)).v + (\(r)).v } }; }
+consteval operator+(W, W) = add_w;
+int b = (W{1} + W{2}).v * 3;                             // 9: W{3}, one operand
+
+consteval seq half_impl(seq l, seq) { return ^^{ (\(l)).v + }; }
+consteval operator-(W, W) = half_impl;
+int c = (W{1} - W{2}) 3;                                 // error: `(W{1}).v +` is not an expression
 ```
+
+A receiver may be declared `this ...`: the receiver is then plain tokens, not analyzed, with no type, so it adds
+nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&`
+are written types: the receiver is analyzed.
 
 ### 3.5 How the macro is found
 
@@ -1711,17 +1713,17 @@ int pick_fn(int) { return 2; }      // declared after D: D<X>::f still calls pic
 User, 2026-12-14, on dependent bases: "我说我认为这个是语言缺陷，但是这个应该依然是和标准一致（这个时候找不到基类的）"
 (this replaces the ruling of 2026-12-12 under which they were found).
 
-**Macro names** are found the same way: where the template is defined. At the instantiation, a call of the
-receiver form and an operator expression also find macros through the types of their operands (3.5). A plain
-call `name!(...)` finds only what was visible at the definition, so
+**Macro names** are found the same way: where the template is defined. At the instantiation an operator
+expression also finds macros through the types of its operands (3.5); no other macro call is looked up there
+(3a.5). A call `name!(...)` finds only what was visible at the definition, so
 
 ```cpp
 template <class T> void h(T t) { later!(t); }    // error: no macro later is visible here
 consteval later!(int) = later_impl;              // too late for h
 ```
 
-**A call of a typed macro** (3.4a) is one expression, standing as one operand, and its implementation does not
-read what follows it.
+**An operator macro** (3.4a) is one expression, standing as one operand, and its implementation does not read
+what follows it.
 
 **Operators.** An operator expression with an operand whose type depends on a template parameter is chosen at
 the instantiation, with the actual types, as 3.6 chooses: first the operator macros, those visible at the
@@ -1775,8 +1777,9 @@ failure.
 ### 3a.2 Which parts are read when
 
 **By default** the whole template is read where it is defined, as in standard C++. Two constructs are kept and
-run at each instantiation: a plain `consteval { }` block (3a.3) and a macro call that is a dependent expression
-(3a.5). Everything else runs at the definition, once: `(consteval { })` blocks (3a.4) and the other macro calls.
+run at each instantiation: a plain `consteval { }` block (3a.3) and an operator expression whose operand depends on
+a template parameter (3a.5). Everything else runs at the definition, once: `(consteval { })` blocks (3a.4) and
+every macro call.
 What they insert there is ordinary template code, as if written there.
 
 What a construct inserts at an instantiation is read on its own, at its place in the specialization, since the
@@ -1818,9 +1821,10 @@ Errors in a part read at the instantiation are reported at the instantiation. In
 is never instantiated is not checked (no diagnostic required).
 
 A generic lambda's body is read where the lambda is, since what it captures must be known where its closure
-object is made; in a template that is during the reading of the enclosing part. A typed macro call whose
-argument type is not known there (it depends on the lambda's own `auto` parameters, or it is an element of a pack
-being expanded) waits as one operand and is chosen when the type is known (3a.5). (Decided by main, 2026-12-14.)
+object is made; in a template that is during the reading of the enclosing part. An operator expression whose
+operand type is not known there (it depends on the lambda's own `auto` parameters, or it is an element of a pack
+being expanded) waits as one operand and is chosen when the type is known (3a.5); every other macro call in the
+body is expanded where it is read. (Decided by main, 2026-12-14; operators only since 2026-12-15.)
 
 ### 3a.3 A plain `consteval { }` block
 
@@ -1920,11 +1924,51 @@ template <class T> int S<T>::twice() { return 2 * count; }             // OK in 
 
 #### By default
 
-A macro call in a template is expanded where the template is defined, like a `(consteval { })` block, except a
-call that is a dependent expression (below), which is expanded at the instantiation. A call stands for a block
-that injects the macro's result (user, 2026-12-12: "宏调用属于这个部分，因为宏相当于那个consteval注入那个结果"). The
-tokens that replace a call expanded at the definition are ordinary template code: the code after the call sees
-what it declared, and a member declared after it can be defined outside the class.
+In a template only an operator expression can wait for the instantiation. Every other macro call is looked up
+and expanded where the template is defined (user, 2026-12-15, quoted at the top of this file).
+
+**Operator expressions.** An operator expression in a template with an operand whose type depends on a template
+parameter is a dependent expression, as in standard C++. Its macro is chosen at the instantiation as 3a.1 says:
+the operator macros visible at the definition and those found through the operand types at the point of
+instantiation, friends included; if none accepts, the operator functions and the built-in meaning. It expands to
+one expression (3.4a), so the code after it is read at the definition without waiting, and a template gives what
+the same expression gives outside one.
+
+```cpp
+template <class T> int twice(T a) { return (a + a).v * 2; }   // chosen when T is known
+
+namespace geo {
+  struct P { int v; };
+  consteval operator+(P, P) = add_p;     // after the template; add_p gives  P{ (l).v + (r).v }
+}
+int r = twice(geo::P{3});                // 12: geo's macro, found through P at the instantiation
+```
+
+- **Captures.** In a lambda with a capture-default, what is captured is decided where the lambda is, by the
+  standard rules: a variable named in an operand is captured. A local variable that only the expansion names is
+  not captured, and its use is an error that names the variable and the operator macro (decided by main
+  2026-12-15).
+
+  ```cpp
+  void f(int p, int q) {
+    auto g = [=](auto x) { return x + p; };   // p is an operand: captured
+    g(W{1});                                  // OK
+    auto h = [=](auto x) { return x * p; };   // suppose the operator* macro returns  (\(l)).v * q
+    h(W{1});                                  // error: 'q' is not captured; operator* named it
+  }
+  ```
+- **Substitution.** In an immediate context (a requires-expression, a constraint, `decltype` in a signature), when
+  no operator macro accepts the operands the operator functions and the built-in meaning are tried as usual. When
+  the expansion is not a valid expression there, that is a substitution failure, as an invalid operator expression
+  is. An exception thrown by the implementation is an error (decided by main 2026-12-15).
+- A waiting operator expression in a function's signature is part of the mangled name as written, the same in
+  every translation unit.
+
+**Every other macro call** (`name!(...)`, a qualified call, a receiver call, a macro template, a name without
+`!`) is looked up and expanded where the template is defined, once. There is no second lookup for it (user,
+2026-12-12: "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"). The tokens that replace it are ordinary template
+code: they may declare anything, the code after the call sees what they declared, and a member declared by them
+can be defined outside the class.
 
 ```cpp
 struct Pt { int v; };
@@ -1936,7 +1980,7 @@ int g(T t) {
   t.decl_from!(k);         // expanded here:  int k = (t).v;   (ordinary template code)
   return k;                // OK: k is declared
 }
-int r = g(Pt{4});          // 4
+int r2 = g(Pt{4});         // 4
 
 template <class T> struct S {
   static typ!(T) x;        // expanded here (typ! and field! take raw tokens)
@@ -1944,100 +1988,49 @@ template <class T> struct S {
   int f();
 };
 template <class T> int S<T>::f() { return 1; }     // OK: f is known
+
+template <class T> void bad() { later!(1); }      // error here: no macro `later` is visible
 ```
 
-**Lookup.** A call that does not depend on a template parameter must find its macro at the definition: there is
-no second lookup for it (user, 2026-12-12: "函数中我认为干脆就放弃macro的二步查找，定义处必须可见"). A call that is a
-dependent expression is looked up with the macros found at the definition and, at the instantiation, for the
-receiver form, those found through the actual type of the receiver, friends included (user, 2026-12-12: "显然像是在
-表达式运算符那里应该是查找的").
+**A call must not need a type that depends on a template parameter.**
+
+- An argument whose type depends on a template parameter may stand only at a `...` position of the declarations
+  found. At a position with a written type (`int`, `const S&`, `auto` in any form) the call is ill-formed, since
+  the type that would choose or analyze it is not known yet. (Mixing `...` and a type at one position among the
+  declarations found is already ill-formed, 3.4, so it is one or the other.)
+- The receiver is the same. A receiver whose type depends on a template parameter is plain tokens, and adds
+  nothing to the lookup: the declarations found must take `this ...`, and one with a written `this` type makes the
+  call ill-formed (user, 2026-12-15: "接收者允许后面放不是表达式的，只允许在定义处查找"). A receiver whose type is known is analyzed, and its type's
+  namespaces and friends are searched, as in code that is not a template (3.5).
+- A macro template whose template arguments depend on a template parameter (`name<T>!(t)`, `fld<T>!()`) cannot
+  run at the definition: ill-formed.
+- If a macro that runs at the definition evaluates something that depends on a template parameter (it
+  interpolates the value of an argument that names one, for example), that is the error of 3a.4.
 
 ```cpp
-consteval show!(this int) = show_int;    // before the template
+consteval show!(this int) = show_int;
+consteval dump!(this ..., ...) = dump_impl;
+consteval pick!(int) = pick_int;
+consteval raw!(...) = raw_impl;
 
 template <class T>
-void dump(T t) { t.show!(); }            // a dependent expression: show!(this int) has a typed receiver
-
-namespace geo {
-  struct Pt2 { int x; };
-  consteval show!(this Pt2) = show_pt2;  // after the template, in Pt2's namespace
+void d(T t, int i) {
+  i.show!();               // OK: i's type is known
+  t.dump!(k);              // OK: expanded here, t is plain tokens
+  raw!(t + 1);             // OK: plain tokens
+  t.show!();               // error: show!(this int) needs t's type, which depends on T
+  pick!(t);                // error: pick!(int) needs t's type
+  pick<T>!();              // error: a macro template with a dependent argument
 }
 
-void h() {
-  dump(1);            // show!(this int)
-  dump(geo::Pt2{2});  // show!(this geo::Pt2): found through the receiver's type at the instantiation
-}
-// Written show!(t), the call would see only the macros visible at the definition.
-
-template <class T> void bad() { later!(1); }   // error here: no macro `later` is visible, and nothing depends on T
-```
-
-**Which calls are dependent expressions.** A macro with typed parameters is chosen by the types of its
-arguments, and a type that depends on a template parameter is not known at the definition.
-
-- Whether the choice depends on a template parameter is decided at the definition, from how the call is
-  written. An argument is *dependent* when, read as an expression, it is type-dependent in the sense of standard
-  C++. The arguments are matched to each candidate's parameters by position. The choice depends on a template
-  parameter when a dependent argument meets, in some candidate, a parameter that accepts or ranks arguments by
-  their type, or when the call has a dependent receiver and lookup finds no candidate (a call `name!(...)` that
-  finds no candidate is an error, 3.5). Otherwise it does not: every dependent argument goes, in every candidate,
-  to a parameter that accepts it whatever its type (`...`, or an unconstrained `auto` parameter in any form, such
-  as `auto`, `const auto&`, `auto&&`), and the candidates rank equally at that position whatever the type; then the
-  call is expanded at the definition (`log!(1, t)` with `log!(int level, ...)`) (decided by main, 2026-12-13). If
-  the ranking at such a position would differ by the argument's type (`m!(auto&&)` against `m!(const auto&)`), the
-  choice depends on a template parameter and the call waits (decided by main 2026-12-14; the implementation must
-  not invent a type to rank with).
-- The receiver counts as the argument in position 0 for a candidate with a typed `this` parameter (3.5), and as an
-  argument for argument-dependent lookup; for a candidate without one, or with `this ...`, it is plain tokens
-  (decided by main, 2026-12-13). So `t.size!()` with a dependent `t` is a dependent expression when a candidate has
-  a `this` parameter such as `this const S&`, or when no candidate is found; with only `size!(this ..., ...)`
-  visible it is expanded at the definition, as `t.decl_from!(k)` above is.
-- A call whose choice depends on a template parameter is a *dependent expression* when it stands where an
-  expression can stand (an expression statement, an operand, an initializer, a default argument, the operand of
-  `decltype`, a requires-clause, `noexcept( )`) (user, 2026-12-12: "应该推迟的是这个情况，原先位置可能是表达式，同时重载
-  决议取决于参数类型，或者依赖参数类型，但是在定义处找不到的"). A call of a macro template whose written template arguments
-  depend on a template parameter (`name<T>!(t)`) is one too. The macro is chosen at the instantiation with the
-  actual types, and what it expands to is one expression standing as one operand (3.4a), so a template gives what
-  ordinary code gives. The code after it does not wait, as after any dependent expression.
-- Anywhere else no expression can stand, so only a macro whose positions are all `...` can be called there
-  (3.4a). It is chosen and run at the definition, with its arguments as plain tokens; if no declaration accepts
-  the call, that is an error. A call there of a macro template whose template arguments depend on a template
-  parameter (`name<T>!()`) cannot run at the definition: that is the error of 3a.4. In a type, write
-  `decltype(name<T>!())`, whose operand is an expression (decided by main, 2026-12-13).
-- A call expanded at the definition does not see macros that the instantiation would find through
-  the argument types. A macro that wants them can inject a plain `consteval { }` block, which runs at each
-  instantiation (user, 2026-12-12: "A大多数时候是可以的，然后立即求值的其实我是可以通过定义一个...的去手动推迟…虽然看着十分
-  别扭但是功能是对的").
-
-If a macro that runs at the definition evaluates something that depends on a template parameter (it interpolates
-the value of an argument that names one, for example), that is the error of 3a.4: the parameter is not known
-there.
-
-```cpp
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
 template <class T> typ!(T) f(T);                   // OK: reads as  template <class T> std::vector<T> f(T);
 template <class T> using A = typ!(T);              // OK
-
-consteval pick!(int)  = pick_int;                  // pick_int returns an expression
-consteval pick!(long) = pick_long;
-template <class T> decltype(pick!(T{})) g(T);      // OK: an expression; pick is chosen when T is known
-template <class T> pick!(T{}) h(T);                // error: the return type itself, and no pick takes plain tokens
-
-consteval raw!(...) = raw_impl;
-template <class T> raw!(T{}) k(T);                 // OK: raw!(...) takes the tokens as written and runs here
 ```
 
-A call that was expanded at the definition stays as it is, also when a macro declared later would be more exact:
-
-```cpp
-@std::meta::macro consteval seq note(seq, seq) { return ^^{ 0 }; }   // note!(...), before the template
-
-template <class T>
-void k2(T t) { note!(t); }                           // only raw candidates: note!(...), expanded here
-
-consteval note!(int) = note_int;                     // after the template
-void h2() { k2(1); }                                 // still note!(...)
-```
+A macro that wants to depend on `T` writes code that does: `if constexpr`, a splice, or a plain `consteval { }`
+block (3a.3), which runs at each instantiation (user, 2026-12-12: "A大多数时候是可以的，然后立即求值的其实我是可以通过定义一个...的去手动推迟…虽然看着十分
+别扭但是功能是对的").
 
 **A macro name that depends on a template parameter** cannot be found where the template is defined, so the call
 is ill-formed, in every position (user, 2026-12-12: "现在函数内部不能用强制依赖的宏了"). That is a qualified macro
@@ -2054,15 +2047,10 @@ struct Box : Base<T> {
     Base<T>::name!(t);         // error: a dependent base, not the current instantiation
 
     Box::m!(t);                // OK: Box is the current instantiation; m is found now
-    name!(t);                  // OK: an unqualified name, found now
-    t.name!();                 // OK: a member access, not a dependent name; t may count as an argument
-    name<T>!(t);               // OK: name is found now; a dependent expression, name<T> runs at the instantiation
+    name!(t);                  // OK if name!'s first position is `...`: found and expanded now
   }
 };
 ```
-
-Generic lambdas and members of class templates are template code too. A dependent call in a function signature
-is part of the mangled name as written, the same in every translation unit.
 
 #### With the option
 
@@ -2117,13 +2105,13 @@ template <class T> void f(T t) {
 | `current_input()` in a plain block | at the end (3a.3) | sees what follows (2.9) |
 | `(consteval { })` using `T` | error (3a.4) | OK in a part read late; runs once per specialization |
 | `(consteval { })` and macro calls that run in a part read late | run once, at the definition | run once for each specialization |
-| Macro template with dependent arguments where no expression stands (`fld<T>!()`) | error (3a.5) | OK in a part read late |
-| Typed macro call with a dependent argument | waits, chosen at the instantiation (3a.5) | chosen when the part is read; the same result |
-| Dependent macro call in a function's declaration | allowed inside `decltype`, as an expression (3a.5) | the same (3a.8, 1) |
+| Macro template with dependent arguments (`fld<T>!()`, `name<T>!(t)`) | error (3a.5) | OK in a part read late |
+| Macro call whose written type meets a dependent argument or receiver | error; only operator expressions wait (3a.5) | chosen when the part is read |
+| Dependent operator expression in a function's declaration | allowed where an expression stands (3a.5) | the same (3a.8, 1) |
 | Macro name that depends on `T` (`T::name!(t)`) | ill-formed (3a.5) | allowed in a part read late (3a.8, 4) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late (3a.6) |
 | Errors in a part with a block or macro | reported at the definition, where it is read | reported at the instantiation; never-instantiated templates unchecked there |
-| Names, dependent bases, operators, typed macros | 3a.1 | 3a.1 |
+| Names, dependent bases, operator macros | 3a.1 | 3a.1 |
 
 ### 3a.8 Decisions on the option (user, 2026-12-14)
 
