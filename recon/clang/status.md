@@ -6,7 +6,17 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-15)
 
-- Latest tag: `ti-t227` = `4434695d1ecc` (12 lands after t226; carries t226's changes, t226 was never released):
+- Latest tag: `ti-t228` = `e87f69294540` (15 lands after t227): both packages ship libclang (Windows zip +35 MB);
+  clangd works inside re-read bodies and static blocks; per-statement pack rewrite; behavior changes:
+  RESTRICTIVE-OPERATORS-ONLY-WAIT (only operator expressions wait by default), injected member bodies read at use.
+  Known issue: under -fexperimental-macro-support `fld<T>!()` is wrongly rejected (clang-fe fixing). Fork branch
+  token-injection 35dcd3076745, generative-cpp `CLANG_REF=ti-t228` (80a8b7e), release CI 49619686250. Short chain:
+  lit subset 7272/0 (now with clang/test/Index), serial 22/22, the fork's clangd tests (ClangdTests 18/18, clangd lit
+  15/15), MinGW sweep 0 MinGW-only; check-matrix.sh 12/12; local Windows smoke: smoke-win 58/0/1, package sections
+  11/11 (new: libclang embedding). Off-cost against t227 (Linux WSL2, dev RelWithDebInfo -O2, shared libs,
+  assertions; user CPU best of 5, quiet): oc.cpp 1.44 -> 1.49 s (+3.5%, 5-run ranges overlap 1.44-1.63 /
+  1.49-1.62, so no regression), b40 7.61 -> 7.37 s.
+- `ti-t227` = `4434695d1ecc` (12 lands after t226; carries t226's changes, t226 was never released):
   clang emits the typeinfo of `_Float16` and `__ibm128` where used, so mingw native libraries crossing `_Float16`
   link; decl_of and SPEC-REPLACE-SPEC-FORMS, is_well_formed in decorators, decorators on partial specializations,
   R7/R8 (gcpp-test-depends; stale generated headers removed at configure), B25, R6/N5, wider _BitInt on the wire,
