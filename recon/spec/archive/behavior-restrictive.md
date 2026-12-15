@@ -5708,16 +5708,15 @@ In short:
 - `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::list_builder` (joins sequences with a delimiter, skipping empty ones; it was in `<meta>` without a spec entry and is library code, so it moves here, decided by main 2026-12-13 under the rule that library code does not go into the compiler's `<meta>`), `gtl::spelling_of`,
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
-  Also the convention for generated members, `gtl::generated`: an annotation type
-  (`struct generated { std::string_view by; };`) that a library puts on the members it injects
-  (`[[=gtl::generated{"dyn"}]]`), and `gtl::is_generated(r)` (has that annotation). A library that walks members
-  (a binder, a serializer) skips those, and skips without an error a member it cannot handle. There is no compiler
-  query for who injected a member (user, 2026-12-15: "我认为不应该查找这个。实际情况中可以加上一些定制和convention，比如如何filter一下然后生成的可以标记，遇到不支持的就silently fail"; the annotation type in gtl
-  decided by main):
+  Members a library injects for its own use are not marked: the convention is access. A library injects its
+  internals as private (with what friendship it needs), and a library that walks members (a binder, a
+  serializer) handles the public ones and skips without an error a member it cannot handle. There is neither a
+  compiler query for who injected a member nor a gtl marker (user, 2026-12-15: "我认为不应该查找这个。实际情况中可以加上一些定制和convention";
+  "我认为不需要库提供这个，要做的就是public的都导出"):
 
   ```cpp
   for (info m : members_of(cls, ctx)) {
-    if (gtl::is_generated(m)) continue;          // what dyn and json added
+    if (!is_public(m)) continue;                 // dyn's and json's internals are private
     if (!bindable(m)) continue;                  // unsupported: skipped, no error
     bind(m);
   }
