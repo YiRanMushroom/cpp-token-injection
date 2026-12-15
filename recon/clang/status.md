@@ -4,22 +4,22 @@ Current state only; earlier versions of this page are in git history. Rules and 
 `/opt/clang-ti/scratch/coord/INTEGRATION.md`. Tickets: `recon/clang/tickets.md` (live tickets, mirror of tk).
 Behaviour: `recon/spec/behavior.md` only.
 
-## Where it stands (2026-12-14, night)
+## Where it stands (2026-12-15)
 
-- Latest tag: `ti-t226` = `84585be47b21` (38 lands after t225): SPEC-TEMPLATE-REREAD (function, class, member,
+- Latest tag: `ti-t226` = `84585be47b21`, tagged, not released (CI gate: _Float16 mingw; release CI 49481363156
+  failed its Windows smoke on raw-memory.cpp, so no GitHub release; D: stays on t225). 38 lands after t225: SPEC-TEMPLATE-REREAD (function, class, member,
   lambda and pack bodies read per instantiation), `-frelaxed-dependent-names`, receiver calls do ADL through the
   receiver only (spec 3.5: `p.only!(other::A{})` no longer finds a macro of `other`), every arithmetic type crosses
   native calls exactly, diagnostics carry local stable IDs (a new diagnostic rebuilds about 50 objects, not about
   1900), the native host comes from the executable (N4), native options read by the driver table, gtl modules import
-  each other. Fork branch token-injection 4a316a95dcab, generative-cpp `CLANG_REF=ti-t226` (64fe2ea), release CI
-  49481363156. Short chain: lit subset 6879/0, serial 22/22, MinGW sweep 0 MinGW-only errors; check-matrix.sh 12/12;
-  local Windows smoke: package sections 10/10, smoke-win 57/1. Known issue: on mingw a native library whose calls
-  cross a `_Float16` value does not link (typeinfo for `_Float16` missing from the mingw runtime), fixed in t227. The
+  each other. Fork branch token-injection 4a316a95dcab, generative-cpp `CLANG_REF=ti-t226` (64fe2ea). Short chain: lit subset 6879/0, serial 22/22, MinGW sweep 0 MinGW-only errors; check-matrix.sh 12/12;
+  local Windows smoke: package sections 10/10, smoke-win 57/1. The blocker: on mingw a native library whose calls
+  cross a `_Float16` value does not link (typeinfo for `_Float16` missing from the mingw runtime); t227 carries the fix. The
   default native cache directory is now `gcpp-native` (first compile after upgrading is cold); Windows child
   processes inherit only their own std handles. The first cut at 6b255c325a81 failed that smoke (MSVC native
   libraries needed `__fixunssfti`; fixed by 84585be47b21 with a Linux test). Off-cost against t225 (user CPU best of
   5, quiet): oc.cpp 1.53 -> 1.52 s, b40 8.44 -> 7.99 s.
-- `ti-t225` = `f26e1c22193f` (fork 1bb310bcecea, generative-cpp 739e02a, release CI green): the front-end and native
+- Latest release: `ti-t225` = `f26e1c22193f` (fork 1bb310bcecea, generative-cpp 739e02a, release CI green; installed on D:): the front-end and native
   review fixes, SPEC-TEMPLATE-REREAD step 1, string literals join across insertion.
 - `ti-t224` = `57c02663cc02` (fork 1116e57687cb, generative-cpp 750d753, release CI green): installing a new
   package over an old one rebuilds CMake projects and clangd's module cache.
