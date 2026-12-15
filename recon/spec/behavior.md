@@ -1194,23 +1194,21 @@ d.tag!();                    // tag_any: `auto&&` becomes Derived&, which binds 
 `const` and references count exactly as they do for functions, so a `this auto&&` declaration takes a
 non-const receiver from a `this const T&` one. To prefer the typed one, declare it for `T&` as well.
 
-**Written types and `...` together.** One name may have declarations with a written type and a declaration with
-`...` at the same position (user, 2026-12-15: "这两个我都非常支持，或者说我一直以为第一个是一直都是这样的，第一个绝对应该这样", from a usability study). The argument at that position is then always analyzed first, as at a typed
-position (3.1), so the order of analysis never depends on which declaration is chosen. The declarations with a written
-type are tried with the analyzed argument; the `...` declaration takes the call when none of them accepts it: when the
-argument's type depends on a template parameter where the call is read (restrictive 3a.5), when it is not an
-expression, or when no written type fits. It then receives the analyzed tokens, their macro calls already expanded
-(decided by main 2026-12-15).
+**No mixing.** If, at a position the call has, one declaration found for the call has a written type and
+another has `...`, the program is ill-formed. So whether an argument is analyzed first never depends on which
+declaration is chosen; a declaration that does not reach the position (it takes fewer arguments) does not count.
+The check is made for each call, with the declarations that call finds, not when the declarations are written:
+which declarations a call finds depends on where it is and on the receiver's and operands' types (user,
+2026-12-14: "可以按照调用算，因为可能还带有不限定查找和adl查找什么的，可以统一推迟到使用时再报错").
 
 ```cpp
-consteval dbg!(int) = dbg_int;               // type-driven output for an int
-consteval dbg!(...) = dbg_any;               // the fallback
-dbg!(3);                                     // dbg_int
-dbg!("s");                                   // dbg_any: no written type fits
-template <class T> void f(T t) { dbg!(t); }  // dbg_any where t's type is not known (restrictive version)
+consteval mix!(int, ...) = impl_f;
+consteval mix!(int, int) = impl_g;
+mix!(1, 2);                  // error: position 2 is `...` in one declaration and int in the other
+mix!(1);                     // OK: impl_f; the call has no position 2
 ```
 
-**No match.** When no declaration accepts the call (there is no `...` declaration to take it), the program is ill-formed, also when arguments were
+**No match.** When no declaration accepts the call, the program is ill-formed, also when arguments were
 analyzed already: their macro calls ran, and nothing is undone. An argument at a typed position that is not an
 expression is accepted by nothing. (Operator macros differ: the operator then means what it means without
 macros, 3.6.)
