@@ -410,7 +410,7 @@ to the PR's review.
   constant expression" warning; they are listed in `/opt/clang-ti/scratch/coord/INTEGRATION.md` and excluded
   from the fork's tag runs by name. Not investigated further; owner: none yet.
 
-### 32. Bytecode interpreter: CodeGen tests that fail with it (upstream-wait)
+### 32. Bytecode interpreter: CodeGen tests that fail with it
 
 - **Upstream behavior.** Upstream Clang at 300a2bcecfda built with `CLANG_USE_EXPERIMENTAL_CONST_INTERP=ON`
   (the fork's default interpreter), checked 2026-12-15 with `/opt/clang-ti/build`; both pass with
@@ -424,8 +424,13 @@ to the PR's review.
   - `CodeGenCXX/alloc-size.cpp`: `__builtin_object_size(my_malloc(sizeof(T)), 0)` on a function with
     `alloc_size` is not folded (no `ret i32 16`, lines 26, 34, 65, 85, 98, 104), the same gap as
     `SemaCXX/builtin-object-size-cxx14.cpp` in 14.
-- Valid code fails only for a namespace-scope array of gigabytes, and `__builtin_object_size` falls back to
-  run-time `llvm.objectsize`, so both wait for upstream. Owner: none.
+- `__builtin_object_size` falls back to run-time `llvm.objectsize`: alloc-size waits for upstream. Owner: none.
+- **Fork fix for the first (FIX-BC-ARRAY-FILLER, ti/main 741e3a41b79f).** The fork evaluates with the
+  interpreter by default, so it fixes the array filler (main, 2026-12-15): `Compiler::visitInitList` and
+  `visitZeroArrayInitializer` store a primitive array's filler once into all remaining elements (new opcode
+  `InitElems`), and `toRValue` finds the trailing zeros on the elements and makes the rest the APValue's filler.
+  A 256 MB `unsigned char` array: 72 s / 29.7 GB -> 0.4 s / 0.4 GB; cxx11-initializer-aggregate.cpp passes
+  (20 s, 14 GB per RUN line, the globals' own blocks). Arrays of classes still go element by element.
 
 ## Not upstream defects (listed to avoid confusion)
 
