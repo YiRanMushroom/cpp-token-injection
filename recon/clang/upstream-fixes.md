@@ -344,6 +344,21 @@ to the PR's review.
   (`unittests/Support/ProgramTest.cpp`).
 - **Commit.** ti/main ed944890ea96. Upstream filing postponed by the user.
 
+### 30. CodeGen: a catch of `_Float16` needs a type_info no clang-built runtime defines
+
+- **Upstream behavior.** `typeInfoIsInStandardLibrary` (`clang/lib/CodeGenUtils/ItaniumCXXABIUtils.cpp`) counts
+  `_Float16` and `__ibm128` among the fundamental types whose type_info the C++ runtime defines. A use of their
+  type_info (a catch clause, `typeid`) is therefore an external reference (`_ZTIDF16_`). But
+  `EmitFundamentalRTTIDescriptors` (`clang/lib/CodeGen/ItaniumCXXABI.cpp`), which emits the descriptors into
+  libc++abi when it is built, lists neither, although a comment in each function asks the two lists to agree.
+- **How it shows.** `try { ... } catch (_Float16) {}` does not link against a libc++abi built by clang:
+  "undefined symbol: typeinfo for _Float16". llvm-mingw's runtime has `_ZTIg`, `_ZTIn` and `_ZTIo` but no
+  `_ZTIDF16_`. Here std::meta's native catch clause failed to link on mingw (t226 Windows smoke, raw-memory.cpp).
+- **Fix.** Their type_info is emitted where it is used (`linkonce_odr`), as for `__bf16`, so it works with any
+  runtime. The other fix, adding them to `EmitFundamentalRTTIDescriptors`, would help only runtimes built later.
+- **Test.** `clang/test/CodeGenCXX/rtti-float16-local.cpp` (x86_64 mingw and Linux, ppc64le).
+- **Commit.** ti/main 3c173da5ec73. Upstream filing postponed by the user.
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
