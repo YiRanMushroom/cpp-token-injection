@@ -1934,7 +1934,9 @@ body's tokens (user, 2026-12-14: "对宏的参数扫描，就按照原始token�
   `this`, or the name of a non-static member of the enclosing class, captures `this` as the capture-default
   would by the standard rules.
 - This may capture more than the body uses: a name the body declares again, or one a macro uses only as a member
-  name. That changes nothing but the closure's size. Standard C++ does the same for an expression that depends on
+  name. A variable captured this way is captured as if listed: by `[=]`, one that cannot be copied is the usual
+  error, with a note that the body names it, not silently left out (user, 2026-12-15: "p如果被认为是独立token并且不可复制
+  可以直接报错，而不是悄悄忽略"); otherwise only the closure's size changes. Standard C++ does the same for an expression that depends on
   a generic lambda's parameter: a variable it names is captured even if the overload finally chosen does not use
   it ([expr.prim.lambda.capture]; decided by main 2026-12-14).
 - When the body is read, a use of a variable of an enclosing function that was not captured, which only an
