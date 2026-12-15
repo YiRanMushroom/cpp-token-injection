@@ -5861,8 +5861,9 @@ constexpr char e2 = gtl::literal_value<char>(^^{ 300 }[0]);         // error (ex
 (as `error_at`) and evaluation goes on, so the parser can still return placeholder tokens.
 
 ```cpp
-struct token_cursor {
-  consteval explicit token_cursor(token_sequence s);
+template <class Seq = token_sequence>   // also std::meta::native::token_sequence in native code; a member is
+struct token_cursor {                   // declared gtl::token_cursor<> (usability study, decided by main 2026-12-15)
+  consteval explicit token_cursor(Seq s);
   consteval bool at_end() const;
   consteval token peek(size_t ahead = 0) const;      // past the end: an empty token_sequence's end, is() false
   consteval token next();
