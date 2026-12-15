@@ -5730,7 +5730,7 @@ A `static` block may also come from injected tokens or a decorator; it is then w
 
 ## 16e. Reflection queries the fork adds
 
-Three queries in `std::meta`, for generators that walk declarations (user, 2026-12-15: "行，就用你提出的名字和方案",
+Queries in `std::meta`, for generators that walk declarations (user, 2026-12-15: "行，就用你提出的名字和方案",
 from usability studies: a binding generator bound macro implementation functions as Python functions, and a
 fast-cast library had no identity of a type that is the same in every translation unit).
 
@@ -5748,6 +5748,13 @@ fast-cast library had no identity of a type that is the same in every translatio
   2026-12-15, from clang-native-2's implementation). Only an entity with linkage
   has one: an entity that is local to its translation unit (in an unnamed namespace, or a specialization with such
   an argument) has none, and `linkage_name_of` throws for it. A local class of an inline function has one.
+- `declared_type_of(r)` and `declared_return_type_of(r)`: the type as written in the declaration, keeping a type
+  alias: for a variable, a data member or a function parameter, its declared type; for a function, its declared
+  return type. When the written type is a type alias (`typedef` or `using`), the result represents that alias, and
+  `dealias` strips it; otherwise it equals `type_of(r)` (or `return_type_of(r)`). Only the outermost written name is
+  kept (`const VkFlags` gives `const unsigned`, since the alias is not the whole type), and `type_of` is unchanged:
+  it gives the type, as P2996 says (user, 2026-12-15: "采用declared_type_of这个是可以的", from a usability study whose
+  Vulkan generator could not tell `VkBufferUsageFlags` from `unsigned` and scanned the header's lines instead).
 
 ```cpp
 namespace geo { struct Pet { }; consteval int sq(int x) { return x * x; } constexpr int dbl(int x) { return 2 * x; } }
@@ -5758,6 +5765,13 @@ static_assert(is_immediate_function(^^geo::sq) && is_constexpr(^^geo::sq));
 static_assert(!is_immediate_function(^^geo::dbl) && is_constexpr(^^geo::dbl));
 static_assert(linkage_name_of(^^geo::Pet) == "N3geo3PetE");   // Itanium ABI; another ABI gives its own spelling
 static_assert(has_linkage_name(^^decltype(f())) && !has_linkage_name(^^X));   // L has one, X has none
+typedef unsigned VkFlags; typedef VkFlags VkBufferUsageFlags;
+struct Info { VkBufferUsageFlags usage; int n; };
+VkBufferUsageFlags get(VkFlags all);
+static_assert(declared_type_of(^^Info::usage) == ^^VkBufferUsageFlags && type_of(^^Info::usage) == ^^unsigned);
+static_assert(dealias(declared_type_of(^^Info::usage)) == ^^unsigned && declared_type_of(^^Info::n) == ^^int);
+static_assert(declared_return_type_of(^^get) == ^^VkBufferUsageFlags);
+static_assert(declared_type_of(parameters_of(^^get)[0]) == ^^VkFlags);
 ```
 
 ## 17. gtl helpers for library authors

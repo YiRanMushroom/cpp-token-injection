@@ -5604,6 +5604,52 @@ it runs again the next time control reaches it.
 
 A `static` block may also come from injected tokens or a decorator; it is then where those tokens are put.
 
+## 16e. Reflection queries the fork adds
+
+Queries in `std::meta`, for generators that walk declarations (user, 2026-12-15: "行，就用你提出的名字和方案",
+from usability studies: a binding generator bound macro implementation functions as Python functions, and a
+fast-cast library had no identity of a type that is the same in every translation unit).
+
+- `is_constexpr(r)`: `r` is a function, or a variable, declared `constexpr` (or `consteval` for a function). It
+  says how the entity is declared; whether a given call is a constant expression depends on its arguments and is not
+  asked.
+- `is_immediate_function(r)`: `r` is a function that can only be called at compile time: declared `consteval`, or a
+  `constexpr` function that became immediate because it must (chapter 6a). A generator that produces run-time
+  code skips these For a function template specialization whose body is not instantiated yet, asking
+  instantiates it, since escalation depends on the body.
+- `linkage_name_of(r)` and `has_linkage_name(r)`: the name the entity has for the linker (its mangled name under the
+  target's ABI), the same in every translation unit and different for different entities. For a function or variable
+  it is its symbol (a constructor or destructor: the complete-object one; `extern "C"`: the plain name); a class or
+  enumeration has no symbol, so it is the mangled name of the type, as its `type_info` names it (decided by main
+  2026-12-15, from clang-native-2's implementation). Only an entity with linkage
+  has one: an entity that is local to its translation unit (in an unnamed namespace, or a specialization with such
+  an argument) has none, and `linkage_name_of` throws for it. A local class of an inline function has one.
+- `declared_type_of(r)` and `declared_return_type_of(r)`: the type as written in the declaration, keeping a type
+  alias: for a variable, a data member or a function parameter, its declared type; for a function, its declared
+  return type. When the written type is a type alias (`typedef` or `using`), the result represents that alias, and
+  `dealias` strips it; otherwise it equals `type_of(r)` (or `return_type_of(r)`). Only the outermost written name is
+  kept (`const VkFlags` gives `const unsigned`, since the alias is not the whole type), and `type_of` is unchanged:
+  it gives the type, as P2996 says (user, 2026-12-15: "采用declared_type_of这个是可以的", from a usability study whose
+  Vulkan generator could not tell `VkBufferUsageFlags` from `unsigned` and scanned the header's lines instead).
+
+```cpp
+namespace geo { struct Pet { }; consteval int sq(int x) { return x * x; } constexpr int dbl(int x) { return 2 * x; } }
+namespace { struct X { }; }
+inline auto f() { struct L { }; return L{}; }
+
+static_assert(is_immediate_function(^^geo::sq) && is_constexpr(^^geo::sq));
+static_assert(!is_immediate_function(^^geo::dbl) && is_constexpr(^^geo::dbl));
+static_assert(linkage_name_of(^^geo::Pet) == "N3geo3PetE");   // Itanium ABI; another ABI gives its own spelling
+static_assert(has_linkage_name(^^decltype(f())) && !has_linkage_name(^^X));   // L has one, X has none
+typedef unsigned VkFlags; typedef VkFlags VkBufferUsageFlags;
+struct Info { VkBufferUsageFlags usage; int n; };
+VkBufferUsageFlags get(VkFlags all);
+static_assert(declared_type_of(^^Info::usage) == ^^VkBufferUsageFlags && type_of(^^Info::usage) == ^^unsigned);
+static_assert(dealias(declared_type_of(^^Info::usage)) == ^^unsigned && declared_type_of(^^Info::n) == ^^int);
+static_assert(declared_return_type_of(^^get) == ^^VkBufferUsageFlags);
+static_assert(declared_type_of(parameters_of(^^get)[0]) == ^^VkFlags);
+```
+
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
