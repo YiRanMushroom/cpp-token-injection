@@ -311,6 +311,22 @@ to the PR's review.
   exclusion.
 - **Commit.** ti/main dc51366304ed (ti-t164).
 
+### 28. clang-format: code after a broken trailing line comment is aligned under the comment
+
+- **Upstream behavior.** When a trailing line comment is too long and is broken, `breakProtrudingToken`
+  (`clang/lib/Format/ContinuationIndenter.cpp`) sets the state's `LastSpace` to the comment's start column. A line
+  comment ends its line, so that column leaks into what follows: in
+  `[[deprecated("...")]] // long comment` followed by a declaration, the declaration is indented under the
+  comment's continuation, and formatting the result again moves it back (not idempotent). Reproduced with
+  upstream clang-format 21.1.7 (native review R24).
+- **Fix.** Update `LastSpace` only for tokens other than line comments (3 lines).
+- **Test.** FormatTest `BrokenCommentAfterAttribute` in the fork; the upstream patch has a plain C++ copy,
+  `BrokenLineCommentAfterAttribute`. Shown on the fork's build with the fix taken out: the declaration lands under
+  the comment.
+- **Commit.** Fork: a95017e588f3 (TOOL-CLANG-FORMAT piece 1). Upstream patch ready, not sent (upstream filing
+  postponed by the user, 2026-12-15): `/opt/clang-ti/scratch/w8/upstream/0001-clang-format-Don-t-align-code-after-a-broken-trailin.patch`
+  (commit 513bbe94ed5b on the upstream base 300a2bcecfda).
+
 ## Found, not fixed
 
 ### 11. Constant evaluation of `std::expected<T, std::string>` with libstdc++ (GCC 17)
