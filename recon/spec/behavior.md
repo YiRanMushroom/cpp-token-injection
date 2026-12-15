@@ -5712,9 +5712,13 @@ fast-cast library had no identity of a type that is the same in every translatio
   asked.
 - `is_immediate_function(r)`: `r` is a function that can only be called at compile time: declared `consteval`, or a
   `constexpr` function that became immediate because it must (chapter 6a). A generator that produces run-time
-  code skips these.
+  code skips these For a function template specialization whose body is not instantiated yet, asking
+  instantiates it, since escalation depends on the body.
 - `linkage_name_of(r)` and `has_linkage_name(r)`: the name the entity has for the linker (its mangled name under the
-  target's ABI), the same in every translation unit and different for different entities. Only an entity with linkage
+  target's ABI), the same in every translation unit and different for different entities. For a function or variable
+  it is its symbol (a constructor or destructor: the complete-object one; `extern "C"`: the plain name); a class or
+  enumeration has no symbol, so it is the mangled name of the type, as its `type_info` names it (decided by main
+  2026-12-15, from clang-native-2's implementation). Only an entity with linkage
   has one: an entity that is local to its translation unit (in an unnamed namespace, or a specialization with such
   an argument) has none, and `linkage_name_of` throws for it. A local class of an inline function has one.
 
