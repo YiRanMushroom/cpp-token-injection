@@ -2027,25 +2027,28 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
 **A call must not need a type that depends on a template parameter.**
 
 - An argument whose type depends on a template parameter may stand only at a `...` position of the declarations
-  found. At a position with a written type (`int`, `const S&`, `auto` in any form) the call is ill-formed, since
-  the type that would choose or analyze it is not known yet, unless only one declaration found reaches that
-  position and takes the call's number of arguments (the count is known without types, so it may choose; decided
-  by main 2026-12-15): then that position is bound as if it were `...` (user, 2026-12-15: "如果是模板里面T可以直接绑定...").
+  found, or at a position whose type is an unconstrained placeholder (`auto`, `auto&`, `const auto&`, `auto&&`)
+  when only one declaration found reaches that position and takes the call's number of arguments: that position
+  accepts any type, so nothing about the argument's type decides the call, and it is bound as if it were `...`
+  (user, 2026-12-15: "如果是模板里面T可以直接绑定..."; "应该是任何类型的参数在只有一个声明时按 ... 绑定"; "任意类型不能绑定到int上").
+  The argument count may narrow the declarations, since it is known without types (decided by main 2026-12-15).
   The declaration is chosen, and its implementation receives the argument's analyzed tokens, as at any typed
   position; it cannot ask their type (2.6), and the expansion is checked as template code at the instantiation.
-  When more than one declaration reaches the position, the type would decide, and the call is ill-formed
-  (decided by main 2026-12-15). Mixing `...` and a written type at one position among the declarations found
-  stays ill-formed (3.4).
+  At any other written type (`int`, `const S&`, a constrained `std::integral auto`) the call is ill-formed: whether
+  the argument fits is not known yet. It is ill-formed too when more than one declaration reaches the position.
+  Mixing `...` and a written type at one position among the declarations found stays ill-formed (3.4).
 
   ```cpp
   consteval dbg!(const auto&) = dbg_impl;
-  template <class T> void f(T t) { dbg!(t); }   // OK: the only dbg! declaration; t bound as if by `...`
-  consteval show!(int) = show_int;
-  consteval show!(Pt)  = show_pt;
-  template <class T> void g(T t) { show!(t); }  // error: the type of t would choose between two declarations
-  consteval two!(int) = two_a;
-  consteval two!(int, int) = two_b;
+  template <class T> void f(T t) { dbg!(t); }   // OK: the only dbg! declaration takes any type; t bound as if by `...`
+  consteval sq!(int) = sq_impl;
+  template <class T> void g(T t) { sq!(t); }    // error: whether t fits int is not known yet
+  consteval two!(auto) = two_a;
+  consteval two!(auto, auto) = two_b;
   template <class T> int h(T t) { return two!(t) + two!(t, t); }  // OK: one argument picks two_a, two pick two_b
+  consteval show!(const auto&) = show_any;
+  consteval show!(const auto&, int) = show_n;
+  template <class T> void k(T t) { show!(t, 1); }   // OK: only show_n takes two arguments
   ```
 - The receiver is the same. A receiver whose type depends on a template parameter is plain tokens, and adds
   nothing to the lookup: the declarations found must take `this ...`, and one with a written `this` type makes the
