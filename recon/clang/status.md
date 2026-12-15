@@ -10,7 +10,7 @@ Behaviour: `recon/spec/behavior.md` only.
   clangd works inside re-read bodies and static blocks; per-statement pack rewrite; behavior changes:
   RESTRICTIVE-OPERATORS-ONLY-WAIT (only operator expressions wait by default), injected member bodies read at use.
   Known issue: under -fexperimental-macro-support `fld<T>!()` is wrongly rejected (clang-fe fixing). Fork branch
-  token-injection 35dcd3076745, generative-cpp `CLANG_REF=ti-t228` (80a8b7e), release CI 49619686250. Short chain:
+  token-injection 35dcd3076745, generative-cpp `CLANG_REF=ti-t228` (80a8b7e), release CI 49619686250 green, installed on D: (t227 kept as .old-t227). Short chain:
   lit subset 7272/0 (now with clang/test/Index), serial 22/22, the fork's clangd tests (ClangdTests 18/18, clangd lit
   15/15), MinGW sweep 0 MinGW-only; check-matrix.sh 12/12; local Windows smoke: smoke-win 58/0/1, package sections
   11/11 (new: libclang embedding). Off-cost against t227 (Linux WSL2, dev RelWithDebInfo -O2, shared libs,
