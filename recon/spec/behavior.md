@@ -6063,10 +6063,14 @@ namespace std::meta::raw {
   consteval int compare(address a, address b, std::size_t bytes);
   consteval std::size_t find(address a, std::size_t bytes, unsigned char value);   // bytes when not found
   consteval std::size_t rfind(address a, std::size_t bytes, unsigned char value);  // the last one; bytes when not found
+  consteval std::size_t search(address a, std::size_t an, address b, std::size_t bn, std::size_t pos = 0);
+                                                  // first [b, b+bn) in [a+pos, a+an); size_t(-1) when not found
   consteval void copy_from(address dst, std::string_view text);          // characters of the evaluator into raw
   consteval int compare(address a, std::string_view text);               // first text.size() bytes
   consteval std::string_view view(address a, std::size_t bytes);         // a new string literal with these bytes
   consteval std::size_t gather(address dst, std::size_t capacity, std::meta::info r, /* which list */ ...);
+  consteval std::size_t gather_annotations(address dst, std::size_t capacity, std::meta::info r, std::meta::info type);
+                                                  // gather's annotations of r whose type is type
   template <class T> consteval void store_range(address dst, const T* first, std::size_t n);   // T raw-storable
   template <class T> consteval void load_range(T* first, address src, std::size_t n);
   template <class T> consteval void relocate(T* dst, T* src);                  // the evaluator's memory, below
