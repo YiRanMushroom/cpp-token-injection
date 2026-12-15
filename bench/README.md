@@ -3,7 +3,50 @@
 How much compile time do the features of this fork cost, compared with writing the same code by hand and with
 what P2996 alone can do?
 
-## Results (2026-12-02, compiler a35b6f74241; workload 3c and its fixed costs: dc6917caf7d)
+## Results (2026-12-15, Clang fork ff5f64adfc1c)
+
+One run on the Clang fork, the only implementation now: workloads 1, 3c, 5 and the fixed costs at N = 100 and
+1000, workload 7 at N = 100. Linux WSL2 (24 logical CPUs), the fork's dev build (RelWithDebInfo `-O2`, shared
+libraries, assertions on, ByteCode interpreter) built from ff5f64adfc1c (ti/main d0f715311d66 plus
+GAP-GUIDE-CTOR-COMPARE), libstdc++ of GCC 17. Quiet machine (an integrator's quiet window, load 0.8-1.2, nothing
+else built), one compile at a time, median of 3 runs. Assertions make this build slower than a release build,
+and it is a different compiler from the GCC release measured below, so the two sets of numbers are not
+comparable with each other. Every variant printed the same checksum as H (`run.py --check`), and the native
+`println!` printed the same as the consteval one on the cases of `native/println_cases.cpp`.
+
+User+sys seconds at N = 100 / 1000, and the slope per item between them:
+
+| workload | variant | N = 100 | N = 1000 | per item | peak RSS at 1000 |
+|---|---|---:|---:|---:|---:|
+| 1 accessors | H | 0.12 | 1.04 | 1.02 ms | 159 MB |
+| | P | 0.85 | 1.93 | 1.20 ms | 192 MB |
+| | T-cb (consteval block) | 1.04 | 2.32 | 1.42 ms | 252 MB |
+| | T-dec (`@accessors`, `replace`) | 1.00 | 2.41 | 1.57 ms | 254 MB |
+| 3c `println!` | H (`std::println`) | 1.14 | 1.34 | 0.22 ms | 185 MB |
+| | T (consteval macro) | 1.97 | 3.81 | 2.04 ms | 249 MB |
+| | T-native (native module) | 1.96 | 2.35 | 0.43 ms | 250 MB |
+| 5 body wrapping | H | 0.04 | 0.24 | 0.22 ms | 109 MB |
+| | T-cb | 1.04 | 1.44 | 0.44 ms | 219 MB |
+| | T-dec (`@logged`, `replace`) | 1.07 | 1.65 | 0.64 ms | 223 MB |
+| 7 hash (N = 100 only) | H / P / T (`@hashable`, `add_members`) | 3.92 / 4.16 / 4.38 | | | 303 / 334 / 360 MB at 100 |
+
+Fixed costs (user+sys, peak RSS): empty TU 0.01 s (86 MB; all feature flags 0.01 s, 98 MB); `#include <meta>`
+0.62 s (148 MB; with all feature flags 0.81 s, 189 MB); the standard headers of the workloads 1.00 s (183 MB);
+the native `println!` prelude without a call 1.76 s (228 MB), with one call 1.95 s (236 MB); the consteval
+prelude with one call 1.77 s (234 MB).
+
+- Decorators cost about what a consteval block in the class costs: `@accessors` 1.57 ms per struct against
+  1.42 ms for the block (H 1.02 ms); `@logged` 0.64 ms per function against 0.44 ms (H 0.22 ms).
+- The consteval `println!` adds 1.82 ms per call over H; the native one adds 0.21 ms, 9x less. Its first call
+  costs 0.19 s (generating and loading the native code, found in the cache: the cache directory was filled by the
+  first compile of the run, as a build fills it once).
+- Removed since the run below: the cppsyn variants of 3c (T-cppsyn, T-native-cppsyn; cppsyn ran on
+  `support/token_injection.hpp` and its metalib, which have no current counterpart), T-lib of workload 7
+  (`@gtl::hashable` of that header; gtl has no `hashable`), the `support` fixed cost, and T-native-plain, which
+  used the old native C API (`native_call`, `tin_api`) and is now T-native over the native-module interface.
+  The tables of the run below keep their rows as measured.
+
+## Results (2026-12-02, GCC implementation a35b6f74241; workload 3c and its fixed costs: dc6917caf7d)
 
 Measured with nothing else of ours running. Workloads 1-4 and 8 were measured at a load average of about 2 on 24
 CPUs, 5 at 2-4, 6 at 1-11, 7 at 1.6-2.5 (the load comes from other agents' builds; each table states it). A
@@ -55,7 +98,7 @@ the completed class, which can then only receive hidden friends (rejected with "
 class"). N = 10000 for workload 6 H (extrapolated > 600 s) and P (timed out), and for all of workload 7
 (extrapolated > 600 s; the cost is the container, not the feature). T-lib in workload 7 and the support baseline
 use `support/token_injection.hpp` from commit d70b35f: the current copy (bf64b43) needs
-`std::meta::decorator_result`, which this compiler does not have (pass `--support-header`).
+`std::meta::decorator_result`, which this compiler did not have.
 
 **Compiler bugs.** None found: no crash or wrong code in any workload. One paper error: the first example of
 "A short tour" (`return \(m);` for a data member in an injected member function) does not compile ("cannot
@@ -386,7 +429,7 @@ compilers. Under heavy machine load, so absolute times are about 1.4-1.7x the qu
   user+sys) and KB per item. It removes the fixed costs (headers, `<meta>`, flags) that differ between variants;
   those are in table 8. "cpu slope vs H" divides a variant's user+sys slope by H's.
 - **Flags.** Each variant gets the smallest set it needs: H and F `-std=c++26`; P adds `-freflection`; T adds
-  `-ftoken-injection` and, as needed, `-fproc-macro`, `-fmetaclass`, `-ftoken-reflections`. H files do not
+  `-ftoken-injection` and, as needed, `-fproc-macro`, `-fdecorators`, `-ftoken-reflections`. H files do not
   include `<meta>`, P and T files do.
 - **Correctness.** Every generated program prints a checksum; `run.py --check` links and runs each variant at the
   smallest N and requires all variants of a workload to print the same output.
@@ -413,14 +456,14 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    overloads), against the expansion written by hand (H) and a constexpr function (F); 100 calls per function.
    (b) N/10 receiver chains `(x + k).inc!().inc!()...` of length 8. (c) N calls of the Rust-style `println!`
    of `examples/println.cpp` (named arguments, string rewriting at compile time) against the `std::println` call
-   it expands to. The same macro as a native function (`std::meta::native_call`, structured interface; the
-   macro's body is `return std::meta::native_call(^^println_native, args);` and the library is passed with
-   `-fnative-macro-lib=`): T-native-plain is plain C++ over the gtl::native C++ layer (`native/println_plain.cpp`, built
-   `-O2`); T-native-cppsyn is cppsyn code written once (`native/println_dual.hpp`) compiled in the run-time mode
-   of `support/token_injection.hpp` (`native/println_cppsyn.cpp`); T-cppsyn is that same cppsyn code as a
-   consteval macro. `run.py` builds the libraries with `--cxx` before compiling anything, and `--check` also
-   compiles `native/println_cases.cpp` (the cases of `examples/println.cpp` plus escapes and nested commas) with
-   all four implementations and requires the same output.
+   it expands to. T-native: the same rewrite as a native function (spec 4.3), the native module
+   `native/println_native.cppm` (`@std::meta::native_consteval_implementation`, reading the tokens with the
+   `std::meta::native` queries); the program declares it with `native_consteval_as` and the macro returns its
+   result. `run.py` builds the module file and the library (`-O2`) with `--cxx` before compiling anything; the
+   program gets `-fnative-module-file=`, `-fnative-macro-lib=` and `-fnative-cache-path=native/cache`, so
+   the code generated for the call is made by the first compile and found in the cache by the later ones (spec
+   4.1). `--check` also compiles `native/println_cases.cpp` (the cases of `examples/println.cpp` plus escapes
+   and nested commas) with both implementations and requires the same output.
 4. **Templates.** `template <class T> int dr(T t) { int a = 1; return t.getv!() + a; }` instantiated with N
    distinct types `V<k>`: the dependent macro call makes the rest of the block a deferred region, parsed at each
    instantiation. H is the same template with `t.v`.
@@ -435,11 +478,10 @@ function instead of a macro, **P** P2996 only (consteval, `define_static_array`,
    `std::hash` specialization per class. P: `[[=hash_tag{}]]` on each class and one generic constrained
    `std::hash<T>` that hashes the members with `template for`. T: `@hashable`, a void decorator that annotates
    the class (`std::meta::annotate`) and injects a hidden friend `hash`, plus one generic constrained
-   `std::hash<T>` (the paper's design). T-lib: the same with `@gtl::hashable` from `support/token_injection.hpp`.
+   `std::hash<T>` (the paper's design).
 8. **Fixed costs.** Empty TUs: plain, with all feature flags, with `<meta>`, with the standard headers the
-   workloads use, with `support/token_injection.hpp`. For 3c: the native prelude without a call (the compiler
-   loads the library at the first `native_call`, not at start-up), with one call into each library, and the
-   consteval prelude with one call.
+   workloads use. For 3c: the native prelude without a call (the native code is loaded at the first native
+   call, not at start-up), with one call, and the consteval prelude with one call.
 
 ## Running it
 
@@ -447,7 +489,8 @@ Everything, from scratch, one compile at a time (sources, check, timings, time r
 copied to `bench/results/`):
 
 ```sh
-bash bench/run_all.sh /opt/p3294/scratch/bench/gen   # [--cxx /path/to/g++] to use another compiler
+bash bench/run_all.sh /tmp/bench --cxx "/opt/clang-ti/rel-assert/bin/clang++ --gcc-toolchain=/opt/clang-ti/toolchains/gcc17" \
+  --ldflags=-Wl,-rpath,/opt/clang-ti/toolchains/gcc17/lib64
 ```
 
 Step by step:
@@ -460,8 +503,9 @@ python3 bench/run.py /tmp/bench --time-report         # -ftime-report of the lar
 python3 bench/report.py /tmp/bench                    # Markdown tables
 ```
 
-`run.py --cxx` selects another compiler (default: the release install above), `--only w1_accessors ...` a
-subset of workloads, `--variants T-native-plain ...` a subset of variants, `--min-n` / `--max-n` a range of N,
+`run.py --cxx` selects the compiler (the default is the old GCC install; for the Clang fork give clang++ and
+its `--gcc-toolchain`, and `--ldflags=` the run-time path of that toolchain's `lib64`), `--only w1_accessors ...` a
+subset of workloads, `--variants T-native ...` a subset of variants, `--min-n` / `--max-n` a range of N,
 `--redo` measures the selected files again, `--jobs` parallel compiles (default 1). The run-time path of
 `--ldflags` defaults to the `lib64` next to `--cxx`. Workload 3c was measured with
 `--cxx /opt/p3294/install-rel6/opt/gcc-token-injection/bin/g++` (dc6917caf7d, same configuration as the default

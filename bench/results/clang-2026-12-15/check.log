@@ -1,0 +1,4 @@
+building native/println_native.so
+w3p_println   N=100   OK   1
+w7_hash       N=100   OK   58000
+cases         2 builds of native/println_cases.cpp: OK

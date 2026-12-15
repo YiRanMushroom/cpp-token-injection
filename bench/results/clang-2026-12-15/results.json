@@ -1,0 +1,777 @@
+[
+ {
+  "workload": "w1_accessors",
+  "variant": "H",
+  "n": 100,
+  "file": "w1_accessors/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "hand-written getters/setters",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.13,
+  "cpu": 0.12,
+  "rss_mb": 102.73828125,
+  "walls": [
+   0.13,
+   0.13,
+   0.13
+  ],
+  "cpus": [
+   0.12,
+   0.12,
+   0.11
+  ],
+  "load_before": 0.8125,
+  "load": 0.82763671875
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "H",
+  "n": 1000,
+  "file": "w1_accessors/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "hand-written getters/setters",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.12,
+  "cpu": 1.04,
+  "rss_mb": 159.30078125,
+  "walls": [
+   1.1,
+   1.16,
+   1.12
+  ],
+  "cpus": [
+   1.01,
+   1.07,
+   1.04
+  ],
+  "load_before": 0.82763671875,
+  "load": 0.82763671875
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "P",
+  "n": 100,
+  "file": "w1_accessors/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "get<I>() via splice of define_static_array (named accessors impossible)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.92,
+  "cpu": 0.85,
+  "rss_mb": 156.13671875,
+  "walls": [
+   0.83,
+   0.92,
+   1.0
+  ],
+  "cpus": [
+   0.75,
+   0.85,
+   0.92
+  ],
+  "load_before": 0.82763671875,
+  "load": 0.841796875
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "P",
+  "n": 1000,
+  "file": "w1_accessors/P_1000.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "get<I>() via splice of define_static_array (named accessors impossible)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.1,
+  "cpu": 1.93,
+  "rss_mb": 191.97265625,
+  "walls": [
+   2.1,
+   2.07,
+   2.12
+  ],
+  "cpus": [
+   1.93,
+   1.9000000000000001,
+   1.94
+  ],
+  "load_before": 0.841796875,
+  "load": 0.8544921875
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-cb",
+  "n": 100,
+  "file": "w1_accessors/T-cb_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block + queue_injection in the class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.12,
+  "cpu": 1.04,
+  "rss_mb": 198.29296875,
+  "walls": [
+   1.23,
+   1.12,
+   1.07
+  ],
+  "cpus": [
+   1.1500000000000001,
+   1.04,
+   1.0
+  ],
+  "load_before": 0.876953125,
+  "load": 0.88720703125
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-cb",
+  "n": 1000,
+  "file": "w1_accessors/T-cb_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection",
+  "desc": "consteval block + queue_injection in the class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.49,
+  "cpu": 2.32,
+  "rss_mb": 252.48828125,
+  "walls": [
+   2.46,
+   2.52,
+   2.49
+  ],
+  "cpus": [
+   2.31,
+   2.36,
+   2.32
+  ],
+  "load_before": 0.88720703125,
+  "load": 0.896484375
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-dec",
+  "n": 100,
+  "file": "w1_accessors/T-dec_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fdecorators",
+  "desc": "replacing decorator @accessors",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.09,
+  "cpu": 1.0,
+  "rss_mb": 197.6484375,
+  "walls": [
+   1.09,
+   1.08,
+   1.09
+  ],
+  "cpus": [
+   1.0,
+   1.0,
+   1.01
+  ],
+  "load_before": 0.8544921875,
+  "load": 0.8662109375
+ },
+ {
+  "workload": "w1_accessors",
+  "variant": "T-dec",
+  "n": 1000,
+  "file": "w1_accessors/T-dec_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fdecorators",
+  "desc": "replacing decorator @accessors",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.55,
+  "cpu": 2.41,
+  "rss_mb": 254.08203125,
+  "walls": [
+   2.55,
+   0.45,
+   2.57
+  ],
+  "cpus": [
+   2.39,
+   2.52,
+   2.41
+  ],
+  "load_before": 0.8662109375,
+  "load": 0.876953125
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "H",
+  "n": 100,
+  "file": "w3p_println/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::println as the macro would write it",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.24,
+  "cpu": 1.14,
+  "rss_mb": 178.09375,
+  "walls": [
+   1.23,
+   1.26,
+   1.24
+  ],
+  "cpus": [
+   1.1300000000000001,
+   1.1600000000000001,
+   1.14
+  ],
+  "load_before": 0.896484375,
+  "load": 0.90478515625
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "H",
+  "n": 1000,
+  "file": "w3p_println/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "std::println as the macro would write it",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.44,
+  "cpu": 1.34,
+  "rss_mb": 184.53515625,
+  "walls": [
+   1.43,
+   1.54,
+   1.44
+  ],
+  "cpus": [
+   1.32,
+   1.4200000000000002,
+   1.34
+  ],
+  "load_before": 0.90478515625,
+  "load": 0.91259765625
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T",
+  "n": 100,
+  "file": "w3p_println/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "println! (examples/println.cpp)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.12,
+  "cpu": 1.97,
+  "rss_mb": 233.7578125,
+  "walls": [
+   2.35,
+   2.12,
+   2.11
+  ],
+  "cpus": [
+   2.19,
+   1.97,
+   1.97
+  ],
+  "load_before": 0.91259765625,
+  "load": 0.919921875
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T",
+  "n": 1000,
+  "file": "w3p_println/T_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro",
+  "desc": "println! (examples/println.cpp)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.02,
+  "cpu": 3.81,
+  "rss_mb": 249.078125,
+  "walls": [
+   2.12,
+   4.08,
+   4.02
+  ],
+  "cpus": [
+   3.95,
+   3.81,
+   3.75
+  ],
+  "load_before": 0.919921875,
+  "load": 0.9384765625
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T-native",
+  "n": 100,
+  "file": "w3p_println/T-native_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -fnative-module-file=native/println_native.pcm -fnative-macro-lib=native/println_native.so -fnative-cache-path=native/cache",
+  "desc": "println! calling a native function (bench/native/println_native.cppm)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.03,
+  "cpu": 1.96,
+  "rss_mb": 236.45703125,
+  "walls": [
+   4.58,
+   2.01,
+   2.03
+  ],
+  "cpus": [
+   5.61,
+   1.9200000000000002,
+   1.96
+  ],
+  "load_before": 0.9384765625,
+  "load": 1.02197265625
+ },
+ {
+  "workload": "w3p_println",
+  "variant": "T-native",
+  "n": 1000,
+  "file": "w3p_println/T-native_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -fnative-module-file=native/println_native.pcm -fnative-macro-lib=native/println_native.so -fnative-cache-path=native/cache",
+  "desc": "println! calling a native function (bench/native/println_native.cppm)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.48,
+  "cpu": 2.35,
+  "rss_mb": 250.10546875,
+  "walls": [
+   2.44,
+   2.51,
+   2.48
+  ],
+  "cpus": [
+   2.31,
+   2.3699999999999997,
+   2.35
+  ],
+  "load_before": 1.02197265625,
+  "load": 1.02001953125
+ },
+ {
+  "workload": "w5_body",
+  "variant": "H",
+  "n": 100,
+  "file": "w5_body/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "impl + counting wrapper by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.05,
+  "cpu": 0.04,
+  "rss_mb": 96.62890625,
+  "walls": [
+   0.05,
+   0.05,
+   0.05
+  ],
+  "cpus": [
+   0.04,
+   0.04,
+   0.03
+  ],
+  "load_before": 1.02001953125,
+  "load": 1.02001953125
+ },
+ {
+  "workload": "w5_body",
+  "variant": "H",
+  "n": 1000,
+  "file": "w5_body/H_1000.cpp",
+  "flags": "-std=c++26",
+  "desc": "impl + counting wrapper by hand",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.27,
+  "cpu": 0.24,
+  "rss_mb": 108.52734375,
+  "walls": [
+   0.26,
+   0.29,
+   0.27
+  ],
+  "cpus": [
+   0.23,
+   0.26,
+   0.24
+  ],
+  "load_before": 1.02001953125,
+  "load": 1.02001953125
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-cb",
+  "n": 100,
+  "file": "w5_body/T-cb_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -ftoken-reflections",
+  "desc": "consteval block reads the body, injects a counting copy",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.12,
+  "cpu": 1.04,
+  "rss_mb": 200.44140625,
+  "walls": [
+   1.12,
+   1.11,
+   1.16
+  ],
+  "cpus": [
+   1.04,
+   1.03,
+   1.09
+  ],
+  "load_before": 1.0166015625,
+  "load": 1.01513671875
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-cb",
+  "n": 1000,
+  "file": "w5_body/T-cb_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -ftoken-reflections",
+  "desc": "consteval block reads the body, injects a counting copy",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.54,
+  "cpu": 1.44,
+  "rss_mb": 219.24609375,
+  "walls": [
+   1.54,
+   1.59,
+   1.52
+  ],
+  "cpus": [
+   1.44,
+   1.48,
+   1.41
+  ],
+  "load_before": 1.01513671875,
+  "load": 1.09423828125
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-dec",
+  "n": 100,
+  "file": "w5_body/T-dec_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fdecorators -ftoken-reflections",
+  "desc": "replacing decorator @logged (function_body_of)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.15,
+  "cpu": 1.07,
+  "rss_mb": 200.578125,
+  "walls": [
+   1.18,
+   1.12,
+   1.15
+  ],
+  "cpus": [
+   1.1,
+   1.04,
+   1.07
+  ],
+  "load_before": 1.02001953125,
+  "load": 1.01806640625
+ },
+ {
+  "workload": "w5_body",
+  "variant": "T-dec",
+  "n": 1000,
+  "file": "w5_body/T-dec_1000.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fdecorators -ftoken-reflections",
+  "desc": "replacing decorator @logged (function_body_of)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.77,
+  "cpu": 1.65,
+  "rss_mb": 222.62890625,
+  "walls": [
+   1.82,
+   1.77,
+   -1.54
+  ],
+  "cpus": [
+   1.7,
+   1.65,
+   1.61
+  ],
+  "load_before": 1.01806640625,
+  "load": 1.0166015625
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "H",
+  "n": 100,
+  "file": "w7_hash/H_100.cpp",
+  "flags": "-std=c++26",
+  "desc": "explicit std::hash specialization per class",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.19,
+  "cpu": 3.92,
+  "rss_mb": 303.0546875,
+  "walls": [
+   4.25,
+   4.19,
+   3.98
+  ],
+  "cpus": [
+   3.98,
+   3.92,
+   3.7199999999999998
+  ],
+  "load_before": 1.1181640625,
+  "load": 1.099609375
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "P",
+  "n": 100,
+  "file": "w7_hash/P_100.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "[[=hash_tag{}]] + generic specialization with template for",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.47,
+  "cpu": 4.16,
+  "rss_mb": 333.50390625,
+  "walls": [
+   4.59,
+   4.47,
+   4.43
+  ],
+  "cpus": [
+   4.22,
+   4.13,
+   4.16
+  ],
+  "load_before": 1.099609375,
+  "load": 1.0771484375
+ },
+ {
+  "workload": "w7_hash",
+  "variant": "T",
+  "n": 100,
+  "file": "w7_hash/T_100.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fdecorators",
+  "desc": "@hashable: annotate + hidden friend + generic specialization",
+  "status": "ok",
+  "runs": 3,
+  "wall": 4.63,
+  "cpu": 4.38,
+  "rss_mb": 360.34375,
+  "walls": [
+   2.53,
+   4.63,
+   4.77
+  ],
+  "cpus": [
+   4.38,
+   4.359999999999999,
+   4.47
+  ],
+  "load_before": 1.0771484375,
+  "load": 1.0595703125
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "empty",
+  "n": 0,
+  "file": "w8_baseline/empty.cpp",
+  "flags": "-std=c++26",
+  "desc": "empty TU, -std=c++26",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.01,
+  "rss_mb": 85.90625,
+  "walls": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "cpus": [
+   0.02,
+   0.0,
+   0.01
+  ],
+  "load_before": 1.09423828125,
+  "load": 1.09423828125
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "empty_flags",
+  "n": 0,
+  "file": "w8_baseline/empty_flags.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -ftoken-reflections -fsplice-ctor-dtor",
+  "desc": "empty TU, all feature flags",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.02,
+  "cpu": 0.01,
+  "rss_mb": 97.6875,
+  "walls": [
+   0.02,
+   0.02,
+   0.03
+  ],
+  "cpus": [
+   0.01,
+   0.01,
+   0.02
+  ],
+  "load_before": 1.09423828125,
+  "load": 1.09423828125
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "meta",
+  "n": 0,
+  "file": "w8_baseline/meta.cpp",
+  "flags": "-std=c++26 -freflection",
+  "desc": "#include <meta>, -freflection",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.67,
+  "cpu": 0.62,
+  "rss_mb": 147.6640625,
+  "walls": [
+   0.67,
+   0.66,
+   0.69
+  ],
+  "cpus": [
+   0.62,
+   0.62,
+   0.63
+  ],
+  "load_before": 1.09423828125,
+  "load": 1.09423828125
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "meta_flags",
+  "n": 0,
+  "file": "w8_baseline/meta_flags.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -ftoken-reflections -fsplice-ctor-dtor",
+  "desc": "#include <meta>, all feature flags",
+  "status": "ok",
+  "runs": 3,
+  "wall": 0.88,
+  "cpu": 0.81,
+  "rss_mb": 189.03515625,
+  "walls": [
+   0.9,
+   0.88,
+   0.88
+  ],
+  "cpus": [
+   0.8300000000000001,
+   0.81,
+   0.81
+  ],
+  "load_before": 1.09423828125,
+  "load": 1.1669921875
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "println_consteval_1",
+  "n": 0,
+  "file": "w8_baseline/println_consteval_1.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -I native",
+  "desc": "consteval println! (3c T prelude), one call",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.83,
+  "cpu": 1.77,
+  "rss_mb": 234.09375,
+  "walls": [
+   1.83,
+   -1.78,
+   2.25
+  ],
+  "cpus": [
+   1.71,
+   1.77,
+   2.1
+  ],
+  "load_before": 1.12890625,
+  "load": 1.1181640625
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "println_native_0",
+  "n": 0,
+  "file": "w8_baseline/println_native_0.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -fnative-module-file=native/println_native.pcm -fnative-macro-lib=native/println_native.so -fnative-cache-path=native/cache",
+  "desc": "println! declared as a native macro, no call (3c T-native prelude)",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.88,
+  "cpu": 1.76,
+  "rss_mb": 228.25390625,
+  "walls": [
+   2.14,
+   1.88,
+   1.61
+  ],
+  "cpus": [
+   1.98,
+   1.76,
+   1.5
+  ],
+  "load_before": 1.1669921875,
+  "load": 1.1533203125
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "println_native_1",
+  "n": 0,
+  "file": "w8_baseline/println_native_1.cpp",
+  "flags": "-std=c++26 -freflection -ftoken-injection -fproc-macro -fdecorators -fnative-module-file=native/println_native.pcm -fnative-macro-lib=native/println_native.so -fnative-cache-path=native/cache",
+  "desc": "the same, one call",
+  "status": "ok",
+  "runs": 3,
+  "wall": 2.03,
+  "cpu": 1.95,
+  "rss_mb": 235.63671875,
+  "walls": [
+   2.03,
+   2.14,
+   2.02
+  ],
+  "cpus": [
+   1.9400000000000002,
+   2.05,
+   1.95
+  ],
+  "load_before": 1.1533203125,
+  "load": 1.12890625
+ },
+ {
+  "workload": "w8_baseline",
+  "variant": "std_headers",
+  "n": 0,
+  "file": "w8_baseline/std_headers.cpp",
+  "flags": "-std=c++26",
+  "desc": "<print> <string> <unordered_set> <variant> <vector>, no reflection",
+  "status": "ok",
+  "runs": 3,
+  "wall": 1.09,
+  "cpu": 1.0,
+  "rss_mb": 183.484375,
+  "walls": [
+   1.08,
+   1.09,
+   1.09
+  ],
+  "cpus": [
+   1.0,
+   1.01,
+   0.99
+  ],
+  "load_before": 1.1669921875,
+  "load": 1.1669921875
+ }
+]

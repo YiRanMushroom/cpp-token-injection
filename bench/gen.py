@@ -22,10 +22,10 @@ STD = "-std=c++26"
 REFL = STD + " -freflection"
 TI = REFL + " -ftoken-injection"
 MAC = TI + " -fproc-macro"
-DEC = TI + " -fmetaclass"
+DEC = TI + " -fdecorators"
 DECR = DEC + " -ftoken-reflections"
 TR = TI + " -ftoken-reflections"
-ALL = TI + " -fproc-macro -fmetaclass -ftoken-reflections -fsplice-ctor-dtor"
+ALL = TI + " -fproc-macro -fdecorators -ftoken-reflections -fsplice-ctor-dtor"
 
 SEQ = "#include <meta>\nusing seq = std::meta::token_sequence;\n"
 UNCHECKED = "std::meta::access_context::unchecked()"
@@ -83,7 +83,7 @@ def w1_P(n):
 
 ACC_DECORATOR = r"""
 // Replacing decorator: re-emits the data members and adds get_/set_ for each.
-consteval seq accessors(std::meta::info proto) {
+consteval std::meta::decorator_result accessors(std::meta::info proto) {
   seq body = ^^{ };
   for (auto m : nonstatic_data_members_of(proto, std::meta::access_context::unchecked())) {
     auto n = std::meta::id(identifier_of(m));
@@ -91,7 +91,7 @@ consteval seq accessors(std::meta::info proto) {
       \(type_of(m)) \(std::meta::id("get_", identifier_of(m)))() const { return \(n); }
       void \(std::meta::id("set_", identifier_of(m)))(\(type_of(m)) v) { \(n) = v; } };
   }
-  return ^^{ struct \(std::meta::id(identifier_of(proto))) { \(body) }; };
+  return std::meta::replace(^^{ struct \(std::meta::id(identifier_of(proto))) { \(body) }; });
 }
 """
 
@@ -201,10 +201,12 @@ template <class E> requires std::is_enum_v<E> constexpr std::string_view to_stri
 SQ_MACROS = r"""
 consteval seq sq(seq, seq a) { return ^^{ ((\(a)) * (\(a))) }; }
 consteval seq sq_impl(seq, seq a) { return ^^{ ((\(a)) * (\(a))) }; }
-[[=std::meta::macro_expr(^^sq_impl)]] decltype(auto) sqe(int) = default;
-[[=std::meta::macro_expr(^^sq_impl)]] decltype(auto) sqe(long) = default;
-[[=std::meta::macro_expr(^^sq_impl)]] decltype(auto) sqe(long long) = default;
+consteval sq!(...) = sq;
+consteval sqe!(int) = sq_impl;
+consteval sqe!(long) = sq_impl;
+consteval sqe!(long long) = sq_impl;
 consteval seq inc(seq r, seq) { return ^^{ ((\(r)) + 1) }; }
+consteval inc!(this ..., ...) = inc;
 """
 SQ_FN = "constexpr long long sq_f(long long v) { return v * v; }\nconstexpr long long inc_f(long long v) { return v + 1; }\n"
 PER = 100
@@ -271,23 +273,24 @@ def w3p_H(n):
 
 PRINTLN_SITE = lambda k: f"println!(\"[{{a}}] {{}} {{b:>4}}\", {k}, b = a + {k})"
 PRINTLN_PRELUDE = ("#include <meta>\n#include <cstdio>\n#include <print>\n#include <string>\n#include <string_view>\n"
-                   "#include <vector>\nusing seq = std::meta::token_sequence;\n")
-# println! as a native function (bench/native/println_plain.cpp or println_cppsyn.cpp, built by run.py into
-# OUTDIR/native/*.so and passed with -fnative-macro-lib=): the program only declares it.
-PRINTLN_NATIVE = PRINTLN_PRELUDE + """#include "token_injection_native.h"
-extern "C" tin_result println_native(const tin_api *, tin_seq, tin_seq *);
-consteval auto println(seq, seq args) -> seq { return std::meta::native_call(^^println_native, args); }
+                   "#include <vector>\n#include <gtl/tokens>\nusing seq = std::meta::token_sequence;\n")
+# println! as a native function (spec 4.3): the native module bench/native/println_native.cppm, which run.py
+# builds into OUTDIR/native (native.json); the program declares the function and calls it from the macro.
+PRINTLN_NATIVE = PRINTLN_PRELUDE + """consteval std::meta::decorator_result nc(std::meta::info f) {
+  return std::meta::native_consteval_as(f, "");
+}
+namespace bench { @nc consteval seq println_native(seq); }
+consteval seq println(seq, seq args) { return bench::println_native(args); }
+consteval println!(...) = println;
 """
-# The same cppsyn code as println_cppsyn.so, run by the constant evaluator.
-PRINTLN_DUAL = PRINTLN_PRELUDE + """#include "println_dual.hpp"
-consteval auto println(seq, seq args) -> seq { return bench::println_dual(args).tokens(); }
-"""
-NATIVE_LIB = " -I include -fnative-macro-lib=native/println_{}.so"
+# Generated code is kept in native/cache and used again by later compilations (spec 4.1): every compile after
+# the first one of a run finds it there.
+NATIVE_FLAGS = (" -fdecorators -fnative-module-file=native/println_native.pcm"
+                " -fnative-macro-lib=native/println_native.so -fnative-cache-path=native/cache")
 
 
 def w3p_T(n): return w3p(n, PRINTLN_SITE, PRINTLN_PRELUDE + _println_macro())
 def w3p_Tnative(n): return w3p(n, PRINTLN_SITE, PRINTLN_NATIVE)
-def w3p_Tcppsyn(n): return w3p(n, PRINTLN_SITE, PRINTLN_DUAL)
 
 
 # ---------------------------------------------------------------- 4 templates with a dependent macro call
@@ -299,7 +302,7 @@ def w4(n, body, prelude):
 
 
 def w4_H(n): return w4(n, "t.v", "#include <cstdio>\n")
-def w4_T(n): return w4(n, "t.getv!()", SEQ + "#include <cstdio>\nconsteval seq getv(seq r, seq) { return ^^{ (\\(r)).v }; }\n")
+def w4_T(n): return w4(n, "t.getv!()", SEQ + "#include <cstdio>\nconsteval seq getv(seq r, seq) { return ^^{ (\\(r)).v }; }\nconsteval getv!(this ..., ...) = getv;\n")
 
 
 # ---------------------------------------------------------------- 5 token reflections: wrap function bodies
@@ -324,7 +327,7 @@ W5_DECORATOR = r"""
 #include <gtl/tokens>
 int ncalls = 0;
 // Replacing decorator: the body under a reserved name, and a wrapper that counts and forwards.
-consteval seq logged(std::meta::info f) {
+consteval std::meta::decorator_result logged(std::meta::info f) {
   auto impl = std::meta::id("__logged_", identifier_of(f));
   auto params = gtl::list_builder(^^{ , });
   auto args = gtl::list_builder(^^{ , });
@@ -333,10 +336,12 @@ consteval seq logged(std::meta::info f) {
     params += ^^{ \(type_of(p)) \(pn) };
     args += ^^{ \(pn) };
   }
-  return ^^{
+  // The tokens of replace begin with a declaration of the function itself.
+  return std::meta::replace(^^{
+    \(return_type_of(f)) \(std::meta::id(identifier_of(f)))(\(params));
     static \(return_type_of(f)) \(impl)(\(params)) \(body_tokens_of(function_body_of(f)))
     \(return_type_of(f)) \(std::meta::id(identifier_of(f)))(\(params)) { ++ncalls; return \(impl)(\(args)); }
-  };
+  });
 }
 """
 
@@ -389,7 +394,7 @@ template <class F, class V> constexpr decltype(auto) visit1(F&& f, V&& v) {
   consteval {
     std::meta::token_sequence cases = ^^{ };
     for (std::size_t i = 0; i < std::variant_size_v<std::remove_cvref_t<V>>; ++i)
-      cases += ^^{ case \(i): return std::forward<F>(f)(std::get<\(i)>(std::forward<V>(v))); };
+      cases += ^^{ case \(std::meta::reflect_constant(i)): return std::forward<F>(f)(std::get<(\(std::meta::reflect_constant(i)))>(std::forward<V>(v))); };
     std::meta::queue_injection(^^{ switch (v.index()) { \(cases) default: std::unreachable(); } });
   }
 }
@@ -463,25 +468,17 @@ namespace detail { template <class T> std::size_t adl_hash(const T& x) { return 
 // Written once: std::hash of any class annotated hash_tag calls its hidden friend hash.
 template <class T> requires (!std::meta::annotations_of_with_type(^^T, ^^hash_tag).empty())
 struct std::hash<T> { std::size_t operator()(const T& x) const { return detail::adl_hash(x); } };
-// Void decorator: annotate the class and inject the friend.
-consteval void hashable(std::meta::info cls) {
+// Decorator: annotate the class and add the friend.
+consteval std::meta::decorator_result hashable(std::meta::info cls) {
   std::meta::annotate(cls, std::meta::reflect_constant(hash_tag{}));
   seq body = ^^{ std::size_t h = 0; };
   for (auto m : nonstatic_data_members_of(cls, std::meta::access_context::unchecked()))
     body += ^^{ h = detail::combine(h, std::hash<\(type_of(m))>{}(x.\(m))); };
-  std::meta::queue_injection(cls, ^^{ friend std::size_t hash(const \(cls)& x) { \(body) return h; } });
+  return std::meta::add_members(^^{ friend std::size_t hash(const \(cls)& x) { \(body) return h; } });
 }
 """]
     for i in range(n):
         out.append(cls_decl(i, prefix="@hashable ") + hash_use(i))
-    out.append(main_sum([f"use_{i}()" for i in range(n)]))
-    return "".join(out)
-
-
-def w7_Tlib(n):
-    out = ["#include <token_injection.hpp>\n", HASH_HDR]
-    for i in range(n):
-        out.append(cls_decl(i, prefix="@gtl::hashable ") + hash_use(i))
     out.append(main_sum([f"use_{i}()" for i in range(n)]))
     return "".join(out)
 
@@ -496,31 +493,30 @@ BASELINES = [
     ("std_headers", STD, "#include <cstdio>\n#include <functional>\n#include <print>\n#include <string>\n"
      "#include <unordered_set>\n#include <variant>\n#include <vector>\nint main() {}\n",
      "<print> <string> <unordered_set> <variant> <vector>, no reflection"),
-    ("support", ALL, "#include <token_injection.hpp>\nint main() {}\n", "#include <token_injection.hpp>, all flags"),
-    # Fixed cost of a native println!: the library is loaded (dlopen) at the first native_call.
-    ("println_native_0", MAC + NATIVE_LIB.format("plain"), PRINTLN_NATIVE + "int main() {}\n",
+    # Fixed cost of a native println!: the native code is generated (or found in the cache) and loaded at the
+    # first native call.
+    ("println_native_0", MAC + NATIVE_FLAGS, PRINTLN_NATIVE + "int main() {}\n",
      "println! declared as a native macro, no call (3c T-native prelude)"),
-    ("println_native_plain_1", MAC + NATIVE_LIB.format("plain"),
-     PRINTLN_NATIVE + "int main() { int a = 1; println!(\"{a}\"); }\n", "the same, one call, println_plain.so"),
-    ("println_native_cppsyn_1", MAC + NATIVE_LIB.format("cppsyn"),
-     PRINTLN_NATIVE + "int main() { int a = 1; println!(\"{a}\"); }\n", "the same, one call, println_cppsyn.so"),
+    ("println_native_1", MAC + NATIVE_FLAGS,
+     PRINTLN_NATIVE + "int main() { int a = 1; println!(\"{a}\"); }\n", "the same, one call"),
     ("println_consteval_1", MAC + " -I native", PRINTLN_PRELUDE + "#include \"println_consteval.inc\"\n"
      "int main() { int a = 1; println!(\"{a}\"); }\n", "consteval println! (3c T prelude), one call"),
 ]
 
-# Shared libraries that run.py builds (with --cxx) before compiling anything: native/<out> from native/<src>.
+# Native code that run.py builds (with --cxx) before compiling anything: native/<out> from native/<src>, by
+# each step's arguments in turn (a native module: its module file, an object, the shared library).
+NATIVE_MODULE = "-std=c++26 -freflection -ftoken-injection -fdecorators"
 NATIVE_LIBS = [
-    dict(out="native/println_plain.so", src="native/println_plain.cpp", flags="-std=c++17 -O2 -shared -fPIC -I include"),
-    dict(out="native/println_cppsyn.so", src="native/println_cppsyn.cpp",
-         flags="-std=c++26 -freflection -O2 -shared -fPIC -I include"),
+    dict(out="native/println_native.so", src="native/println_native.cppm", steps=[
+        NATIVE_MODULE + " --precompile native/println_native.cppm -o native/println_native.pcm",
+        NATIVE_MODULE + " -O2 -fPIC -c native/println_native.pcm -o native/println_native.o",
+        "-shared native/println_native.o -o native/println_native.so"]),
 ]
 # run.py --check also compiles native/println_cases.cpp (the cases of examples/println.cpp) with each println!
 # and requires the same output.
 NATIVE_CASES = [
     ("consteval", "-DPRINTLN_IMPL=1"),
-    ("native plain", "-DPRINTLN_IMPL=2" + NATIVE_LIB.format("plain")),
-    ("native cppsyn", "-DPRINTLN_IMPL=2" + NATIVE_LIB.format("cppsyn")),
-    ("consteval cppsyn", "-DPRINTLN_IMPL=3"),
+    ("native", "-DPRINTLN_IMPL=2" + NATIVE_FLAGS),
 ]
 
 WORKLOADS = [
@@ -542,13 +538,8 @@ WORKLOADS = [
     ("w3c_chain", "T", MAC, w3c_T, "receiver chain (x+k).inc!() x8"),
     ("w3p_println", "H", STD, w3p_H, "std::println as the macro would write it"),
     ("w3p_println", "T", MAC, w3p_T, "println! (examples/println.cpp)"),
-    ("w3p_println", "T-native-plain", MAC + NATIVE_LIB.format("plain"), w3p_Tnative,
-     "println! calling a native function, plain C++ over the gtl::native C++ layer (bench/native/println_plain.cpp)"),
-    ("w3p_println", "T-native-cppsyn", MAC + NATIVE_LIB.format("cppsyn"), w3p_Tnative,
-     "println! calling a native function, cppsyn code in the support library's run-time mode "
-     "(bench/native/println_dual.hpp)"),
-    ("w3p_println", "T-cppsyn", MAC + " -I include -I native", w3p_Tcppsyn,
-     "the same cppsyn code as a consteval macro"),
+    ("w3p_println", "T-native", MAC + NATIVE_FLAGS, w3p_Tnative,
+     "println! calling a native function (bench/native/println_native.cppm)"),
     ("w4_template", "H", STD, w4_H, "template <class T> int dr(T t) { ... t.v ... }"),
     ("w4_template", "T", MAC, w4_T, "same with t.getv!() (deferred region)"),
     ("w5_body", "H", STD, w5_H, "impl + counting wrapper by hand"),
@@ -560,7 +551,6 @@ WORKLOADS = [
     ("w7_hash", "H", STD, w7_H, "explicit std::hash specialization per class"),
     ("w7_hash", "P", REFL, w7_P, "[[=hash_tag{}]] + generic specialization with template for"),
     ("w7_hash", "T", DEC, w7_T, "@hashable: annotate + hidden friend + generic specialization"),
-    ("w7_hash", "T-lib", DEC + " -I include", w7_Tlib, "@gtl::hashable from support/token_injection.hpp"),
 ]
 
 
@@ -568,15 +558,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("outdir")
     ap.add_argument("--n", type=int, nargs="+", default=[100, 1000, 10000])
-    ap.add_argument("--support-header", help="token_injection.hpp to use (default: ../support/token_injection.hpp; "
-                    "it must match the compiler, e.g. `git show REV:support/token_injection.hpp > file`)")
     args = ap.parse_args()
     here = os.path.dirname(os.path.abspath(__file__))
-    os.makedirs(os.path.join(args.outdir, "include"), exist_ok=True)
-    header = args.support_header or os.path.join(here, "..", "support", "token_injection.hpp")
-    shutil.copy(header, os.path.join(args.outdir, "include", "token_injection.hpp"))
-    for h in ("token_injection_native.h", "token_injection_native.hpp"):
-        shutil.copy(os.path.join(here, "..", "metalib", "src", "lib", "include", h), os.path.join(args.outdir, "include", h))
     native = os.path.join(args.outdir, "native")
     os.makedirs(native, exist_ok=True)
     for f in os.listdir(os.path.join(here, "native")):
@@ -584,7 +567,7 @@ def main():
     with open(os.path.join(native, "println_consteval.inc"), "w") as f:   # examples/println.cpp's macro
         f.write(_println_macro())
     with open(os.path.join(native, "native.json"), "w") as f:
-        json.dump(dict(libs=NATIVE_LIBS, cases=[dict(name=n, file="native/println_cases.cpp", flags=MAC + " -I native -I include "
+        json.dump(dict(libs=NATIVE_LIBS, cases=[dict(name=n, file="native/println_cases.cpp", flags=MAC + " -I native "
                                                      + fl) for n, fl in NATIVE_CASES]), f, indent=1)
     manifest = []
     for d, v, flags, fn, desc in WORKLOADS:
@@ -600,7 +583,7 @@ def main():
         with open(os.path.join(args.outdir, rel), "w") as f:
             f.write(src)
         manifest.append(dict(workload="w8_baseline", variant=name, n=0, file=rel,
-                             flags=flags + (" -I include" if name == "support" else ""), desc=desc))
+                             flags=flags, desc=desc))
     with open(os.path.join(args.outdir, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
     print(f"{len(manifest)} files in {args.outdir}")

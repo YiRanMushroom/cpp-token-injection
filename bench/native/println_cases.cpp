@@ -1,25 +1,25 @@
 // The cases of examples/println.cpp with println! taken from PRINTLN_IMPL:
-//   1 consteval (examples/println.cpp's macro, pasted in by the build), 2 native (-fnative-macro-lib=...),
-//   3 consteval cppsyn (println_dual.hpp).
-// All three must print the same (bench/run.py --check-native).
+//   1 consteval (examples/println.cpp's macro, pasted in by the build), 2 native (println_native.cppm).
+// Both must print the same (bench/run.py --check).
 
 #include <meta>
 #include <print>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <gtl/tokens>
 
 using seq = std::meta::token_sequence;
 
 #if PRINTLN_IMPL == 1
 #include "println_consteval.inc"  // the macro of examples/println.cpp
-#elif PRINTLN_IMPL == 2
-#include "token_injection_native.h"
-extern "C" tin_result println_native(const tin_api *, tin_seq, tin_seq *);
-consteval auto println(seq, seq args) -> seq { return std::meta::native_call(^^println_native, args); }
 #else
-#include "println_dual.hpp"
-consteval auto println(seq, seq args) -> seq { return bench::println_dual(args).tokens(); }
+consteval std::meta::decorator_result nc(std::meta::info f) {
+  return std::meta::native_consteval_as(f, "");
+}
+namespace bench { @nc consteval seq println_native(seq); }
+consteval seq println(seq, seq args) { return bench::println_native(args); }
+consteval println!(...) = println;
 #endif
 
 #define GREETING "hello, {who}"

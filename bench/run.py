@@ -5,8 +5,9 @@
     python3 run.py OUTDIR --check            # link and run every variant at the smallest N, compare outputs
     python3 run.py OUTDIR --time-report      # -ftime-report for the largest T case of each workload
 
-Before anything else, the shared libraries listed in OUTDIR/native/native.json (native functions for
--fnative-macro-lib=) are built with --cxx if missing or older than their source. --check also compiles the
+Before anything else, the native modules listed in OUTDIR/native/native.json (module file and shared
+library, for -fnative-module-file= and -fnative-macro-lib=) are built with --cxx if missing or older than
+their source. --check also compiles the
 cases listed there and requires them to print the same.
 
 Each compile is `CXX FLAGS -c -O0 FILE -o /dev/null` under `/usr/bin/time -f "%e %U %S %M"`.
@@ -125,9 +126,11 @@ def build_native(args):
         out, src = (os.path.join(args.outdir, lib[k]) for k in ("out", "src"))
         if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(src):
             continue
-        cmd = shlex.split(args.cxx) + shlex.split(lib["flags"]) + [lib["src"], "-o", lib["out"]] + shlex.split(args.ldflags)
         print("building", lib["out"], flush=True)
-        subprocess.run(cmd, cwd=args.outdir, check=True)
+        for i, step in enumerate(lib["steps"]):
+            last = i == len(lib["steps"]) - 1
+            cmd = shlex.split(args.cxx) + shlex.split(step) + (shlex.split(args.ldflags) if last else [])
+            subprocess.run(cmd, cwd=args.outdir, check=True)
 
 
 def check_cases(args):
