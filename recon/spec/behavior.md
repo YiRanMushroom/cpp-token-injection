@@ -6558,6 +6558,9 @@ without profiling the compiler.
 - `-fconsteval-profile` turns it on; `-fconsteval-profile=<file>` writes the report to `<file>`, otherwise to
   `<output>.consteval-profile.txt` next to the output (`-fsyntax-only`: the source's name in the current
   directory). Without the flag nothing is recorded and nothing costs extra.
+  In a one-step compile and link the output is the program: `clang++ -fconsteval-profile p.cpp -o p` writes
+  `p.consteval-profile.txt`; with several sources, `<output>-<source>.consteval-profile.txt`, as `-ftime-trace`
+  names its files (clang-native-2, 2026-12-16).
 - It records every constant evaluation of the translation unit: `consteval` blocks, decorators, initializers of
   `constexpr` variables, template arguments, `static_assert`, and calls of `consteval` functions.
 - The unit of cost is the **step**: one instruction of the evaluator. Steps do not depend on the machine's load,
