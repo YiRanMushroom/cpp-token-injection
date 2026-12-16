@@ -1,6 +1,6 @@
 # 9. Recipes
 
-Patterns from the examples. Each one compiles as shown with ti-t175.
+Patterns from the examples. Each one compiles as shown with ti-t232, in both macro modes.
 
 ## Enumerator names
 
@@ -31,7 +31,8 @@ consteval {
 ## Code generation from a schema file
 
 Native code parses `schema.txt` and returns a `@std::meta::wire` result that carries the errors; the
-program reports them and generates a struct, column metadata, and a function per table:
+program reports them at their line in the file and generates a struct, column metadata, and a
+function per table:
 
 ```
 table users
@@ -41,26 +42,36 @@ table users
 
 ```cpp
 // src/schema.cppm: the types in both versions, load native
-native target module;
-#include <gtl/native>
 export native target module schema;
-import std;
+import std.all;
+import gtl.native;
 export namespace schema {
 @std::meta::wire struct column { std::string name, type; bool optional; };
 @std::meta::wire struct table { std::string name; std::vector<column> columns; };
+@std::meta::wire struct error { std::string file; int line; std::string text; };
 @std::meta::wire struct result {
   std::vector<table> tables;
-  std::vector<std::string> errors;     // "file:line: message", one per bad line
+  std::vector<error> errors;           // one per bad line
 };
 }
 namespace schema {
-@gtl::native_eval export result load(std::string path) { /* parse the file */ }
+@gtl::native_eval export result load(std::string path) {
+  std::ifstream in(std::meta::native::depends_on(path));   // recorded: a change recompiles the caller
+  // ... parse the lines ...
+}
 }
 ```
 
+`depends_on` makes the path absolute, relative to the source file of the call, and records it in the
+compile's dependency file.
+
 ```cpp
 // src/main.cpp
+import std.all;
+import gtl.tokens;
 import schema;
+using seq = std::meta::token_sequence;
+using namespace std::meta;
 struct column_info { const char* name; const char* type; bool optional; };
 
 consteval seq cpp_type(const schema::column& c) {
@@ -69,11 +80,11 @@ consteval seq cpp_type(const schema::column& c) {
 }
 
 consteval {
-  schema::result r = schema::load(SCHEMA_FILE);
-  for (const std::string& e : r.errors) std::constexpr_error_str("schema", e);
+  schema::result r = schema::load("../schema.txt");
+  for (const schema::error& e : r.errors) error_in_file(e.file, e.line, 1, e.text);   // schema.txt:3:1: error: ...
   for (const schema::table& t : r.tables) {
     seq members, values;
-    list_builder infos(^^{ , });
+    gtl::list_builder infos(^^{ , });
     for (const schema::column& c : t.columns) {
       members += ^^{ \(cpp_type(c)) \(id(c.name)){}; };
       infos += ^^{ ::column_info{\(str_lit(c.name)), \(str_lit(c.type)), \(reflect_constant(c.optional))} };
@@ -96,13 +107,11 @@ consteval {
 
 `sql_value` is an ordinary overload set for `int`, `double`, `std::string`, and `std::optional<T>`.
 In `CMakeLists.txt`, `src/schema.cppm` is one of the module sources
-([chapter 5](05-native-code.md#the-cmake-project)), and:
+([chapter 5](05-native-code.md#the-cmake-project)), and the target links `gcpp::std_all` and
+`gcpp::gtl` for the two imports.
 
-```cmake
-set(SCHEMA_FILE ${CMAKE_CURRENT_SOURCE_DIR}/schema.txt)
-target_compile_definitions(app PRIVATE SCHEMA_FILE="${SCHEMA_FILE}")
-set_source_files_properties(src/main.cpp PROPERTIES OBJECT_DEPENDS ${SCHEMA_FILE})
-```
+A generator that builds code from text can also give `tokenize` the text's origin, so that errors in
+the generated code point into the schema ([chapter 2](02-tokens-and-injection.md#tokens-from-text-with-their-origin)).
 
 ## A Qt-style object without moc
 
@@ -193,7 +202,7 @@ Two ways to do it:
 
 ```cpp
 consteval void finish(info cls) {
-  list_builder names(^^{ , });
+  gtl::list_builder names(^^{ , });
   for (info m : nonstatic_data_members_of(cls, access_context::unchecked()))
     if (is_property(m)) names += ^^{ \(str_lit(name_of(m))) };
   queue_injection(cls, ^^{ static constexpr const char* property_names[] = { \(names) }; });
@@ -213,7 +222,7 @@ consteval int event_index(info f) {
 
 consteval decorator_result event(info f) {
   annotate(f, reflect_constant(event_tag{}));
-  list_builder args(^^{ , });
+  gtl::list_builder args(^^{ , });
   for (info p : parameters_of(f)) args += ^^{ \(p) };          // works for unnamed parameters
   set_body(f, ^^{ { this->fire(::obs::event_index(\(reflect_constant(f))), {\(args)}); } });
   return keep();
@@ -246,6 +255,17 @@ consteval decorator_result registered(info d) {
 The entries run in no particular order: sort the registry in `main`, by name or by a priority the
 decorator passes along (`registry().push_back({\(reflect_constant(prio)), ...})`).
 
+For every specialization of a class template, a `static { }` block is enough; it runs once for each
+specialization that is instantiated, in whichever translation unit:
+
+```cpp
+template <class T> struct Handler {
+  static { registry().push_back(std::define_static_string(display_string_of(^^Handler<T>))); }
+};
+Handler<int> h1;
+Handler<double> h2;                              // two more entries
+```
+
 ## A decorator that takes tokens
 
 A macro after `@` hands the user's tokens to a decorator object, through a `token_sequence` member.
@@ -255,7 +275,7 @@ A macro after `@` hands the user's tokens to a decorator object, through a `toke
 struct cases_decorator {
   token_sequence lists;                              // {1, 2}, {3, 4}
   consteval decorator_result operator()(info f) const {
-    for (seq one : split_commas(lists))
+    for (seq one : gtl::split_commas(lists))
       at_runtime(^^{ \(f)(\(one.subseq(1, one.size() - 2))); });
     return keep();
   }
@@ -299,3 +319,67 @@ only. See [chapter 4](04-decorators.md#someone-elses-class-queue_meta_function).
 ## A macro that reports errors at the user's token
 
 Check the arguments and call `error_at(args, "...")`. See [chapter 8](08-library.md).
+
+## Advice for library and generator authors
+
+**Choose `inline` per function in a module.** In a named module, a function is `inline` only when
+written so (templates aside), also one defined in its class. A non-inline one is compiled once, in the
+interface, and importers only call it; an `inline` one is compiled again by every importer that uses
+it. Mark small hot members `inline`, so importers can inline them, and leave big run-once functions,
+such as loaders and constructors of big classes, non-inline:
+
+```cpp
+export module vkw;
+export struct create_info { int queues = 1; };
+export class device {
+  void* handle_ = nullptr;
+public:
+  explicit device(const create_info& info) { /* hundreds of lines: compiled in the interface */ }
+  inline void* handle() const { return handle_; }          // small, hot: inline in importers
+};
+```
+
+In a Vulkan wrapper generated this way, importers compiled 26-45% faster than with everything
+`inline`, for 1.3 s more in the interface (measured on t232).
+
+**Keep internals private.** A library injects its helpers as private members (with the friendship it
+needs). A library that walks members (a serializer, a binding generator) handles the public ones and
+skips, without an error, a member it cannot handle. There is no marker for "generated"; access is the
+convention:
+
+```cpp
+for (info m : members_of(cls, ctx)) {
+  if (!is_public(m)) continue;                 // other libraries' internals
+  if (!bindable(m)) continue;                  // unsupported: skipped, no error
+  bind(m);
+}
+```
+
+**Write the return types of generated members** that other generators should see. `members_of` does
+not list a member function whose `auto` return type is not deduced yet.
+
+**Expect using-declarations and macros in `members_of`** of a namespace. They answer `false` to every
+`is_...` query except `is_using_declaration` / `is_macro`, so filter by what you handle.
+
+**Pin names.** Interpolate reflections (`\(^^std::string)`) or write `::`-qualified names, since
+generated code is parsed in the user's scope, maybe in another module
+([chapter 6](06-modules-and-preprocessor.md#generated-code-is-parsed-where-it-lands-lesson-from-the-qt-example)).
+
+**Make macros easy to find.** `name!(...)` is found only by ordinary lookup. Offer the receiver form,
+an operator, or tell users to write `lib::name!` or `using lib::name;`
+([chapter 3](03-macros.md#where-macros-live)).
+
+**Work in the default macro mode.** A library that compiles in the default mode works with
+`-fexperimental-macro-support` too; the reverse does not hold. In templates, take dependent arguments
+at `...` or unconstrained `auto` positions, and let the generated code do the type-dependent work.
+
+**Point errors at the user's input.** `error_at(tokens, ...)` for macro arguments,
+`std::meta::exception(msg, entity, where)` for declarations, `library_error(msg)` for checks inside
+helpers, `tokenize(text_origin{...}, ...)` and `error_in_file` for generated code and its input files.
+
+**Record files you read.** Native code that reads a file opens `depends_on(path)`, so the build reruns
+the compile when the file changes.
+
+**Measure.** `-fconsteval-profile` shows where a metaprogram spends its steps; `gtl::string`,
+`gtl::vector` and `gtl::hash_map` are faster than the standard containers in constant evaluation, and
+native code is faster still for big inputs.

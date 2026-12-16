@@ -8,6 +8,7 @@
   // information instead, which it cannot read; the package has no gdb.
   "version": "0.2.0",
   "configurations": [
+    
     {
       "name": "Debug selected target",
       "type": "cppvsdbg",

@@ -1,37 +1,45 @@
 # Qt's meta-object builder at compile time
 
-Compile-time code calls Qt. `qtmeta::build` is native code (`@native_consteval_implementation_as`) in the module
-`qtmeta`, built for the MSVC target and linked against Qt6Core from Qt's official MSVC binaries. The compiler
-runs it when `main.cpp` is compiled: Qt's `QMetaObjectBuilder` builds the meta-object of a counter (superclass
-`QObject`, signal `valueChanged(int)`, slot `increment()`, property `int value` with that notify signal).
+Compile-time code calls Qt. `qtmeta::build` is native code in the module `qtmeta`, linked against Qt6Core
+from Qt's official MSVC binaries. The compiler runs it when `main.cpp` is compiled: Qt's `QMetaObjectBuilder`
+builds the meta-object of a counter (superclass `QObject`, signal `valueChanged(int)`, slot `increment()`,
+property `int value` with that notify signal).
 
 - `types.hpp`: the types that cross between the program and the native code, made wire types with
   `std::meta::wire_as`: the description (`qtmeta::description`) and the tables (`qtmeta::tables`).
-- `qtmeta.cppm`: the native code. It hands the description to `QMetaObjectBuilder` and returns the meta-object's
-  tables: `QMetaObject::d.data` (the header and its sections), the string table, and what Qt reads back from them
-  (the method signatures, the properties).
-- `main.cpp`: declares `qtmeta::build` with `@native_consteval_as` and checks the tables with `static_assert`
-  (the method signatures, the property, the class name as string 0, the counts in the header). The program
-  prints the revision and the size of the data table, both computed at compile time.
+- `qtmeta.cppm`: the module in two versions (`export native target module qtmeta;`). The native version hands
+  the description to `QMetaObjectBuilder` and returns the meta-object's tables: `QMetaObject::d.data` (the
+  header and its sections), the string table, and what Qt reads back from them (the method signatures, the
+  properties). The target version declares `build` with `@std::meta::native_consteval`.
+- `main.cpp`: imports `qtmeta` and checks the tables with `static_assert` (the method signatures, the
+  property, the class name as string 0, the counts in the header). The program prints the revision and the
+  size of the data table, both computed at compile time.
 
 ## Build and run
 
-    powershell -File build.ps1 -Clang <package>\bin -Qt D:\Qt\6.12.1\msvc2022_64
+```
+cmake -G Ninja -S . -B build -DCMAKE_TOOLCHAIN_FILE=<package>/lib/cmake/gcpp/gcpp-toolchain.cmake ^
+  -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_PREFIX_PATH=D:/Qt/6.12.1/msvc2022_64
+cmake --build build
+build\app.exe
+```
 
-Three configurations were tried:
+It prints `OK (meta-object built at compile time: revision 13, 35 ints of data)` with Qt 6.12.
 
-| Command line | Native code | Program |
-|---|---|---|
-| (default) | MSVC target, `/MD`, `Qt6Core` | the compiler's own target (mingw) |
-| `-ProgramTarget x86_64-pc-windows-msvc` | MSVC target, `/MD`, `Qt6Core` | MSVC target |
-| `-Runtime debug` | MSVC target, `/MDd`, `Qt6Cored` | mingw |
+The build compiles qtmeta's native version into the native library and the compiler loads it while it
+compiles `main.cpp`. Only the native version uses Qt, so Qt is a native link library:
 
-The native code's target and runtime come from its module file (`qtmeta.pcm`), not from the program's command
-line. Output goes to `build\<runtime>`. The compiler loads `qtmeta.dll`, so Qt's `bin` directory is on the
-`PATH` while `main.cpp` is compiled.
+```cmake
+find_package(Qt6 REQUIRED COMPONENTS Core CorePrivate)
+target_native_link_libraries(app PRIVATE Qt6::Core Qt6::CorePrivate)
+```
 
-Requirements: Windows with Visual Studio (MSVC tools and a Windows SDK), Qt for MSVC, and the Windows package of
-the token-injection Clang (`clang-token-injection-win64-ucrt`).
+Qt6Core is an imported shared library, so the compiler finds `Qt6Core.dll` from the target; nothing goes on
+the `PATH`. The native code is compiled for the program's target, here MSVC, which Qt's binaries need.
+
+Requirements: Windows with Visual Studio (MSVC tools and a Windows SDK), Qt for MSVC, CMake 3.28 and Ninja,
+and the gcpp package (`gcpp-clang-win64-ucrt`).
 
 ## Two things the example needed
 
@@ -41,7 +49,4 @@ the token-injection Clang (`clang-token-injection-win64-ucrt`).
 - **The types of the native signature are exported.** The compiler generates a translation unit that imports
   the module and calls the native function; the native code is what the module makes visible. `qtmeta.cppm`
   includes `types.hpp` in its global module fragment, so it exports the types with using-declarations
-  (`using qtmeta::tables;` and so on) next to `build`.
-
-Also: an MSVC DLL exports only what it names. `build.ps1` writes a `.def` with the native functions (those of
-namespace `qtmeta`, from `llvm-nm`).
+  (`using qtmeta::tables;` and so on).

@@ -1,15 +1,9 @@
 // At compile time, Qt (Qt6Core, built with MSVC) builds the meta-object of a
 // counter: qtmeta::build runs in the compiler, as native code.
-#include "types.hpp"
 #include <cstdio>
-
-consteval std::meta::decorator_result nc(std::meta::info f) {
-  return std::meta::native_consteval_as(f, "");
-}
-
-namespace qtmeta {
-@nc consteval tables build(description);
-}
+#include <string>
+#include <vector>
+import qtmeta;
 
 constexpr qtmeta::description counter() {
   return {"Counter",

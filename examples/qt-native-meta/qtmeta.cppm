@@ -1,8 +1,10 @@
-// Native code for the MSVC ABI that links Qt6Core: Qt's QMetaObjectBuilder
-// builds a meta-object (superclass QObject) from a description, at compile
-// time; its tables come back as wire data.
-module;
+// The module qtmeta in two versions (spec 4.5). The native version is code for
+// the MSVC ABI that links Qt6Core: Qt's QMetaObjectBuilder builds a meta-object
+// (superclass QObject) from a description, at compile time; its tables come back
+// as wire data. The target version, which the program imports, declares build.
+native target module;
 #include "types.hpp"
+#ifdef __GCPP_NATIVE__
 #include <QtCore/QObject>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QMetaProperty>
@@ -10,23 +12,24 @@ module;
 #include <QtCore/private/qmetaobject_p.h>
 #include <algorithm>
 #include <cstdlib>
-export module qtmeta;
+#endif
+export native target module qtmeta;
 
-consteval std::meta::decorator_result impl(std::meta::info f) {
-  return std::meta::native_consteval_implementation_as(f, "");
+// The types of the signature are exported, so that both sides find them.
+export namespace qtmeta {
+using qtmeta::description;
+using qtmeta::property;
+using qtmeta::tables;
 }
 
+#ifdef __GCPP_NATIVE__
 static QByteArray bytes(const std::string &s) {
   return QByteArray(s.data(), qsizetype(s.size()));
 }
 
-export namespace qtmeta {
-// The native code is what the module makes visible (its types too).
-using qtmeta::description;
-using qtmeta::property;
-using qtmeta::tables;
-
-@impl tables build(description d) {
+namespace qtmeta {
+@std::meta::native_consteval_implementation
+export tables build(description d) {
   QMetaObjectBuilder b;
   b.setClassName(bytes(d.class_name));
   b.setSuperClass(&QObject::staticMetaObject);
@@ -67,3 +70,8 @@ using qtmeta::tables;
   return t;
 }
 } // namespace qtmeta
+#else
+namespace qtmeta {
+@std::meta::native_consteval export consteval tables build(description);
+}
+#endif

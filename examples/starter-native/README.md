@@ -52,8 +52,8 @@ writes `load` into both from this one function: in the native version the
 function as written, in the target version a consteval function of the same
 name and type whose calls run the native one. `src/main.cpp` writes
 `import cfg;` (the target version) and calls `cfg::load` in a `consteval`
-block. Do not also write `native import cfg;` in the program: both versions
-declare `cfg::load`, so the program would have two definitions of it.
+block. There is no `native import`: `import` always gives the target version,
+also in native code; the program reaches native code through `@gtl::native_eval`.
 
 Written by hand, the same module uses `__GCPP_NATIVE__`, defined only in the
 native version:
@@ -80,10 +80,13 @@ target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
 target_link_libraries(app PRIVATE gcpp::gcpp)
 ```
 
-Nothing else is needed: the dependency scanner sees that `app` imports `cfg`
-and calls it at compile time, so the build compiles cfg's native version
-into a shared library (the target `app.gcpp-native`) before compiling
-`main.cpp`, and the compiler loads it. The native build takes the program's
+Nothing else is needed. A plan step (`clang-scan-deps` on
+`compile_commands.json`) sees that `app` imports `cfg`, which has a native
+version, so the build compiles cfg's native version into a shared library
+(`build/gcpp/native/app.native.dll`) before compiling `main.cpp`, and the
+compiler loads it. Each source is compiled once per version and machine it is needed
+in; the compiles nothing needs are empty and cheap. The package needs a Ninja
+generator, which the presets use. The native build takes the program's
 options. What only the native code needs goes through the
 `target_native_*` commands (`target_native_link_libraries`,
 `..._compile_definitions`, `..._compile_options`, `..._include_directories`,
@@ -105,11 +108,9 @@ A change in `src/cfg.cppm` rebuilds the native code and recompiles
 
 As in `../starter`: configuring writes `.vscode/settings.json` for the
 package's clangd. clangd runs the native code too, so `port` and the other
-constants injected from `config.txt` are known in the editor. In
-`compile_commands.json` each source has an entry for the target build and
-one for the native build (target `app.gcpp-native`); clangd uses the first,
-the target version. To see the native version in the editor, give clangd
-that entry instead.
+constants injected from `config.txt` are known in the editor.
+`compile_commands.json` has one entry per source, the program's compile of
+its target version, and clangd uses it.
 
 Debugging: `.vscode/launch.json` has one configuration that runs the target
 selected in the CMake Tools status bar (`${command:cmake.launchTargetPath}`),

@@ -14,7 +14,11 @@ project(starter_native LANGUAGES CXX)
 find_package(gcpp REQUIRED)
 
 add_executable(app src/main.cpp)
-target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES 
+  src/cfg.cppm
+  src/fmt.cppm
+  src/cppsyn.cppm
+  )
 target_link_libraries(app PRIVATE gcpp::gcpp)
 
 # The native build takes the program's options. Options for it alone go

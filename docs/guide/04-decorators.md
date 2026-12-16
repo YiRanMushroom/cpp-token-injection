@@ -59,20 +59,21 @@ A decorator object may hold the user's tokens: a `token_sequence` member works
 
 ## Reporting errors
 
-Throw `std::meta::exception` with the declaration. The error points at the decorator, with the message:
+Throw `std::meta::exception` with the message and the entity. The error is reported at its `where()`,
+by default where the exception was made; pass a location to point elsewhere:
 
 ```cpp
 consteval decorator_result counter(info v) {
   if (!is_variable(v) || type_of(v) != ^^int)
-    throw std::meta::exception(u8"@counter needs an int variable", v);
+    throw std::meta::exception(u8"@counter needs an int variable", v, source_location_of(v));
   return keep();
 }
-@counter double avg = 0;          // error: ... '@counter needs an int variable'
+@counter double avg = 0;          // error: @counter needs an int variable, at `double avg`
 ```
 
-A thrown `const char*` or `std::string` prints as an unreadable value. `error_at` takes tokens, so
-it suits macros and token decorators, not declarations. Errors from the reflection functions are
-`std::meta::exception` too, and consteval code can catch them:
+A thrown `const char*` or `std::string` prints as an unreadable value. `error_at(r, msg)` reports at
+a declaration, `error_at(tokens, msg)` at a token, and evaluation goes on. Errors from the reflection
+functions are `std::meta::exception` too, and consteval code can catch them:
 
 ```cpp
 consteval std::size_t size_or_zero(info t) {
@@ -122,7 +123,8 @@ consteval decorator_result both(info) {
 ```
 
 `define_outside` can define members out of class, using the reflection as the class name:
-`^^{ int \(c)::f() { return 5; } }`.
+`^^{ int \(c)::f() { return 5; } }`. On a definition it takes effect after `on_finalize`; on a
+declaration that is not a definition (`@d struct S;`) it takes effect right after it.
 
 `on_finalize` functions may return `void` and still add members, within limits (see below):
 
@@ -136,7 +138,7 @@ consteval decorator_result sized(info) { return on_finalize(^^fin); }
 
 Inside a decorator, `queue_injection(tokens)` means `define_outside(tokens)`, and
 `queue_injection(cls, tokens)` adds members to the class `cls`. That is how a **member's** decorator
-adds to its class:
+adds to its class; the tokens go right after the member, so data members keep that order:
 
 ```cpp
 consteval decorator_result acc(info m) {
@@ -145,6 +147,9 @@ consteval decorator_result acc(info m) {
 }
 struct G { @acc int v = 4; };                    // G::get()
 ```
+
+`is_well_formed` and `try_queue_injection` are errors in a decorator or a hook: their tokens have no
+place yet to be checked against.
 
 ## Operations a decorator calls directly
 
@@ -155,7 +160,7 @@ These take effect at once:
 | `annotate(e, reflect_constant(v))` | as if `[[= v]]` were written on `e`; read back with `annotations_of_with_type` |
 | `set_body(f, ^^{ { ... } })` | gives the function its body; the written body is never parsed |
 | `set_initializer(v, ^^{ = 42 })` | gives a variable its initializer, or a parameter its default argument |
-| `add_base(c, ^^Base)` | adds a base class while the class is open |
+| `add_base(c, ^^Base)` | adds a public base while the class is open; `define_base(^^Base, {.is_virtual = true})` for more |
 | `remove(annotation)` | removes an annotation (only the entity's own decorator) |
 
 A body set by a decorator refers to parameters by reflection, which also works for unnamed parameters:
@@ -185,8 +190,17 @@ consteval decorator_result empty(info c) {
 @empty struct N { int ignored; void f() { this is never parsed } };
 ```
 
-On a specialization of a class template (decorator after the head), `c` has no identifier of its
-own; name the replacement with `identifier_of(template_of(c))`.
+`std::meta::decl_of(r)` gives the tokens that begin a declaration of the same kind as `r`, up to its
+name: `struct N`, `using A`, `constexpr int v`, or a function's whole declarator. Use it to replace a
+specialization of a template (decorator after the head), which has no name of its own to write:
+
+```cpp
+consteval decorator_result widen(info c) { return replace(^^{ \(decl_of(c)) { long v = 7; }; }); }
+template <class T> @widen struct V { T v; };
+static_assert(std::is_same_v<decltype(V<int>{}.v), long>);
+```
+
+For a variable, `decl_of` keeps its type; to change it, write the name interpolated: `long \(v) = 7;`.
 
 `discard()` processes the entity and then hides its name.
 
@@ -232,7 +246,15 @@ consteval decorator_result hashable(info) { return on_substitution(^^mk_hash); }
 std::unordered_set<HBox<int>> s;                 // works: hash<HBox<int>> exists in time
 ```
 
-A decorated class template cannot be partially specialized (spec 12.5).
+A decorated template may be partially specialized. What the primary template's decorators and hooks
+do per specialization runs only for specializations made from the primary template, not for those
+made from a partial specialization.
+
+Members a class template's decorators add are not known at the definition: in member bodies reach them
+as `this->m` or `S::m`, which are looked up at the instantiation.
+
+In a class template, a member's decorator runs when C++ instantiates that member's declaration (a
+member class: when its definition is instantiated).
 
 ## Someone else's class: `queue_meta_function`
 
@@ -251,7 +273,27 @@ The entity counts as complete, so only what keeps its layout is allowed: member 
 members, nested types, and friends. Data members, bases, virtual functions, and special members are
 not (spec 15.1). The same limit applies to members added from `on_finalize`.
 
-## Code at program start: `at_runtime`
+## Code at program start: `static { }` and `at_runtime`
+
+A `static { ... }` block runs once. Written in a class template, it runs once for every specialization
+that is instantiated, which is the simplest way to register each one:
+
+```cpp
+template <class T> struct Box {
+  static { registry().push_back(std::define_static_string(display_string_of(^^Box<T>))); }
+};
+Box<int> b;                                      // "Box<int>" is registered at startup
+```
+
+| Where | Runs |
+|---|---|
+| in a class | once in the program, at dynamic initialization; may use private members |
+| in a class template | once for each instantiated specialization |
+| at namespace scope | once in each translation unit that contains it, in order with its variables |
+| in a function | the first time control reaches it, like a static local |
+
+A decorator or an injection may produce one too. A block may not `return`, nor stand in a local class.
+`export static { }` is an error (there is nothing to export), but a block inside `export { }` is fine.
 
 `at_runtime(tokens)` queues statements that run during dynamic initialization. Names in them are
 looked up at the end of the translation unit, at namespace scope (spec 14):
@@ -264,7 +306,9 @@ consteval decorator_result registered(info d) {
 @registered struct Widget { };
 ```
 
-The entries run in no particular order. A registry, test runner, or middleware chain that needs an
-order sorts at startup, by name or by a priority key the decorator stores.
+Each translation unit runs its own entries; an entry queued in a template specialization runs once in
+the program for that specialization, as a static block does. The entries run in no particular order,
+and neither do static blocks across translation units. A registry, test runner, or middleware chain
+that needs an order sorts at startup, by name or by a priority key the decorator stores.
 
 Full rules: spec chapters 7 to 15.

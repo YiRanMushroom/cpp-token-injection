@@ -202,7 +202,7 @@ would not do better in C++. The language should leave openings for libraries rat
 
 ### 3.4 Helpers and token reflections
 
-The library has helpers: `split_commas`, `tokenize` (lexes text once), `source_text_of` (only for one stretch
+The library has helpers: `gtl::split_commas`, `tokenize` (lexes text once), `source_text_of` (only for one stretch
 of source) and `display_string_of`. There is deliberately no `std::meta::stringize` (spec 1.5).
 
 With `-ftoken-reflections`, code can read back tokens the user wrote (spec 1.6): `default_argument_of`,
@@ -804,9 +804,12 @@ modules (spec 4.5): `export native target module m;` declares a target version a
 unrelated modules that share a name. The user's definition is four cases: the importer decides what the import
 is compiled for (the program's target or the native one), the words decide the version (`import` the target
 version, `native import` the native version), and the only difference in a native version is that
-`__GCPP_NATIVE__` and `is_native_module()` are defined. A target unit may write `native import`, but that is
-mostly wrong: importing both versions with the same declarations violates the one-definition rule, an ordinary
-error with no special diagnostic (原话："你target可以native import一个东西，但是大部分时候肯定是错的"). The one link
+`__GCPP_NATIVE__` and `is_native_module()` are defined. A target unit could first write `native import`
+(原话："你target可以native import一个东西，但是大部分时候肯定是错的"); the user then limited it to native code
+(原话："我认为确实可以考虑target禁止native import", 2026-12-10), and finally removed it: a native version's exports
+are seen only by the compiler, `import m;` always gives the target version, compiled for the importer's machine,
+and each version's units see only their own version (spec 4.5, 2026-12-10). So a unit has three compiles, not
+four (spec 4.6). The one link
 between the versions is that importing the target version builds the native version too and adds it to the
 native libraries.
 
@@ -1010,15 +1013,16 @@ target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 ```
 
 Every target that uses gcpp gets a native build, the shared library `<t>.gcpp-native` (an INTERFACE library for
-an INTERFACE target), with the target's sources and options. The scanner, given the whole project's compile
-commands, tells each compile which versions it produces; CMake's gcc module-map format carries several outputs
-per compile. A native build links only what the `target_native_*` commands name plus the native builds of the
+an INTERFACE target), with the target's sources and options. Each unit has up to four compiles (version × machine, spec 4.6); a plan
+step (`clang-scan-deps -format=gcpp-plan` on the whole project's `compile_commands.json`) says which are needed,
+and the others are empty compiles. The package uses only that interface, which any build system can use, and
+needs a Ninja generator (user: "那就用ninja就行了", 2026-12-10). A native build links only what the `target_native_*` commands name plus the native builds of the
 targets `t` links; the program's other link libraries are not native code. The user asked for explicit native
 link libraries and options, so that an INTERFACE library can configure native builds (原话："这样我们可以定义一个
-interface lib去配置native库的编译", 2026-12-08). With another `GCPP_NATIVE_TARGET`, the native builds are a
-sub-build for the host with the same compiler. In `compile_commands.json` the native entries belong to
-`<t>.gcpp-native`, after the target's; clangd takes the first, the target version (user: name them clearly,
-default to the target version).
+interface lib去配置native库的编译", 2026-12-08). A cross build needs no second toolchain: `-fnative-machine` compiles for the native
+machine, and the package links the native libraries with the compiler and compiles again for that machine the
+project's targets the native code links. `compile_commands.json` has only the program's compiles, so clangd
+sees the target version (user: default to the target version).
 
 The examples are `examples/starter`, `examples/starter-native` and `examples/qt-counter` (a moc-less Qt
 example with a modules variant).
@@ -1213,9 +1217,7 @@ It implements the spec as it stood when the tag was made; the known exceptions a
 - `reflect_module!` of a header unit;
 - tokens of requires-clauses and noexcept-specifiers, and reflecting template parameters (spec 1.6);
 - native: no member functions, no compile-time-only types, Linux and Windows hosts only. On Windows with the
-  MSVC ABI, native code must use a DLL runtime (`/MD` or `/MDd`) shared with its library. On Windows a unit
-  cannot be compiled in two versions in one build (only a target unit's `native import` of the program's own
-  module needs that). clangd does not yet re-read a native module file rebuilt while it runs;
+  MSVC ABI, native code must use a DLL runtime (`/MD` or `/MDd`) shared with its library. clangd does not yet re-read a native module file rebuilt while it runs;
 - at the last release a mingw CMake smoke test failed (`libc++.modules.json` shipped without
   `share/libc++/v1`).
 

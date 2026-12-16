@@ -6,6 +6,7 @@
 //
 // Compile: clang++ -std=c++26 -freflection -ftoken-injection println.cpp
 
+#include <gtl/text>
 #include <gtl/tokens>
 #include <meta>
 #include <print>
@@ -104,7 +105,7 @@ consteval auto println(seq, seq args) -> seq {
       index = positional.size() + k;
     }
     out += '{';
-    out += std::to_string(index);              // every field gets an explicit index
+    out += gtl::to_string(index);              // every field gets an explicit index
     i = j - 1;                                 // the rest (":spec}") is copied as is
   }
 

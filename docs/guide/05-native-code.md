@@ -64,27 +64,45 @@ static_assert(port == 8080);
 
 That is `examples/starter-native`, except that its `cfg.cppm` writes `load` once with
 `@gtl::native_eval` (below): one constant per line of `config.txt`. A change to the file
-recompiles `main.cpp`, because `CMakeLists.txt` lists it in `OBJECT_DEPENDS`.
+recompiles `main.cpp`, because `CMakeLists.txt` lists it in `OBJECT_DEPENDS` (native code can also
+record it with `depends_on`, below).
 
 The two versions are two modules with one name. The native one defines the function
 (`@std::meta::native_consteval_implementation`), the target one declares a consteval function of the
 same name and type (`@std::meta::native_consteval`) whose calls run it. They are matched by
 qualified name, parameter types, and return type. Only functions and function templates at namespace
-scope can be native, not member functions. A native call runs every time it is evaluated; results are
-not cached.
+scope can be native, not member functions.
 
-`import cfg;` is the target version; `native import cfg;` would be the native version. Native code
-uses `native import` to use other native modules of the program. A target unit should not write it
-for a module it also imports: both versions declare `cfg::load`, and the program would break the
-one-definition rule.
+`import cfg;` always gives the target version, in the program and in native code alike; there is no
+`native import`. A native version is seen only by the compiler. Native code that imports another
+module gets that module's target version, compiled for the native machine, and may call its native
+functions at compile time.
 
 Code that needs a header of the machine that compiles goes under `__GCPP_NATIVE__`, or into a native
-implementation unit (`native module cfg;`), which the target build skips.
+implementation unit (`native module cfg;`), which the target build skips. In compile-time code,
+`std::meta::is_native_module()` tells the two versions apart.
+
+### When a call runs
+
+A native call runs only in a constant evaluation that C++ requires: a `consteval` block, a
+`constexpr` or `constinit` initializer, a template argument, a `static_assert`, or a call of a
+consteval function outside one. A `constexpr` function that calls native code becomes consteval, so
+`const int n = count("abc");` runs it too. Each evaluation runs the call again; results are not cached.
+
+In a template, a call that does not depend on the template parameters is evaluated once, at the
+definition, and every instantiation uses that value. In a `constexpr` function template the call
+runs each time the function is evaluated, because the function becomes consteval:
+
+```cpp
+template <class T> int g() { return ct::next(); }             // one call, at the definition
+template <class T> constexpr int f() { return ct::next(); }   // each evaluation of f runs it
+```
 
 ### Written once: `@gtl::native_eval`
 
-`@gtl::native_eval` (`#include <gtl/native>`) writes both declarations from one function: in the native
-version the function as written, in the target version the consteval declaration.
+`@gtl::native_eval` (`#include <gtl/native>`, or `import gtl.native;`) writes both declarations from
+one function: in the native version the function as written, in the target version the consteval
+declaration.
 
 ```cpp
 // src/text.cppm
@@ -108,12 +126,21 @@ import text;
 constexpr const char *banner = define_static_string(read_upper("banner.txt"));   // runs natively
 ```
 
-In the program `read_upper` is consteval, so it can be called only at compile time; native code that
-writes `native import text;` gets the ordinary function.
+In the program `read_upper` is consteval, so it can be called only at compile time; the native units of
+`text` itself see the ordinary function. `@gtl::native_eval` exports both by default;
+`@gtl::native_eval({.export_from_target = false})` keeps the target version for the module's own code.
+
+`@gtl::native_only` and `@gtl::target_only` keep a declaration in one version only. The dropped one is
+not parsed at all, so it may use what exists only in the other version:
+
+```cpp
+@gtl::native_only std::string read_file(std::string path) { /* std::ifstream ... */ }
+@gtl::target_only consteval int table_size() { return 16; }
+```
 
 ## The CMake project
 
-Nothing beyond the usual module setup:
+Nothing beyond the usual module setup, with a Ninja generator:
 
 ```cmake
 find_package(gcpp REQUIRED)            # gcpp::gcpp and the target_native_* commands
@@ -122,11 +149,11 @@ target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/cfg.cppm)
 target_link_libraries(app PRIVATE gcpp::gcpp)
 ```
 
-The dependency scanner sees that `app` imports `cfg`, which has a native version, so the build compiles
-that version into a shared library, the target `app.gcpp-native`, before the units that need it, and
-the compiler loads it. Every target that links `gcpp::gcpp` gets such a native build; a unit nobody
-needs natively is compiled empty there. Libraries work the same way: a library's module with both
-versions gives its users both, each built with the library's own options.
+The build finds that `app` uses `cfg`, which has a native version. Before compiling `app`, a native
+step compiles that version for the machine that compiles and links it into a shared library,
+`<build>/gcpp/native/app.native.dll` (`libapp.native.so` on Linux), which the compiler loads. Every
+unit is compiled only in the versions something needs. Libraries work the same way: a library's
+module with both versions gives its users both, each built with the library's own options.
 
 The native build takes the program's options. What only the native code needs goes through the
 `target_native_*` commands, `PRIVATE`, `PUBLIC` or `INTERFACE` as usual:
@@ -154,30 +181,82 @@ target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/sql.cppm src/sql_impl.
 target_link_libraries(app PRIVATE gcpp::gcpp native_cfg)
 ```
 
-Shared libraries the native code needs are found through their run paths; on Windows the package passes
-their directories to the compiler. If one does not load, the error names it and the library that needs
-it. Code built by another compiler (a C library, a binary-only SDK) is used from a native module: declare
+Code built by another compiler (a C library, a binary-only SDK) is used from a native module: declare
 it (`extern "C"`) and link it with `target_native_link_libraries`.
 
+### Shared libraries
+
+An imported target is linked through CMake's own properties. For a DLL whose import library lives
+elsewhere, the `IMPORTED_LOCATION` tells the compiler where to load it from:
+
+```cmake
+add_library(jvm SHARED IMPORTED)                    # the DLL is in bin/server, its import library in lib
+set_target_properties(jvm PROPERTIES
+  IMPORTED_LOCATION "${JAVA_HOME}/bin/server/jvm.dll"
+  IMPORTED_IMPLIB   "${JAVA_HOME}/lib/jvm.lib"
+  INTERFACE_INCLUDE_DIRECTORIES "${JAVA_HOME}/include;${JAVA_HOME}/include/win32")
+target_native_link_libraries(native_cfg INTERFACE jvm)
+```
+
+A target that names only the import library (FindJNI's `JNI::JVM`) gets the DLL's path beside it:
+`target_native_link_libraries(native_cfg INTERFACE JNI::JVM "${JAVA_HOME}/bin/server/jvm.dll")`. A
+`.dll` path is not linked; it only says where the DLL is. On Linux the library's run path does the
+same. On Windows, `PATH` is not searched. A library that does not load is named in the error, with the
+library that needs it.
+
+### Targets and runtimes
+
 With the same target as the program (the default), native code can use the same libraries, such as
-Qt's MSVC binaries. On the MSVC target it must use the DLL runtime (`/MD` or `/MDd`), which CMake's
-default already does. `GCPP_NATIVE_TARGET` (a CMake variable or target property) builds the native code
-for another target, for cross compilation; it is then configured as a separate build for the machine
-that compiles.
+Qt's MSVC binaries. On Windows the native build always uses the DLL C runtime (`/MD`, `/MDd`), also
+when the program links the static one; libraries it links must use that runtime too.
+`GCPP_NATIVE_TARGET` (a CMake variable or target property) builds the native code for another target,
+for cross compilation; the native step compiles for the machine that compiles without a second
+toolchain.
 
 ### Without CMake
 
-Prefer CMake. Another build system does what CMake does: it gives every source to the dependency
-scanner (`clang-scan-deps`, P1689 format), which reports each compile the module versions need, in
-order and with options, including the compiles of native versions and the shared library they go into.
-A compile of the program is then given the module files as usual (`-fmodule-file=`) plus the native
-module files and libraries (`-fnative-module-file=`, `-fnative-macro-lib=`; both may be repeated).
+Prefer CMake. Another build system runs the plan step, `clang-scan-deps -format=gcpp-plan`, on the
+compilation database and a `targets.json` describing the targets. It writes `plan.json`: every native
+compile and link, with complete commands, and the arguments each target's compiles add
+(`-fnative-macro-lib=`, `-fnative-module-dir=`). The build runs those actions, then the program's
+compiles with the arguments (spec 4.6).
+
+## Where native code runs
+
+The compiler runs native calls in its own process by default; clangd runs them in a helper process,
+so native code that crashes does not take the editor down:
+
+```
+-fnative-calls=in-process      the compiler's default
+-fnative-calls=isolated        in clang-native-helper, a separate process (clangd's default)
+-fnative-calls=none            no native call runs
+```
+
+A module may ask for its calls to run isolated (a runtime that installs signal handlers, a JVM), in its
+interface unit:
+
+```cpp
+export native target module jreflect;
+using enum std::meta::native::execution_policy;           // in_process, isolated
+std::meta::native::request_execution_policy!(isolated);
+```
+
+| Global setting | Module asks `isolated` | Module asks `in_process` |
+|---|---|---|
+| `in-process` | isolated | in-process |
+| `isolated` | isolated | isolated; in-process with `-fnative-calls-override=permissive` |
+| `none` | not run | not run |
+
+A request that is not granted gives a warning. A call starts in the compiler's working directory;
+changes it makes to the directory and to the signals the compiler relies on are undone when it returns.
+
+clangd runs native calls too, so their results show up in the editor.
 
 ## Which types cross: `wire<T>`
 
 These cross out of the box: arithmetic types, enumerations, `std::string`, standard containers,
 `pair`, `tuple`, `optional`, and `expected`, whenever their elements cross. For your own aggregate,
-write `@std::meta::wire` on it. Every member must be public and must cross:
+write `@std::meta::wire` on it. Every member must be public and must cross.
 
 Declared outside `#ifdef __GCPP_NATIVE__`, the types are in both versions of the module, so both
 sides have them:
@@ -216,7 +295,7 @@ static_assert(geo::area(tri()) == 6.0);
 - A class you cannot change: `gtl::implement_wire<third::vec3>!();` at namespace scope
   (`#include <gtl/wire>`), in both versions of the module that uses it.
 - Anything else: specialize `std::meta::wire<T>` with `to` and `from` by hand (spec 4.2).
-- `info` and token sequences do not cross. Send text as a `std::string`.
+- `info` and token sequences cross as their native counterparts (below). Classes that hold them do not.
 
 ### Views and arguments by reference
 
@@ -229,7 +308,8 @@ static_assert(geo::area(tri()) == 6.0);
 ```
 
 Pointer and reference parameters cross the same way, if you define `wire<const T&>` (with only `to`)
-and `translate_wire<const T&>` for them (spec 4.2, 4.3).
+and `translate_wire<const T&>` for them (spec 4.2, 4.3). A template type argument that is a pointer or
+reference is replaced the same way.
 
 ## Getting a string into the program
 
@@ -294,10 +374,45 @@ namespace app {
 
 The name may start with `::`. A name equal to the function's own qualified name declares nothing more.
 
-## Where it runs
+## Asking the compiler from native code: `std::meta::native`
 
-The native code runs on the machine that compiles, in a separate helper process by default, for clang
-as for clangd, so native code that crashes does not take the compiler down. clangd runs native calls too, so their results show
-up in the editor.
+During a call, native code can ask the compiler about the program with the same functions as
+`std::meta`, in `namespace std::meta::native` (from `<meta>`). `native::info` is a handle valid during
+the call; a program's `info` argument arrives as one. Nothing in `native` changes the program: native
+code returns what it wants generated, and the consteval caller injects it.
+
+```cpp
+// src/gen.cppm, a module with both versions
+#ifdef __GCPP_NATIVE__
+@std::meta::native_consteval_implementation
+export std::string fields_csv(std::string type_name) {
+  using namespace std::meta::native;
+  auto here = access_context::current();
+  info t = lookup(here.scope(), type_name);           // what the name means at the call
+  if (t == info{}) throw exception("no type " + type_name, here.scope());
+  std::string out;
+  for (info m : nonstatic_data_members_of(t, here)) out += identifier_of(m) + ",";
+  return out;
+}
+#else
+@std::meta::native_consteval export consteval std::string fields_csv(std::string);
+#endif
+
+// src/main.cpp
+import gen;
+struct Row { int id; std::string name; };
+static_assert(fields_csv("Row") == "id,name,");
+```
+
+- `lookup(scope, name)` finds what a name means there, `info{}` when nothing.
+- `depends_on(path)` records that the compilation read a file, so the build reruns it when the file
+  changes. It returns the path made absolute, relative to the calling source's directory:
+  `std::ifstream in(depends_on("schema/shop.txt"));`.
+- `error_in_file(path, line, column, message)` reports an error in a file the native code read;
+  `error_at(r, message)` at a declaration. Evaluation goes on.
+- `std::meta::native::token_sequence` is the native counterpart of a token sequence: a native function
+  may take `^^{ ... }` and return tokens the program injects. `gtl::split_commas`, `tokenize`, `id` and
+  the other builders work on it.
+- A `native::exception` that leaves the function is a `std::meta::exception` at the call.
 
 Full rules: spec chapter 4.

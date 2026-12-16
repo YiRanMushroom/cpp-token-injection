@@ -13,9 +13,7 @@ generate what moc would, in the compiler. There is no moc step and there are no 
 
 ## Build and run
 
-Needs a Clang package from ti-t151 or later (earlier ones do not run the member decorators of a class template
-for each specialization, and before ti-t149 a body given by `set_body` is not inline, so the signals link twice),
-Qt 6 for MSVC and Visual Studio:
+Needs the gcpp package, Qt 6 for MSVC and Visual Studio:
 
     powershell -File build.ps1 -Clang <package>\bin -Qt D:\Qt\6.12.1\msvc2022_64
 

@@ -89,14 +89,13 @@ line of the `qt::debug!` call, `QMetaType::fromType<Step>().name()` is `"Step"` 
 
 The program is the CMake target `counter_modules` (test `counter_modules_selftest`). CMake builds the modules
 with its `FILE_SET CXX_MODULES` support, which needs CMake 3.28 and `clang-scan-deps` next to `clang++` (in the
-package from ti-t154). clangd builds the module files for the editor itself (modules support is on by default
-in packages after ti-t154; with ti-t154 or older add `--experimental-modules-support` to `clangd.arguments`).
+package). clangd builds the module files for the editor itself.
 
 ## Requirements
 
 - Windows with Visual Studio (MSVC tools and a Windows SDK). Clang finds it itself.
 - Qt for MSVC, for example `D:\Qt\6.12.1\msvc2022_64`.
-- The Windows package of the token-injection Clang (`clang-token-injection-win64-ucrt`).
+- The Windows package of gcpp (`gcpp-clang-win64-ucrt`).
 
 ## Build and run the self-test
 
