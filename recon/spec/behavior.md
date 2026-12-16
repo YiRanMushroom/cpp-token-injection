@@ -543,6 +543,10 @@ struct S { int a; private: int b; };
 consteval { check(^^S::b); }   // error: must be public, reported at `int b;` (its where()), note at the block
 ```
 
+When `where()` is inside a system header (a library's throw that kept the default), the error is at `from()` if that
+is in user code, else at the user's call that reached the library; the `from()` note is left out when it is at the
+same place as the error (decided by main 2026-12-15, with clang-fe-2).
+
 A consteval block inside injected tokens is an ordinary consteval block: it runs when the parser reaches it.
 
 ### 2.2 `queue_injection(namespace, tokens)`
