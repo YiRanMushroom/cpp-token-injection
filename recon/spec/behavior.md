@@ -3697,6 +3697,15 @@ nobody imports from native code are never compiled for it.
   chooses no target: the MSVC ABI or a cross build adds `-DCMAKE_CXX_COMPILER_TARGET=...` as usual. Which C++
   standard library the compiler uses is the compiler's own setting (on Linux the system's libstdc++, or a Clang
   config file next to the driver), not the toolchain file's.
+- `import std;` through CMake (`CXX_MODULE_STD`) works with the toolchain file on every CMake that supports it;
+  CMake 4.5 or later is recommended. Before 4.5, CMake compiles the `std` module once, with its own flags only,
+  so a gcpp target could not import it (the language options are part of a module's compatibility, and
+  libstdc++'s `std` includes `<meta>`). So with CMake older than 4.5 the toolchain file adds
+  `-std=c++26 -freflection -ftoken-injection -fdecorators` to `CMAKE_CXX_FLAGS_INIT` and sets
+  `CMAKE_CXX_EXTENSIONS` to `OFF`: every target of the build is compiled in gcpp's language mode. A project that
+  uses only `find_package(gcpp)` on such a CMake sets those two itself; a `-DCMAKE_CXX_FLAGS` on the command
+  line replaces the `_INIT` value and must name the options too (decided by main 2026-12-16, from the Vulkan
+  study's `import std` failure on CMake 3.31).
 - The supported driver is `clang++`, for every target, the MSVC ABI included (`--target=x86_64-pc-windows-msvc`,
   `-fms-runtime-lib=`). The `clang-cl` driver is not supported, for the program's compiles or the native step,
   and will not be (user, 2026-12-14: "clang-cl永远不会支持", review item [5.2]).
