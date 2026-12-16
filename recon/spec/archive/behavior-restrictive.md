@@ -117,6 +117,9 @@ written. A token that a construct inserts is where that construct is:
   `@`), or where the metafunction is called;
 - what an `on_substitution` hook (12.3) inserts: where the specialization was first formed (decided by main,
   2026-12-14, from the rule for metafunctions);
+- what an `on_derived` hook (11.4) inserts: at the derived class's base specifier through which the hook is reached
+  (the `A` in `struct B : A`), the event that runs it, not at the base's decorator (decided by main 2026-12-15, from
+  clang-fe-2's clangd fix: a decorator in a preamble header gave a location clangd could not order);
 - if the construct was itself inserted, its location is the one this rule gave it. So every inserted token ends up
   at a construct written in the source.
 
