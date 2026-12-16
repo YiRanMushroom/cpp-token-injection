@@ -118,7 +118,7 @@ written. A token that a construct inserts is where that construct is:
   `@`), or where the metafunction is called;
 - what an `on_substitution` hook (12.3) inserts: where the specialization was first formed (decided by main,
   2026-12-14, from the rule for metafunctions);
-- what an `on_derived` hook (11.4) inserts: at the derived class's base specifier through which the hook is reached
+- what an `on_derived` hook (9.4) inserts: at the derived class's base specifier through which the hook is reached
   (the `A` in `struct B : A`), the event that runs it, not at the base's decorator (decided by main 2026-12-15, from
   clang-fe-2's clangd fix: a decorator in a preamble header gave a location clangd could not order);
 - if the construct was itself inserted, its location is the one this rule gave it. So every inserted token ends up
@@ -5962,8 +5962,8 @@ consteval token_sequence pair_impl(token_sequence, token_sequence args) {   // p
   auto v = c.until_top_level(",");
   return ^^{ std::pair(\(k), \(v)) };
 }
-```
-
+```
+
 `gtl::take_block()` takes the block written right after the current macro call or consteval block (2.9), as
 Kotlin's trailing lambda. User, 2026-12-10: a block after the call is done in the library, not the language
 ("我认为可以", on dropping it from the language).
