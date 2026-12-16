@@ -5725,8 +5725,10 @@ static_assert(has_linkage_name(^^decltype(f())) && !has_linkage_name(^^X));   //
 typedef unsigned VkFlags; typedef VkFlags VkBufferUsageFlags;
 struct Info { VkBufferUsageFlags usage; int n; };
 VkBufferUsageFlags get(VkFlags all);
-static_assert(declared_type_of(^^Info::usage) == ^^VkBufferUsageFlags && type_of(^^Info::usage) == ^^unsigned);
-static_assert(dealias(declared_type_of(^^Info::usage)) == ^^unsigned && declared_type_of(^^Info::n) == ^^int);
+static_assert(declared_type_of(^^Info::usage) == ^^VkBufferUsageFlags);
+static_assert(type_of(^^Info::usage) == ^^unsigned);
+static_assert(dealias(declared_type_of(^^Info::usage)) == ^^unsigned);
+static_assert(declared_type_of(^^Info::n) == ^^int);
 static_assert(declared_return_type_of(^^get) == ^^VkBufferUsageFlags);
 static_assert(declared_type_of(parameters_of(^^get)[0]) == ^^VkFlags);
 ```
