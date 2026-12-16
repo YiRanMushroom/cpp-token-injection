@@ -253,6 +253,25 @@ same token `\(r)` inserts. The strings around it are still lexed once, and the r
 their tokens; it does not join them. The same holds for `std::meta::native::tokenize` with a `native::info`
 (4.4), which is how native code, having no literal, makes such a token.
 
+An optional first argument of type `std::meta::text_origin` (also `std::meta::native::text_origin`, 4.4) says
+where the text comes from, so errors in code made of these tokens point at the generator's input (user, 2026-12-15:
+"native 提的 text_origin 方案可以做", from a usability study whose schema errors showed `<tokenize>:3:16`):
+
+```cpp
+struct text_origin { std::string_view file; unsigned line = 1; unsigned column = 1; };
+
+consteval { queue_injection(tokenize(text_origin{"schema.json", 12, 5}, "struct ", name, " {\n  intt id;\n};")); }
+// error: unknown type name 'intt', reported at schema.json:13:3, with a note "in tokens made by tokenize here"
+```
+
+- The text starts at `file:line:column`; after each newline in the text, positions go on at the next line, column 1
+  (as a `#line` directive does). Diagnostics on these tokens, `error_at` included, use these positions, with one
+  note pointing at the `tokenize` call. A reflection piece has no position of its own; it takes the position where
+  it stands.
+- The file need not exist. If the compiler can open it, the diagnostic shows its line and the caret, as for any
+  file. Naming the file does not make it a dependency: `depends_on` (4.4) records one.
+- Without the argument, positions are as before (`<tokenize>:line:column`).
+
 A reflection becomes one token that means what `[: r :]` means at that place (no name lookup, no access check):
 
 ```cpp
