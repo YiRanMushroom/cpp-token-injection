@@ -2269,7 +2269,9 @@ An error while generating code from the module files is an error of the translat
 A native call starts in the compiler's working directory, in both modes. Changes the call makes to the
 process's working directory or to its signal dispositions do not outlast the call: the compiler puts them back
 when it returns, so native code may `chdir` or ignore `SIGCHLD` without breaking the compiler's own outputs or
-its later native builds (decided by main 2026-12-15, from clang-native-2's sweep). Other process-wide state
+its later native builds. The fault signals (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGTRAP`) are the exception:
+a runtime such as a JVM may keep its handlers for them, chaining to the compiler's for faults it does not handle,
+as it does in a program (decided by main 2026-12-15, from clang-native-2's sweep). Other process-wide state
 (environment, locale, floating-point mode, threads the call starts) is the native code's own business.
 
 **Linking and loading.** A native library is linked with what its modules' native versions need: the libraries
