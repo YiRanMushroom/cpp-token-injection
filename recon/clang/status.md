@@ -6,7 +6,21 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-16)
 
-- Latest tag: `ti-t231` = `8ac2f598a344` (4 lands after t230): display_string_of prints qualifiers on interpolated
+- Latest tag: `ti-t232` = `5888930ba284` (3 lands after t231): CMake import std with the toolchain files (std units
+  get no native version), FIX-UPGRADE-STALE-BMI (native compiles no longer read the program's BMIs from CMake's
+  module maps after an upgrade or reconfigure), lazy reading of imported classes with bases (an empty importer of
+  a module with <vector>: 200 declarations, was 1921). Known issue: CMake 3.31 import std on Windows still fails
+  (CMake's std module lacks gcpp's options); fixed for t233 by 9487a3186243. Fork token-injection d9928bd2e263,
+  generative-cpp `CLANG_REF=ti-t232` (0fb3323), release CI 49869136823. Short chain: lit subset 8656/0, serial 22/22,
+  clangd tests 18/18 + 18/18, MinGW sweep 0 MinGW-only; check-matrix.sh 18/18 (import-std, upgrade rows); Windows
+  smoke: smoke-win 59/0/1, package sections 9/0/1 skipped; Windows in-place upgrade t230 -> t232 of a copy of main's
+  vk/cmp/mod (variant B): rebuilt 47 steps, programs run. Installed on D: (.old-t230). Off-cost against t231 (Linux
+  WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user CPU best of 5, quiet), 2 runs: oc.cpp 1.29 -> 1.33 /
+  1.29 -> 1.34 s (ranges overlap), b40 7.72 -> 7.68 / 7.49 -> 7.42 s; module importers 2-5x faster (b40 empty 0.03 ->
+  0.01 s).
+- `ti-t231` = `8ac2f598a344`: release CI 49847048329 failed twice at apt (mirror sync), rerunning; the apt retry and
+  PCH-off ccache fix are in generative-cpp 12935a9.
+- `ti-t231` = `8ac2f598a344` (4 lands after t230): display_string_of prints qualifiers on interpolated
   types and calling conventions so the string parses back; the char_traits fast path covers fills and copies into
   fresh string storage (2 MB string in a constant 1.57 -> 0.29 s; native return of 2 MB under GCC 13 libstdc++
   1.46 -> 0.32 s); build-win.sh CCACHE. Fork branch token-injection 86061f68de91, generative-cpp `CLANG_REF=ti-t231`
