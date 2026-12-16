@@ -2272,6 +2272,9 @@ with options it writes itself (not by hand):
                                        where native calls run: in the compiler (the compiler's default) or in a
                                        helper process, so that a crash or hang of native code does not take the
                                        caller down (clangd's default); none runs no native call
+-fnative-calls-override=stricter|any   what a module's own request may change (below): stricter (the default)
+                                       lets it only move its calls from in-process to isolated; any lets it also
+                                       ask for in-process when the global setting is isolated
 ```
 
 What the compiler does with them:
@@ -2286,6 +2289,31 @@ What the compiler does with them:
    What is generated for it is kept in the cache directory and used again by later compilations.
 
 An error while generating code from the module files is an error of the translation unit being compiled.
+
+**A module's own policy.** A native module may ask where its calls run, in its interface:
+
+```cpp
+export native target module jreflect;
+std::meta::native::request_execution_policy!(isolated);   // this module's calls run in the helper process
+```
+
+The macro is a consteval block around the function of the same name, which may be called directly:
+`consteval { std::meta::native::request_execution_policy(std::meta::native::execution_policy::isolated); }`.
+The values are `in_process` and `isolated`. The request is kept with the module's interface, so the compiler
+knows it before the module's first call; it holds for all of the module's functions, which share one loaded
+library and its state. Asking twice in one module with different values is an error.
+
+| global `-fnative-calls=` | module asks `isolated` | module asks `in_process` |
+|---|---|---|
+| `in-process` (default) | isolated | in-process |
+| `isolated` (clangd) | isolated | isolated; in-process with `-fnative-calls-override=any` |
+| `none` | not run | not run |
+
+A request that the setting does not grant leaves the module on the global setting, with a warning naming the
+module and the option that would grant it (`-Wnative-policy-not-granted`, which clangd turns off). Calls
+of a module without a request follow the global setting. All isolated calls of a compilation share one helper
+process (decided by main 2026-12-15, from the user's design: in-process by default, a module may only tighten
+it unless the build allows more).
 
 A native call starts in the compiler's working directory, in both modes. Changes the call makes to the
 process's working directory, or to the dispositions of the signals the compiler relies on (`SIGCHLD`, `SIGPIPE`,
