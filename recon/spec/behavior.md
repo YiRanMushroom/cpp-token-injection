@@ -1766,7 +1766,9 @@ In short:
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
 `gtl::import_c_macros` (17.4) uses this form for every macro whose name is free (17.4): the
-implementation forwards to `preprocess`, giving the C macro's result at each use.
+implementation forwards to `preprocess`, giving the C macro's result at each use. A qualified name of another macro
+imported by the same call (`c::CM_ONE` in `c::CM_ADD(2, c::CM_ONE)`) is passed to `preprocess` as its plain name, so
+it expands as in C (decided by main 2026-12-16, from the feature probe: it gave `c::1`).
 
 ## 3a. Templates: blocks and macros
 
@@ -2228,7 +2230,7 @@ template <class T> void f(T t) {
 | Macro template with dependent arguments (`fld<T>!()`, `name<T>!(t)`) | error | OK in a part read late |
 | Macro name that depends on `T` (`T::name!(t)`) | error | OK in a part read late |
 | Deduction for a class whose member list is read late | from its constructors | from its written constructors and guides; not from added ones (3a.2) |
-| `typename` / `template` before a dependent name | required | may be left out in a part read late |
+| `typename` / `template` before a dependent name | required | may be left out in a part read late, with `-frelaxed-dependent-names` |
 | Errors in a part with a block or macro | at the definition | at the instantiation |
 | Preprocessor context of a plain block at an instantiation | the point of instantiation | where the block is written (0.3a) |
 

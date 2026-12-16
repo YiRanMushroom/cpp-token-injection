@@ -1773,7 +1773,9 @@ In short:
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
 `gtl::import_c_macros` (17.4) uses this form for every macro whose name is free (17.4): the
-implementation forwards to `preprocess`, giving the C macro's result at each use.
+implementation forwards to `preprocess`, giving the C macro's result at each use. A qualified name of another macro
+imported by the same call (`c::CM_ONE` in `c::CM_ADD(2, c::CM_ONE)`) is passed to `preprocess` as its plain name, so
+it expands as in C (decided by main 2026-12-16, from the feature probe: it gave `c::1`).
 
 ## 3a. Templates: blocks and macros in the two modes
 
@@ -2149,7 +2151,8 @@ template <class T> void bad() { later!(1); }      // error here: no macro `later
   consteval show!(const auto&, int) = show_n;
   template <class T> void k(T t) { show!(t, 1); }   // OK: only show_n takes two arguments
   ```
-- The receiver is the same. A receiver whose type depends on a template parameter is plain tokens, and adds
+- The receiver: only a declaration with `this ...` binds a dependent receiver (a sole `this auto&&` does not bind
+  like `...`). A receiver whose type depends on a template parameter is plain tokens, and adds
   nothing to the lookup: the declarations found must take `this ...`, and one with a written `this` type makes the
   call ill-formed (user, 2026-12-15: "接收者允许后面放不是表达式的，只允许在定义处查找"). A receiver whose type is known is analyzed, and its type's
   namespaces and friends are searched, as in code that is not a template (3.5).
@@ -2235,15 +2238,15 @@ template <class T> void p(pick!(T) x);             // error in both: deducing T 
 
 ### 3a.6 `typename` and `template`
 
-With the option, `typename` and `template` may be left out before a dependent name in a part read at the
-instantiation, since what the name is is known there (user, 2026-12-14: "我认为可以允许省略"). A part that leaves one
+With the option and `-frelaxed-dependent-names` (behavior.md 3a.6), `typename` and `template` may be left out
+before a dependent name in a part read at the instantiation, since what the name is is known there (user, 2026-12-14: "我认为可以允许省略"). A part that leaves one
 out is read at the instantiation even when it holds no block or macro. By default they are needed, as in standard
 C++.
 
 ```cpp
 template <class T> void f(T t) {
-  T::type x;           // with the option: OK, means typename T::type x;   by default: error
-  t.get<0>();          // with the option: OK, means t.template get<0>();  by default: error
+  T::type x;           // with both options: OK, means typename T::type x;   by default: error
+  t.get<0>();          // with both options: OK, means t.template get<0>();  by default: error
 }
 ```
 
