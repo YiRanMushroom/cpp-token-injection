@@ -2647,9 +2647,21 @@ Every evaluation of a call runs the native function again; results are not remem
 In a template, a call that depends on no template parameter and is evaluated when the template is defined is
 evaluated only there: every instantiation uses that value, whether the call is in a function body, a static
 member's initializer, a `static_assert` or a variable template. An enumerator's value is not evaluated at the
-definition; its call runs at the first instantiation, and later instantiations use that value. The body of a
-`constexpr` function is only tried at the definition (4.3: a tried evaluation runs no native call), so a call
-there runs each time the function is evaluated, like any call. A call in a part that is read
+definition; its call runs at the first instantiation, and later instantiations use that value. A function
+body is the exception that follows from C++26's escalation (P2564): in a function template or lambda that is
+`constexpr`, the check whether the call is a constant on its own is a tried evaluation, which runs no native
+call (above); so the call counts as not a constant, the function becomes `consteval`, and each call of the
+function runs its body, native call included. In a function that is not `constexpr`, or a `constexpr` function
+that is not a template or lambda, the call must be a constant where it is written and runs once:
+
+```cpp
+template <class T> int g() { return ct::next(); }             // not constexpr: one call, at the definition
+template <class T> constexpr int f() { return ct::next(); }   // escalates to consteval
+int x1 = g<int>(), x2 = g<int>(), x3 = g<long>();   // 1 1 1
+constexpr int y1 = f<int>(), y2 = f<int>();         // 2 3: each evaluation of f runs its body
+```
+
+A call in a part that is read
 only at instantiation (any part in the permissive version, 3a) is evaluated with each instantiation, like any
 call there; a default member initializer is evaluated for each object (decided by main 2026-12-15, from
 clang-native-2's sweep, which found 1, 2 or 3 calls depending on the place):
