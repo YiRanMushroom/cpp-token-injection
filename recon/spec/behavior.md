@@ -2283,7 +2283,9 @@ The macro is a consteval block around the function of the same name, which may b
 `execution_policy` is an `enum class` with the values `in_process` and `isolated`; the macro takes the same
 value as the function. The request is kept with the module's interface, so the compiler
 knows it before the module's first call; it holds for all of the module's functions, which share one loaded
-library and its state. Asking twice in one module with different values is an error.
+library and its state, partitions included. Asking twice in one module (in any of its units) with different
+values is an error; the same request twice is not. A request outside a module interface unit (a plain
+translation unit, a module implementation unit) is an error: there is nothing to keep it with.
 
 | global `-fnative-calls=` | module asks `isolated` | module asks `in_process` |
 |---|---|---|
