@@ -3736,9 +3736,11 @@ nobody imports from native code are never compiled for it.
   CMake 4.5 or later is recommended. Before 4.5, CMake compiles the `std` module once, with its own flags only,
   so a gcpp target could not import it (the language options are part of a module's compatibility, and
   libstdc++'s `std` includes `<meta>`). So with CMake older than 4.5 the toolchain file adds
-  `-std=c++26 -freflection -ftoken-injection -fdecorators` to `CMAKE_CXX_FLAGS_INIT`, sets
-  `CMAKE_CXX_EXTENSIONS` to `OFF` and `CMAKE_CXX_STANDARD` to 26 (without it CMake's own compiler check passes
-  `-std=c++17`, which rejects the options): every target of the build is compiled in gcpp's language mode. A
+  `-std=c++26 -freflection -ftoken-injection -fdecorators` to `CMAKE_CXX_FLAGS` at the end of `project()`, after
+  CMake's compiler checks (as `CMAKE_PROJECT_INCLUDE`; a project's own one is still included), and sets
+  `CMAKE_CXX_EXTENSIONS` to `OFF` and `CMAKE_CXX_STANDARD` to 26: every target of the build is compiled in gcpp's
+  language mode. (Put in the flags before the checks, the options broke CMake's feature detection for the MSVC
+  target, which compiles with `-std=c++14` and others; clang-native-2, 2026-12-16.) A
   project that uses only `find_package(gcpp)` on such a CMake sets those three itself; a `-DCMAKE_CXX_FLAGS` on the command
   line replaces the `_INIT` value and must name the options too (decided by main 2026-12-16, from the Vulkan
   study's `import std` failure on CMake 3.31).
