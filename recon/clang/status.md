@@ -22,14 +22,14 @@ Behaviour: `recon/spec/behavior.md` only.
   the CMake toolchain file gcpp-toolchain.cmake (4.6), faster native calls (no failed PCH compile; bulk string
   copies), large zero-filled arrays, native cache lock wait, Windows native faults reported as an error; t228's
   fld<T>!() known issue fixed. Known issues: string-heavy constant evaluation slower than t228 (char_traits fast
-  path off; fixed by 8334c310f7a1 for t230), SHARED IMPORTED in a mingw cross build (IMPORTED_IMPLIB). Fork branch
+  path off; back on in t230), SHARED IMPORTED in a mingw cross build (IMPORTED_IMPLIB). Fork branch
   token-injection 7cfcd3c183a7, generative-cpp `CLANG_REF=ti-t229` (f311236), release CI 49711437841 green, installed on D: (t228 kept as .old-t228). Short chain:
   lit subset 8606/0 (now with CodeGenCXX and a CodeGen sample), serial 22/22, clangd tests 18/18 + 17/17, MinGW
   sweep 0 MinGW-only (96 tests; the sweep now skips tests lit never runs on Windows); check-matrix.sh 13/14 (cross
   shared-imported, the known issue); local Windows smoke: smoke-win 59/0/1, package sections 11/11 (crash-cases now
   expect the native-crash error, generative-cpp 0418e27). Off-cost against t228 (Linux WSL2, dev RelWithDebInfo -O2,
   shared libs, assertions; user CPU best of 5, quiet): oc.cpp 1.41 -> 1.37 s, b40 7.41 -> 7.85 s (+5.9%, ranges
-  7.41-7.69 / 7.85-8.91; a build at 8334c310f7a1: 7.11 s).
+  7.41-7.69 / 7.85-8.91; quieter t230-check runs put t229 within noise).
 - `ti-t228` = `e87f69294540` (15 lands after t227): both packages ship libclang (Windows zip +35 MB);
   clangd works inside re-read bodies and static blocks; per-statement pack rewrite; behavior changes:
   RESTRICTIVE-OPERATORS-ONLY-WAIT (only operator expressions wait by default), injected member bodies read at use.
