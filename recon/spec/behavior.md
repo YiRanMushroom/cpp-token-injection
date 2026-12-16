@@ -272,7 +272,9 @@ consteval { queue_injection(tokenize(text_origin{"schema.json", 12, 5}, "struct 
   file. Naming the file does not make it a dependency: `depends_on` (4.4) records one.
 - Without the argument, positions are as before (`<tokenize>:line:column`).
 
-A reflection becomes one token that means what `[: r :]` means at that place (no name lookup, no access check):
+A reflection becomes one token that means what `[: r :]` means at that place (no name lookup, no access check). Unlike a written splice, it needs no parentheses as a template argument: its kind is known when it is
+inserted, so `A<\(reflect_constant(3))>` is `A<3>` and `A<\(^^int)>` is `A<int>` (decided by main 2026-12-15, from
+the JNI usability study; P2996's parentheses rule exists only because a written splice's kind is not known yet):
 
 ```cpp
 namespace ns { int v = 3; int fn(int x) { return x; } template <class T> struct Box { T t; }; }
