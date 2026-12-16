@@ -6,7 +6,18 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-15)
 
-- Latest tag: `ti-t229` = `ce2fede43239` (25 lands after t228): spec 16e queries (is_constexpr, linkage_name_of,
+- Latest tag: `ti-t230` = `0322f70bcc8f` (12 lands after t229): native modules request their execution policy
+  (request_execution_policy, -fnative-calls-override, per-call mode), call state restored after each native call,
+  template-once native calls (4.3), text_origin for tokenize (1.3), identifier_of at constant cost, the char_traits
+  fast path back on, native-bug sweep (action options, runtime lifetime, -fvisibility, exit() in a call); t229's
+  cross shared-imported known issue fixed. Fork branch token-injection 7976aff9a3d8, generative-cpp
+  `CLANG_REF=ti-t230` (0c8776a), release CI 49733900908. Short chain: lit subset 8623/0, serial 22/22, clangd tests
+  18/18 + 18/18, MinGW sweep 0 MinGW-only; check-matrix.sh 14/14; local Windows smoke: smoke-win 59/0/1, package
+  sections 11/11; main's JNI study with jreflect requesting isolated, no -fnative-calls option: builds and runs, the
+  JVM in clang-native-helper. Off-cost against t229 (Linux WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user
+  CPU best of 5, quiet), 3 runs: oc.cpp 1.31 -> 1.35 / 1.32 -> 1.31 s, b40 7.47 -> 7.60 / 7.56 -> 7.51 s (one oc run
+  without overlap, the others within noise).
+- `ti-t229` = `ce2fede43239` (25 lands after t228): spec 16e queries (is_constexpr, linkage_name_of,
   declared_type_of, ...), keywords as macro names (3.1), meta-exception where() (2.1), -Wgcpp-hidden-by-added-member,
   the CMake toolchain file gcpp-toolchain.cmake (4.6), faster native calls (no failed PCH compile; bulk string
   copies), large zero-filled arrays, native cache lock wait, Windows native faults reported as an error; t228's
