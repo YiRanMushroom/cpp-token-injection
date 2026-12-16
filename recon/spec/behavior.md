@@ -2646,7 +2646,10 @@ Every evaluation of a call runs the native function again; results are not remem
 
 In a template, a call that depends on no template parameter and is evaluated when the template is defined is
 evaluated only there: every instantiation uses that value, whether the call is in a function body, a static
-member's initializer, a `static_assert`, an enumerator or a variable template. A call in a part that is read
+member's initializer, a `static_assert` or a variable template. An enumerator's value is not evaluated at the
+definition; its call runs at the first instantiation, and later instantiations use that value. The body of a
+`constexpr` function is only tried at the definition (4.3: a tried evaluation runs no native call), so a call
+there runs each time the function is evaluated, like any call. A call in a part that is read
 only at instantiation (any part in the permissive version, 3a) is evaluated with each instantiation, like any
 call there; a default member initializer is evaluated for each object (decided by main 2026-12-15, from
 clang-native-2's sweep, which found 1, 2 or 3 calls depending on the place):
