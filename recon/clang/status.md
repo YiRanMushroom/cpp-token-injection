@@ -18,8 +18,8 @@ Behaviour: `recon/spec/behavior.md` only.
   WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user CPU best of 5, quiet), 2 runs: oc.cpp 1.29 -> 1.33 /
   1.29 -> 1.34 s (ranges overlap), b40 7.72 -> 7.68 / 7.49 -> 7.42 s; module importers 2-5x faster (b40 empty 0.03 ->
   0.01 s).
-- `ti-t231` = `8ac2f598a344`: release CI 49847048329 failed twice at apt (mirror sync), rerunning; the apt retry and
-  PCH-off ccache fix are in generative-cpp 12935a9.
+- `ti-t231` = `8ac2f598a344`: superseded by ti-t232; no packages (release CI 49847048329 failed twice at apt on a commit
+  before the apt retry, generative-cpp 12935a9; the last attempt cancelled, main 2026-12-16).
 - `ti-t231` = `8ac2f598a344` (4 lands after t230): display_string_of prints qualifiers on interpolated
   types and calling conventions so the string parses back; the char_traits fast path covers fills and copies into
   fresh string storage (2 MB string in a constant 1.57 -> 0.29 s; native return of 2 MB under GCC 13 libstdc++
