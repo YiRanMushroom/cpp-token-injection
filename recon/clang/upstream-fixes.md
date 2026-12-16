@@ -431,6 +431,19 @@ to the PR's review.
   `InitElems`), and `toRValue` finds the trailing zeros on the elements and makes the rest the APValue's filler.
   A 256 MB `unsigned char` array: 72 s / 29.7 GB -> 0.4 s / 0.4 GB; cxx11-initializer-aggregate.cpp passes
   (20 s, 14 GB per RUN line, the globals' own blocks). Arrays of classes still go element by element.
+- **Known limit, not to be fixed (main, 2026-12-15: the user considers huge constant arrays not worth more work,
+  "本来就不应该写那么大的数组").** The interpreter keeps every element of a constant array in its block, so memory
+  grows with the array, not with what was written. Each array of cxx11-initializer-aggregate.cpp compiled alone
+  (Linux WSL2, wt-w8 RelWithDebInfo with assertions, machine under load):
+  - a 2 GB `unsigned char` array: about 3 s and 2.7 GB;
+  - `unsigned char[1024][1024][1024]`: 1.34 GB;
+  - the tree walker: 0.06 s and 84 MB for each.
+  Arrays of classes are still filled element by element. 4M elements of `struct S { int x; }`: 2.37 s and
+  866 MB; of a 3-member class, 8.83 s and 1.98 GB; the tree walker: 0.05 s and 84 MB. An array over the
+  interpreter's 4 GB block limit (the test's struct and pointer arrays) is not evaluated at all: the variable is
+  initialized at run time, and `constinit` on it would be an error that the tree walker does not give.
+  cxx11-initializer-aggregate.cpp stays on the known-fail filter. A copy-based fill for classes was tried and
+  dropped; its patch is `/opt/clang-ti/scratch/w8/filler-record-dropped.patch` (WSL).
 
 ## Not upstream defects (listed to avoid confusion)
 
