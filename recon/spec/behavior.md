@@ -2267,12 +2267,14 @@ What the compiler does with them:
 An error while generating code from the module files is an error of the translation unit being compiled.
 
 A native call starts in the compiler's working directory, in both modes. Changes the call makes to the
-process's working directory or to its signal dispositions do not outlast the call: the compiler puts them back
-when it returns, so native code may `chdir` or ignore `SIGCHLD` without breaking the compiler's own outputs or
-its later native builds. The fault signals (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGTRAP`) are the exception:
-a runtime such as a JVM may keep its handlers for them, chaining to the compiler's for faults it does not handle,
-as it does in a program (decided by main 2026-12-15, from clang-native-2's sweep). Other process-wide state
-(environment, locale, floating-point mode, threads the call starts) is the native code's own business.
+process's working directory, or to the dispositions of the signals the compiler relies on (`SIGCHLD`, `SIGPIPE`,
+`SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`; on Windows the C runtime's `SIGINT`, `SIGTERM` and `SIGBREAK`), do not
+outlast the call: the compiler puts them back when it returns, so native code may `chdir` or ignore `SIGCHLD`
+without breaking the compiler's own outputs or its later native builds. The other dispositions (fault signals,
+timers, user signals) are the native code's, as in a program: a runtime such as a JVM may keep its handlers,
+chaining to the compiler's for faults it does not handle. Other process-wide state (environment, locale,
+floating-point mode, threads the call starts) is the native code's own business too (decided by main
+2026-12-15, from clang-native-2's sweep).
 
 **Linking and loading.** A native library is linked with what its modules' native versions need: the libraries
 named in its native options (`-Xnative -lsqlite3`, `target_native_link_libraries`) and the native versions of modules
