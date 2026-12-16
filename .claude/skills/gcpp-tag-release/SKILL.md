@@ -16,8 +16,8 @@ code.
 
 ## A tag
 - Cut only when main asks, at the head main names (usually ti/main's head).
-- Chain (`short-chain.sh`), then: the local Windows smoke; `check-matrix.sh` when a land since the last release
-  touched build-flow paths; the off-cost check on a quiet machine against the previous tag.
+- Chain (`short-chain.sh`), then: the local Windows smoke; `scratch/integrator/matrix.sh NNN` when the chain printed
+  "matrix due: yes"; the off-cost check on a quiet machine against the previous tag.
 - Every failure goes back to the land's owner with the cause; re-cut after its fix lands.
 - **A smoke failure blocks the release, even when main accepts it as a known issue**: the release CI releases only
   after both CI smokes pass. Fix first, then tag.
@@ -30,7 +30,7 @@ code.
 - After release CI is green: add the notes to the GitHub release, install on `D:\gcpp-clang-win64-ucrt` keeping the
   previous version as `.old-tNNN`, and report the CI run, the install check and the off-cost numbers (platform and
   build stated) to main.
-- Record the tag in INTEGRATION.md and P3294 `recon/clang/status.md` (P3294 commit rules as in the
+- Record the tag in scratch/coord/TAGS.md and P3294 `recon/clang/status.md` (P3294 commit rules as in the
   gcpp-worker-loop skill).
 
 ## Stopping for the day
