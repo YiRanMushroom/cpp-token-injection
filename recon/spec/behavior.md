@@ -1962,8 +1962,9 @@ matched with its declaration when the class is instantiated; if the class has no
 then.
 
 Only some parts are observably read late. A part with no `name!` call, no name of a macro called without `!`
-(3.10), no block and no decorator, and that writes every `typename` and `template` standard C++ asks for (3a.6), may
-be read at the definition, because that gives the same result. An operator expression does not make a part late:
+(3.10), no block, no decorator and no call of a native function (4.3: each instantiation runs its own), and that
+writes every `typename` and `template` standard C++ asks for (3a.6), may be read at the definition, because that
+gives the same result (native calls added by main 2026-12-16, from the feature probe). An operator expression does not make a part late:
 an operator macro is chosen with the operator (3a.1). Nor does a name `T::X` whose left side depends on a template
 parameter: whether `X` is a macro called without `!` is not known at the definition, so `T::X` is looked up as
 such a macro only when its part is late for another reason, and is otherwise an ordinary dependent name;
@@ -2304,7 +2305,8 @@ value as the function. The request is kept with the module's interface, so the c
 knows it before the module's first call; it holds for all of the module's functions, which share one loaded
 library and its state, partitions included. Asking twice in one module (in any of its units) with different
 values is an error; the same request twice is not. A request outside a module interface unit (a plain
-translation unit, a module implementation unit) is an error: there is nothing to keep it with.
+translation unit, a module implementation unit) is an error: there is nothing to keep it with. In a module without
+native code the request has no effect, and the compiler warns (`-Wnative-policy-unused`; decided by main 2026-12-16).
 
 | global `-fnative-calls=` | module asks `isolated` | module asks `in_process` |
 |---|---|---|
@@ -2685,11 +2687,14 @@ constexpr int y1 = f<int>(), y2 = f<int>();         // 2 3: each evaluation of f
 A call in a part that is read
 only at instantiation (any part in the permissive version, 3a) is evaluated with each instantiation, like any
 call there; a default member initializer is evaluated for each object (decided by main 2026-12-15, from
-clang-native-2's sweep, which found 1, 2 or 3 calls depending on the place):
+clang-native-2's sweep, which found 1, 2 or 3 calls depending on the place). A default template argument and a
+requires-clause are substituted for each specialization, so a call in one runs for each (decided by main 2026-12-16,
+from the feature probe):
 
 ```cpp
 template <class T> struct S { static constexpr int id = ct::next(); };   // ct::next is native, counts calls
 int a = S<int>::id, b = S<long>::id;   // one call, at the definition: a == b
+                                       // (with -fexperimental-macro-support: one per specialization, a != b; 3a.2)
 ```
 
 **Matching.** A function is known under its own qualified name. A call runs the native function that is known
@@ -3040,6 +3045,8 @@ versions:
   `@native_consteval_implementation`; it is always exported, since the compiler uses it (user, 2026-12-08:
   "如果是native就一定导出");
 - in the target version, the function is a consteval function of the same name and type, declared
+  (`std::meta::native::info` and `std::meta::native::token_sequence` in its signature are `std::meta::info` and
+  `std::meta::token_sequence` there; decided by main 2026-12-16, from the feature probe),
   `@native_consteval`: its calls run the native version's function. It is exported unless
   `@gtl::native_eval({.export_from_target = false})` says otherwise, for a helper only the module's own code
   calls.
@@ -3078,7 +3085,9 @@ int main() { return read_upper("x").size(); }   // error: read_upper is consteva
 export native module gen;
 import text;                                     // the target version
 std::string g() { return read_upper("x"); }     // error: read_upper is consteval here too
-constexpr auto t = std::define_static_string(read_upper("t.txt"));   // OK: runs natively
+constexpr auto t = std::define_static_string(read_upper("t.txt"));   // OK: runs natively, whether text is in
+                                                // gen's CMake target or in another one it links (decided by main
+                                                // 2026-12-16: the plan step builds native versions in import order)
 
 // a native unit of text itself
 native module text;
@@ -5990,7 +5999,7 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
   spelling for people only, as `display_string_of`. It exists in `std::meta::native` too (4.4), returning
   `std::string`. `gtl::spelling_of` is this function.
 - `consteval std::string_view native_name_of(info type)`: the name under which the type is known in native code
-  (4.2): its own qualified name, or the one `wire_as` (or `@wire`, `implement_wire`) gave it. A type that does
+  (4.2): its own fully qualified name, beginning with `::`, or the one `wire_as` (or `@wire`, `implement_wire`) gave it. A type that does
   not cross is an error (`std::meta::exception`).
 - `[[noreturn]] consteval void library_error(std::string_view what)`: throws `std::meta::exception` whose
   `from()` is the function the program called (the first call on the evaluation's stack made from outside
