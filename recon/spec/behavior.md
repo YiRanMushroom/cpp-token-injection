@@ -3883,7 +3883,9 @@ has no identifier, as for any operator.
 `true`); the other `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false`
 for it (user, 2026-12-14: "对的", review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
 main, 2026-12-13); for the same reason `annotations_of` gives an empty list (decided by main, 2026-12-15, from a
-usability study whose member walker had to filter them out first). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
+usability study whose member walker had to filter them out first). A `using enum E;` is a using-declaration here too: `is_using_declaration` is true,
+`display_string_of` gives `using enum E`, it has no identifier, and `add_module_export` exports the enumerators
+it brings in (decided by main 2026-12-16, from the feature probe). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
 
 ```cpp
@@ -4013,6 +4015,11 @@ contains a call to a consteval function that is not a constant expression, or us
 declares (a lambda's conversion to a function pointer, its static invoker) are not covered, so converting a
 consteval lambda to a run-time function pointer stays an error; defaulted members escalate as in P2564.
 Whether a function escalated is part of what a module exports: importers see it as consteval.
+A virtual function does not escalate: a consteval function may not override, or be overridden by, one that is
+not, so a consteval call in a virtual function's body that is not a constant expression is the usual error
+(decided by main 2026-12-16, from the feature probe, where it crashed code generation). The rule of this chapter
+holds with `-freflection`, gcpp's language mode; without it the standard's rule holds (decided by main
+2026-12-16: it is needed only for consteval-only types, and plain C++ keeps the standard's meaning).
 
 ```cpp
 using seq = std::meta::token_sequence;
@@ -5307,7 +5314,10 @@ void h() { g<char>(); }                      // one entry, also when g<char> is 
 ```
 
 - There is no order between entries, nor between them and other initializers.
-- Each translation unit runs its own entries.
+- Each translation unit runs its own entries, except entries queued in a template specialization: those run once
+  in the program for each specialization, like a `static { }` block in a class template (16d), whichever
+  translation units form it (decided by main 2026-12-16, from the feature probe: a registry got one entry per
+  translation unit that formed `Box<short>`).
 - An exception that leaves an entry calls `std::terminate`.
 - Entries queued by members of a class that is then replaced are dropped with it.
 
@@ -5871,6 +5881,10 @@ units the order is implementation-defined (user, 2026-12-14: "按照书写顺序
 that module unit; a translation unit that imports the module does not run it (user, 2026-12-14: "应该在模块所属的
 translation unit只做一次", review item [4.10]).
 
+**Export.** A block declares no name, so `export static { ... }` is ill-formed ("a static block cannot be
+exported"). Inside `export { ... }` a block is allowed and runs as it would outside, as a `static_assert` there
+may (decided by main 2026-12-16, from the feature probe).
+
 **In a function.** The block runs the first time control passes through it, like the initialization of a
 static local variable, and not again. If two threads reach it at once, one runs it and the other waits until
 it has finished. Reaching the block again while it is running (recursion) is undefined behavior (user, 2026-12-14: "未定义行为"), as for a
@@ -6397,8 +6411,11 @@ namespace std::meta::raw {
 - `relocate` and `relocate_range` work on the evaluator's memory (user, 2026-12-11: "可以考虑再加一个relocate和
   relocate range大概就是bit copy然后改为追踪另一块地方，然后我们容器都是采用最快的这些方式"). The `n` objects at
   `src` move to `dst` bit for bit, with no move constructor and no destructor run. Afterwards `dst` holds them,
-  `src` holds no object, and every pointer and reference into the objects at `src` (also one from inside them,
-  such as a short string's pointer to its own buffer) points to the same place at `dst`. So any `T` relocates
+  `src` holds no object, and every pointer and reference stored inside the `n` objects that points into them
+  (such as a short string's pointer to its own buffer) points to the same place at `dst`. Pointers stored
+  elsewhere, such as the container's own pointer to its storage, still point to the storage at `src`, which
+  holds no object and is freed as usual with `std::allocator<T>::deallocate` (decided by main 2026-12-16, from
+  the feature probe: moving the container's own pointer left the old storage impossible to free). So any `T` relocates
   this way, also one C++ does not call trivially relocatable. `dst` must be storage for `n` objects of `T`
   (from `std::allocator<T>`) holding no object, and `src` must be elements of such storage too: an object from
   `new` or a local ends its life only by `delete` or its scope, which would destroy it a second time (decided by
