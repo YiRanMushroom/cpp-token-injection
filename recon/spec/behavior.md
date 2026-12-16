@@ -2251,9 +2251,10 @@ with options it writes itself (not by hand):
                                        where native calls run: in the compiler (the compiler's default) or in a
                                        helper process, so that a crash or hang of native code does not take the
                                        caller down (clangd's default); none runs no native call
--fnative-calls-override=stricter|any   what a module's own request may change (below): stricter (the default)
-                                       lets it only move its calls from in-process to isolated; any lets it also
-                                       ask for in-process when the global setting is isolated
+-fnative-calls-override=default|permissive
+                                       what a module's own request may change (below): default lets it only move
+                                       its calls from in-process to isolated; permissive lets it also ask for
+                                       in-process when the global setting is isolated
 ```
 
 What the compiler does with them:
@@ -2287,7 +2288,7 @@ library and its state. Asking twice in one module with different values is an er
 | global `-fnative-calls=` | module asks `isolated` | module asks `in_process` |
 |---|---|---|
 | `in-process` (default) | isolated | in-process |
-| `isolated` (clangd) | isolated | isolated; in-process with `-fnative-calls-override=any` |
+| `isolated` (clangd) | isolated | isolated; in-process with `-fnative-calls-override=permissive` |
 | `none` | not run | not run |
 
 A request that the setting does not grant leaves the module on the global setting, with a warning naming the
