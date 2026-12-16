@@ -2609,6 +2609,18 @@ struct shape {
 
 Every evaluation of a call runs the native function again; results are not remembered.
 
+In a template, a call that depends on no template parameter and is evaluated when the template is defined is
+evaluated only there: every instantiation uses that value, whether the call is in a function body, a static
+member's initializer, a `static_assert`, an enumerator or a variable template. A call in a part that is read
+only at instantiation (any part in the permissive version, 3a) is evaluated with each instantiation, like any
+call there; a default member initializer is evaluated for each object (decided by main 2026-12-15, from
+clang-native-2's sweep, which found 1, 2 or 3 calls depending on the place):
+
+```cpp
+template <class T> struct S { static constexpr int id = ct::next(); };   // ct::next is native, counts calls
+int a = S<int>::id, b = S<long>::id;   // one call, at the definition: a == b
+```
+
 **Matching.** A function is known under its own qualified name. A call runs the native function that is known
 under the same name and has the same parameter types and return type, the types being compared by the names
 they are known under (4.2).
