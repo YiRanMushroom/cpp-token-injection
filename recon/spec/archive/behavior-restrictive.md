@@ -4041,18 +4041,6 @@ name into another namespace is not: `^^std::strlen` is an error, as in C++26 (de
 (`share/gcpp/std.all.cppm`) and compiled in the user's build with the user's options; with CMake,
 `target_link_libraries(app PRIVATE gcpp::std_all)` (decided by main, 2026-12-12).
 
-### 5.6 Future work: shipping a module that generates code
-
-A prebuilt library ships its module interfaces as source, with its compiled library, and every user builds the
-BMIs (CMake's `FILE_SET CXX_MODULES`), because a BMI holds only for one compiler build and its options. With gcpp,
-building the interface also runs its blocks, decorators and native calls again on every user's machine: vkw's
-Vulkan wrapper takes 12.8 s there, and needs the native step and `vk.xml`. Writing the interface out after
-generation, as source a user compiles without generating (or as a header, an implementation file and a module
-file in C++23 syntax), would remove that, but is hard: injected tokens hold entities as reflections, and an entity
-without a name usable at that place (a local or unnamed class, a closure type, a private member reached through
-reflection, something with internal linkage) has no spelling; parts that wait for template arguments and exported
-macros cannot be written out at all. Not specified for now (user, 2026-12-16: "这个当然是好的，但是这个很难做").
-
 ## 6. Address of a consteval function in a constexpr variable
 
 Standard C++ does not let the address of a consteval function be stored anywhere. Here a `constexpr` variable
