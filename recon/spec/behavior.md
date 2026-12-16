@@ -3725,6 +3725,11 @@ nobody imports from native code are never compiled for it.
   chooses no target: the MSVC ABI or a cross build adds `-DCMAKE_CXX_COMPILER_TARGET=...` as usual. Which C++
   standard library the compiler uses is the compiler's own setting (on Linux the system's libstdc++, or a Clang
   config file next to the driver), not the toolchain file's.
+- The macro mode is chosen for the whole build, since every BMI must be built in the same mode: the cache variable
+  `GCPP_EXPERIMENTAL_MACRO_SUPPORT` (`OFF` by default), set before `find_package(gcpp)` or on the command line
+  (`-DGCPP_EXPERIMENTAL_MACRO_SUPPORT=ON`), adds `-fexperimental-macro-support` to `gcpp::gcpp`'s interface options,
+  so every gcpp target, `gcpp::std_all` and the native versions get it. Setting the option per target is not
+  supported (decided by main 2026-12-16, from the feature probe: per-target options left `std.all` restrictive).
 - `import std;` through CMake (`CXX_MODULE_STD`) works with the toolchain file on every CMake that supports it;
   CMake 4.5 or later is recommended. Before 4.5, CMake compiles the `std` module once, with its own flags only,
   so a gcpp target could not import it (the language options are part of a module's compatibility, and
