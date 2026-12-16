@@ -3071,6 +3071,26 @@ They apply to the native build of `t` only, and their `PUBLIC` and `INTERFACE` p
 builds of everything that links it. The native build links what these commands name and the native versions of
 the modules of libraries `t` links; the target's other link libraries are not linked into native code.
 
+An item may be an imported target, as a package's config file gives a library. Its usage requirements reach the
+native compiles, and CMake's own properties say what to link and where to find it at load time, per
+configuration: a `SHARED IMPORTED` target is linked with its `IMPORTED_IMPLIB` on Windows (`IMPORTED_LOCATION`
+elsewhere), and the directory of its `IMPORTED_LOCATION` (the `.dll` or `.so`) is where the compiler finds the
+library when it loads the native library. A plain path to a `.dll` is such a runtime location too: it is not
+linked. `-L<dir>` and a path to an import library or a `.so` work as before (decided by main 2026-12-15, from the
+JNI usability study, whose `jvm.dll` is not next to `jvm.lib`; text by clang-native-2):
+
+```cmake
+add_library(jvm SHARED IMPORTED)                    # the DLL is in bin/server, its import library in lib
+set_target_properties(jvm PROPERTIES
+  IMPORTED_LOCATION "${JAVA_HOME}/bin/server/jvm.dll"
+  IMPORTED_IMPLIB   "${JAVA_HOME}/lib/jvm.lib"
+  INTERFACE_INCLUDE_DIRECTORIES "${JAVA_HOME}/include;${JAVA_HOME}/include/win32")
+target_native_link_libraries(native_cfg INTERFACE jvm)
+
+find_package(JNI REQUIRED)                          # FindJNI's JNI::JVM names only jvm.lib: name the DLL beside it
+target_native_link_libraries(native_cfg INTERFACE JNI::JVM "${JAVA_HOME}/bin/server/jvm.dll")
+```
+
 ```cmake
 add_library(native_cfg INTERFACE)                                  # configures native builds
 target_native_compile_definitions(native_cfg INTERFACE SQLITE_THREADSAFE=1)
@@ -3234,6 +3254,8 @@ The format, exactly:
 - `native-link`: items of the target's native library's link, in link order. A string is a file (absolute) or a
   flag. `{ "target": "<name>" }` is a project target in `targets.json`. Like `native-compile-options`, they
   include the requirements of what the target links.
+  For native code for Windows, a string that names a `.dll` is a runtime location: it is not linked, and its
+  directory is one of the `-fnative-library-dir=` of the load arguments.
   A target item must be a library (static, object or shared); an executable cannot be linked, so naming one is
   an error of the plan step that names both targets (decided by main 2026-12-14).
 - `native-link-options`: options of the native library's link.
@@ -3424,8 +3446,9 @@ native link requirements must already be built for the native machine.
   target's own first, then in breadth-first order of `links`;
 - then `-fnative-module-dir=<dir>/native-modules`;
 - on Windows, `-fnative-library-dir=<dir>/native`, then one `-fnative-library-dir=` for the directory of each
-  shared library a native link names (4.4: the build passes their locations). This assumes a DLL sits next to its
-  import library; a library whose DLL is elsewhere gives that directory in `native-link` itself. On Windows the
+  shared library a native link names (4.4: the build passes their locations): the directories of the `.dll` files
+  `native-link` names (an imported shared library's `IMPORTED_LOCATION`, which the CMake package names beside its
+  import library), of the other files it names (a DLL beside its import library) and of each `-L` it names. On Windows the
   DLLs a native library needs are looked for in the compiler's directory, the system's and the
   `-fnative-library-dir=` directories, not on `PATH`; the compiler does not change `PATH`.
 
