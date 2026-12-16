@@ -12,7 +12,7 @@ Behaviour: `recon/spec/behavior.md` only.
   copies), large zero-filled arrays, native cache lock wait, Windows native faults reported as an error; t228's
   fld<T>!() known issue fixed. Known issues: string-heavy constant evaluation slower than t228 (char_traits fast
   path off; fixed by 8334c310f7a1 for t230), SHARED IMPORTED in a mingw cross build (IMPORTED_IMPLIB). Fork branch
-  token-injection 7cfcd3c183a7, generative-cpp `CLANG_REF=ti-t229` (f311236), release CI 49711437841. Short chain:
+  token-injection 7cfcd3c183a7, generative-cpp `CLANG_REF=ti-t229` (f311236), release CI 49711437841 green, installed on D: (t228 kept as .old-t228). Short chain:
   lit subset 8606/0 (now with CodeGenCXX and a CodeGen sample), serial 22/22, clangd tests 18/18 + 17/17, MinGW
   sweep 0 MinGW-only (96 tests; the sweep now skips tests lit never runs on Windows); check-matrix.sh 13/14 (cross
   shared-imported, the known issue); local Windows smoke: smoke-win 59/0/1, package sections 11/11 (crash-cases now
