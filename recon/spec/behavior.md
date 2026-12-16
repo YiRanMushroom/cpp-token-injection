@@ -540,7 +540,8 @@ consteval void check(info m) {
   if (!is_public(m)) throw std::meta::exception(u8"must be public", m, source_location_of(m));
 }
 struct S { int a; private: int b; };
-consteval { check(^^S::b); }   // error: must be public, reported at `int b;` (its where()), note at the block
+consteval { check(nonstatic_data_members_of(^^S, access_context::unchecked())[1]); }
+// error: must be public, reported at `int b;` (its where()); `^^S::b` itself would be an access error here
 ```
 
 When `where()` is inside a system header (a library's throw that kept the default), the error is at `from()` if that
