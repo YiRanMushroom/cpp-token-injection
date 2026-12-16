@@ -2294,12 +2294,14 @@ An error while generating code from the module files is an error of the translat
 
 ```cpp
 export native target module jreflect;
+using enum std::meta::native::execution_policy;           // in_process, isolated
 std::meta::native::request_execution_policy!(isolated);   // this module's calls run in the helper process
 ```
 
 The macro is a consteval block around the function of the same name, which may be called directly:
 `consteval { std::meta::native::request_execution_policy(std::meta::native::execution_policy::isolated); }`.
-The values are `in_process` and `isolated`. The request is kept with the module's interface, so the compiler
+`execution_policy` is an `enum class` with the values `in_process` and `isolated`; the macro takes the same
+value as the function. The request is kept with the module's interface, so the compiler
 knows it before the module's first call; it holds for all of the module's functions, which share one loaded
 library and its state. Asking twice in one module with different values is an error.
 
