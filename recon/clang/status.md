@@ -4,9 +4,19 @@ Current state only; earlier versions of this page are in git history. Rules and 
 `/opt/clang-ti/scratch/coord/INTEGRATION.md`. Tickets: `recon/clang/tickets.md` (live tickets, mirror of tk).
 Behaviour: `recon/spec/behavior.md` only.
 
-## Where it stands (2026-12-15)
+## Where it stands (2026-12-16)
 
-- Latest tag: `ti-t230` = `0322f70bcc8f` (12 lands after t229): native modules request their execution policy
+- Latest tag: `ti-t231` = `8ac2f598a344` (4 lands after t230): display_string_of prints qualifiers on interpolated
+  types and calling conventions so the string parses back; the char_traits fast path covers fills and copies into
+  fresh string storage (2 MB string in a constant 1.57 -> 0.29 s; native return of 2 MB under GCC 13 libstdc++
+  1.46 -> 0.32 s); build-win.sh CCACHE. Fork branch token-injection 86061f68de91, generative-cpp `CLANG_REF=ti-t231`
+  (535d64a), release CI 49847048329 (the first with the ccache; it fills the cache). Short chain: lit subset 8654/0
+  (now with 28 Sema constant-evaluation tests), serial 22/22, clangd tests 18/18 + 18/18, MinGW sweep 0 MinGW-only;
+  check-matrix.sh 14/14; local Windows smoke (parallel quick, 381 s): smoke-win 59/0/1, package sections 9/0/1 skipped
+  (/MT). Off-cost against t230 (Linux WSL2, dev RelWithDebInfo -O2, shared libs, assertions; user CPU best of 5,
+  quiet): oc.cpp 1.31 -> 1.31 s, b40 7.68 -> 7.71 s; module versions: oc interface 1.67 -> 1.60 s, b40 interface
+  8.34 -> 8.24 s, importers 0.01-0.07 s both.
+- `ti-t230` = `0322f70bcc8f` (12 lands after t229): native modules request their execution policy
   (request_execution_policy, -fnative-calls-override, per-call mode), call state restored after each native call,
   template-once native calls (4.3), text_origin for tokenize (1.3), identifier_of at constant cost, the char_traits
   fast path back on, native-bug sweep (action options, runtime lifetime, -fvisibility, exit() in a call); t229's
