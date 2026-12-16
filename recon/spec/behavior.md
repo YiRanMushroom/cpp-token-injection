@@ -847,10 +847,13 @@ In short:
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
+- In the implementation of an operator macro (3.4a), `current_input()` is at the end and `queue_resume_at` may
+  only be given that place: it is one expression and does not take what follows (in both versions: decided by main 2026-12-16, from the front-end review).
 - In a template, the same: the part is read with what follows (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
-  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,`, the `)` after a last default argument, or the closing `}` of
-  a body) can be read. Reading or skipping past that is ill-formed, no diagnostic required: such a part is not
+  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,` or the closing `}` of
+  a body) can be read; after a last default argument the end is the closing `)`, where `token_at` gives the
+  empty token (decided by main 2026-12-16, from the front-end review). Reading or skipping past that is ill-formed, no diagnostic required: such a part is not
   part of the class definition's order, and the members after it were read already (user, 2026-12-14: "我认为干脆
   不能看和跳过，因为函数体不应该算类定义的一部分 ... 我认为应该是非良构无需诊断的", review item [4.5]). In
   `struct S { const char *a = peek!(); int b; };` the `;` can be read, `int` cannot; the fork reports an error.
@@ -1279,7 +1282,8 @@ skip what follows the call (2.9). So `inc!(2) * 3`, with `inc!(int)` returning `
 as a C macro would; to get `(2 + 1) * 3`, write the parentheses in the tokens.
 
 An operator macro is the exception: it is chosen only after the operator expression has been read, so what it
-returns replaces that expression as one operand (3.6).
+returns replaces that expression as one operand (3.6). Its implementation cannot read or skip what follows the
+expression: `current_input()` is at the end, and `queue_resume_at` may be given only that place (2.9; decided by main 2026-12-16, from the front-end review).
 
 A receiver may be declared `this ...` (user, 2026-12-14: "this ...是可以的"): it accepts any receiver and does not rank
 it, and the implementation receives the receiver's tokens. The receiver itself is always an expression, read before
@@ -1321,7 +1325,7 @@ hides outer ones and a qualified name looks in the named scope.
 Argument-dependent lookup applies only to the receiver form and to operator macros (3.6). For `r.name!(...)`
 it adds the macros declared in the namespaces of the receiver's type and as friends of its class; only a
 candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. Since the
-receiver is read before the call (3a.1), the candidates are complete, those found through it included, before any
+receiver is read before the call (3.3), the candidates are complete, those found through it included, before any
 other argument is looked at; so a position that only a candidate found through the receiver has a type for is
 analyzed like any typed position (decided by main 2026-12-14, review item [3.3]). For an
 operator expression it adds those of the operand types. A call `name!(...)` is found by ordinary lookup alone,
@@ -1737,8 +1741,9 @@ In short:
   argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
   where a name is being declared, except right after `.` or `->` (there is no receiver form), in a
-  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), and right after `^^`, where it names the
-  macro (decided by main 2026-12-14, as the fork does). Qualified names work (`gl::GL_TRIANGLES`).
+  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), and right after `^^` (decided by main
+  2026-12-14, as the fork does). There `^^X` is ill-formed, with the error "a macro is reflected only through
+  members_of" (decided by main 2026-12-16, from the front-end review; before, `^^X` named the macro). Qualified names work (`gl::GL_TRIANGLES`).
 - What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
   included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
   implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
@@ -1754,7 +1759,9 @@ In short:
 - In a template the identifier is looked up at the definition, as every name is decided there when it could
   be a macro: found as such a macro, it is a call there; otherwise it is not a macro. A qualified name whose left
   side depends on a template parameter (`T::X`) is looked up when the part it is in is read, with `T` known, as
-  `T::name!` is (3a.1; user, 2026-12-14: "我认为可以允许T::X"); in a part read at the definition (3a.2) it is an
+  `T::name!` is (3a.1; user, 2026-12-14: "我认为可以允许T::X"), but only in a part that is read late for another
+  reason (3a.2): `T::X` alone does not make a part late, and otherwise it is an ordinary dependent name, so
+  `T::X!()` is the reliable spelling (decided by main 2026-12-16, from the front-end review). In a part read at the definition (3a.2) it is an
   error.
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
@@ -1957,7 +1964,10 @@ then.
 Only some parts are observably read late. A part with no `name!` call, no name of a macro called without `!`
 (3.10), no block and no decorator, and that writes every `typename` and `template` standard C++ asks for (3a.6), may
 be read at the definition, because that gives the same result. An operator expression does not make a part late:
-an operator macro is chosen with the operator (3a.1).
+an operator macro is chosen with the operator (3a.1). Nor does a name `T::X` whose left side depends on a template
+parameter: whether `X` is a macro called without `!` is not known at the definition, so `T::X` is looked up as
+such a macro only when its part is late for another reason, and is otherwise an ordinary dependent name;
+`T::X!()` is the reliable spelling (decided by main 2026-12-16, from the front-end review).
 
 Errors in a part read at the instantiation are reported at the instantiation. Inside such a part, a template that is
 never instantiated is not checked (no diagnostic required).
@@ -2138,7 +2148,12 @@ Nothing there waits for the instantiation. A call that needs the type or the val
 ill-formed: a typed macro whose choice depends on a template parameter (an argument whose type depends on one
 meets a parameter that accepts or ranks arguments by type), a macro template whose template arguments depend on
 one, a macro name that depends on one (`T::name!`), and a macro whose implementation evaluates something that
-depends on one (3a.4). A macro whose positions are all `...` takes its arguments as plain tokens and is fine. The
+depends on one (3a.4). A macro whose positions are all `...` takes its arguments as plain tokens and is fine. So
+is a dependent argument at a position whose type is an unconstrained placeholder (`auto`, `auto&`, `const auto&`,
+`auto&&`) when only one declaration found reaches that position and takes the call's number of arguments: that
+position accepts any type, so it is bound as if it were `...`; the implementation receives the argument's
+analyzed tokens, cannot ask their type (2.6), and the expansion is checked as template code at the instantiation,
+as in the restrictive version's 3a.5 (the option is never stricter than the default; decided by main 2026-12-16, from the front-end review). The
 return type is in this part also when it is a `decltype`: substitution into it takes part in choosing the template.
 Where a result needs a template parameter, let the function body compute it, with a deduced return type (user,
 2026-12-14, on "声明部分依赖 T 就非良构", replacing the earlier allowance of a waiting call in `decltype`: "你说的那个
@@ -2148,6 +2163,8 @@ Where a result needs a template parameter, let the function body compute it, wit
 consteval typ!(...) = typ_impl;                    // takes raw tokens; gives, say, std::vector<T>
 template <class T> typ!(T) f(T);                   // OK: reads as  template <class T> std::vector<T> f(T);
 template <class T> using A = typ!(T);              // OK
+consteval dbg!(const auto&) = dbg_impl;
+template <class T> decltype(dbg!(T{})) h(T);      // OK: the only dbg! declaration; T{} bound as if by `...`
 
 consteval pick!(int)  = pick_int;
 consteval pick!(long) = pick_long;
@@ -2207,14 +2224,16 @@ template <class T> void f(T t) {
 | Injected member defined outside the class | error | OK |
 | `current_input()` in a plain block | at the end | sees what follows |
 | `(consteval { })` using `T` in a body | error | OK; runs once per specialization |
-| Macro template with dependent arguments where no expression stands | error | OK in a part read late |
+| Macro template with dependent arguments (`fld<T>!()`, `name<T>!(t)`) | error | OK in a part read late |
 | Macro name that depends on `T` (`T::name!(t)`) | error | OK in a part read late |
-| Result of a typed macro (`inc!(2) * 3`) | one operand: 9 | read in place: 5 (3.4a) |
 | Deduction for a class whose member list is read late | from its constructors | from its written constructors and guides; not from added ones (3a.2) |
-| Dependent macro call in a declaration (`decltype(pick!(T{}))` as return type) | waits, chosen at substitution | error: write a deduced return type (3a.5) |
 | `typename` / `template` before a dependent name | required | may be left out in a part read late |
 | Errors in a part with a block or macro | at the definition | at the instantiation |
 | Preprocessor context of a plain block at an instantiation | the point of instantiation | where the block is written (0.3a) |
+
+Both versions read `inc!(2) * 3` in place as 5 and reject `template <class T> decltype(pick!(T{})) g(T);`, and the
+restrictive version rejects a macro template with dependent arguments in every position, so the table has no rows
+for the first two and no "where no expression stands" in the third (decided by main 2026-12-16, from the front-end review).
 
 ## 4. Native compile-time code
 
@@ -4017,9 +4036,8 @@ consteval lambda to a run-time function pointer stays an error; defaulted member
 Whether a function escalated is part of what a module exports: importers see it as consteval.
 A virtual function does not escalate: a consteval function may not override, or be overridden by, one that is
 not, so a consteval call in a virtual function's body that is not a constant expression is the usual error
-(decided by main 2026-12-16, from the feature probe, where it crashed code generation). The rule of this chapter
-holds with `-freflection`, gcpp's language mode; without it the standard's rule holds (decided by main
-2026-12-16: it is needed only for consteval-only types, and plain C++ keeps the standard's meaning).
+(decided by main 2026-12-16, from the feature probe, where it crashed code generation). The rule holds in every
+mode, with or without `-freflection` (user, 2026-12-16: "这个我认为可以在任何情况生效").
 
 ```cpp
 using seq = std::meta::token_sequence;
@@ -4329,7 +4347,7 @@ What a decorator returns says what is to be done to the entity.
 | `on_derived(^^fn)` | run `fn` for every class derived from this one (9.4) |
 | `on_instantiation(^^fn)`, `on_substitution(^^fn)` | templates (chapter 12) |
 | `replace(tokens)`, `discard()` | chapter 11 |
-| `then(d)` | `d` runs next, as if `@(d)` had been written after this decorator |
+| `then(d)` | `d` runs next, as if `@(d)` had been written after this decorator; `d` is a reflection of anything that may follow `@` (chapter 13): a function, or a constant object such as `reflect_constant(obj)` or a lambda (decided by main 2026-12-16) |
 
 Several results are joined with `.with_next`; they are applied in the order written:
 
@@ -4907,6 +4925,11 @@ list to write). The rest follows as usual (user, 2026-12-14: "就是直接\(clas
 | an alias | `using` and its name | `\(decl_of(a)) = long;` |
 | a variable | its specifiers, type and name: `constexpr int var<int>` | `\(decl_of(v)) = 7;` |
 | a function | its specifiers, return type, name and parameters; for a member function also its cv- and ref-qualifiers (`const`, `&&`) and `noexcept`; for a constructor, not its member initializers, which are written after it | `\(decl_of(f)) { return 2; }`, `\(decl_of(ctor)) : v(1) { }` |
+| a friend function | the same, beginning with `friend` | `\(decl_of(f)) { return 2; }` keeps it a friend |
+| an enumeration | its enum-key, name and underlying type if written: `enum class E : int` | `\(decl_of(e)) { a, b };` |
+| a non-static data member | its specifiers (`mutable`), type and name; a bit-field's width | `\(decl_of(m)) = 3;` |
+| a namespace, a namespace alias | `namespace` and its name | `\(decl_of(n)) { int x; }` |
+| a template (concepts included) | its template head, then the row of what it declares | `\(decl_of(t)) { ... };` |
 
 ```cpp
 namespace std::meta { consteval token_sequence decl_of(info r); }
@@ -4920,7 +4943,7 @@ consteval decorator_result rep(info c) {     // c is ^^V<int>
 To change what `decl_of` would give (a variable's type), write the declaration yourself with the name interpolated:
 `long \(v) = 7;` (12.4). A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in
 P2996), which is why its name is not spelled out. `decl_of` works for every declaration `replace` can replace,
-templates or not; it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
+templates or not, and keeps what the declaration wrote that is not its body: default arguments and attributes (`[[nodiscard]]`) too (decided by main 2026-12-16, from the feature probe: without them a replace silently dropped a default argument, and one without `friend` made a member); it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
 (the table's contents decided by main 2026-12-14; user: "可以，就这样规定，如果是成员函数，cvref限定会包括，ctor的
 初始化器需要手动写"). A token decorator brought in with `then` while a specialization is decorated receives that specialization's
 declaration, beginning as `decl_of` writes it, then the rest as the template has it. So the first tokens already
@@ -5126,6 +5149,13 @@ Partial specializations and decorators may be combined (user, 2026-12-14: "改�
 - A partial specialization may be decorated. A decorator on it that takes an `info` receives a null reflection
   (`std::meta::info{}`) for now; one that takes tokens (13.2) receives its tokens as usual. What such a decorator
   should receive is future work (user: "暂时是空的，我还不知道这块怎么实现，所以先这样").
+- A decorator expression on a partial specialization that depends on the partial specialization's own template
+  parameters is ill-formed, with an error naming the parameter, as in 2.6. A partial specialization's decorators
+  run once, at its declaration (decided by main 2026-12-16, from the front-end review).
+- When a template has an `on_substitution` hook (12.3), a specialization may be formed, and a partial
+  specialization declared after that may be one that would have been chosen for it. The program is then
+  ill-formed, no diagnostic required, as standard C++ treats a partial specialization declared after its use
+  (decided by main 2026-12-16, from the front-end review).
 
 ```cpp
 template <class T> @d struct P { };
@@ -6475,6 +6505,10 @@ In short:
 
 User ruling 2026-12-09: "可以，就按照这样实现" (to the two-layer design: like a header, which is analyzed
 through a file that includes it, a token sequence is completed through a place that injects it).
+
+In this version (with `-fexperimental-macro-support`), a body that is kept to be read for each specialization
+(3a.2) is read for the editor as the restrictive version reads it, at the definition, while the template has no
+specialization; otherwise the first specialization stands in, and hover says so ("In Box<int>") (decided by main 2026-12-16, from the front-end review).
 
 ### 18.1 Completion in a token sequence
 

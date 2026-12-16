@@ -21,16 +21,25 @@ for constant evaluation.
 
 User, 2026-12-13: "在翻译阶段可能应该专门加一个是解析(consteval{})特别是对于翻译阶段现在会有一下mutually recursive的语言应该规范一些".
 This chapter says when each construct of this document runs and what it can see; the other chapters give the
-details and refer here. It changes phases 4 and 7 of the standard's translation phases ([lex.phases]); the others
-are as in C++. Text not quoted from the user is decided by main (2026-12-13).
+details and refer here. It changes phases 4 and 7 of the standard's translation phases ([lex.phases]) by making
+them one pass (0.1), rather than adding a phase for consteval blocks: a block runs in the middle of parsing, asks
+the preprocessor's state and inserts tokens that are preprocessed in turn, which separate phases cannot express
+(user, 2026-12-14: "我认为是合理的"). Phases 5 and 6 act on the tokens as they reach the parser, inserted ones
+included: adjacent string literals are joined whether written or inserted, so `"a" bstr!()` with `bstr!()` giving
+`"b"` is `"ab"`, as in C (user, 2026-12-14: "我认为可以，除非有巨大实现困难"). The other phases are as in C++. Text not
+quoted from the user is decided by main (2026-12-13).
 
 ### 0.1 One pass over a stream that the program changes
 
 Phases 4 (preprocessing) and 7 (parsing and analysis) form one pass over one stream of tokens. The preprocessor
 produces tokens as the parser needs them, so code that runs while the parser is at a point sees the
 preprocessor's state at that point: macros `#define`d before it, and the `__COUNTER__` of the translation unit as
-it stands there (3.9). What is written after the point has not been preprocessed yet. In standard C++ the
-difference cannot be observed; here code can run in the middle of phase 7 and ask.
+it stands there (3.9). What is written after the point has not been preprocessed yet, unless code read ahead
+(2.9): tokens are preprocessed once, when they are first needed, by the parser or by a read-ahead. So a
+`__COUNTER__` that a read-ahead reaches takes its value then, and a directive (`#define`, `#include`, `#pragma`,
+`#error`) acts when the read-ahead first reaches it, also in tokens that are then removed (user, 2026-12-14:
+"可以按照你这样", review item [3.5]). In standard C++ the difference cannot be observed; here code can run in the
+middle of phase 7 and ask.
 
 The stream is the preprocessed source with injected tokens inserted into it. Five constructs run code while the
 parser reads it, and each may insert tokens:
@@ -101,7 +110,7 @@ part it is on is instantiated (12.4, 12.5).
 
 Code inserted into the stream belongs where it is inserted: to the scope, the class, the function and the module
 unit being read there. Code inserted at an instantiation belongs to the specialization, and what it declares in a
-namespace (2.4, 2.2, `define_outside` 9.3) is attached to the module of the template, wherever the instantiation
+namespace (2.4, 2.2, `define_outside` 9.2) is attached to the module of the template, wherever the instantiation
 happens, as a friend function defined in a class template is. A program that depends on when an instantiation
 inserts declarations into a namespace is ill-formed, no diagnostic required (2.4).
 
@@ -218,6 +227,8 @@ int main() { auto t = ^^{ a }; }                   // error: consteval-only type
 constexpr seq f() { return ^^{ a }; }              // OK: becomes consteval (6a)
 
 static_assert(^^{ a  +  b } == ^^{ a + /*c*/ b }); // OK: equality ignores whitespace, comments, locations
+static_assert(^^{ a => b } == ^^{ a = > b });      // OK: and jointness (1.5) (user, 2026-12-14: "干脆那个是否连接
+                                                   //   不考虑了"); compare `is_joint` where it matters
 static_assert(^^{ a + b } != ^^{ a + c });         // OK
 static_assert(seq{}.empty() && ^^{ }.size() == 0); // OK
 static_assert(^^{ a b c }.subseq(1, 1) == ^^{ b });// OK
@@ -380,7 +391,8 @@ Splitting a sequence at commas is library code, in gtl: `gtl::split_commas` (17;
 **`is_joint(tok)`** (user, 2026-12-08: "我认为可以"): true when the token is directly followed by the next token
 of its sequence, with no whitespace or comment between them. Tokens are still lexed by maximal munch, so
 `^^{ a >> b }` has one `>>` token and `^^{ a > > b }` two `>` tokens, and the two sequences stay unequal;
-`is_joint` is what tells `>` `>` written together apart from `> >`. For tokens from source it follows the
+`is_joint` is what tells tokens that form a longer operator only for a library apart: `=>` is the two tokens `=`
+and `>`, joint, and `= >` the same two tokens, not joint (17.1 builds such operators on it). For tokens from source it follows the
 source; for `tokenize` it follows the string; where two sequences are joined with `+`, or around a token from
 interpolation, it is false. It exists in `std::meta::native` too (4.4).
 
@@ -580,7 +592,7 @@ consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a na
 ```
 
 (A class as first argument is possible only in code that the class's decorators set going: its decorators and
-those of its members, and the hooks they attach, such as `on_finalize` (sections 9.1 and 15.1).)
+those of its members, and the hooks they attach, such as `on_finalize` (9.3; members adding to their class, 8.4).)
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -686,6 +698,11 @@ A consteval block in round brackets may stand at any place in the program, also 
 or an expression. It runs when the compiler reaches it. Then the whole construct, brackets included, is
 replaced by the tokens it queued, and reading goes on from the first of them.
 
+A `(` followed directly by `consteval {` always opens the construct, also where the `(` would otherwise be the
+bracket of a call, a cast or a declarator. So `f(consteval { queue_injection(^^{ 1 }); })` reads as `f 1`, an
+error; to pass the result as an argument, write `f((consteval { queue_injection(^^{ 1 }); }))`, which reads as
+`f(1)` (user, 2026-12-14: "按照a。因为consteval块不是表达式，放在函数里面不是合理的", review item [3.6]).
+
 ```cpp
 int x = 1 + (consteval { queue_injection(^^{ 2 * 3 }); });
 // the compiler reads this as:
@@ -723,8 +740,11 @@ In short:
   add is not looked at.
 - It changes nothing, except the template instantiations it causes, as a `requires` expression.
 
-**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). The
-tokens are checked at the place where `queue_injection(tokens)` called at this point would put them, after the
+**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). In a
+decorator or a hook it is an error, and so is `try_queue_injection` (2.8): their `queue_injection` puts tokens at a
+place that does not exist yet (9.2), so there is nothing to check against (user, 2026-12-14: "我认为可以直接禁止",
+review item [3.7]; the user considers `is_well_formed` a subject for later discussion). Elsewhere the tokens are
+checked at the place where `queue_injection(tokens)` called at this point would put them, after the
 tokens this evaluation has queued so far, in the order of the calls (2.1, 2.2). The source after the block is not
 part of the check.
 
@@ -736,8 +756,13 @@ needs a diagnostic: syntax, name lookup, types, constraints, redefinition, acces
 constant evaluation, an error from a nested consteval block. Warnings and `[[deprecated]]` are not errors; rules
 that need no diagnostic are not checked.
 
-**Side effects.** None remain. The names the tokens declare do not exist afterwards; a consteval block in the
-tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Template instantiations and
+**Side effects.** None remain inside the compiler. The names the tokens declare do not exist afterwards; a
+consteval block in the tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Everything
+else the check does in the compiler is undone too: `at_runtime` entries, `depends_on` records, hooks attached with
+`queue_meta_function`, and `__COUNTER__`, which has its old value again. An `error_at` called during the check makes
+the result `false`, and its diagnostic is not shown. What native code called during the check does outside the
+compiler (a file written) cannot be undone and stays; do not rely on it (user, 2026-12-14: "可以按照你说的来",
+review item [3.31]). Template instantiations and
 implicit definitions that the check causes remain, as for a `requires` expression, and an error inside such an
 instantiation is an error of the program, not `false`, as in a `requires` expression.
 
@@ -795,7 +820,7 @@ It exists for speed: one call checks a whole batch in one pass, instead of one c
 everything queued before it.
 
 An item that needs an earlier item that was dropped is dropped too; to retry, a library calls it again with the
-dropped items, which are then checked after everything accepted so far (`gtl::import_c_macros` does so).
+dropped items, which are then checked after everything accepted so far.
 
 ### 2.9 The tokens after a block or a macro call: `current_input`
 
@@ -819,24 +844,29 @@ In short:
   implementation, right after the macro call (the receiver, `!` and the brackets of the call included). A place
   is an `info`, usable only in constant evaluation.
 - The tokens are those the compiler would read next: preprocessed (preprocessor macros expanded, `#if` done),
-  and including tokens already queued for insertion that are not read yet. Macro calls (`x!(a)`) are not
+  and including tokens already queued for insertion by earlier constructs that are not read yet; what the running
+  block itself has queued is inserted when it ends and is not among them (decided by main 2026-12-14, as the fork
+  does). Macro calls (`x!(a)`) are not
   expanded: they are the tokens `x`, `!`, `(`, `a`, `)`.
 - The end is the closing bracket of the brackets around the call, whether written in the source or inserted by
   an expansion, since inserted tokens are read as if written there (0.1; decided by main 2026-12-13, as the fork
   does) (at namespace scope, the end of the file): `token_at` gives an empty token there and nothing past it can be read.
 - `queue_resume_at(p)` is queued like `queue_injection` (2.1): when the block's tokens are inserted, the
-  tokens from `current_input()` up to `p` are removed, as if they had not been written. `p` must not be before
+  tokens from `current_input()` up to `p` are removed: they are not parsed. Their preprocessing was done when they
+  were read ahead and stays (0.1): a `#define` among them is in effect. `p` must not be before
   `current_input()`, and the removed tokens must have paired brackets (the bracket rule, 2.5, still holds).
   Tokens the code wants to keep it inserts itself. Called more than once, the last call counts.
 - Places only go forward: what the compiler has read cannot be read again.
 - In the implementation of an operator macro (3.4a), `current_input()` is at the end and `queue_resume_at` may
-  only be given that place: it is one expression and does not take what follows.
+  only be given that place: it is one expression and does not take what follows (in both versions: decided by main 2026-12-16, from the front-end review).
 - In a template, what a block can read depends on the mode (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
-  member initializer; 0.1), the members after it were read already: only the tokens of the part and the token
-  that ends it (`;`, `,` or the closing `}` of a body) can be read, and reading past that is an error (exception),
-  as reading anything already read is. In `struct S { const char *a = peek!(); int b; };` the `;` can be read,
-  `int` cannot (decided by main, 2026-12-13, as the fork does).
+  member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,` or the closing `}` of
+  a body) can be read; after a last default argument the end is the closing `)`, where `token_at` gives the
+  empty token (decided by main 2026-12-16, from the front-end review). Reading or skipping past that is ill-formed, no diagnostic required: such a part is not
+  part of the class definition's order, and the members after it were read already (user, 2026-12-14: "我认为干脆
+  不能看和跳过，因为函数体不应该算类定义的一部分 ... 我认为应该是非良构无需诊断的", review item [4.5]). In
+  `struct S { const char *a = peek!(); int b; };` the `;` can be read, `int` cannot; the fork reports an error.
 
 ```cpp
 consteval seq peek_impl(seq, seq) {
@@ -1182,8 +1212,10 @@ at least N (with `...`). Among the accepting declarations the best is found as f
 
 - position by position, conversions are ranked as in overload resolution;
 - a declaration is better than another when it is not worse in any position and better in at least one;
-- when all positions are equal, the declaration without `...` is better (added to the function rules, so that
-  a catch-all never collides with an exact declaration);
+- when all positions are equal, the function rules decide first (a non-template is better than a template, then
+  the more specialized and the more constrained); only when they leave a tie, the declaration without `...` is
+  better (added to the function rules, so that a catch-all never collides with an exact declaration; user,
+  2026-12-14: "普通优先"). With `m!(int, ...)` and `template <class T> m!(T)`, `m!(1)` chooses `m!(int, ...)`;
 - otherwise the call is ambiguous: an error.
 
 ```cpp
@@ -1221,6 +1253,9 @@ non-const receiver from a `this const T&` one. To prefer the typed one, declare 
 **No mixing.** If, at a position the call has, one declaration found for the call has a written type and
 another has `...`, the program is ill-formed. So whether an argument is analyzed first never depends on which
 declaration is chosen; a declaration that does not reach the position (it takes fewer arguments) does not count.
+The check is made for each call, with the declarations that call finds, not when the declarations are written:
+which declarations a call finds depends on where it is and on the receiver's and operands' types (user,
+2026-12-14: "可以按照调用算，因为可能还带有不限定查找和adl查找什么的，可以统一推迟到使用时再报错").
 
 ```cpp
 consteval mix!(int, ...) = impl_f;
@@ -1276,9 +1311,20 @@ consteval operator-(W, W) = half_impl;
 int c = (W{1} - W{2}) 3;                                 // error: `(W{1}).v +` is not an expression
 ```
 
-A receiver may be declared `this ...`: the receiver is then plain tokens, not analyzed, with no type, so it adds
-nothing to argument-dependent lookup (user, 2026-12-14: "this ...是可以的"). `this auto&&` and `this const S&`
-are written types: the receiver is analyzed.
+A receiver may be declared `this ...` (user, 2026-12-14: "this ...是可以的"): it accepts any receiver and does not rank
+it, and the implementation receives the receiver's tokens. The receiver itself is always an expression, read before
+the `.` or `->` (3.3), so its type is known and is used for argument-dependent lookup (3.5) whatever the candidates
+take. `this auto&&` and `this const S&` are written types: they accept and rank receivers by type (decided by
+main, 2026-12-14: the receiver is read before the call, so it cannot be left unread).
+Not ranking the receiver works as for a static member function's object argument in standard overload
+resolution: the receiver is left out of the comparison for that candidate, the other arguments are compared as
+usual, and the usual tie-breakers follow. So with equally good arguments a declaration with a written receiver type
+is chosen over `this ...`, whose receiver counts as a template parameter (`q.sel!(1)` with `sel!(this const Pt&,
+int)` and `sel!(this ..., int)` picks the first), and a better argument wins whatever the receivers are
+(`q.sel!(1L)` with `sel!(this const Pt&, long)` and `sel!(this ..., int)` picks the first, not ambiguous) (decided
+by main 2026-12-14, as the fork does).
+In a template, a receiver whose type depends on a template parameter is the exception: it is plain
+tokens, and the declarations found must take `this ...` (3a.5).
 
 ### 3.5 How the macro is found
 
@@ -1288,7 +1334,10 @@ hides outer ones and a qualified name looks in the named scope.
 
 Argument-dependent lookup applies only to the receiver form and to operator macros (3.6). For `r.name!(...)`
 it adds the macros declared in the namespaces of the receiver's type and as friends of its class; only a
-candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. For an
+candidate with a `this` parameter can take the receiver, which is analyzed as at a typed position. Since the
+receiver is read before the call (3.3), the candidates are complete, those found through it included, before any
+other argument is looked at; so a position that only a candidate found through the receiver has a type for is
+analyzed like any typed position (decided by main 2026-12-14, review item [3.3]). For an
 operator expression it adds those of the operand types. A call `name!(...)` is found by ordinary lookup alone,
 unqualified or qualified: if that finds no macro, the call is an error, whatever its arguments are (user,
 2026-12-14: "应该是只有接受者和运算符的宏有adl查找", then "我认为可以先规定成这样"). This is subject to change. The
@@ -1624,7 +1673,7 @@ consteval { queue_injection(r); }                                // error: it wo
 ```
 
 **`gtl::import_macro`** writes such a forwarding macro. It returns the tokens of the declaration of a macro
-`name!`, to be injected:
+`name!(...)`, whose arguments are not looked at (3.4), to be injected:
 
 ```cpp
 namespace gtl {
@@ -1697,16 +1746,22 @@ In short:
 
 - The declaration is `consteval name(...) = impl;`. Any other parameter list is an error.
 - The name may not be declared again in the same scope as anything else: another macro (with or without `!`),
-  a function, a variable, a type. That is an error (decided by main; user, 2026-12-14: "可以按照你的想法，同样这块
-  规则还不是很明确，需要讨论": kept for now, the rules of no-`!` macros are to be discussed).
+  a function, a variable, a type. That is an error (user, 2026-12-14: "不应该允许，依然是对于这种明显的可以报错，按照
+  adl查找的不算"). A function of the same name in another namespace does not count, even when argument-dependent
+  lookup would find it: an identifier that ordinary lookup finds to be such a macro is a call of the macro, and no
+  argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
-  where a name is being declared, except right after `.` or `->`: there is no receiver form. Qualified names
-  work (`gl::GL_TRIANGLES`).
+  where a name is being declared, except right after `.` or `->` (there is no receiver form), in a
+  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), and right after `^^` (decided by main
+  2026-12-14, as the fork does). There `^^X` is ill-formed, with the error "a macro is reflected only through
+  members_of" (decided by main 2026-12-16, from the front-end review; before, `^^X` named the macro). Qualified names work (`gl::GL_TRIANGLES`).
 - What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
   included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
   implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
-  again (as in C, a macro is not replaced inside its own replacement); other macros are.
+  again (as in C, a macro is not replaced inside its own replacement); other macros are. The name in tokens that
+  another construct produces later (an outer macro that puts it back in its result) is a call again (decided by
+  main 2026-12-14).
 - "Wherever it stands" means wherever tokens are read. Tokens at a `...` position of another macro's call are
   not read (0.1): `outer!(GL_TRIANGLES)` hands `outer` the token `GL_TRIANGLES`, and the call happens when
   `outer`'s result is read. At a typed position the argument is analyzed, so the call happens there (decided by
@@ -1717,7 +1772,7 @@ In short:
   finds such a macro only at the instantiation (argument-dependent lookup, `T::X`) is an error.
 - The preprocessor does not know these macros: `#if`, `#ifdef` and `defined` do not see them.
 
-`gtl::import_c_macros` (17.4) uses this form for every macro it does not turn into a constant: the
+`gtl::import_c_macros` (17.4) uses this form for every macro whose name is free (17.4): the
 implementation forwards to `preprocess`, giving the C macro's result at each use.
 
 ## 3a. Templates: blocks and macros in the two modes
@@ -1913,7 +1968,8 @@ usability study): a class template whose own decorators (written after the head,
 before it) or whose bases' `on_derived` hooks may add members counts as having members that are not known yet, as a
 class with a dependent base does. `this->m` and `S::m` in its member bodies are looked up at the instantiation and
 find the added member, also when a non-dependent base has a member of that name; an unqualified `m` follows the
-standard dependent-base lookup (3a.1).
+standard dependent-base lookup (3a.1). Hooks attached after the template's definition (a `queue_meta_function` that
+adds an `on_derived` hook late, 15.3) do not change how that template is read (decided by main 2026-12-16, from the front-end review).
 
 ```cpp
 consteval decorator_result addq(info) { return add_members(^^{ static const char* q() { return "added"; } }); }
@@ -2141,7 +2197,7 @@ name whose left side denotes a dependent type that is not the current instantiat
 ```cpp
 template <class T>
 struct Box : Base<T> {
-  consteval m!(...) = m_impl;          // a member macro
+  consteval m!(...) = m_impl;          // a member macro; m_impl is at namespace scope (decided by main 2026-12-16, from the front-end review)
 
   void f(T t) {
     T::name!(t);               // error: T is a dependent type
@@ -2156,18 +2212,11 @@ struct Box : Base<T> {
 
 #### With the option
 
-In a part read at the instantiation (3a.2), a macro call is looked up as 3a.1 says, and is chosen and run when the
-part is read, with the actual types, as in code that is not a template: it is read in place, a macro whose
-positions are all `...` may expand to anything, and it may read what follows (2.9). There is no dependent
-expression to wait for, with one exception: a typed call whose argument type is still not known there (3a.2: an
-element of a pack being expanded, an operand whose type comes from a generic lambda's own `auto` parameter) waits
-as one operand and is chosen when the type is known. Since a typed call is one operand and does not read what
-follows (3.4a), waiting gives what choosing at once would.
-
-In a part read at the definition, a call whose choice needs a type that depends on a template parameter is
-ill-formed, in both modes; only a call in a part read at the instantiation, whose type is still not known there,
-waits (decided by main 2026-12-15, from clang-fe's question; behavior.md 3a.2 says the same). A macro name that depends
-on a template parameter is allowed in a part read late (3a.8, decision 4).
+Macro calls in a template are as `recon/spec/behavior.md` 3a.5 says; the text here under which a typed call whose
+argument type is not known waited as one operand is removed (decided by main 2026-12-16, from the front-end review). In a part read at the definition, a call
+whose choice needs a type that depends on a template parameter is ill-formed, in both modes (decided by main
+2026-12-15, from clang-fe's question). A macro name that depends on a template parameter is allowed in a part read
+late (3a.8, decision 4).
 
 ```cpp
 consteval show!(int) = show_int;
@@ -2218,9 +2267,10 @@ template <class T> void f(T t) {
 
 ### 3a.8 Decisions on the option (user, 2026-12-14)
 
-1. **A dependent macro call in a template's declaration** follows the default rules (3a.5): it is allowed where an
-   expression stands, as in `template <class T> decltype(pick!(T{})) g(T);`, and is chosen when `T` is known. A
-   call that choosing the template or deducing its arguments needs (`void p(pick!(T) x);`) is an error, as by
+1. **A dependent macro call in a template's declaration** follows the default rules (3a.5): a call whose choice
+   needs a type that depends on a template parameter is ill-formed, as 3a.5 says, also where an expression stands,
+   as in `template <class T> decltype(pick!(T{})) g(T);` (before: allowed and chosen when `T` is known; decided by main 2026-12-16, from the front-end review).
+   A call that choosing the template or deducing its arguments needs (`void p(pick!(T) x);`) is an error, as by
    default. User: "我认为可以，因为本身这个不应该算是需要的一部分，这块定义和措辞可能需要修改，可以记录一下". To do: reword
    3a.2's "read at the definition" so that it names what choosing and deducing use, not whole declarations.
 2. **Constructs in a part read late run once for each specialization.** A `(consteval { })` block or macro call
@@ -2244,9 +2294,10 @@ Compile-time code normally runs in the compiler's constant evaluator. Native com
 compiled code, which the compiler loads and calls while it compiles. It runs on the machine that compiles
 (Linux and Windows hosts).
 
-Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap.
+Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap (decided by
+main, following the user's choice of the evaluator).
 
-Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`/MT` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
 The whole feature is these parts:
 
@@ -2590,9 +2641,12 @@ static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 
 A native call runs only in a constant evaluation that C++ requires: a consteval block, an immediate
 invocation, the initializer of a `constexpr` or `constinit` variable, a template argument, a `static_assert`,
-and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (the
-initializer of a local reference or `const` variable that is not `constexpr`, folding), does not run it: there
-the call is not a constant expression, quietly, and the variable is not usable in constant expressions. So in
+and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (folding), does not
+run it. A native function is consteval, and a `constexpr` function that calls one becomes consteval (6a), so a
+call of native code is always part of an immediate invocation or of another required evaluation, and runs there,
+also in the initializer of a `const` variable that is not `constexpr`: with
+`@native_consteval int count(std::string_view s);`, `const int n = count("abc");` runs `count` (user, 2026-12-14:
+"可以这样", review item [1.3]). So in
 `consteval { for (auto [n, v] : cfg::load(path)) ... }` the native code runs once, when the block runs (0.1;
 decided by main, 2026-12-13).
 
@@ -2723,7 +2777,11 @@ namespace app {
 
 **Templates.** The template arguments are passed along, all of them, the deduced ones too. A type argument is
 looked up by its name in the native code and filled in, and so is an argument that is a template
-(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. A pointer or reference template argument cannot be sent: across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
+(`count<std::vector>`); a value argument is sent like a function argument, so its type must cross. No pointer or reference crosses as it is. A type argument that is a pointer or reference type is replaced by its
+`translate_wire` type, as a function argument of that type is (4.2): `text_size("abcd")` with `T = const char*`
+calls the native `text_size<std::string>`; without a `translate_wire` it is an error. A non-type template argument
+of pointer or reference type cannot be sent (user, 2026-12-14: "这种情况应该要translate wire一下，不应该允许这个",
+review item [3.16]): across, a pointer or reference arrives as its `translate_wire` type (4.2), which the native template's parameter of the same pointer or reference type cannot take; such a call is an error (decided by main, 2026-12-13). The native template is the one known under the same name with the same template
 parameters and parameter types. Its specialization is instantiated when it is first needed (4.1).
 
 ```cpp
@@ -2814,7 +2872,7 @@ types, the way `native::info` is the counterpart of `info`:
 - Every read-only operation of `std::meta::token_sequence` and `std::meta::token` exists with the same name and
   meaning (size, indexing, `subseq`, equality, iteration, a token's kind, spelling and value,
   `source_text_of`, `display_string_of`), and so do the functions that build sequences without changing the
-  program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.5.
+  program: `+`, `tokenize`, `id`, `str_lit`, `symbol_of`, and the rest of 1.3 and 1.5.
 - A token that holds an entity or a value (from interpolation or `tokenize`) gives that entity as a
   `native::info`.
 - `wire<token_sequence>` exists in both directions: the program passes `^^{ ... }`, and the native function
@@ -2887,7 +2945,9 @@ static_assert(std::meta::lookup(^^::, ^^{ std::vector<int> }) == ^^std::vector<i
 
 **`depends_on(path)`** records that this compilation read the file: it is written to the dependency output
 (`-MD`), so the build system recompiles when the file changes, and clangd checks again. A relative path is
-relative to the directory of the source file of the call.
+relative to the directory of the source file of the call. It returns that path, made absolute, so native code opens the same file it
+records: `std::ifstream in(depends_on("../schema/shop.schema"));` (decided by main 2026-12-15, from a usability study
+whose native code opened files relative to the compiler's working directory).
 
 **`error_in_file(path, line, column, message)`** reports an error located in that file (for a file read at
 compile time); **`error_at(r, message)`** reports at the declaration `r`. Both are like `error_at` on tokens:
@@ -3109,9 +3169,12 @@ native libraries for the native target. Headers that exist only on the machine t
 -Xnative <arg>             one more argument for native builds (compiling and linking); may be repeated
 ```
 
-With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`/MT`, `/MTd`) becomes the dynamic one of the same kind (`/MD`, `/MDd`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes the
-language and preprocessor options (`-std`, language `-f` options, `-D`, `-U`, include directories) and none of
-the target or code-generation options (`--target`, `--sysroot`, `-m...`, `-O...`, runtime library choice).
+With the same target, a native build takes all of the program's options except the C runtime library choice: on Windows a static runtime (`-fms-runtime-lib=static`, `static_dbg`) becomes the dynamic one of the same kind (`dll`, `dll_dbg`), because native code always uses the compiler machine's runtime (4, decided by main, 2026-12-13). With another target it takes all of
+them except the options that choose the target machine, its system, its toolchain and its runtime: `--target`,
+`--sysroot`, `--gcc-toolchain`, `-m...` (such as `-march=`), `-fuse-ld=`, `-static...`, `-rtlib=`, `-unwindlib=`,
+`-stdlib=` and `-fms-runtime-lib=`. Everything else is kept: optimization and debug options (`-O...`, `-g`), the
+rest of code generation (LTO, sanitizers, profiles), and the language and preprocessor options (decided by main
+2026-12-14: one rule for this section and the plan step of 4.6).
 `-Xnative` arguments come last, so they can add or override anything, libraries to link included. Libraries
 the program links are not options: native code links only what is declared for native builds (`-Xnative`, or
 in CMake the `target_native_*` commands below). The scanner reports native compilations with these options.
@@ -3199,7 +3262,7 @@ In short:
   `-fmodule-version=native` (default: the target version) and `-fnative-machine` (default: the program's target).
   The rest of the command line is the unit's own. A compile produces one object and at most one module file.
 - `-fnative-machine` makes the driver compile for the native target with the native options (4.5): it applies
-  `-fnative-target`, drops the target and code-generation options, adds `-fPIC` where the system has it, and puts
+  `-fnative-target`, drops the options that choose the target, its system and its runtime (4.5), adds `-fPIC` where the system has it, and puts
   the `-Xnative` arguments last. A cross build needs no second toolchain and no sub-build.
 - Logical names carry the version and the machine: `m`, `m@native`, `m@for-native`.
 - The plan step reads the program's compilation database and a description of its targets (`targets.json`), and
@@ -3309,12 +3372,15 @@ The format, exactly:
 
   `kind` decides how a native copy is made and whether `file` can be linked.
 - `sources` are the target's units:
-  - `file` is absolute, in the form of `plan.json`'s `file`;
-  - `object` is the object path of the first compile, absolute.
+  - `object` is the object path of the first compile, absolute;
+  - `file` is absolute, in the form of `plan.json`'s `file`. It may be left out: then the unit's file is the `file`
+    of the database entry whose object is `object`, and no such entry is an error naming the object. A build system
+    that knows only a target's objects when it writes `targets.json` (CMake, below) leaves it out (decided by main
+    2026-12-14: no guessing of object names).
 
-  The database entry of a unit is the one with that file and that object (its `output`, or its `-o` made
-  absolute against its `directory`). So a database with one entry per configuration still selects one. A unit
-  belongs to one target.
+  The database entry of a unit is the one with that object (its `output`, or its `-o` made absolute against its
+  `directory`), and that file when `file` is given. So a database with one entry per configuration still selects
+  one. A unit belongs to one target.
 - `links`: the names of the project targets this target links, in link order, directly (not their own links).
 - `link`: the target's other link items (files, `-l` and other flags), in link order, absolute where they are
   paths. Only native copies use them.
@@ -3484,9 +3550,8 @@ clang++ <program target flags> -fnative-machine -shared <its second and third co
   links the native library links that import library.
 - "The native libraries of its links" are those of the targets in `links`. For a linked target without one, the
   libraries of its own `links` are used instead, and so on.
-- `{ "target": r }` in `native-link` resolves to:
-  - in a build whose native machine is the program's, `r`'s `file`;
-  - in a cross build, `r`'s native copy.
+- `{ "target": r }` in `native-link` resolves to `r`'s native copy when `r` has one, else to `r`'s `file`. Which
+  targets have a copy is said under "Native copies" below.
 
 **Native compiles that load.** A compile for the native machine loads the native libraries of the targets in its
 target's `links` (their load arguments, in its command), so native code can call another module's
@@ -3495,8 +3560,29 @@ relinked library reruns only the compiles whose `depfile` shows they loaded it.
 
 **Cross builds.** The native machine differs from the program's when a compile's triple changes with
 `-fnative-machine` (the driver's `-print-effective-triple`, with and without it); the plan step checks, and says
-so in `cross`. Then a project target named in `native-link`, and every project target it reaches through
-`links`, gets a native copy:
+so in `cross`.
+
+**Native copies.** A project target gets a native copy, built in the native step:
+
+- in a cross build: every project target named in some `native-link`, and every project target it reaches
+  through `links`;
+- in a build whose native machine is the program's: a target named in some `native-link` whose own build waits
+  for the native step, that is, its compiles or those of a target it reaches through `links` carry load arguments
+  (its `load` list, directly or in its load file); with it, the targets it reaches through `links`. Otherwise its
+  `file` is linked as it is.
+
+A target of kind `interface` has no units and gets no copy; the targets it reaches through `links` are reached
+through it and get theirs as above.
+
+Example: `app` is native-linked with `util`, a static library whose code calls `@native_consteval` functions of
+`dbcore`. `util`'s compiles wait for `dbcore`'s native library, which is built in the native step; so `util` gets
+a native copy, made from its third compiles in the same step after `dbcore`'s library. When a native library that
+those compiles load has a link that reaches the copy again, there is a cycle. The plan step reports any cycle among
+the native step's compiles and links, this one included, and names each step and its target ("the native library of 'lib' needs / the native copy of 'util' needs / the compile of
+u.cppm for the native machine (target 'util')"). An executable in `native-link` is an error of the plan step,
+naming both targets (decided by main 2026-12-14, review items B16, B21).
+
+A native copy is made of:
 
 - the third compiles of all its units (for a non-module unit too);
 - for kind `static` or `object` (`copy-static`): archived into `<dir>/native/lib<name>.native-copy.a`
@@ -3518,7 +3604,7 @@ native link requirements must already be built for the native machine.
   target's own first, then in breadth-first order of `links`;
 - then `-fnative-module-dir=<dir>/native-modules`;
 - on Windows, `-fnative-library-dir=<dir>/native`, then one `-fnative-library-dir=` for the directory of each
-  shared library a native link names (4.4: the build passes their locations): the directories of the `.dll` files
+  shared library a native link names (4.1: the build passes their locations): the directories of the `.dll` files
   `native-link` names (an imported shared library's `IMPORTED_LOCATION`, which the CMake package names beside its
   import library), of the other files it names (a DLL beside its import library) and of each `-L` it names. On Windows the
   DLLs a native library needs are looked for in the compiler's directory, the system's and the
@@ -3659,7 +3745,8 @@ nobody imports from native code are never compiled for it.
 **CMake.** The package uses only the above.
 
 - At the end of the configuration, `file(GENERATE)` writes `<build>/gcpp/targets.json`, with one file per
-  configuration in Ninja Multi-Config (`<build>/gcpp/<config>/`). It resolves `target_native_*` the way CMake
+  configuration in Ninja Multi-Config (`<build>/gcpp/<config>/`). Its `sources` list each target's objects
+  (`$<TARGET_OBJECTS:t>`) without `file`. It resolves `target_native_*` the way CMake
   resolves usage requirements (`PRIVATE`, `PUBLIC`, `INTERFACE`, through `links`), and imported targets to their
   files.
 - One custom command runs the plan step on `<build>/compile_commands.json` and `targets.json`, then the
@@ -3692,8 +3779,9 @@ nobody imports from native code are never compiled for it.
   project that uses only `find_package(gcpp)` on such a CMake sets those three itself; a `-DCMAKE_CXX_FLAGS` on the command
   line replaces the `_INIT` value and must name the options too (decided by main 2026-12-16, from the Vulkan
   study's `import std` failure on CMake 3.31).
-- Compiles through `clang-cl` are not supported by the native step; the compilation database it reads is the
-  one the `clang++` driver writes (decided by main 2026-12-14).
+- The supported driver is `clang++`, for every target, the MSVC ABI included (`--target=x86_64-pc-windows-msvc`,
+  `-fms-runtime-lib=`). The `clang-cl` driver is not supported, for the program's compiles or the native step,
+  and will not be (user, 2026-12-14: "clang-cl永远不会支持", review item [5.2]).
 - Errors in native code appear in the output of the native step as ordinary `file:line` diagnostics. Native
   compiles are not in `compile_commands.json`, so clangd sees the program's compiles only.
 
@@ -3791,6 +3879,17 @@ consteval { add_module_export(^^f); }               // error (exception): not a 
 importers and has the linkage of an exported declaration. What this translation unit did with the entity
 before that point stays as it was.
 
+Given the reflection of a namespace of this module unit, it exports the namespace and every declaration in it
+that `export` could be written on, nested namespaces included, as if they had been declared inside
+`export namespace`; the others (an unnamed namespace, members of classes) are left as they are, with no error
+(decided by main 2026-12-15; before, a namespace was accepted and nothing was exported):
+
+```cpp
+export module gen;
+namespace g { int a(); namespace in { struct T { }; } }
+consteval { add_module_export(^^g); }      // g, g::a, g::in and g::in::T are exported
+```
+
 Given the reflection of an imported module, it exports the module, as `export import` does:
 
 ```cpp
@@ -3829,6 +3928,19 @@ In a translation unit that is not part of a named module it is false for everyth
 
 ### 5.4a Using-declarations in `members_of`
 
+A member function whose return type is still an undeduced placeholder (`auto f() { ... }` in a class template
+specialization whose `f` has not been used yet) is not listed by `members_of`, as in P2996 (it is not
+members-of-representable); it is listed once its type is deduced. A generator that adds members it wants other
+generators to see writes their return types (decided by main, 2026-12-15, from clang-fe's analysis of a
+usability-study report):
+
+```cpp
+template <class T> struct W { T y; constexpr auto g() const { return 1; } };
+members_of(^^W<long>, ctx)            // { y }: g's return type is not deduced yet
+int k = W<long>{}.g();
+members_of(^^W<long>, ctx)            // { y, g }
+```
+
 `members_of` of a namespace also gives its using-declarations, one reflection each, in declaration order with
 the other members; `is_using_declaration(r)` tells them apart (user, 2026-12-12: "我认为可以给members of让其也返回这个，
 然后可以用is_using_declaration来判断，目前只能获取display string和可以声明export，其他暂时不支持…但是我认为有这个反射是
@@ -3839,9 +3951,11 @@ written in its qualified form; `identifier_of` (and `has_identifier`), the name 
 be written (user, 2026-12-12: "identifier其实应该可以有，因为using了肯定是能写出来的"); and `add_module_export` (5.3),
 which exports the name, as `export using` would. A name that is not an identifier (`using impl::operator+;`)
 has no identifier, as for any operator.
-The `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false` for it, as
-for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
-main, 2026-12-13). A `using enum E;` is a using-declaration here too: `is_using_declaration` is true,
+`is_using_declaration` answers `true` for it and `is_exported` gives the real answer (after `add_module_export`,
+`true`); the other `is_...` predicates (`is_namespace`, `is_function`, `has_internal_linkage`, ...) answer `false`
+for it (user, 2026-12-14: "对的", review item [4.8]), as for a module reflection, so code that walks `members_of` and asks them of every member keeps working (decided by
+main, 2026-12-13); for the same reason `annotations_of` gives an empty list (decided by main, 2026-12-15, from a
+usability study whose member walker had to filter them out first). A `using enum E;` is a using-declaration here too: `is_using_declaration` is true,
 `display_string_of` gives `using enum E`, it has no identifier, and `add_module_export` exports the enumerators
 it brings in (decided by main 2026-12-16, from the feature probe). Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
 later work.
@@ -3865,7 +3979,7 @@ above): `members_of` of a namespace or a class also gives its macro declarations
 declaration (each overload of `show!` is one), and `is_macro(r)` tells them apart. Such a reflection supports
 `identifier_of` and `has_identifier` (`"show"`; an operator macro has none), `display_string_of` (the declaration
 as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. The other `is_...`
-predicates answer `false`, as above; every other operation throws for now.
+predicates answer `false` and `annotations_of` gives an empty list, as above; every other operation throws for now.
 
 **Future work** (user, 2026-12-13: "应该再加上一个future work是来标准化macro的反射，特别是如果有多个宏重载决议不同，
 怎么插入回去等等。现在可以先这样"): a full reflection of macros: the overload set of a macro name and how a choice
@@ -3975,9 +4089,8 @@ consteval lambda to a run-time function pointer stays an error; defaulted member
 Whether a function escalated is part of what a module exports: importers see it as consteval.
 A virtual function does not escalate: a consteval function may not override, or be overridden by, one that is
 not, so a consteval call in a virtual function's body that is not a constant expression is the usual error
-(decided by main 2026-12-16, from the feature probe, where it crashed code generation). The rule of this chapter
-holds with `-freflection`, gcpp's language mode; without it the standard's rule holds (decided by main
-2026-12-16: it is needed only for consteval-only types, and plain C++ keeps the standard's meaning).
+(decided by main 2026-12-16, from the feature probe, where it crashed code generation). The rule holds in every
+mode, with or without `-freflection` (user, 2026-12-16: "这个我认为可以在任何情况生效").
 
 ```cpp
 using seq = std::meta::token_sequence;
@@ -4255,9 +4368,14 @@ For a class `C`:
 
 ### 8.4 Who may change what
 
-Only an entity's own decorators may change or remove it. Other code that works on a class (the decorators of
-its members, hooks, consteval blocks in it) can only add to it. A member's decorator adds to its class with
-`queue_injection(parent_of(m), tokens)`:
+Only an entity's own decorators may change or remove it; a function that a base class's `on_derived` runs on it
+counts as one of them (9.4). Other code that works on a class (the decorators of its members, hooks, consteval
+blocks in it) can only add to it. A member's decorator adds to its class with
+`queue_injection(parent_of(m), tokens)`; the tokens go right after the member, as if written there (user,
+2026-12-14: "可以直接在这个成员后面", review item [3.10]): so the order of data members, and with it the layout and
+the order of initialization, is that order. The access in effect there applies, unless the tokens write their own
+access specifier, which applies to the injected tokens only, not to the members written after them (decided by
+main 2026-12-14):
 
 ```cpp
 consteval decorator_result acc(info m) {
@@ -4282,7 +4400,7 @@ What a decorator returns says what is to be done to the entity.
 | `on_derived(^^fn)` | run `fn` for every class derived from this one (9.4) |
 | `on_instantiation(^^fn)`, `on_substitution(^^fn)` | templates (chapter 12) |
 | `replace(tokens)`, `discard()` | chapter 11 |
-| `then(d)` | `d` runs next, as if `@(d)` had been written after this decorator |
+| `then(d)` | `d` runs next, as if `@(d)` had been written after this decorator; `d` is a reflection of anything that may follow `@` (chapter 13): a function, or a constant object such as `reflect_constant(obj)` or a lambda (decided by main 2026-12-16) |
 
 Several results are joined with `.with_next`; they are applied in the order written:
 
@@ -4368,9 +4486,12 @@ A second argument names the namespace:
 consteval decorator_result into(info) { return define_outside(^^{ int g; }, ^^other); }   // other::g
 ```
 
-`define_outside` always takes effect after the entity's `on_finalize`. For a declaration that is not a
-definition (`@fac struct L2;`), that is after the definition, where `on_finalize` runs (9.3); with no definition
-in the translation unit, at its end (decided by main, 2026-12-13). In a decorator, `queue_injection(tokens)`
+For a definition, `define_outside` takes effect after the entity's `on_finalize`. For a declaration that is not a
+definition (`@fac struct L2;`, `@fac int f();`) it does not wait for a definition: it takes effect right after
+the declaration, before `on_finalize`, which still waits (9.3). If the tokens need the definition (the members of
+`L2`), they fail there and the program is ill-formed, as when they are written there by hand (user, 2026-12-14:
+"这个不用等，如果因为没有定义失败这个是非良构的", review item [3.8]; replaces waiting until the definition or the end of
+the translation unit). In a decorator, `queue_injection(tokens)`
 means `define_outside(tokens)` and `queue_injection(ns, tokens)` means `define_outside(tokens, ns)`.
 These take effect in the order they happen: what the decorator queues while it runs, in call order, then
 what it returns, in the order written. So `queue_injection(^^{ int a1; }); return define_outside(^^{ int a2 = a1; });`
@@ -4432,7 +4553,9 @@ struct S {
 ```
 
 `on_derived(^^fn)`, returned by the decorator of a class: `fn` runs as a decorator on every class derived
-from it.
+from it. It counts as a decorator of that class, so it may change or replace it within 11.3, as the class's own
+decorators may; that is allowed, though not recommended (user, 2026-12-14: "我认为没有具体理由不允许，只是可以不建议那么
+做，我认为没有必要编译器层面禁止", review item [3.12]).
 
 ```cpp
 consteval decorator_result reg(info derived) {
@@ -4507,7 +4630,8 @@ Adds a base class, while the class is still open.
 struct Base { };
 
 consteval decorator_result base(info c) {
-  add_base(c, ^^Base);                       // as if `: Base` (or `, Base`) had been written
+  add_base(c, ^^Base);                       // as if `: public Base` had been written: ^^Base means
+                                             //   define_base(^^Base), whose access is public unless given
   return keep();
 }
 @base struct D { };
@@ -4593,7 +4717,7 @@ consteval decorator_result fwd(info f) {
 
 ### 10.5 `set_initializer`
 
-Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.4); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's) (decided by main, 2026-12-13, as the fork has it).
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's). Both follow standard C++: an in-class declaration of a non-inline static data member is not its definition, and an explicit specialization may not have default arguments ([temp.expl.spec]) (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
 
 ```cpp
 consteval decorator_result si(info v) {
@@ -4841,8 +4965,56 @@ A program that depends on when that is, is ill-formed, no diagnostic required.
 A query that needs the finished class instantiates it first, so what the decorators add is seen:
 `annotations_of(^^H<int>)` instantiates `H<int>`.
 
-`replace` for a specialization replaces that specialization only. The class the template itself gives for
-these arguments must be valid first:
+`replace` for a specialization replaces that specialization only. The replacing declaration begins with
+`std::meta::decl_of(r)`, which gives the tokens that begin a declaration of the same kind as `r`, up to and
+including its name, the name as an entity token for `r` (so for `V<int>` there is no `template <>` and no argument
+list to write). The rest follows as usual (user, 2026-12-14: "就是直接\(class_decl_of(original)) : base... {}", then
+"干脆来一个decl_of(info)可以直接返回相同类型的decl，可以直接插入，比如using或是变量声明", review item [3.13]):
+
+| `r` is | `decl_of(r)` gives | for example |
+|---|---|---|
+| a class | its class-key and name: `struct V<int>` | `\(decl_of(c)) : Base { long v; };` |
+| an alias | `using` and its name | `\(decl_of(a)) = long;` |
+| a variable | its specifiers, type and name: `constexpr int var<int>` | `\(decl_of(v)) = 7;` |
+| a function | its specifiers, return type, name and parameters; for a member function also its cv- and ref-qualifiers (`const`, `&&`) and `noexcept`; for a constructor, not its member initializers, which are written after it | `\(decl_of(f)) { return 2; }`, `\(decl_of(ctor)) : v(1) { }` |
+| a friend function | the same, beginning with `friend` | `\(decl_of(f)) { return 2; }` keeps it a friend |
+| an enumeration | its enum-key, name and underlying type if written: `enum class E : int` | `\(decl_of(e)) { a, b };` |
+| a non-static data member | its specifiers (`mutable`), type and name; a bit-field's width | `\(decl_of(m)) = 3;` |
+| a namespace, a namespace alias | `namespace` and its name | `\(decl_of(n)) { int x; }` |
+| a template (concepts included) | its template head, then the row of what it declares | `\(decl_of(t)) { ... };` |
+
+```cpp
+namespace std::meta { consteval token_sequence decl_of(info r); }
+
+consteval decorator_result rep(info c) {     // c is ^^V<int>
+  return replace(^^{ \(decl_of(c)) : Base { long v; }; });           // OK
+}
+// `template <> struct \(c) { ... };` and `struct V { ... };` (the template's name) are errors: write decl_of
+```
+
+To change what `decl_of` would give (a variable's type), write the declaration yourself with the name interpolated:
+`long \(v) = 7;` (12.4). A specialization has no identifier of its own (`has_identifier(^^V<int>)` is false, as in
+P2996), which is why its name is not spelled out. `decl_of` works for every declaration `replace` can replace,
+templates or not, and keeps what the declaration wrote that is not its body: default arguments and attributes (`[[nodiscard]]`) too (decided by main 2026-12-16, from the feature probe: without them a replace silently dropped a default argument, and one without `friend` made a member); it is in `<meta>` because the class-key and the specifiers as declared are compiler knowledge
+(the table's contents decided by main 2026-12-14; user: "可以，就这样规定，如果是成员函数，cvref限定会包括，ctor的
+初始化器需要手动写"). A token decorator brought in with `then` while a specialization is decorated receives that specialization's
+declaration, beginning as `decl_of` writes it, then the rest as the template has it. So the first tokens already
+begin a valid replacement (decided by main 2026-12-14, question from SPEC-REPLACE-SPEC-FORMS):
+
+```cpp
+consteval decorator_result swap_body(seq d) {   // d = `struct \(^^X<int>) { T v; };`
+  return replace(^^{ \(d.subseq(0, 2)) { long w; }; });   // struct X<int> { long w; };
+}
+consteval decorator_result th(info) { return then(^^swap_body); }
+template <class T> @th struct X { T v; };
+X<int> x;                            // x.w
+```
+
+The name is an entity token and there is no template-head. A name such as `T` in the tokens is read as in the
+class's own tokens, so here it is `int`.
+
+The class the template itself gives for these arguments must be
+valid first:
 
 ```cpp
 template <class T> @rep struct V { T v; };
@@ -4851,15 +5023,15 @@ V<void> bad;                         // error: `void v;` is invalid before rep g
 ```
 
 Names in tokens parsed at an instantiation are looked up as in any template: what was visible at the template
-definition, plus argument-dependent lookup; unqualified names also find members of every base, a dependent one
-too, as in 2.4. To use something that is visible only where the decorator is
+definition, plus argument-dependent lookup, as 3a.1 says; an unqualified name does not find a member of a dependent
+base. To use something that is visible only where the decorator is
 written, put its reflection into the tokens with `\( )`.
 
 ### 12.3 `on_substitution`: when a specialization is first formed
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error (decided by main, 2026-12-13).
+kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error, because a result such as `add_members` or `replace` acts on a definition and the specialization has none yet when `fn` runs (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
 
 ```cpp
 consteval void mk_hash(info spec) {
@@ -4928,7 +5100,7 @@ type. Nothing has been chosen from the declaration as written, so the specializa
 specialization of a class template may. The replacing tokens declare a variable of the same name (11.4).
 
 ```cpp
-consteval decorator_result rv(info v) { return replace(^^{ long \(id(identifier_of(template_of(v)))) = 7; }); }
+consteval decorator_result rv(info v) { return replace(^^{ long \(v) = 7; }); }
 template <class T> @rv T var = T();
 
 decltype(var<int>) a = 0;            // long: rv ran when var<int> was formed
@@ -4939,7 +5111,7 @@ An alias template is treated as a variable template: the decorator runs when `A<
 replace it with an alias of the same name, which is then what `A<X>` names.
 
 ```cpp
-consteval decorator_result rep(info a) { return replace(^^{ using \(id(identifier_of(template_of(a)))) = long; }); }
+consteval decorator_result rep(info a) { return replace(^^{ using \(a) = long; }); }
 template <class T> @rep using A = T;
 
 A<int> x = 0;                        // long: rep ran when A<int> was formed
@@ -5018,22 +5190,33 @@ G<char> g;                                         // OK: no specialization of M
 template <> template <class U> struct G<char>::MT { };   // OK: boom never runs for G<char>::MT
 ```
 
-Partial specializations and decorators do not go together at all:
+Partial specializations and decorators may be combined (user, 2026-12-14: "改成也可以偏特化"; replaces the ban of
+2026-12-05, "不要任何涉及偏特化的东西"):
+
+- A template with decorators, on itself or on its members, may be partially specialized.
+- What the primary template's decorators and hooks do for each specialization (a decorator after the
+  template-head, `on_substitution`, `on_instantiation`, and hooks attached with `queue_meta_function`, 15.3) runs
+  only for specializations made from the primary template, not for those made from a partial specialization
+  (user: "第二种可以").
+- A partial specialization may be decorated. A decorator on it that takes an `info` receives a null reflection
+  (`std::meta::info{}`) for now; one that takes tokens (13.2) receives its tokens as usual. What such a decorator
+  should receive is future work (user: "暂时是空的，我还不知道这块怎么实现，所以先这样").
+- A decorator expression on a partial specialization that depends on the partial specialization's own template
+  parameters is ill-formed, with an error naming the parameter, as in 2.6. A partial specialization's decorators
+  run once, at its declaration (decided by main 2026-12-16, from the front-end review).
+- When a template has an `on_substitution` hook (12.3), a specialization may be formed, and a partial
+  specialization declared after that may be one that would have been chosen for it. The program is then
+  ill-formed, no diagnostic required, as standard C++ treats a partial specialization declared after its use
+  (decided by main 2026-12-16, from the front-end review).
 
 ```cpp
 template <class T> @d struct P { };
-template <class T> struct P<T*> { };         // error: P has decorators; it cannot be partially specialized
+template <class T> struct P<T*> { };         // OK
+P<int>  a;                                   // d runs on P<int>
+P<int*> b;                                   // d does not run: P<int*> is made from P<T*>
 
 template <class T> struct Q { };
-template <class T> @d struct Q<T*> { };      // error: a partial specialization cannot be decorated
-@d template <class T> struct Q<T**> { };     // error: the same
-```
-
-This holds for a decorator before the head too (user, 2026-12-05: "不要搞那么复杂，不要任何涉及偏特化的东西"):
-
-```cpp
-@hashable template <class T> struct Box { T v; };
-template <class T> struct Box<T*> { T* p; };   // error: Box has decorators; it cannot be partially specialized
+template <class T> @e struct Q<T*> { };      // OK: e receives std::meta::info{} for now
 ```
 
 ## 13. What may follow `@`
@@ -5261,7 +5444,12 @@ have external linkage. Two translation units may add different things to the sam
 of added members carry a hash of the added tokens (`[abi:inj...]`): different content does not clash, equal
 content merges.
 
-In a named module there is no hash; the members belong to the module.
+In a named module there is no hash. What code run at an instantiation or by a hook declares belongs to the module
+of the class or template it was run for, wherever that happens, as a friend function defined in a class template
+does (0.3): two importers that make the same declaration (`std::hash<Box<long>>` from a hook of `Box`, in modules
+`b` and `c`) make one entity, and different ones with the same name clash. Code that should belong to the global
+module instead is written inside `extern "C++" { ... }` in the tokens, as standard C++ allows in a module (user,
+2026-12-14: "可以按照这样", review item [3.15]).
 
 Non-static data members, bases, virtual functions and special members are part of the class definition
 itself: they must be the same in every translation unit, as for any class.
@@ -5589,12 +5777,15 @@ In short:
 - A `switch` with a value on an enumeration needs no `default` when its labels cover every enumerator (user,
   2026-12-10: "如果是enum所有都全了可以不提供这个，但是实际全部不匹配是未定义行为"). If the value at run time matches
   no label, the behavior is undefined; in constant evaluation that makes the expression not a constant.
-- No `never` type is introduced (user, 2026-12-12: "不做丢弃"), but control flow behaves as if: `return`, `break`, `continue`
-  and `throw` give no value and take the type of the other branches.
+- No `never` type is introduced (user, 2026-12-12: "不做丢弃"). `return`, `break`, `continue`
+  and `throw` give no value and take the type of the other branches. This holds for a branch or a case group that
+  ends with one of them, written as an expression or as a statement with `;`, in an `if` and a `switch` alike
+  (user, 2026-12-14: "可以按照a 同时像是switch什么的直接跳出也可以"): `({ if (c > 9) { c } else { return -1; } })` is
+  `int`.
 - `if constexpr` has the value of the branch it keeps; the branch it discards takes no part in
   the type. When the kept branch is missing (`if constexpr (false) { X }` without `else`), there is no value: the
-  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则").
-  So `else` is not required, and `operator return void` (16c) is not used for it.
+  `if` has type `void`, the same in a template and outside one (user, 2026-12-11: "if constexpr应该按照这个规则";
+  the quote does not say which rule, so the consequences in this item are decided by main). So `else` is not required, and `operator return void` (16c) is not used for it.
 - Such an `if` or `switch` written last in a block, without `;`, is that block's tail, so it gives the block its
   value. Nested blocks, `if` and `switch` work the same way at any depth.
 - The type is that of the conditional operator between the values (`c ? a : b`). The value is a prvalue, made
@@ -5665,7 +5856,8 @@ In short:
     `constexpr` when `T()` can be used in a constant expression, as defaulted special members are in standard
     C++ (decided by main, 2026-12-12);
   - `= delete`: every use is an error. In a function returning `T`, a path that may reach the end of the body
-    is then an error, not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
+    is then an error (user, 2026-12-14: "我认为应该报错"; write `std::unreachable();` where the compiler cannot see
+    that the end is not reached), not the usual warning (which treats the end as unreachable), and so is `return;`; an `if`
     without `else` and a `switch` without `default` of type `T` are errors as before.
 - Reflection knows it like the other operators (as `operator co_await` was added):
   `std::meta::operators::op_return_void`, `operator_of` gives it for the function, and `symbol_of` gives
@@ -5740,7 +5932,8 @@ Box<int> b;                                   // Box<int> is registered at start
 ```
 
 `static` followed by a compound statement is a declaration that may appear at namespace scope, as a member, and
-as a statement in a function body. It declares no name. `static {` is ill-formed in C++ in all three places, so no
+as a statement in a function body. There is no `inline static { }`: for work done once in the program from a header,
+use an inline variable's initializer (user, 2026-12-14: "我认为还是不支持了吧，其实这种情况一定是可以采用变量的方式的"). It declares no name. `static {` is ill-formed in C++ in all three places, so no
 existing program changes meaning.
 
 **In a class.** The block runs once in the program, at the time of dynamic initialization, like the initializer of
@@ -5758,11 +5951,16 @@ function body of its own (decided by main 2026-12-14).
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
 So every instantiated specialization runs its block once in the program. A specialization that is never
-instantiated runs nothing.
+instantiated runs nothing. This is the reason the block exists, and why it does not wait for use as a static data
+member does (user, 2026-12-11, on why per-specialization work was impossible before: "实际上这个会导致在之前如果我想让一个
+模板每个实例都自动在一个registry里面注册一下都做不到"; decided by main 2026-12-14, review item [4.9]).
 
 **At namespace scope.** The block runs once in each translation unit that contains it, at the time of dynamic
-initialization, like the initializer of a variable with internal linkage; the order among such blocks and other
-dynamic initializations is implementation-defined.
+initialization, like the initializer of a variable with internal linkage: in one translation unit, in the order
+written, together with the variables (`int a = f(); static { use(a); }` sees `a` initialized); across translation
+units the order is implementation-defined (user, 2026-12-14: "按照书写顺序"). A block in a module unit runs once, in the translation unit of
+that module unit; a translation unit that imports the module does not run it (user, 2026-12-14: "应该在模块所属的
+translation unit只做一次", review item [4.10]).
 
 **Export.** A block declares no name, so `export static { ... }` is ill-formed ("a static block cannot be
 exported"). Inside `export { ... }` a block is allowed and runs as it would outside, as a `static_assert` there
@@ -5770,7 +5968,7 @@ may (decided by main 2026-12-16, from the feature probe).
 
 **In a function.** The block runs the first time control passes through it, like the initialization of a
 static local variable, and not again. If two threads reach it at once, one runs it and the other waits until
-it has finished. Reaching the block again while it is running (recursion) is undefined behavior, as for a
+it has finished. Reaching the block again while it is running (recursion) is undefined behavior (user, 2026-12-14: "未定义行为"), as for a
 static local variable.
 
 **Exceptions.** An exception leaving a block in a class or at namespace scope calls `std::terminate`, as for
@@ -5830,7 +6028,7 @@ static_assert(declared_type_of(parameters_of(^^get)[0]) == ^^VkFlags);
 ## 17. gtl helpers for library authors
 
 The helpers below are ordinary consteval library code in the gtl headers. They add no language rule; each
-one could be written by a user with the features of chapters 1-16. They are here because every library that
+one could be written by a user with the features of chapters 1-16 and the public queries listed below. They are here because every library that
 parses tokens or walks members wrote them again. So a gtl header uses only public names: where a helper needs
 something the compiler knows (a token's spelling, the name a type is known under in native code), that query
 is a public part of `<meta>` and is specified with it; gtl does not call `std::meta::__` helpers or compiler
@@ -5850,10 +6048,19 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
   system headers) and whose `where()` is that call's location; this is what `<meta>`'s own checks do.
 - `consteval std::size_t hash_of(info r)`: equal reflections give equal values; the value is otherwise
   unspecified. (A hash of `display_string_of` is not one: two unnamed classes spell the same.)
+- `consteval info literal_of(info tok)`: the value of a literal token, as `reflect_constant` gives it (`^^{ 0x10 }[0]`
+  gives the reflection of the `int` 16, `3.5` of the `double` 3.5, correctly rounded); for a string literal, as
+  `reflect_constant_string` gives it, with its character type. A token that is not a literal is an error
+  (`std::meta::exception`). It exists in `std::meta::native` too (4.4), so native code gets the same value,
+  correctly rounded and independent of the locale. The compiler already knows these values, so gtl does not parse spellings;
+  `gtl::literal_value<T>` converts the result (decided by main 2026-12-14, native item N13).
+- `std::meta::token` is default-constructible: a default token is the empty token (`is_empty()` true, `is(...)`
+  false), the one `token_at` gives at the end of the input (2.9) and `gtl::token_cursor::peek()` gives past the
+  end (17.1) (decided by main 2026-12-14, native item N13).
 
 In short:
 
-- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::list_builder` (joins sequences with a delimiter, skipping empty ones; it was in `<meta>` without a spec entry and is library code, so it moves here, decided by main 2026-12-13 under the rule that library code does not go into the compiler's `<meta>`), `gtl::spelling_of`,
+- `<gtl/tokens>`: `gtl::token_cursor`, `gtl::take_block`, `gtl::find_top_level`, `gtl::split_top_level`, `gtl::split_commas`, `gtl::list_builder` (joins sequences with a delimiter, skipping empty ones: `gtl::list_builder ps(^^{ , }); ps += p;` for each piece, then `\(seq(ps))` or any use as a `token_sequence`, to which it converts; it was in `<meta>` without a spec entry and is library code, so it moves here, decided by main 2026-12-13 under the rule that library code does not go into the compiler's `<meta>`), `gtl::spelling_of`,
   `gtl::literal_value<T>`.
 - `<gtl/reflect>`: `gtl::fields_of`, `gtl::is_specialization_of`, `gtl::annotation_of<Tag>`, `gtl::decl_name`.
   Members a library injects for its own use are not marked: the convention is access. A library injects its
@@ -5891,7 +6098,7 @@ IF!(sizeof(void*) == 8) { using word = unsigned long long; } ELSE! { using word 
 ### 17.1 `<gtl/tokens>`
 
 Every helper here works on both `std::meta` and `std::meta::native` token types (4.4), with the same meaning:
-`gtl::spelling_of(tok)` is how native code gets a token's spelling as written.
+Native code gets a token's spelling as written with `std::meta::native::spelling_of` (17 intro).
 
 Brackets are `()`, `[]`, `{}`. "Top level" means at bracket depth 0 of the sequence given. A spelling to look
 for may be several tokens (`"=>"` is `=` then `>`); it matches those tokens in a row, and the result is the
@@ -5959,8 +6166,9 @@ constexpr char e2 = gtl::literal_value<char>(^^{ 300 }[0]);         // error (ex
 (as `error_at`) and evaluation goes on, so the parser can still return placeholder tokens.
 
 ```cpp
-struct token_cursor {
-  consteval explicit token_cursor(token_sequence s);
+template <class Seq = token_sequence>   // also std::meta::native::token_sequence in native code; a member is
+struct token_cursor {                   // declared gtl::token_cursor<> (usability study, decided by main 2026-12-15)
+  consteval explicit token_cursor(Seq s);
   consteval bool at_end() const;
   consteval token peek(size_t ahead = 0) const;      // past the end: an empty token_sequence's end, is() false
   consteval token next();
@@ -6058,13 +6266,11 @@ predicate和什么name transform什么的。"
 
 ```cpp
 namespace gtl {
-  enum class macro_form { constant, reference, type, function, macro };
   struct imported_macro {
     std::string macro;          // the preprocessor macro's name
     std::string name;           // the name declared for it
-    macro_form form;
   };
-  struct import_options { bool exported = false; bool classify = false; };
+  struct import_options { bool exported = false; };
   template <class Select = select_all, class Rename = keep_name>
   consteval std::vector<imported_macro> import_c_macros(std::meta::info definitions, Select select = {},
                                                         Rename rename = {}, import_options options = {},
@@ -6078,66 +6284,46 @@ names.
 
 In short:
 
-- For each macro of `definitions` (3.9) that `select(name, replacement)` accepts, it declares one entity named
-  `rename(name)`: a constant when the macro is a plain value, and otherwise a macro called without `!` (3.10) that
-  forwards to the preprocessor, so that the name is used as in C. With `classify`, it first tries a variable, a
-  reference, a type alias or a function, as below.
+- For each macro of `definitions` (3.9) that `select(name, replacement)` accepts, it declares a macro called
+  without `!` (3.10) named `rename(name)`, which forwards to the preprocessor. So every imported name is used as
+  in C, constants, function-like macros, `do { } while (0)` macros, `#` and `##` included.
 - It queues the declarations itself (`queue_injection`, 2.1), so it is called from a consteval block, and they go
   where that block stands; to put them in a namespace, write the block in it. With `exported` each one is
   exported.
-- Without `classify` nothing is checked with `is_well_formed`: the constants are recognised by their tokens, and
-  the rest needs no check. With `classify`, each declaration is checked (`is_well_formed`, 2.7, or
-  `try_queue_injection`, 2.8) before it is queued. With `exported` each declaration is exported.
+- Nothing is checked with `is_well_formed`: a macro's meaning is decided where it is used, as in C.
+- It returns what it declared, one entry per selected macro, in the order `definitions` gives them (3.9).
 
-User, 2026-12-10, on the default: macros without `!` let C code be copied as it is ("这样我可以直接抄C的代码"); the
-default is fast and keeps every macro's C meaning.
+User, 2026-12-14: "我认为应该全部preprocess，我不认为这个展开会慢多少 ... classify可以去掉". This replaces two earlier
+designs: classifying each macro as a variable, type alias or function (`classify`), and turning a macro whose
+value is one literal into a `constexpr` constant (the old default). Earlier, 2026-12-10, on macros without `!`:
+"这样我可以直接抄C的代码".
 
-**Default.** For an object-like macro whose tokens after `preprocess` are one literal, optionally with a sign,
-brackets or a cast to a type name (`0x0004`, `(-1)`, `((GLenum)0x8B31)`, `"4.6"`, `1.0f`),
-`constexpr decltype(auto) N = ( v );` (form `constant`). Every other macro, object-like or function-like, becomes
-`consteval N(...) = impl;` with an implementation that returns `preprocess(definitions, translation_unit_of(c),
-evaluation_place_of(c), m)`, `c` the context of the use and `m` the tokens `M` followed by the arguments it got
-(3.10: the brackets included, or nothing). So `glClear(mask)` with glad's `#define glClear glad_glClear` is
-`glad_glClear(mask)`, and `MAX(a, b)`, `do { } while (0)` macros, `#` and `##` work as in C (form `macro`).
-
-**With `classify`.**
-- It returns what it made, one entry per selected macro, in the order of `preprocessor_definitions`.
+**What a declaration does.** Each macro `M`, object-like or function-like, becomes `consteval N(...) = impl;`
+with an implementation that returns `preprocess(definitions, translation_unit_of(c), evaluation_place_of(c), m)`,
+`c` the context of the use and `m` the tokens `M` followed by the arguments it got (3.10: the brackets included,
+or nothing). So with glad, `#define GL_TRIANGLES 0x0004` makes `GL_TRIANGLES` read as `0x0004` (usable in
+constant expressions, as in C), `#define glClear glad_glClear` makes `glClear(mask)` read as
+`glad_glClear(mask)`, and `MAX(a, b)` reads as its C expansion.
 
 `select` is called as `select(std::string_view name, std::string_view replacement)` and returns `bool`; `name` is
 without the parameter list. `rename` is called as `rename(std::string_view name)` and returns something a
 `std::string` can be made from. The defaults accept every macro and keep the name.
 
-**The forms, tried in order.** For an object-like macro `M`, with `v` the tokens of
-`preprocess(definitions, {}, {}, tokenize("M"))` (`__LINE__`, `__FILE__` and `__COUNTER__` are not replaced):
+A name that is already declared at that place cannot be a macro without `!`, which may not share its name with
+anything (3.10). Then the macro is declared in the `name!` form instead (`gtl::import_macro`, 3.9). A name that is
+already the same imported macro (the same macro of the same `definitions`, imported before) is skipped, so
+importing twice is harmless, when the two calls are in different consteval blocks: two calls in one block do not
+see each other's declarations, which are only queued, and an overlap between them is a redeclaration error
+(decided by main 2026-12-14); a name that is already a different macro without `!` cannot take the `name!` form
+either, and is an error naming both (decided by main 2026-12-14).
 
-1. `constexpr decltype(auto) N = ( v );`: a constant when `v` is a prvalue (`#define GL_TRIANGLES 0x0004` gives
-   a `const int` usable in constant expressions), a reference when `v` is an lvalue of static storage duration
-   (a string literal, or glad's `#define glClear glad_glClear`, which then calls through the pointer's current
-   value). The form is `constant` or `reference` accordingly.
-2. `using N = v;`: when `v` is a type (`#define GLchar char`). Form `type`.
-3. Otherwise a macro without `!`, as in the default (the empty `#define GLAPI`, the calling convention
-   `#define APIENTRY __stdcall`, `#define NOW time(0)`, which must be evaluated at each use). Form `macro`.
-
-For a function-like macro `M(p1, ..., pn)`:
-
-1. A function, only when each parameter is evaluated once in the replacement list, as the macro would be:
-   each `pi` appears exactly once, not next to `#` or `##`, not in the second or third operand of `?:`, not to the
-   right of `&&` or `||`, not in an unevaluated operand (`sizeof`, `alignof`, `decltype`, `noexcept`,
-   `typeid`, `typeof`, a `requires` expression, or an extension that does not evaluate its operand, such as
-   `__builtin_constant_p`), and the macro has no `...`. Precedence is not checked: in
-   `#define V(a, b) (a * 10000 + b)` the function takes `1 + 1` as one value, so `V(1 + 1, 2)` gives 20002 where
-   the macro gives 10003 (user, 2026-12-10: "我感觉这个不太用管"). Then
-   `constexpr auto N(auto&& p1, ..., auto&& pn) -> R { return b; }`, with `b` the tokens of
-   `preprocess(definitions, {}, {}, tokenize("M(p1, ..., pn)"))` in which each `pi` is
-   `static_cast<decltype(pi)&&>(pi)`, and `R` is `decltype((b))` with an rvalue reference made a value type: an
-   lvalue argument gives an lvalue, as the macro does (`&ID(v) == &v` for `#define ID(x) (x)`), and `ID(1 + 2)`
-   gives an `int`, not a reference to a temporary. It is queued if it is well-formed. A macro that
-   expands to a statement or a declaration (`do { ... } while (0)`) fails here. Form `function`.
-2. Otherwise a macro without `!`, as in the default. Form `macro`.
-
-A name that is already declared at that place makes the forms that declare it fail. Then the macro is the
-`name!` form (`gtl::import_macro`, 3.9) in both modes, since a macro without `!` may not share its name with
-anything (3.10).
+Measured (Linux x86_64, Release with assertions, user CPU, quiet machine, two alternating runs each; glad 2 `gl.h`,
+8754 macros, all `GL*`, `gl*` and `APIENTRY*` imported and exported): the module's translation unit 15.9-16.3 s
+with every macro forwarding, 12.2-12.3 s with the old constant form; a translation unit using it 0.02-0.03 s either
+way. So the constant form saved about a quarter of the module's time. (A first measurement under load, 34 s either
+way, was wrong.) After two fixes in the library (strings copied less, one shared implementation template instead
+of a function per macro), the module's translation unit takes 8.2-8.7 s (load about 2), faster than the old
+constant form.
 
 With `exported`, the names a macro's result uses must be visible to the importer too: glad's
 `#define glClear glad_glClear` expands, at the use, to `glad_glClear`, declared in the global module fragment.
@@ -6171,7 +6357,7 @@ namespace gl {
 
 // an importer:
 import gl;
-static_assert(gl::TRIANGLES == 0x0004);    // OK: a constant
+static_assert(gl::TRIANGLES == 0x0004);    // OK: reads as 0x0004
 ```
 
 ### 17.5 `<gtl/syntax>`: compile-time branches, as `#if`
@@ -6260,10 +6446,15 @@ namespace std::meta::raw {
   consteval void set(address dst, unsigned char value, std::size_t bytes);
   consteval int compare(address a, address b, std::size_t bytes);
   consteval std::size_t find(address a, std::size_t bytes, unsigned char value);   // bytes when not found
+  consteval std::size_t rfind(address a, std::size_t bytes, unsigned char value);  // the last one; bytes when not found
+  consteval std::size_t search(address a, std::size_t an, address b, std::size_t bn, std::size_t pos = 0);
+                                                  // first [b, b+bn) in [a+pos, a+an); size_t(-1) when not found
   consteval void copy_from(address dst, std::string_view text);          // characters of the evaluator into raw
   consteval int compare(address a, std::string_view text);               // first text.size() bytes
   consteval std::string_view view(address a, std::size_t bytes);         // a new string literal with these bytes
   consteval std::size_t gather(address dst, std::size_t capacity, std::meta::info r, /* which list */ ...);
+  consteval std::size_t gather_annotations(address dst, std::size_t capacity, std::meta::info r, std::meta::info type);
+                                                  // gather's annotations of r whose type is type
   template <class T> consteval void store_range(address dst, const T* first, std::size_t n);   // T raw-storable
   template <class T> consteval void load_range(T* first, address src, std::size_t n);
   template <class T> consteval void relocate(T* dst, T* src);                  // the evaluator's memory, below
@@ -6337,12 +6528,15 @@ namespace std::meta::raw {
   arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
   through `gather`.
 - Both exist only during constant evaluation. Memory they hold must be freed before the evaluation ends
-  (above), so one that holds memory cannot be the value of a `constexpr` variable or a template argument; an
-  empty one, which holds none, can. Convert to `std::string_view`, `std::define_static_string` or
+  (above), so one that holds memory cannot be the value of a `constexpr` variable; an empty one, which holds
+  none, can. Neither is a structural type (their members are private, as `std::vector`'s are), so neither is a
+  template argument (decided by main 2026-12-14). Convert to `std::string_view`, `std::define_static_string` or
   `std::define_static_array` to keep a result.
 - `<gtl/map>` (`gtl::map<K, V, Compare>`, sorted) and `<gtl/hash_map>` (`gtl::hash_map<K, V, Hash>`, in insertion
   order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
-  usable in consteval code; so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
+  usable in consteval code. `gtl::hash_map`'s iterators are forward iterators; its `erase` is O(1) amortized and
+  invalidates every iterator except the one it returns, since it may compact the entries (decided by main
+  2026-12-14); so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
   same name (`gtl.map`, ...). (Decided by main 2026-12-14.)
 - Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
   none needs the compiler.
@@ -6398,13 +6592,13 @@ without profiling the compiler.
 - The unit of cost is the **step**: one instruction of the evaluator. Steps do not depend on the machine's load,
   so two reports can be compared. Wall time is recorded too.
 - For each function evaluated (instantiations by their full name), the report gives: calls, self steps, total
-  steps (with what it calls), self and total time, and its location. Reflection functions (`std::meta`, gtl
-  built-ins, 17.6) appear as entries of their own, with their calls and time, so a costly query is visible.
+  steps (with what it calls), self and total time, and its location. Reflection functions (`std::meta`, including
+  `std::meta::raw`, 17.6) appear as entries of their own, with their calls and time, so a costly query is visible.
 - For each evaluation (one `consteval` block, one decorator, ...): its location, steps, time, the time spent
   parsing what it injected, and the five functions with the most self steps inside it.
 - The report is plain text: first the evaluations, then the functions, each sorted by cost, highest first, cut
   at 100 lines per table (`-fconsteval-profile-limit=<n>`, 0 = all).
 - With `-ftime-trace`, each evaluation and each function taking at least the `-ftime-trace-granularity` appears
   in the trace too, named as in the report.
-- Native calls (4.4) appear as entries of their own, with the time the call took and, separately, the one-time
+- Native calls (4.3) appear as entries of their own, with the time the call took and, separately, the one-time
   cost of compiling and loading it.
