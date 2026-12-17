@@ -500,6 +500,26 @@ int g() {
 }
 ```
 
+A block that is a substatement (of `if`, `else`, a loop) is, together with what it injects in place, that
+substatement, as one compound statement; the injected statements are conditional like the block. Directly in a
+compound statement the injected statements follow the block in it, so their names are visible after it (decided by
+main, 2026-12-16):
+
+```cpp
+int evens() {
+  int n = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (i % 2) consteval { queue_injection(^^{ continue; }); }   // { continue; } is the if's substatement
+    ++n;                                                         // runs for i = 0 and 2
+  }
+  return n;                                                      // 2
+}
+int h() {
+  consteval { queue_injection(^^{ int k = 3; }); }
+  return k;                                                      // 3: k follows the block in h's body
+}
+```
+
 Because the tokens are simply put into the source, they need not be complete; what follows the block continues
 them:
 
