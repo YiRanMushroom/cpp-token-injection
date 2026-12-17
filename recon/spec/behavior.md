@@ -6766,6 +6766,12 @@ No note here, although the cause may confuse (user, 2026-12-17: "这个我还是
 容易确定这个到底是哪里来的"): the compiler cannot reliably tell where a name the user expected would have come from, and a
 note that guesses can be wrong. A note is written only for a cause the compiler knows.
 
+What counts as known (user, 2026-12-17: "大概就是在目前编译阶段很显然能看到的问题可以提示，而不是尝试evaluate之后的或是之后阶段的猜测"):
+what is plainly there at the point and phase where the error is found, such as the declaration that was found, the
+template parameter an expression names, or the class being incomplete. Not what the compiler would learn only by
+evaluating something more, or at a later phase, such as an instantiation, a block not yet run, or a member a
+decorator might add.
+
 ```
 error: the native library does not link
 note: the native linker said: undefined reference to `foo'
