@@ -6757,3 +6757,64 @@ without profiling the compiler.
   in the trace too, named as in the report.
 - Native calls (4.3) appear as entries of their own, with the time the call took and, separately, the one-time
   cost of compiling and loading it.
+
+## 20. How errors are written
+
+User, 2026-12-17: "语言要精确有依据，让人困惑的时候可以给出解释但是不需要给出明确建议，应该简洁，note要说明清楚什么被违反，按照标准的说法".
+This holds for the compiler's own diagnostics and for errors that `<meta>`, gtl and the native support raise during
+constant evaluation.
+
+- **The error says, precisely, what in the user's code is wrong**, with the standard's and Clang's own wording where
+  one exists (`is not a constant expression`, `use of undeclared identifier`, `cannot ... of type '...'`). No terms
+  of this spec that a user does not write (crosses, wire, read, kept part): name what they wrote (macro, decorator,
+  native function, consteval block).
+- **A note states the rule or condition that is violated**, as a fact in the standard's terms (`'T' is a template
+  parameter`, `'S' is already complete`). It gives no advice on what to write instead. When the reason would
+  confuse, a note may explain the rule; it still explains, it does not prescribe.
+- **Short.** One sentence; no note when the error is clear on its own. Lower case, no final period, names and types
+  in single quotes, as Clang writes them.
+- **One problem, one error**, at the user's code (the call, the declaration), not inside a library header; no
+  cascade of follow-on errors or notes from library internals.
+- An error raised by a library function reads like a compiler error: no `function_name:` prefix.
+
+Examples (before, then after):
+
+```
+error: '\( )' takes a token sequence, a token or a reflection, not a value of type 'unsigned long long'
+note: a value is inserted as '\(std::meta::reflect_constant(v))'
+
+error: cannot interpolate value of type 'unsigned long long' into a token sequence
+note: only a token sequence, a token or a reflection can be interpolated
+```
+
+```
+error: the parameter type 'std::vector<P>' does not cross: std::meta::wire<std::vector<P>> is not defined
+
+error: cannot pass argument of type 'std::vector<P>' to native function 'tv'
+note: 'std::meta::wire<std::vector<P>>' is an incomplete type
+error: cannot return value of type 'std::vector<P>' from native function 'tv'
+```
+
+```
+error: 'sizeof(T)' is not a constant expression: 'T' is a template parameter
+
+error: 'sizeof(T)' is not a constant expression
+note: 'T' is a template parameter
+```
+
+```
+error: explicit qualification required to use member 'made': a consteval block of the class template adds it,
+so it is named as a member of a dependent base (write 'this->')
+
+error: use of undeclared identifier 'made'
+note: unqualified lookup does not find members added by a consteval block of a class template; 'this->made' is
+looked up at the instantiation
+```
+
+```
+error: the native library does not link
+note: the native linker said: undefined reference to `foo'
+
+error: failed to link the native library for module 'cfg'
+note: linker output: undefined reference to `foo'
+```
