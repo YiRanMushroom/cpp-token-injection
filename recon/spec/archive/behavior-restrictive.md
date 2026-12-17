@@ -6779,6 +6779,10 @@ constant evaluation.
 - **One problem, one error**, at the user's code (the call, the declaration), not inside a library header; no
   cascade of follow-on errors or notes from library internals.
 - An error raised by a library function reads like a compiler error: no `function_name:` prefix.
+- A `std::meta::exception` that a library function throws, so that the caller can catch it, has one string,
+  its `what()`, and no notes: the error comes first, then `: ` and the violated rule when the error alone would
+  not say it (decided by main 2026-12-17): `cannot get the native name of type 'X': 'std::meta::wire<X>' does not
+  define 'to' and 'from'`. Uncaught, it is shown as that string.
 
 Examples (before, then after):
 
