@@ -6619,7 +6619,10 @@ User ruling 2026-12-16: "可以，按这三层写进 spec 并开单。……能�
   unnamed one) is printed as a comment holding its `display_string_of`, so the text stays lexically C++;
 - templates: the restrictive version prints a template once, as read at its definition, and then each
   specialization of the translation unit that a block or decorator changed, as `template <> struct box<double>
-  { ... };`. The permissive version prints each such specialization;
+  { ... };`. The permissive version prints each such specialization. A class template whose members a block makes
+  for each specialization (the JNI study's `java::ref<Tag>` injects the members of the Java class `Tag`) is thus
+  shown as the bindings of each class the program uses: `template <> struct java::ref<demo::Circle> { double area();
+  ... };`. Members the translation unit did not use are printed as declarations, the rest with their bodies;
 - the file begins with a comment saying it is the generated view of the source file and is not compiled; it is
   laid out by the package's clang-format with the `.clang-format` that applies to the source file (LLVM if none).
 
