@@ -5409,7 +5409,10 @@ and anything may be added there, as written at that place: data members, bases, 
 too, since the class is still open (user: "类还没有close为什么不能"). The place is fixed, so that the layout is the same
 everywhere: right after the member being read when the code runs; when no member is being read, at the point reached
 (user, 2026-12-17: "应该是注入位置在目前定义成员之后最近的位置，如果现在不在解析成员就是现在的位置。否则ABI可能有问题"). The
-table below is for a class that is complete.
+table below is for a class that is complete. A class is complete from its closing `}`, where its layout is fixed;
+the parts read after it (member function bodies, default arguments, default member initializers) are read with
+the class complete, so an injection that arrives while they are read is an addition to a complete class (decided by
+main 2026-12-17, as C++ treats these parts as a complete-class context).
 
 ```cpp
 struct F;
