@@ -5404,8 +5404,10 @@ no definition to add to (an error).
 
 Code outside a class that runs while the class is still being defined may add to it too (user, 2026-12-17: "我认为应该允许。
 注入的位置是在目前解析类内容后面未指定的某个位置"). The added declarations go somewhere after the members read so far,
-at an unspecified place; the same table applies (decided by main 2026-12-17: with the place unspecified, a data
-member would make the layout unspecified).
+at an unspecified place, and anything may be added there, as written at that place: data members, bases,
+virtual functions and constructors too, since the class is still open (user, 2026-12-17: "类还没有close为什么不能"). Where
+the place matters, as for the order of data members, that order is unspecified. The table below is for a class that
+is complete.
 
 ```cpp
 struct F;
