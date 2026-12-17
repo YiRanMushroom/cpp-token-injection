@@ -1764,7 +1764,9 @@ In short:
   argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
   where a name is being declared, except right after `.` or `->` (there is no receiver form), in a
-  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), and right after `^^` (decided by main
+  using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), as the name a macro declaration declares
+  (`consteval X(...) = impl;` in another namespace declares a new macro X there, as `#define X` names X without
+  expanding it; decided by main 2026-12-17), and right after `^^` (decided by main
   2026-12-14, as the fork does). There `^^X` is ill-formed, with the error "a macro is reflected only through
   members_of" (decided by main 2026-12-16, from the front-end review; before, `^^X` named the macro). Qualified names work (`gl::GL_TRIANGLES`).
 - What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
