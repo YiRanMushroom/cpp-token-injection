@@ -5455,12 +5455,12 @@ equally a consteval block or a decorator elsewhere in the program (user, 2026-12
 任何地方注入的"). What may be added is limited by the table below, not by who adds it. A class that is only declared has
 no definition to add to (an error).
 
-Code outside a class that runs while the class is still being defined may add to it too (user, 2026-12-17: "我认为应该允许。
-注入的位置是在目前解析类内容后面未指定的某个位置"). The added declarations go somewhere after the members read so far,
-at an unspecified place, and anything may be added there, as written at that place: data members, bases,
-virtual functions and constructors too, since the class is still open (user, 2026-12-17: "类还没有close为什么不能"). Where
-the place matters, as for the order of data members, that order is unspecified. The table below is for a class that
-is complete.
+Code outside a class that runs while the class is still being defined may add to it too (user, 2026-12-17: "我认为应该允许"),
+and anything may be added there, as written at that place: data members, bases, virtual functions and constructors
+too, since the class is still open (user: "类还没有close为什么不能"). The place is fixed, so that the layout is the same
+everywhere: right after the member being read when the code runs; when no member is being read, at the point reached
+(user, 2026-12-17: "应该是注入位置在目前定义成员之后最近的位置，如果现在不在解析成员就是现在的位置。否则ABI可能有问题"). The
+table below is for a class that is complete.
 
 ```cpp
 struct F;
@@ -5469,7 +5469,7 @@ template <class T> constexpr int touch() {
   return 1;
 }
 struct F {
-  static constexpr int k = touch<int>();   // the block runs while F is read; more() goes after k, somewhere
+  static constexpr int k = touch<int>();   // the block runs while k is read; more() goes right after k, before x
   int x;
 };
 ```
