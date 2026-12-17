@@ -6648,7 +6648,9 @@ writes `${CMAKE_BINARY_DIR}/gcpp/generated/.clangd`, which suppresses clangd's d
 `.cpp`, so VS Code colors them as C++, and clangd colors and navigates them without marking what does not compile.
 
 **clangd.** For a file with generated code, clangd writes the same view itself, into the directory above, when
-it builds the file. Then:
+its background index compiles the file whole, that is, after the file or a header it includes is saved, not
+on every edit. Generated code that comes from headers (a library such as `vkw.hpp`) is in the view too, which the
+editor's per-edit parse, reading headers from its preamble, could not give (decided by main 2026-12-17). Then:
 
 - go-to-definition on an entity that was generated or changed (the member `w.id`, a class a decorator replaced)
   gives two places: the line in the view and the block or decorator that produced it; VS Code shows both to pick;
