@@ -747,6 +747,9 @@ review item [3.7]; the user considers `is_well_formed` a subject for later discu
 checked at the place where `queue_injection(tokens)` called at this point would put them, after the
 tokens this evaluation has queued so far, in the order of the calls (2.1, 2.2). The source after the block is not
 part of the check.
+In a block used as an expression (`(consteval { ... })`, 2.6) that place is the expression the block becomes, so
+`is_well_formed(^^{ 3 + 4 })` is `true` there and `is_well_formed(^^{ int y; })` is `false`, in both modes and in
+templates too (decided by main 2026-12-16, from clang-fe-2's MACRO-8 work).
 
 **The result.** `false` if and only if the program, with the tokens put there, has an error at or before the
 last of the tokens: one that no tokens after the last one could remove. Errors that what follows could still avoid
