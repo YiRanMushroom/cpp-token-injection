@@ -6760,9 +6760,11 @@ error: explicit qualification required to use member 'made': a consteval block o
 so it is named as a member of a dependent base (write 'this->')
 
 error: use of undeclared identifier 'made'
-note: unqualified lookup does not find members added by a consteval block of a class template; 'this->made' is
-looked up at the instantiation
 ```
+
+No note here, although the cause may confuse (user, 2026-12-17: "这个我还是认为不需要note。虽然容易造成困惑。因为你其实不太
+容易确定这个到底是哪里来的"): the compiler cannot reliably tell where a name the user expected would have come from, and a
+note that guesses can be wrong. A note is written only for a cause the compiler knows.
 
 ```
 error: the native library does not link
