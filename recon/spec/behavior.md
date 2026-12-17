@@ -5399,9 +5399,25 @@ void h() { g<char>(); }                      // one entry, also when g<char> is 
 A complete class can still get members, from anywhere `queue_injection(scope, tokens)` may be called: its own
 decorators' `on_finalize` and `on_definition` functions, a metafunction queued with `queue_meta_function` (15.3), and
 equally a consteval block or a decorator elsewhere in the program (user, 2026-12-17: "非虚成员函数，静态成员本来就是可以在
-任何地方注入的"). What may be added is limited by the table below, not by who adds it. A class that is still being
-defined gets members only from inside its definition (its blocks, its members' decorators), and a class that is only
-declared has no definition to add to (an error).
+任何地方注入的"). What may be added is limited by the table below, not by who adds it. A class that is only declared has
+no definition to add to (an error).
+
+Code outside a class that runs while the class is still being defined may add to it too (user, 2026-12-17: "我认为应该允许。
+注入的位置是在目前解析类内容后面未指定的某个位置"). The added declarations go somewhere after the members read so far,
+at an unspecified place; the same table applies (decided by main 2026-12-17: with the place unspecified, a data
+member would make the layout unspecified).
+
+```cpp
+struct F;
+template <class T> constexpr int touch() {
+  consteval { queue_injection(^^F, ^^{ void more(); }); }
+  return 1;
+}
+struct F {
+  static constexpr int k = touch<int>();   // the block runs while F is read; more() goes after k, somewhere
+  int x;
+};
+```
 
 ```cpp
 consteval void late(info c) {
