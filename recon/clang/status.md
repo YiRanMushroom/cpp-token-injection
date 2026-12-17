@@ -6,7 +6,19 @@ Behaviour: `recon/spec/behavior.md` only.
 
 ## Where it stands (2026-12-16)
 
-- Latest tag: `ti-t232` = `5888930ba284` (3 lands after t231): CMake import std with the toolchain files (std units
+- Latest tag: `ti-t233` = `8c1df2414fbc` (11 lands after t232): CMake import std before CMake 4.5 (the toolchain file
+  adds gcpp's options after project()'s compiler checks, also for the MSVC ABI), Qt6::Core and other imported targets in
+  target_native_link_libraries (examples/qt-native-meta), native values of templates kept in module files (once per
+  template across importers), FIX-NATIVE-1-IMPORT-BOTH, front-end review round 2 batch 1, Windows release ccache.
+  Fork token-injection de58afc3b49f, generative-cpp `CLANG_REF=ti-t233` (1b3a531), release CI 49963147527 (running).
+  Short chain (first with the review round 2 tools): lit subset 8674/0 (with the fork's own tests), serial 22/22,
+  ClangdTests 1520/1520 + clangd lit 18/18, fork unit-test cases 30/30, MinGW sweep 0 MinGW-only (both-target list 30:
+  2 new, both expected); check-matrix.sh 20/20; local Windows smoke: smoke-win 59/0/1, package sections 11/0/1 skipped
+  (/MT), incl. toolchain-oldcmake-{mingw,msvc} (CMake 3.31.1). Off-cost against t232 (Linux WSL2, dev RelWithDebInfo
+  -O2, shared libs, assertions; user CPU best of 5) on a LOADED machine (load 13-19, two windows failed; main: timed
+  anyway): oc.cpp 5.83 -> 5.83 s, b40 11.14 -> 11.03 s, oc.mod-iface 5.51 -> 5.66 s (+2.7%, ranges overlap), the rest
+  equal or faster; no regression.
+- `ti-t232` = `5888930ba284` (3 lands after t231): CMake import std with the toolchain files (std units
   get no native version), FIX-UPGRADE-STALE-BMI (native compiles no longer read the program's BMIs from CMake's
   module maps after an upgrade or reconfigure), lazy reading of imported classes with bases (an empty importer of
   a module with <vector>: 200 declarations, was 1921). Known issue: CMake 3.31 import std on Windows still fails
