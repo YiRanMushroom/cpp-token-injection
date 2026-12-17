@@ -10,7 +10,9 @@ Behaviour: `recon/spec/behavior.md` only.
   adds gcpp's options after project()'s compiler checks, also for the MSVC ABI), Qt6::Core and other imported targets in
   target_native_link_libraries (examples/qt-native-meta), native values of templates kept in module files (once per
   template across importers), FIX-NATIVE-1-IMPORT-BOTH, front-end review round 2 batch 1, Windows release ccache.
-  Fork token-injection de58afc3b49f, generative-cpp `CLANG_REF=ti-t233` (1b3a531), release CI 49963147527 (running).
+  Fork token-injection de58afc3b49f, generative-cpp `CLANG_REF=ti-t233` (1b3a531). TAGGED, NOT RELEASED: release CI 49963147527 failed the Windows build
+  (clang/lib/Sema/NativeQuiet.cpp: missing #include <initializer_list>, hidden by the precompiled header until the
+  Windows build used ccache with PCH off); the fix goes into t234; D: stays on t232.
   Short chain (first with the review round 2 tools): lit subset 8674/0 (with the fork's own tests), serial 22/22,
   ClangdTests 1520/1520 + clangd lit 18/18, fork unit-test cases 30/30, MinGW sweep 0 MinGW-only (both-target list 30:
   2 new, both expected); check-matrix.sh 20/20; local Windows smoke: smoke-win 59/0/1, package sections 11/0/1 skipped
