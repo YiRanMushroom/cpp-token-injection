@@ -5396,9 +5396,12 @@ void h() { g<char>(); }                      // one entry, also when g<char> is 
 
 ### 15.1 Adding after completion
 
-A complete class can still get members, but only from its own side: the `on_finalize` and `on_definition`
-functions of the class's decorators and of its members' decorators, and metafunctions applied to it with
-`queue_meta_function` (15.3).
+A complete class can still get members, from anywhere `queue_injection(scope, tokens)` may be called: its own
+decorators' `on_finalize` and `on_definition` functions, a metafunction queued with `queue_meta_function` (15.3), and
+equally a consteval block or a decorator elsewhere in the program (user, 2026-12-17: "非虚成员函数，静态成员本来就是可以在
+任何地方注入的"). What may be added is limited by the table below, not by who adds it. A class that is still being
+defined gets members only from inside its definition (its blocks, its members' decorators), and a class that is only
+declared has no definition to add to (an error).
 
 ```cpp
 consteval void late(info c) {
@@ -5412,7 +5415,8 @@ consteval decorator_result d(info) { return on_finalize(^^late); }
 
 @d struct F { int x; };              // OK: F gets s2, g and operator==
 
-consteval { queue_injection(^^F, ^^{ void more(); }); }   // error: not from F's own decorators (use 15.3)
+consteval { queue_injection(^^F, ^^{ void more(); }); }   // OK: from anywhere
+consteval { queue_injection(^^F, ^^{ int y; }); }         // error: a non-static data member (table below)
 ```
 
 Only what leaves the layout and the existing meaning of the class alone:
