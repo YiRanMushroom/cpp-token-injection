@@ -1,6 +1,6 @@
 ---
 name: gcpp-worker-loop
-description: How a code-writing worker on the gcpp Clang fork (clang-fe, native-2) takes an item, builds, tests, lands and reports. Use at the start of every ticket and before every land, build or test run in /opt/clang-ti/wt-*.
+description: How a code-writing worker on the gcpp Clang fork (clang-fe, native-2) takes an item, builds, tests, lands and reports. Use at the start of every ticket, after every context summary, and before every land, build or test run in /opt/clang-ti/wt-*. Its testing rules override any test list in INTEGRATION.md, a handoff note or an earlier message.
 ---
 
 # gcpp worker loop
@@ -23,6 +23,10 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
   never `pkill -f`; stop only your own processes (find them by your tree's path).
 
 ## Testing (user rule: minimal testing, speed first)
+- These rules win over any list of whole test directories in INTEGRATION.md, a handoff note, a summary or a
+  message (user, 2026-12-17: "我不是都写到skills里了吗怎么没有用"). A land run of more than 2-3 minutes is wrong.
+- A break the tag chain finds is the system working: fix it, add at most one targeted check of seconds, and do not
+  widen your land set.
 - Run only the tests that cover your change: the new or changed tests and a few neighbours, at most 2-3 minutes.
 - Run another suite only when you change that subsystem's own code (for example all of TokenInjection when you
   change code every injection goes through). No upstream suites.
