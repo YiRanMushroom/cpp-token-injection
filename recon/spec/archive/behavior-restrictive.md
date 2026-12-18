@@ -3131,6 +3131,32 @@ versions:
   `@gtl::native_eval({.export_from_target = false})` says otherwise, for a helper only the module's own code
   calls.
 
+**A declaration without a body.** `@gtl::native_eval` may also mark a declaration without a body in an interface
+unit of a module with both versions. The definition is then written in a native implementation unit of that
+module (`native module m;`), without the decorator. The declarations are the same as for a function written with
+its body: in the target version the consteval `@native_consteval` function, in the native version the ordinary
+function, marked `@native_consteval_implementation` and exported, defined by the implementation unit. So code
+that only the native version needs, such as a host-only header, goes in implementation units, and the interface
+needs no `#ifdef __GCPP_NATIVE__` (user, 2026-12-18: "这个是gtl::native_eval的问题，这个应该改一下native_eval实现").
+
+```cpp
+// src/jreflect.cppm: what both versions share
+export native target module jreflect;
+#include <gtl/native>
+export namespace jr {
+@std::meta::wire struct jar_info { /* ... */ };
+@gtl::native_eval jar_info read_jar(std::string path);        // no body here
+}
+
+// src/jreflect_native.cpp: the native version only
+native module;
+#include <jni.h>
+native module jreflect;
+namespace jr {
+jar_info read_jar(std::string path) { /* JNI */ }             // the definition
+}
+```
+
 `export` need not be written on the function: `@gtl::native_eval` decides it (user: "最终是我这个不用写export，
 不指定不在target导出就默认导出，如果写不导出再不导出").
 
