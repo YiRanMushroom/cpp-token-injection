@@ -48,7 +48,9 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
 - Follow the LLVM Coding Standards. Run `git clang-format` on your change before landing.
 - One job per function; split a function longer than about a screen. Reuse Clang's helpers and your area's
   before writing a new one; never copy a block.
-- No dead code, commented-out code, unused parameters or debug leftovers.
+- No dead code, commented-out code, unused parameters or debug leftovers. Delete superseded code; never just
+  comment out its uses.
+- These rules are for code you write or change. Don't rewrite older code now (user: "老的等有空之后慢慢整理").
 - Before landing, read your whole diff once as a reviewer would, and fix what you would object to.
 
 ## Landing
