@@ -6644,6 +6644,10 @@ User ruling 2026-12-16: "可以，按这三层写进 spec 并开单。……能�
   declarations and the decorator syntax are not printed again;
 - a reflection is printed as `^^` and its qualified name; an entity that has no name to write (a local entity, an
   unnamed one) is printed as a comment holding its `display_string_of`, so the text stays lexically C++;
+- a token sequence that is a value in the view (the JNI study's `members<demo::Calc>::body`) is laid out like the
+  code it holds: `^^{` ends its line, the tokens follow over several lines in the same layout as the rest of the
+  file, and `}` closes on its own line. So the methods of a class the program does not use can be read there too
+  (user, 2026-12-17: "可以换成多行显示");
 - templates: the restrictive version prints a template once, as read at its definition, and then each
   specialization of the translation unit that a block or decorator changed, as `template <> struct box<double>
   { ... };`. The permissive version prints each such specialization. A class template whose members a block makes
