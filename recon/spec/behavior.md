@@ -2654,9 +2654,11 @@ The two metafunctions are implemented by the compiler. Together they do the whol
 - `@native_consteval`: a consteval function or function template at namespace scope, declared without a body. Every parameter
   type and the return type cross; `void` as return type is fine. The decorator defines the function; a later
   definition is a redefinition.
-- `@native_consteval_implementation`: an ordinary function or function template at namespace scope with a body, with the same
-  requirement on its types. The function stays what it is and can be called as usual; the decorator only makes
-  it available to calls from the compiler.
+- `@native_consteval_implementation`: an ordinary function or function template at namespace scope, with the same
+  requirement on its types. It may be a declaration whose definition is in another unit of the same native
+  version (an implementation unit), as an ordinary function may be (decided by main 2026-12-18, with 4.5's
+  declaration without a body). The function stays what it is and can be called as usual; the decorator only
+  makes it available to calls from the compiler.
 
 ```cpp
 @native_consteval consteval void* p(int*);                          // error: a pointer is returned, and int* has
