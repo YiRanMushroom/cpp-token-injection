@@ -411,6 +411,8 @@ namespace std::meta {
   consteval void warning_at(token t, string_view message);            // and for a sequence; -Wmeta-diagnostics
   consteval void note_at(token t, string_view message);               // and for a sequence
   consteval void error_at(info r, string_view message);               // at the declaration r (4.4)
+  consteval void note_at(info r, string_view message);                // a note at r, attached to the diagnostic
+                                                                      //   reported before it (4.4)
 }
 ```
 
@@ -2985,7 +2987,9 @@ whose native code opened files relative to the compiler's working directory).
 
 **`error_in_file(path, line, column, message)`** reports an error located in that file (for a file read at
 compile time); **`error_at(r, message)`** reports at the declaration `r`. Both are like `error_at` on tokens:
-the program is ill-formed, evaluation goes on.
+the program is ill-formed, evaluation goes on. **`note_at(r, message)`** adds a note at the declaration `r` to the
+diagnostic reported just before it, for example the expected signature after a mismatch; an evaluation whose
+diagnostics are not reported drops it (decided by main 2026-12-18).
 
 ```cpp
 consteval {
