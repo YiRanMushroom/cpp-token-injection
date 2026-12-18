@@ -28,6 +28,8 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
 - A break the tag chain finds is the system working: fix it, add at most one targeted check of seconds, and do not
   widen your land set.
 - Run only the tests that cover your change: the new or changed tests and a few neighbours, at most 2-3 minutes.
+- When you change a header the package ships (<meta>, __meta, gtl), also run `/opt/clang-ti/tools/ti-libcxx-check`
+  (seconds): lit uses libstdc++, and this is the only libc++ check before the tag.
 - Run another suite only when you change that subsystem's own code (for example all of TokenInjection when you
   change code every injection goes through). No upstream suites.
 - The integrator's tag chain is the one place that builds and tests everything. A tag failure comes back to you;
