@@ -23,18 +23,23 @@ static_assert(qtx::diffs<Box<QString>>.empty(), qtx::diffs<Box<QString>>);
 static_assert(qtx::diffs<IntBox>.empty(), qtx::diffs<IntBox>);
 
 template <class... C> int run() {
-  for (std::string_view n : {qtx::notes<C>...})
-    if (!n.empty())
-      std::printf("%.*s\n", int(n.size()), n.data());
-  // At run time: each meta-object in its chain (superclass, offsets,
-  // signatures as Qt normalizes them).
-  std::string chain = (qtx::chain_diffs<C>() + ...);
-  if (!chain.empty()) {
-    std::printf("FAIL\n%s", chain.c_str());
-    return 1;
-  }
-  std::printf("OK (%zu classes: qt_meta.hpp agrees with QMetaObjectBuilder)\n", sizeof...(C));
-  return 0;
+    for (std::string_view n : {qtx::notes<C>...})
+        if (!n.empty())
+            std::printf("%.*s\n", int(n.size()), n.data());
+    // At run time: each meta-object in its chain (superclass, offsets,
+    // signatures as Qt normalizes them).
+    std::string chain = (qtx::chain_diffs<C>() + ...);
+    if (!chain.empty()) {
+        std::printf("FAIL\n%s", chain.c_str());
+        return 1;
+    }
+    std::printf(
+        "OK (%zu classes: qt_meta.hpp agrees with QMetaObjectBuilder)\n",
+        sizeof...(C));
+    return 0;
 }
 
-int main() { return run<Counter, Sample, Derived, Leaf, Panel, Box<int>, Box<QString>, IntBox>(); }
+int main() {
+    return run<Counter, Sample, Derived, Leaf, Panel, Box<int>, Box<QString>,
+               IntBox>();
+}

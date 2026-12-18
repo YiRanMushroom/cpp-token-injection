@@ -44,7 +44,9 @@ Ring::Ring(QWidget *parent) : Circle(parent) {
   connect(this, &Ring::innerChanged, this, [this] { update(); });
 }
 
-double Ring::area() const { return Circle::area() - std::numbers::pi * m_inner * m_inner; }
+double Ring::area() const {
+  return Circle::area() - std::numbers::pi * m_inner * m_inner;
+}
 
 void Ring::drawOutline(QPainter &p, QRectF r) const {
   QPainterPath path;

@@ -1,3 +1,8 @@
 BasedOnStyle: LLVM
+IndentWidth: 4
+AccessModifierOffset: -4
+PointerAlignment: Right
+DerivePointerAlignment: false
+SortIncludes: Never
 # gtl::IF! / ELIF! / ELSE! chains are laid out as if statements (spec 17.5).
 IfMacros: [IF, ELIF, ELSE]

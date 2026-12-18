@@ -21,10 +21,11 @@ namespace qtmeta {
   std::vector<property> properties;
 };
 @w struct tables {
-  std::vector<unsigned> data;        // QMetaObject::d.data: header and sections
-  std::vector<std::string> strings;  // the string table (QMetaObject::d.stringdata)
-  std::vector<std::string> methods;  // read back: QMetaMethod::methodSignature
+  std::vector<unsigned> data; // QMetaObject::d.data: header and sections
+  std::vector<std::string>
+      strings; // the string table (QMetaObject::d.stringdata)
+  std::vector<std::string> methods; // read back: QMetaMethod::methodSignature
   std::vector<std::string> properties; // read back: "type name"
-  int method_offset;                 // the methods of QObject come first
+  int method_offset;                   // the methods of QObject come first
 };
 } // namespace qtmeta

@@ -53,9 +53,11 @@ namespace qt {
 // (gtl::import_macro declares new_name! forwarding to the preprocessor
 // macro). The arguments come from the importer.
 consteval {
-  queue_injection(gtl::import_macro(qt_macros, "Q_DISABLE_COPY", "disable_copy", true));
-  queue_injection(gtl::import_macro(qt_macros, "Q_DECLARE_METATYPE", "declare_metatype", true));
-  queue_injection(gtl::import_macro(qt_macros, "Q_ASSERT", "check", true));
+    queue_injection(
+        gtl::import_macro(qt_macros, "Q_DISABLE_COPY", "disable_copy", true));
+    queue_injection(gtl::import_macro(qt_macros, "Q_DECLARE_METATYPE",
+                                      "declare_metatype", true));
+    queue_injection(gtl::import_macro(qt_macros, "Q_ASSERT", "check", true));
 }
 
 // qDebug is an object-like macro that names a function (qDebug() << ...):
@@ -63,10 +65,10 @@ consteval {
 // call of qt::debug!.
 consteval std::meta::token_sequence debug_impl(std::meta::token_sequence,
                                                std::meta::token_sequence args) {
-  auto user = std::meta::current_preprocessor_context();
-  return std::meta::preprocess(qt_macros, translation_unit_of(user),
-                               evaluation_place_of(user),
-                               std::meta::tokenize("qDebug()") + ^^{ << \(args) });
+    auto user = std::meta::current_preprocessor_context();
+    return std::meta::preprocess(
+        qt_macros, translation_unit_of(user), evaluation_place_of(user),
+        std::meta::tokenize("qDebug()") + ^^{ << \(args) });
 }
 export consteval debug!(...) = debug_impl;
 

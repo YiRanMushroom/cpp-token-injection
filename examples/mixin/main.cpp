@@ -13,7 +13,8 @@
 // rest of the class wait until the class is instantiated, and the bodies
 // below are then read with T known (where _M_impl is not dependent any more),
 // so the predicate is made here, outside the template.
-inline constexpr auto logged = mixin::named!{"push_back", "emplace_back", "pop_back", "clear"};
+inline constexpr auto logged =
+    mixin::named!{"push_back", "emplace_back", "pop_back", "clear"};
 
 template <class T>
 @mixin::mixin_class
@@ -26,7 +27,7 @@ class vector_mixin {
 public:
   // @Accessor: a getter for a member std::vector does not expose.
   @mixin::accessor{ .target = "_M_impl._M_end_of_storage" }
-  T* storage_end() const;
+  T *storage_end() const;
 
   // @Invoker: a private static member function of std::vector.
   @mixin::accessor{ .target = "_S_use_relocate" }
@@ -59,7 +60,9 @@ private:
                     return mixin::name_of(f) == "operator[]" && !is_const(f);
                   },
                   .at = mixin::at::front }
-  void count_subscript() { ++subscripts; }
+  void count_subscript() {
+    ++subscripts;
+  }
 
   // @Unique: a new field.
   @mixin::unique std::size_t subscripts = 0;
@@ -69,7 +72,8 @@ private:
   void check_index(std::size_t n) const {
     std::size_t size = _M_impl._M_finish - _M_impl._M_start;
     if (n >= size)
-      throw std::out_of_range(std::format("log_vec::at({}) but size is {}", n, size));
+      throw std::out_of_range(
+          std::format("log_vec::at({}) but size is {}", n, size));
   }
 
   // Token replacement in vector::resize: shrinking does nothing.
@@ -105,11 +109,14 @@ class counter_mixin {
                                              "clear", "insert", "resize"} }
   template <std::meta::info target>
   void count() {
-    std::println("  [count] {} is modification #{}", identifier_of(target), ++modifications);
+    std::println("  [count] {} is modification #{}", identifier_of(target),
+                 ++modifications);
   }
 
 public:
-  @mixin::unique std::size_t modification_count() const { return modifications; }
+  @mixin::unique std::size_t modification_count() const {
+    return modifications;
+  }
 };
 
 // log_vec<T> is std::vector<T> with the members the mixins describe: the
@@ -162,7 +169,7 @@ int main() {
   std::println("redirect:");
   try {
     (void)v.at(7);
-  } catch (const std::out_of_range& e) {
+  } catch (const std::out_of_range &e) {
     std::println("  caught: {}", e.what());
   }
 
@@ -180,9 +187,11 @@ int main() {
   log_vec<std::string> words{"a"};
   words.emplace_back("b");
 
-  std::println("not a real Mixin: through std::vector<int>& the patch is bypassed:");
-  std::vector<int>& plain = v;
+  std::println(
+      "not a real Mixin: through std::vector<int>& the patch is bypassed:");
+  std::vector<int> &plain = v;
   plain.push_back(99);
   plain.resize(1);
-  std::println("  size {}, modifications still {}", v.size(), v.modification_count());
+  std::println("  size {}, modifications still {}", v.size(),
+               v.modification_count());
 }

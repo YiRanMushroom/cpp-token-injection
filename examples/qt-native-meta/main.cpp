@@ -32,6 +32,7 @@ constexpr std::size_t data_size = qtmeta::build(counter()).data.size();
 constexpr unsigned revision = qtmeta::build(counter()).data[0];
 
 int main() {
-  std::printf("OK (meta-object built at compile time: revision %u, %zu ints of data)\n",
-              revision, data_size);
+  std::printf(
+      "OK (meta-object built at compile time: revision %u, %zu ints of data)\n",
+      revision, data_size);
 }

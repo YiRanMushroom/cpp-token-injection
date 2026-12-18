@@ -20,7 +20,8 @@ inline QString chain(const QObject *o) {
   return names.join(' ');
 }
 
-// The keys of a Q_ENUM / Q_FLAG enum, through the meta-object it was declared in.
+// The keys of a Q_ENUM / Q_FLAG enum, through the meta-object it was declared
+// in.
 template <class E> QStringList keys() {
   QMetaEnum me = QMetaEnum::fromType<E>();
   QStringList r;

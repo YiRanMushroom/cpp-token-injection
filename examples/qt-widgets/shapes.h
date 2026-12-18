@@ -18,13 +18,15 @@ public:
 
   explicit Shape(QWidget *parent = nullptr);
 
-  @qt::property Style m_style = Style::Outline;  // style() / setStyle(Style) / styleChanged(Style)
-  @qt::property QString m_title;                 // title() / setTitle(QString) / titleChanged(QString)
+  @qt::property Style m_style =
+      Style::Outline; // style() / setStyle(Style) / styleChanged(Style)
+  @qt::property QString
+      m_title; // title() / setTitle(QString) / titleChanged(QString)
 
   virtual double area() const = 0;
 
-  @qt::slot void cycleStyle();                   // Outline -> Filled -> Hatched -> Outline
-  @qt::signal void activated(Shape *by);         // a click on the shape
+  @qt::slot void cycleStyle(); // Outline -> Filled -> Hatched -> Outline
+  @qt::signal void activated(Shape *by); // a click on the shape
 
 protected:
   void mousePressEvent(QMouseEvent *) override;
@@ -36,7 +38,8 @@ protected:
 class Circle : public Shape {
 public:
   explicit Circle(QWidget *parent = nullptr);
-  @qt::property double m_radius = 30;            // radius() / setRadius(double) / radiusChanged(double)
+  @qt::property double m_radius =
+      30; // radius() / setRadius(double) / radiusChanged(double)
   double area() const override;
 
 protected:
@@ -47,9 +50,13 @@ protected:
 class Ring : public Circle {
 public:
   explicit Ring(QWidget *parent = nullptr);
-  @qt::property double m_inner = 15;             // inner() / setInner(double) / innerChanged(double)
+  @qt::property double m_inner =
+      15; // inner() / setInner(double) / innerChanged(double)
   double area() const override;
-  @qt::slot void grow(double by) { setRadius(radius() + by); setInner(inner() + by); }
+  @qt::slot void grow(double by) {
+    setRadius(radius() + by);
+    setInner(inner() + by);
+  }
 
 protected:
   void drawOutline(QPainter &p, QRectF r) const override;

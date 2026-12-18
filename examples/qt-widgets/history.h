@@ -2,8 +2,8 @@
 // History<QString>) has its own meta-object, named "History<int>" and so on.
 #pragma once
 
-#include <QObject>
 #include <QList>
+#include <QObject>
 #include <qt_meta.hpp>
 
 @qt::object
@@ -12,7 +12,7 @@ class History : public QObject {
 public:
   explicit History(QObject *parent = nullptr) : QObject(parent) {}
 
-  @qt::property int m_limit = 5;           // limit() / setLimit(int) / limitChanged(int)
+  @qt::property int m_limit = 5; // limit() / setLimit(int) / limitChanged(int)
 
   @qt::slot void record(T value) {
     items.append(value);
