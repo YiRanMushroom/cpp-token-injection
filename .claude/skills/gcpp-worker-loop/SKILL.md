@@ -41,6 +41,16 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
 - A test that loads a library from the tree fails on a stale one, which is not a defect: after a merge,
   `TokenInjection/native/host-embedded.cpp` says "does not include the native builder" until `ninja libclang`.
 
+## Writing code (user, 2026-12-17: the fork's new code "逻辑可能是对的，但是极其sloppy")
+- Write for a reader who knows Clang and has never seen this project. Comments say what the code does and why.
+  No ticket names, spec section numbers, rulings or history ("now", "used to", "fix for") in code or comments:
+  they go in the commit message.
+- Follow the LLVM Coding Standards. Run `git clang-format` on your change before landing.
+- One job per function; split a function longer than about a screen. Reuse Clang's helpers and your area's
+  before writing a new one; never copy a block.
+- No dead code, commented-out code, unused parameters or debug leftovers.
+- Before landing, read your whole diff once as a reviewer would, and fix what you would object to.
+
 ## Landing
 - `/opt/clang-ti/tools/ti-land "<message>"` lands every commit on your branch: finish or set aside WIP first.
   Close the ticket in the same step.
