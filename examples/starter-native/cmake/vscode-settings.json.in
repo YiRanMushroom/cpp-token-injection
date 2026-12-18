@@ -4,10 +4,10 @@
 
   // The clangd of the compiler package: a stock clangd does not know the syntax.
   "clangd.path": "@GCPP_CLANGD@",
-  // Use build/compile_commands.json for every file, also for headers outside
+  // Use the compile_commands.json of the last configured build for every file, also for headers outside
   // the project (go-to-definition into a library header would otherwise parse
   // it without C++26 and reflection, and show errors).
-  "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"],
+  "clangd.arguments": ["--compile-commands-dir=@CMAKE_BINARY_DIR@"],
   // The Microsoft C++ extension's IntelliSense does not know the syntax either.
   "C_Cpp.intelliSenseEngine": "disabled",
   // Format with clangd (it has the package's clang-format, which knows the

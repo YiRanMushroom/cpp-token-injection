@@ -5,7 +5,7 @@
   // The project's compile commands also for files outside the project: without
   // this, a library header reached by go-to-definition is parsed with default
   // flags (no C++26, no reflection) and shows errors.
-  "clangd.arguments": ["--compile-commands-dir=${workspaceFolder}/build"],
+  "clangd.arguments": ["--compile-commands-dir=@CMAKE_BINARY_DIR@"],
   // The Microsoft C++ extension's own IntelliSense does not know the syntax either.
   "C_Cpp.intelliSenseEngine": "disabled",
   // Format with clangd (it has the package's clang-format, which knows the
