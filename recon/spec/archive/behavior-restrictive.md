@@ -6711,10 +6711,9 @@ User ruling 2026-12-16: "可以，按这三层写进 spec 并开单。……能�
   not; a member instantiated from the template that the translation unit did not use is printed as a declaration
   (user, 2026-12-17). A specialization the translation unit never forms is not printed: showing it is the
   library's and the tools' business, not a rule of the language (user: "这个问题不应该让标准来规定而是clangd和作者责任");
-- every name is written in one form, qualified from the global namespace without a leading `::`
-  (`java::ref<demo::Box<T>>`), whether it came from the library's tokens (`::java::ref<::demo::Box<T>>`) or from a
-  type; a leading `::` stays only where the name would otherwise mean something else. So a text search finds every
-  place (decided by main 2026-12-17, after the user's search for `java::ref<::demo::Box<` missed
+- every name is written in one form, fully qualified with the leading `::` (`::java::ref<::demo::Box<T>>`),
+  whether it came from the library's tokens or from a type, so a text search finds every place (user, 2026-12-17:
+  "我感觉应该默认采用完全qualified包括::", after a search for `java::ref<::demo::Box<` missed
   `java::ref<demo::Box<`);
 - the file begins with a comment saying it is the generated view of the source file and is not compiled; it is
   laid out by the package's clang-format with the `.clang-format` that applies to the source file (LLVM if none).
