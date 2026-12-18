@@ -6705,6 +6705,12 @@ editor's per-edit parse, reading headers from its preamble, could not give (deci
   VS Code shows the list to pick from;
 - hovering over a macro call whose expansion holds a block shows, below "Expands to", what that block injected,
   as hovering over a decorator shows "Adds to": `register_jar!("shapes")` shows `int shapes_count();`.
+- in the view itself, go-to-definition, hover and find-references are answered from the source file's
+  translation unit: clangd maps the position in the view to the generated code it shows and answers as for that
+  code. So in the view line `std::println("{}", ((1 + 2) * (1 + 2)));` `std::println` goes to `<print>`, and
+  `to_string` or `lib::bind` to their definitions, although the view has no `#include` (user, 2026-12-17);
+- hovering over a macro call, a block's `consteval` or a decorator's name has the link "Open in the generated
+  view", to the place in the view where what it produced is (user, 2026-12-17).
 
 The source location of the entity itself is unchanged (0.3a): diagnostics and `source_location` still name the
 block or decorator. The view is one more place to look, not a new location.
