@@ -6733,6 +6733,19 @@ editor's per-edit parse, reading headers from its preamble, could not give (deci
 The source location of the entity itself is unchanged (0.3a): diagnostics and `source_location` still name the
 block or decorator. The view is one more place to look, not a new location.
 
+**clangd builds what it needs** (user, 2026-12-17: "OK这个听着挺好"). clangd does not wait for the user's build:
+
+- native code: when a file with native code is saved, clangd builds that module's native library in the
+  background (the same step the build runs, for that module only) and then reads again the files that use it.
+  VS Code shows the progress ("Building native code for module 'geo'"). A call whose library is missing or older
+  than its source gets a diagnostic, "native library for module 'geo' is out of date", with the quick fix
+  "Build native code";
+- the view: go-to-definition on a generated entity first rewrites the file's view when it is older than the file
+  ("Generating the code view"), then answers. If that takes more than about 10 seconds, it answers with the
+  block or decorator only;
+- clangd and the user's build never write the same build directory at once: each waits for the other
+  (a lock file in `${CMAKE_BINARY_DIR}/gcpp`).
+
 ## 19. Profiling constant evaluation
 
 User, 2026-12-11: "先做分析器" (after: "我感觉可能想要更快还是要有一些工具让在bytecode上面跑的可以更快"). The
