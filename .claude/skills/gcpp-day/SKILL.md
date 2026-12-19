@@ -11,6 +11,9 @@ description: How the gcpp main session starts the day, supervises the workers, a
 - Send each worker its next items from its handoff note, in order, and tell it to go on without waiting between
   items. Two code-writing workers by area (clang-fe, native-2) plus the integrator; at most three writers.
 - An idle worker with work left means its turn ended: send it the next item.
+- A worker that chains items keeps one turn running, so a message to it waits in its queue until that turn
+  ends. For anything that must come first (a crash, a blocker, an answer it waits on), send the message, then
+  stop its turn with `stop_session` right after its next land report (a clean point); the queued message runs.
 
 ## Supervising
 - For every land report, check it against the spec and the user's rules before relaying: a claim about behavior
