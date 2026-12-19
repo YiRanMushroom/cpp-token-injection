@@ -6703,8 +6703,8 @@ User ruling 2026-12-16: "可以，按这三层写进 spec 并开单。……能�
 - a member function of a class template specialization that the program never uses has no instantiated body, so
   the view prints its body from the template's tokens with each template parameter replaced by its argument in
   the one form (`Tag` becomes `::demo::Shape`), under a comment saying it is not instantiated; other names in
-  it stay as the library wrote them. The view does not instantiate code the program does not use (decided by
-  main 2026-12-18);
+  it stay as the library wrote them, and so does a template parameter pack, which one argument cannot replace.
+  The view does not instantiate code the program does not use (decided by main 2026-12-18);
 - the file begins with a comment saying it is the generated view of the source file and is not compiled; it is
   laid out by the package's clang-format with the `.clang-format` that applies to the source file (LLVM if none).
 
