@@ -6187,7 +6187,7 @@ is a public part of `<meta>` and is specified with it; gtl does not call `std::m
 builtins (decided by main 2026-12-14 after the native review; a builtin used only to make a public operation
 faster is allowed). The public queries this needs, in `std::meta` (decided by main 2026-12-14):
 
-- `consteval std::string_view spelling_of(info tok)`: the characters of a token: for a token from source, as
+- `consteval std::string_view spelling_of(token tok)`: the characters of a token: for a token from source, as
   written (a literal with its prefix and quotes: the spelling of `u8"a\n"` is `u8"a\n"`); for a token of
   `tokenize`, its characters in the string. A token that holds an entity or a value (interpolation, 1.3) has a
   spelling for people only, as `display_string_of`. It exists in `std::meta::native` too (4.4), returning
@@ -6200,7 +6200,7 @@ faster is allowed). The public queries this needs, in `std::meta` (decided by ma
   system headers) and whose `where()` is that call's location; this is what `<meta>`'s own checks do.
 - `consteval std::size_t hash_of(info r)`: equal reflections give equal values; the value is otherwise
   unspecified. (A hash of `display_string_of` is not one: two unnamed classes spell the same.)
-- `consteval info literal_of(info tok)`: the value of a literal token, as `reflect_constant` gives it (`^^{ 0x10 }[0]`
+- `consteval info literal_of(token tok)`: the value of a literal token, as `reflect_constant` gives it (`^^{ 0x10 }[0]`
   gives the reflection of the `int` 16, `3.5` of the `double` 3.5, correctly rounded); for a string literal, as
   `reflect_constant_string` gives it, with its character type. A token that is not a literal is an error
   (`std::meta::exception`). It exists in `std::meta::native` too (4.4), so native code gets the same value,
