@@ -4397,7 +4397,7 @@ data member: they would change the function's type. In a template it runs when t
 consteval decorator_result with_tag(seq p) {         // p is `int x`
   return replace(^^{ \(p), tag_t = {} });
 }
-int f(@with_tag int x, double d);                    // reads as:  int f(int x, tag_t = {}, double d);
+int f(double d, @with_tag int x);                    // reads as:  int f(double d, int x, tag_t = {});
 consteval decorator_result drop(seq) { return discard(); }
 int g(int a, @drop int unused);                      // reads as:  int g(int a);
 ```
