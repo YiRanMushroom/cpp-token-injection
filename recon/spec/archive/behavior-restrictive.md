@@ -783,7 +783,7 @@ constant evaluation, an error from a nested consteval block. Warnings and `[[dep
 that need no diagnostic are not checked.
 
 **Side effects.** None remain inside the compiler. The names the tokens declare do not exist afterwards; a
-consteval block in the tokens runs, and what it queues is dropped; a macro call in the tokens is expanded. Everything
+consteval block in the tokens runs; what it queues is read as part of the check, so the answer is `false` when those tokens are not well-formed where they would go, and then it is dropped (decided by main, 2026-12-20); a macro call in the tokens is expanded. Everything
 else the check does in the compiler is undone too: `at_runtime` entries, `depends_on` records, hooks attached with
 `queue_meta_function`, and `__COUNTER__`, which has its old value again. An `error_at` called during the check makes
 the result `false`, and its diagnostic is not shown. What native code called during the check does outside the
@@ -1306,6 +1306,25 @@ consteval seq dual_impl(seq, seq)              { return ^^{ 20 }; }
 consteval dual!(int) = dual_impl;
 
 int d1 = dual!(1);       // error: position 1 is `...` in dual!(...) and int in dual!(int)
+```
+
+A parameter may have a default argument, as a function's parameter may; the declaration is chosen as a function
+with that default argument would be (decided by main, 2026-12-20):
+
+```cpp
+consteval d!(int a, int b = 2) = d_impl;
+int x = d!(1);               // chooses it; `args` is `1` as written: the default only takes part in choosing
+```
+
+Analyzing an argument for a typed position is like reading an unevaluated operand: it finds the type and uses
+nothing. So in a lambda with a capture-default, a local variable is captured when the tokens that replace the
+call name it, not because an argument named it (decided by main, 2026-12-20):
+
+```cpp
+void f(int p) {
+  auto a = [=] { return ignore!(p); };   // ignore!(int) expands to 0: p is not captured
+  auto b = [=] { return twice!(p); };    // twice!(int) expands to (p) * 2: p is captured
+}
 ```
 
 ### 3.4a An operator macro is an expression
@@ -4637,7 +4656,8 @@ struct S {
 `on_derived(^^fn)`, returned by the decorator of a class: `fn` runs as a decorator on every class derived
 from it. It counts as a decorator of that class, so it may change or replace it within 11.3, as the class's own
 decorators may; that is allowed, though not recommended (user, 2026-12-14: "我认为没有具体理由不允许，只是可以不建议那么
-做，我认为没有必要编译器层面禁止", review item [3.12]).
+做，我认为没有必要编译器层面禁止", review item [3.12]). A hook that replaces the derived class does not run again on the
+replacement, as a decorator does not run on its own replacement (11.2) (decided by main, 2026-12-20).
 
 ```cpp
 consteval decorator_result reg(info derived) {
@@ -4978,6 +4998,9 @@ struct B : Old { };                  // OK: the name B is free again; Old still 
 ```
 
 A discarded entity stays usable through its reflection (as in `Old` above); `members_of` no longer lists it.
+It and a later entity that takes its name are two entities, so their linkage names differ (16e), in the same way
+in every translation unit: `int f(Old);` and `int f(B);` above are two functions of one program (decided by main,
+2026-12-20).
 
 Like `replace`: only as the result of the entity's own decorator, only at the first declaration, and not
 after the entity has been found by lookup.
@@ -5549,7 +5572,9 @@ class earlier is not looked at again; what it found stays what it found, and tha
 Added non-virtual member functions, member templates, hidden friends, static data members and nested types
 have external linkage. Two translation units may add different things to the same class, so the symbol names
 of added members carry a hash of the added tokens (`[abi:inj...]`): different content does not clash, equal
-content merges.
+content merges. This holds too when a translation unit outside a named module adds to a class of that module:
+the member belongs to the translation unit that added it, not to the module, so two importers that add equal
+content merge and different content does not clash (decided by main, 2026-12-20).
 
 In a named module there is no hash. What code run at an instantiation or by a hook declares belongs to the module
 of the class or template it was run for, wherever that happens, as a friend function defined in a class template
