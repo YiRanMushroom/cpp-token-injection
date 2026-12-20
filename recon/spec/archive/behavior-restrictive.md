@@ -4409,6 +4409,16 @@ template <class T> struct S { void g(@with_tag T v); };
 S<int> s;                                            // with_tag runs now, for S<int>::g
 ```
 
+A definition of the function outside its class declares the rewritten parameters: it writes them out, or it writes the same decorator on the parameter, which is rewritten there in the same way (user, 2026-12-20: "必须匹配变换过的，或者是类外的也要有这个装饰器"). A definition that writes the parameters as the declaration has them without the decorator does not match and is ill-formed.
+
+```cpp
+struct C { void g(@with_tag int v); };               // void g(int v, tag_t = {});
+void C::g(int v, tag_t) { }                          // OK: the rewritten parameters
+// void C::g(@with_tag int v) { }                    // OK too: the same decorator
+// void C::g(int v) { }                              // error: no such member
+template <class T> void S<T>::g(@with_tag T v) { }   // OK: rewritten for each S<T>, as the declaration is
+```
+
 A token decorator or a macro on a parameter of a function template itself is ill-formed, a member template's and a generic lambda's too: deduction and overload resolution use the template's parameters before any specialization exists, so a rewrite afterwards could not take part in them (user, 2026-12-20: "或者干脆就禁止这种东西。具体要看函数隐式实例化规则是什么", then "可以这样规定"; this replaces "实例化过后再替换，然后把这个函数加入这次判定的重载集合" of the same day). A non-template member of a class template is allowed, as above: its declaration is made with the class's specialization, with no deduction. A decorator that receives the parameter's reflection does not change the function's type and is allowed in every template.
 
 ```cpp
