@@ -582,6 +582,8 @@ When `where()` is inside a system header (a library's throw that kept the defaul
 is in user code, else at the user's call that reached the library; the `from()` note is left out when it is at the
 same place as the error (decided by main 2026-12-15, with clang-fe-2).
 
+An exception that escapes a macro's implementation with the default `where()` is reported at the macro call, the place of the user's mistake, with a note at the `throw`; a `where()` the thrower gave is used as given (decided by main, 2026-12-20: the default would put the error inside the implementation, which the macro's user did not write).
+
 A consteval block inside injected tokens is an ordinary consteval block: it runs when the parser reaches it.
 
 ### 2.2 `queue_injection(namespace, tokens)`
