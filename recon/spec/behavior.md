@@ -3325,7 +3325,7 @@ In short:
   `-fmodule-version=native` (default: the target version) and `-fnative-machine` (default: the program's target).
   The rest of the command line is the unit's own. A compile produces one object and at most one module file.
 - `-fnative-machine` makes the driver compile for the native target with the native options (4.5): it applies
-  `-fnative-target`, drops the options that choose the target, its system and its runtime (4.5), adds `-fPIC` where the system has it, and puts
+  `-fnative-target`, drops the options that choose the target, its system, its toolchain and its runtime (4.5), adds `-fPIC` where the system has it, and puts
   the `-Xnative` arguments last. A cross build needs no second toolchain and no sub-build.
 - Logical names carry the version and the machine: `m`, `m@native`, `m@for-native`.
 - The plan step reads the program's compilation database and a description of its targets (`targets.json`), and
@@ -3590,8 +3590,9 @@ and a final newline. The same inputs give the same bytes.
   `[]` when they are the ones the compiler itself runs with. Native code is compiled against that runtime but runs
   inside the compiler process, so every compile that loads native libraries (a non-empty `load`, and the
   native-machine compiles of step 2 in Order) runs with these directories first in the loader's search path:
-  `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS, `PATH` on Windows. The commands in `plan.json` do not
-  set it; whoever runs them does.
+  `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS. The commands in `plan.json` do not set it; whoever
+  runs them does. On Windows it is always `[]`: the native machine's C++ runtime is the one in the compiler's
+  directory or the system's, where the DLLs a native library needs are looked for (load arguments, below).
 
 **The native library of a target.** A target has a native library when it has at least one needed second or
 third compile. Its file is `<dir>/native/lib<name>.native.so` (`.dylib` on macOS, `<name>.native.dll` on
