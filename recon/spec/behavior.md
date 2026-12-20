@@ -3826,7 +3826,8 @@ nobody imports from native code are never compiled for it.
   `-j${GCPP_NATIVE_JOBS}` when that variable is set. Otherwise the nested Ninja uses its own default. It depends
   on the plan command and on the targets whose files native links use.
 - Each target that uses gcpp gets `@<dir>/load/<name>.rsp` in its compile options and is ordered after the
-  native step.
+  native step. Each of its C++ sources gets them as options of its own, so a unity build (`UNITY_BUILD`) does not
+  combine them: CMake leaves a source with options of its own out of its unity sources.
 - The package makes no targets of its own for native code: the `.gcpp-native` targets of earlier versions are
   gone. `GCPP_NATIVE_TARGET` sets `-fnative-target`. The one target the package does add is the compiler
   stamp `<build>/gcpp/compiler`, which makes every gcpp compile depend on the installed compiler's version so
@@ -3855,7 +3856,10 @@ nobody imports from native code are never compiled for it.
   target, which compiles with `-std=c++14` and others; clang-native-2, 2026-12-16.) A
   project that uses only `find_package(gcpp)` on such a CMake sets those three itself; a `-DCMAKE_CXX_FLAGS` on the command
   line replaces the `_INIT` value and must name the options too (decided by main 2026-12-16, from the Vulkan
-  study's `import std` failure on CMake 3.31).
+  study's `import std` failure on CMake 3.31). CMake finds the standard library's module manifest by asking the
+  compiler without the project's flags, so a library that only those flags find (`--gcc-toolchain=`,
+  `--sysroot=`) has none; the toolchain file then asks with them (`CMAKE_CXX_FLAGS`, the target, the sysroot) and
+  sets `CMAKE_CXX_STDLIB_MODULES_JSON` (decided by main 2026-12-20).
 - The supported driver is `clang++`, for every target, the MSVC ABI included (`--target=x86_64-pc-windows-msvc`,
   `-fms-runtime-lib=`). The `clang-cl` driver is not supported, for the program's compiles or the native step,
   and will not be (user, 2026-12-14: "clang-cl永远不会支持", review item [5.2]).
