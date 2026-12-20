@@ -4396,6 +4396,14 @@ In a template the rewrite is done after instantiation, for each specialization, 
 ```cpp
 template <class T> struct S { void g(@with_tag T v); };
 S<int> s;                                            // with_tag runs now, for S<int>::g
+```
+
+For a function template the rule is the same: the specialization is instantiated first, then the rewrite is done on it, and the function that results is the one added to the overload set of the call being resolved (user, 2026-12-20: "函数模板规则就是实例化过后再替换，然后把这个函数加入这次判定的重载集合").
+
+```cpp
+template <class T> void h(@with_tag T v);
+h(1);        // h<int> is instantiated, with_tag rewrites its parameter, and  void h<int>(int v, tag_t = {})
+             // is the candidate for this call
 ``` A parameter in a function type that declares no function (`void (*cb)(@d int)`) has no such reflection; decorating it is an error for now (a gap, not a ruling).
 
 ```cpp
