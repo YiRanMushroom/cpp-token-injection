@@ -4409,13 +4409,13 @@ template <class T> struct S { void g(@with_tag T v); };
 S<int> s;                                            // with_tag runs now, for S<int>::g
 ```
 
-A definition of the function outside its class declares the rewritten parameters: it writes them out, or it writes the same decorator on the parameter, which is rewritten there in the same way (user, 2026-12-20: "必须匹配变换过的，或者是类外的也要有这个装饰器"). A definition that writes the parameters as the declaration has them without the decorator does not match and is ill-formed.
+A definition of the function outside its class writes the decorated parameter with the same tokens as the declaration in the class, the decorator included; it is rewritten there in the same way. Anything else is ill-formed (user, 2026-12-20: "要求必须和定义处tokenwise一致"; before that, the same day: "必须匹配变换过的，或者是类外的也要有这个装饰器").
 
 ```cpp
 struct C { void g(@with_tag int v); };               // void g(int v, tag_t = {});
-void C::g(int v, tag_t) { }                          // OK: the rewritten parameters
-// void C::g(@with_tag int v) { }                    // OK too: the same decorator
-// void C::g(int v) { }                              // error: no such member
+void C::g(@with_tag int v) { }                       // OK: the same tokens
+// void C::g(int v, tag_t) { }                       // error: not the tokens of the declaration
+// void C::g(int v) { }                              // error
 template <class T> void S<T>::g(@with_tag T v) { }   // OK: rewritten for each S<T>, as the declaration is
 ```
 
