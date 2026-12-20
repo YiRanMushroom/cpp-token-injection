@@ -595,16 +595,17 @@ struct Host {
 ```
 
 Any namespace may be the target: the current one, an enclosing one, an unrelated one, the global namespace
-(`^^::`), `std`, or a namespace alias. The first argument must be a namespace:
+(`^^::`), `std`, or a namespace alias. The first argument must be a namespace or a class:
 
 ```cpp
-consteval { queue_injection(^^int, ^^{ int x; }); }   // error: int is not a namespace
+consteval { queue_injection(^^int, ^^{ int x; }); }          // error: int is neither a namespace nor a class
 struct Done { };
-consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a namespace
+consteval { queue_injection(^^Done, ^^{ void more(); }); }   // OK: Done gets a member function (15.1)
+consteval { queue_injection(^^Done, ^^{ int x; }); }         // error: Done is complete; no data member (15.1)
 ```
 
-(A class as first argument is possible only in code that the class's decorators set going: its decorators and
-those of its members, and the hooks they attach, such as `on_finalize` (9.3; members adding to their class, 8.4).)
+A class may be the target from anywhere. 15.1 says what a complete class may still get, and where the members
+land in a class that is still being defined.
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -2141,7 +2142,7 @@ struct S {
 
 template <class T>
 void f((consteval { queue_injection(size_of(^^T) > 4 ? ^^{ long } : ^^{ int }); }) x);
-// error: '^^T' is not a constant expression: 'T' is a template parameter (a parameter type is read at the definition)
+// error: '^^T' is not a constant expression;  note: 'T' is a template parameter (a parameter type is read at the definition)
 ```
 
 ### 3a.5 Macro calls
@@ -2274,7 +2275,7 @@ compiled code, which the compiler loads and calls while it compiles. It runs on 
 Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap (decided by
 main, following the user's choice of the evaluator).
 
-Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target; for another, all but the options that choose the target machine, its system, its toolchain and its runtime), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
 The whole feature is these parts:
 

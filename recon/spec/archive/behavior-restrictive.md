@@ -77,8 +77,8 @@ Two rules hold at every point of the pass:
   the expanded result (tokens with no macro call left), and what goes back is that expanded result. At a `...` position the
   argument is not looked at: the implementation receives it as written, and a macro call in it first runs
   where the outer call's result puts it. Each macro call runs exactly once where it stands: it is not run
-  again to analyze a typed position, and in a template it runs once per instantiation where it is dependent
-  (3.7). A call that an outer call's result holds twice (the outer macro interpolated a `...` argument twice) is
+  again to analyze a typed position. In a template a call runs once, where the template is defined; only an
+  operator expression with a dependent operand is chosen and expanded once per instantiation (3a.5). A call that an outer call's result holds twice (the outer macro interpolated a `...` argument twice) is
   two calls, each run where it is read, each with its own `current_input` (2.9), which sees what follows the
   call where it runs (user, 2026-12-14: "我说宏只跑一次指的是展开的时候相同位置的宏只有一次，按照规则这个tw会先展开，
   所以这个是两个宏，应该分开求值").
@@ -605,16 +605,17 @@ struct Host {
 ```
 
 Any namespace may be the target: the current one, an enclosing one, an unrelated one, the global namespace
-(`^^::`), `std`, or a namespace alias. The first argument must be a namespace:
+(`^^::`), `std`, or a namespace alias. The first argument must be a namespace or a class:
 
 ```cpp
-consteval { queue_injection(^^int, ^^{ int x; }); }   // error: int is not a namespace
+consteval { queue_injection(^^int, ^^{ int x; }); }          // error: int is neither a namespace nor a class
 struct Done { };
-consteval { queue_injection(^^Done, ^^{ int x; }); }  // error: Done is not a namespace
+consteval { queue_injection(^^Done, ^^{ void more(); }); }   // OK: Done gets a member function (15.1)
+consteval { queue_injection(^^Done, ^^{ int x; }); }         // error: Done is complete; no data member (15.1)
 ```
 
-(A class as first argument is possible only in code that the class's decorators set going: its decorators and
-those of its members, and the hooks they attach, such as `on_finalize` (9.3; members adding to their class, 8.4).)
+A class may be the target from anywhere. 15.1 says what a complete class may still get, and where the members
+land in a class that is still being defined.
 
 Calls of both forms in one block take effect in the order of the calls.
 
@@ -983,8 +984,8 @@ consteval two_parts!(...) = two_parts_impl;
 int y = two_parts!();    // reads as:  int y = 1 + 2;
 ```
 
-The implementation runs once each time the call is read (0.1); a dependent call in a template, once for each
-instantiation that expands it (3.7). `is_well_formed` (2.7) reads the tokens it checks, so calls in them run too.
+The implementation runs once each time the call is read (0.1). A call in a template is read once, where the
+template is defined; an operator expression with a dependent operand runs once for each instantiation (3a.5). `is_well_formed` (2.7) reads the tokens it checks, so calls in them run too.
 
 A call may stand anywhere; the only requirement is that the inserted tokens make sense at that place.
 
@@ -1809,9 +1810,10 @@ it expands as in C (decided by main 2026-12-16, from the feature probe: it gave 
 This chapter says when the blocks of chapter 2 and the macro calls of chapter 3 run when they are written in a
 template, and how the code around them is read. There are two sets of rules, and a compiler option chooses one:
 
-- **By default** a template is read once, where it is defined, as in standard C++. A construct that needs a
-  template parameter waits for the instantiation. What it inserts then is read on its own, because the code
-  after it has already been read.
+- **By default** a template is read once, where it is defined, as in standard C++. Two constructs run at each
+  instantiation instead: a plain `consteval { }` block, and an operator expression with an operand that depends
+  on a template parameter (3a.2). What they insert then is read on its own, because the code after them has
+  already been read. Every other macro call runs once, where the template is defined (3a.5).
 - **With `-fexperimental-macro-support`** only the template's own declaration is read where it is defined. What
   is inside it (a function body, a class's members) is read again for each specialization, when standard C++
   instantiates that part, with the template arguments known. Blocks and macro calls there run as in code that
@@ -2067,7 +2069,7 @@ struct S {
   int twice();
 
   (consteval { if (size_of(^^T) > 4) queue_injection(^^{ int big; }); })
-  // by default: error: '^^T' is not a constant expression: 'T' is a template parameter
+  // by default: error: '^^T' is not a constant expression;  note: 'T' is a template parameter
   // with the option: OK; S<double> has a member big, S<char> has not
 
   (consteval { queue_injection(^^{                                    // OK in both: a plain block is injected
@@ -2327,7 +2329,7 @@ compiled code, which the compiler loads and calls while it compiles. It runs on 
 Constant evaluation in this fork is the ByteCode evaluator (user, 2026-12-03: "如果确定sema没问题就全走sema，没有理由用经典的"). Native calls and the evaluator primitives (17.6) exist only there; with `-fno-experimental-new-constant-interpreter` they are not available, and that is not a gap (decided by
 main, following the user's choice of the evaluator).
 
-Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target, the language and preprocessor options for another), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
+Native code is compiled for the compiler's machine (user: "只可能以编译器所在机器和选项编译"). Which options it is compiled with is the build system's business (user, 2026-12-14: "这个不应该是给构建系统的实现问题吗？比如在cmake中要配置native采用什么选项"): the default is the program's options as far as they fit the compiler's machine (4.5: all of them for the same target; for another, all but the options that choose the target machine, its system, its toolchain and its runtime), and `-Xnative` and the build system's settings change them. The program's C runtime choice does not reach it: on Windows the build system (4.6) compiles native code with the dynamic runtime whatever the program uses (`-fms-runtime-lib=static` included). Code that mixes the debug and the release runtime in one native link is refused, as MSVC's own linker refuses it (decided by main, 2026-12-13).
 
 The whole feature is these parts:
 
