@@ -549,8 +549,8 @@ consteval {
   try { throw 1; } catch (int) { }                 // OK: caught inside the block
   queue_injection(^^{ int still_injected; });
 }
-consteval { queue_injection(^^{ int x = "no"; }); }   // error, reported at "no" inside the literal,
-                                                      //   with a note pointing at the block
+consteval { queue_injection(^^{ int x = "no"; }); }   // error, reported at the block (0.3a: where the tokens are),
+                                                      //   with a note pointing at "no" inside the literal
 ```
 
 An escaping `std::meta::exception` is reported at its `where()`, the location the thrower gave (by default where it
@@ -6228,7 +6228,8 @@ In short:
     bind(m);
   }
   ```
-- `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
+- `<gtl/text>`: `gtl::to_string` (a floating value as the same characters as `std::to_chars` without a format),
+  `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
 - `<gtl/macros>`: `gtl::import_c_macros`, which declares C preprocessor macros as macros called without `!` (17.4).
 - `<gtl/syntax>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
 
@@ -6403,7 +6404,8 @@ static_assert(gtl::decl_name(^^P) == "P");
 ```cpp
 #include <gtl/text>
 static_assert(gtl::to_string(-42) == "-42");
-static_assert(gtl::to_string(2.5) == "2.5");                 // shortest form that reads back the same
+static_assert(gtl::to_string(2.5) == "2.5");                 // as std::to_chars: shortest form that reads back
+static_assert(gtl::to_string(0x1p60) == "1152921504606846976"); // a whole number in fixed form: exact digits
 static_assert(gtl::cat("line ", 7, ": ", std::string_view("bad")) == "line 7: bad");
 ```
 
@@ -6679,6 +6681,10 @@ namespace std::meta::raw {
   `gtl::enumerators_of`, `gtl::parameters_of`, `gtl::template_arguments_of`, `gtl::annotations_of` take the
   arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
   through `gather`.
+- `gtl::sort(v, less)` and `gtl::sort(first, last, less)` (in `<gtl/vector>`; `less` defaults to `<`) sort a
+  `gtl::vector` or a range of objects. They exist because a comparator that uses `gtl::string` or `gtl::vector`
+  is an immediate function (their operations are consteval), and a standard library's sort that is not
+  constexpr all the way down cannot call one (libc++'s `std::sort` cannot; decided by main 2026-12-20).
 - Both exist only during constant evaluation. Memory they hold must be freed before the evaluation ends
   (above), so one that holds memory cannot be the value of a `constexpr` variable; an empty one, which holds
   none, can. Neither is a structural type (their members are private, as `std::vector`'s are), so neither is a
