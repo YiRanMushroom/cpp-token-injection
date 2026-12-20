@@ -6686,9 +6686,10 @@ namespace std::meta::raw {
   arguments of the `std::meta` functions of the same name and return `gtl::vector<std::meta::info>`, filled
   through `gather`.
 - `gtl::sort(v, less)` and `gtl::sort(first, last, less)` (in `<gtl/vector>`; `less` defaults to `<`) sort a
-  `gtl::vector` or a range of objects. They exist because a comparator that uses `gtl::string` or `gtl::vector`
-  is an immediate function (their operations are consteval), and a standard library's sort that is not
-  constexpr all the way down cannot call one (libc++'s `std::sort` cannot; decided by main 2026-12-20).
+  `gtl::vector` or a range of objects, stably (equal elements keep their order). They exist because a
+  comparator that uses `gtl::string` or `gtl::vector` is an immediate function (their operations are
+  consteval), and a standard library's sort that is not constexpr all the way down cannot call one (libc++'s
+  `std::sort` cannot; decided by main 2026-12-20).
 - Both exist only during constant evaluation. Memory they hold must be freed before the evaluation ends
   (above), so one that holds memory cannot be the value of a `constexpr` variable; an empty one, which holds
   none, can. Neither is a structural type (their members are private, as `std::vector`'s are), so neither is a
