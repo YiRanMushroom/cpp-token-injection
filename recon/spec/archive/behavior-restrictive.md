@@ -4380,7 +4380,23 @@ A function parameter may be decorated, a lambda's and a constructor's too. The d
 of the parameter, the one `parameters_of` gives for it (user, 2026-12-20: "第二个可以是传入一个parameter的反射"). It runs when the function's declarator is complete, because the parameter's reflection needs the function to exist; the parameters' decorators run in the order of the parameters, all before the decorators of the function, and the default arguments are read after them, as a variable's decorator runs before the initializer (8.2). It may use what applies to a parameter: the queries, `annotate` (10.1), and
 `set_initializer` for the default argument (10.5). `replace` and `discard` are not available, as for a non-static
 data member: they would change the function's type. In a template it runs when the function's own decorators do
-(chapter 12) (these details decided by main, 2026-12-20). A token decorator (13.2) or a macro (13.3) on a parameter is not decided yet. A parameter in a function type that declares no function (`void (*cb)(@d int)`) has no such reflection; decorating it is an error for now (a gap, not a ruling).
+(chapter 12) (these details decided by main, 2026-12-20). A token decorator (13.2) or a macro (13.3) on a parameter rewrites the tokens of that one parameter-declaration, from after the decorator up to the `,` or `)` that ends it (found by pairing brackets), default argument included, before it is parsed (user, 2026-12-20, on main's proposal: "可以"). The result may be no parameter, one, or several: `replace(tokens)` gives the tokens read in its place, commas included; `discard()` removes the parameter with the comma that goes with it; `keep()` leaves it; `then` is as in 13.2. A macro's result stands in front of the parameter-declaration, as in front of a declaration (13.3).
+
+```cpp
+consteval decorator_result twice(seq p) {            // p is `int x`
+  return replace(^^{ \(p), \(p)2 });
+}
+int f(@twice int x, double d);                       // reads as:  int f(int x, int x2, double d);
+consteval decorator_result drop(seq) { return discard(); }
+int g(int a, @drop int unused);                      // reads as:  int g(int a);
+```
+
+In a template nothing new happens at an instantiation: the rewrite is done once, where the template is read, before the template exists, as for a token decorator on any declaration. The template is declared with the parameters the rewrite gives, so deduction, overload resolution and every specialization use them; the decorator sees tokens only, so it cannot depend on a template argument (`T` is the identifier `T` to it). A parameter list that should differ per specialization is written with a pack, or the whole function is produced by a block that runs per instantiation (decided by main, 2026-12-20, on the user's question "如果是模板这个如何影响实例化").
+
+```cpp
+template <class T> T h(@twice T v);                  // one template:  template <class T> T h(T v, T v2);
+auto r = h(1, 2);                                    // T = int, from both parameters
+``` A parameter in a function type that declares no function (`void (*cb)(@d int)`) has no such reflection; decorating it is an error for now (a gap, not a ruling).
 
 ```cpp
 consteval decorator_result dflt(info p) {      // p reflects the parameter x of h
