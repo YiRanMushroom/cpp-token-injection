@@ -59,7 +59,7 @@ The inserted tokens are read next, as if written there, and may contain these co
 the parser reaches them in turn. So parsing runs constant evaluation, the evaluation produces tokens, and the
 tokens are parsed: the phases call each other. A nesting deeper than 256 is an error (the limit of the preamble).
 
-Two rules hold at every point of the pass:
+These rules hold at every point of the pass:
 
 - **Order.** A construct sees what precedes it in the stream, written or inserted, as written code would. What it
   queues exists only after it has finished; nothing is inserted while it runs (2.1).
@@ -121,7 +121,7 @@ preprocessor state `current_preprocessor_context()` gives (3.9). A token written
 written. A token that a construct inserts is where that construct is:
 
 - the tokens a `consteval { }` or `(consteval { })` block queues: where the block's `consteval` is;
-- the tokens a macro call is replaced by: where the call is (its name);
+- the tokens a macro call is replaced by: where the call is (its name; for an operator macro, the operator);
 - what a decorator or another metafunction adds, `define_outside` included: where the decorator is written (its
   `@`), or where the metafunction is called;
 - what an `on_substitution` hook (12.3) inserts: where the specialization was first formed (decided by main,
@@ -763,8 +763,7 @@ In short:
   add is not looked at.
 - It changes nothing, except the template instantiations it causes, as a `requires` expression.
 
-**Where.** It may be called where `queue_injection(tokens)` may be called (2.1, and in a decorator 9.1, 9.2). In a
-decorator or a hook it is an error, and so is `try_queue_injection` (2.8): their `queue_injection` puts tokens at a
+**Where.** It may be called where `queue_injection(tokens)` may be called (2.1), except in a decorator or a hook (9.1, 9.2): there it is an error, and so is `try_queue_injection` (2.8): their `queue_injection` puts tokens at a
 place that does not exist yet (9.2), so there is nothing to check against (user, 2026-12-14: "我认为可以直接禁止",
 review item [3.7]; the user considers `is_well_formed` a subject for later discussion). Elsewhere the tokens are
 checked at the place where `queue_injection(tokens)` called at this point would put them, after the
@@ -1607,8 +1606,7 @@ constexpr auto bad2 = std::meta::preprocessor_definitions(
 it: for the initializer of a `constexpr` variable, that initializer; in the implementation of a macro, the macro
 call being expanded; for a decorator, where it is written; for a block, where the block is. In a template that is
 where the construct is written in the template, also when it runs at an instantiation (user, 2026-12-14: "宏的读取直接
-和source location完全挂钩"). Without `-fexperimental-macro-support`, a plain `consteval { }` block and a dependent
-macro call that run at an instantiation take the context at the point of instantiation instead. To be sure of the
+和source location完全挂钩"). Without `-fexperimental-macro-support`, a plain `consteval { }` block and an operator expression with a dependent operand (3a.1), which run at an instantiation, take the context at the point of instantiation instead. To be sure of the
 point, take the context in a `constexpr` variable right after the `#include`s.
 
 The parts are values that never change. They keep their meaning wherever they are used afterwards: later in
@@ -1630,7 +1628,7 @@ constexpr auto defs = macro_definitions_of(here);
 **`preprocessor_definitions(d)`** gives one pair for each macro of `d`: first the name, with the parameter
 list as written for a function-like macro (`"SQUARE(x)"`, `"LOG(fmt, ...)"`, `"EMPTY()"`) and without one for
 an object-like macro (`"TWO"`); second the replacement list, its tokens separated by single spaces
-(`"( ( x ) * ( x ) )"`), empty when the macro is defined as nothing. The order of the pairs is unspecified.
+(`"( ( x ) * ( x ) )"`), empty when the macro is defined as nothing. The pairs are in the order of the definitions in effect, as they stand in the translation unit: predefined macros and those of the command line first, then each macro where its `#define` is read (a header unit's macros where it is imported). The order is the same in every compile (decided by main, 2026-12-20).
 Macros whose value the implementation computes (`__LINE__`, `__FILE__`, `__COUNTER__`, `__DATE__`, `__TIME__`
 and the like) are not listed. The strings stay valid for the whole compilation.
 
@@ -2347,7 +2345,7 @@ template <class T> void f(T t) {
 
 ### 3a.8 Decisions on the option (user, 2026-12-14)
 
-1. **A dependent macro call in a template's declaration** follows the default rules (3a.5): a call whose choice
+1. **A macro call in a template's declaration whose choice needs a dependent type** follows the default rules (3a.5): a call whose choice
    needs a type that depends on a template parameter is ill-formed, as 3a.5 says, also where an expression stands,
    as in `template <class T> decltype(pick!(T{})) g(T);` (before: allowed and chosen when `T` is known; decided by main 2026-12-16, from the front-end review).
    A call that choosing the template or deducing its arguments needs (`void p(pick!(T) x);`) is an error, as by
@@ -2722,7 +2720,7 @@ static_assert(geo::area(tri) == 6.0);       // runs the native geo::area
 
 A native call runs only in a constant evaluation that C++ requires: a consteval block, an immediate
 invocation, the initializer of a `constexpr` or `constinit` variable, a template argument, a `static_assert`,
-and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed; it does not run in a manifestly constant-evaluated initializer that may fall back to dynamic initialization (a `const` or reference variable that is not `constexpr`, and a variable with static storage duration that is not `constinit`). An evaluation the compiler only tries, to learn whether something happens to be a constant (folding), does not
+and the like. Put in the standard's terms: a native call runs only in an evaluation whose failure to be a constant expression makes the program ill-formed. A native function is consteval, so its call is such an evaluation wherever it is written, the initializer of a `const` variable that is not `constexpr` included (below). An evaluation the compiler only tries, to learn whether something happens to be a constant (folding), does not
 run it. A native function is consteval, and a `constexpr` function that calls one becomes consteval (6a), so a
 call of native code is always part of an immediate invocation or of another required evaluation, and runs there,
 also in the initializer of a `const` variable that is not `constexpr`: with
@@ -4379,14 +4377,10 @@ one `^^g` gives after a declaration at namespace scope (`^^` itself cannot be ap
 injects goes at the block, as for a local variable (decided by main 2026-12-17).
 
 A function parameter may be decorated, a lambda's and a constructor's too. The decorator receives the reflection
-of the parameter, the one `parameters_of` gives for it (user, 2026-12-20: "第二个可以是传入一个parameter的反射"). It
-runs after the parameter's declarator and before its default argument is read, as a variable's decorator runs
-before the initializer (8.2); the parameters' decorators run in the order of the parameters, all before the
-decorators of the function. It may use what applies to a parameter: the queries, `annotate` (10.1), and
+of the parameter, the one `parameters_of` gives for it (user, 2026-12-20: "第二个可以是传入一个parameter的反射"). It runs when the function's declarator is complete, because the parameter's reflection needs the function to exist; the parameters' decorators run in the order of the parameters, all before the decorators of the function, and the default arguments are read after them, as a variable's decorator runs before the initializer (8.2). It may use what applies to a parameter: the queries, `annotate` (10.1), and
 `set_initializer` for the default argument (10.5). `replace` and `discard` are not available, as for a non-static
 data member: they would change the function's type. In a template it runs when the function's own decorators do
-(chapter 12) (these details decided by main, 2026-12-20). A token decorator (13.2) or a macro (13.3) on a
-parameter is not decided yet.
+(chapter 12) (these details decided by main, 2026-12-20). A token decorator (13.2) or a macro (13.3) on a parameter is not decided yet. A parameter in a function type that declares no function (`void (*cb)(@d int)`) has no such reflection; decorating it is an error for now (a gap, not a ruling).
 
 ```cpp
 consteval decorator_result dflt(info p) {      // p reflects the parameter x of h
@@ -5623,7 +5617,7 @@ have external linkage. Two translation units may add different things to the sam
 of added members carry a hash of the added tokens (`[abi:inj...]`): different content does not clash, equal
 content merges. This holds too when a translation unit outside a named module adds to a class of that module:
 the member belongs to the translation unit that added it, not to the module, so two importers that add equal
-content merge and different content does not clash (decided by main, 2026-12-20).
+content merge and different content does not clash (decided by main, 2026-12-20). The one exception is a specialization of the module's class template that is being defined in the importer: what its blocks, decorators and hooks declare while it is instantiated belongs to the module (next paragraph). A hook of the module that adds to an already complete class from an importer counts as the importer's addition: it carries the hash, and equal content merges.
 
 In a named module there is no hash. What code run at an instantiation or by a hook declares belongs to the module
 of the class or template it was run for, wherever that happens, as a friend function defined in a class template
@@ -6258,7 +6252,7 @@ In short:
   }
   ```
 - `<gtl/text>`: `gtl::to_string`, `gtl::cat`; all constexpr (`std::to_string` and `std::format` are not).
-- `<gtl/macros>`: `gtl::import_c_macros`, C preprocessor macros as variables, references, types, functions or macros.
+- `<gtl/macros>`: `gtl::import_c_macros`, which declares C preprocessor macros as macros called without `!` (17.4).
 - `<gtl/syntax>`: `gtl::conditional_compile!`, `gtl::IF!`, `gtl::declared!`; compile-time branches that replace `#if`.
 
 **Modules** (user, 2026-12-10: "我认为可以"). Each header is also a named module of the same name with `.`:
