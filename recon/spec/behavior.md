@@ -4345,12 +4345,15 @@ template <class T> struct S { void g(@with_tag T v); };
 S<int> s;                                            // with_tag runs now, for S<int>::g
 ```
 
-For a function template the rule is the same: the specialization is instantiated first, then the rewrite is done on it, and the function that results is the one added to the overload set of the call being resolved (user, 2026-12-20: "函数模板规则就是实例化过后再替换，然后把这个函数加入这次判定的重载集合").
+A token decorator or a macro on a parameter of a function template itself is ill-formed, a member template's and a generic lambda's too: deduction and overload resolution use the template's parameters before any specialization exists, so a rewrite afterwards could not take part in them (user, 2026-12-20: "或者干脆就禁止这种东西。具体要看函数隐式实例化规则是什么", then "可以这样规定"; this replaces "实例化过后再替换，然后把这个函数加入这次判定的重载集合" of the same day). A non-template member of a class template is allowed, as above: its declaration is made with the class's specialization, with no deduction. A decorator that receives the parameter's reflection does not change the function's type and is allowed in every template.
 
 ```cpp
-template <class T> void h(@with_tag T v);
-h(1);        // h<int> is instantiated, with_tag rewrites its parameter, and  void h<int>(int v, tag_t = {})
-             // is the candidate for this call
+template <class T> void h(@with_tag T v);            // error: h is a function template
+auto l = [](@with_tag auto v) {};                    // error: a generic lambda
+template <class T> struct S2 {
+  void g(@with_tag T v);                             // OK: rewritten for each S2<T>
+  template <class U> void m(@with_tag U u);          // error: a member template
+};
 ``` A parameter in a function type that declares no function (`void (*cb)(@d int)`) has no such reflection; decorating it is an error for now (a gap, not a ruling).
 
 ```cpp
