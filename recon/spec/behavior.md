@@ -1350,6 +1350,17 @@ consteval d!(int a, int b = 2) = d_impl;
 int x = d!(1);               // chooses it; `args` is `1` as written: the default only takes part in choosing
 ```
 
+A macro declaration may be deleted, as a function may (user, 2026-12-20: "我认为两个都可以有"). A deleted declaration
+takes part in choosing like any other; a call that chooses it is ill-formed. This holds for operator macros
+too: a deleted one that is chosen is an error, and the operator functions and the built-in meaning are not tried.
+
+```cpp
+consteval pick!(long) = pick_impl;
+consteval pick!(int)  = delete;
+auto a = pick!(1L);          // OK
+auto b = pick!(1);           // error: the chosen declaration of 'pick!' is deleted
+```
+
 Analyzing an argument for a typed position is like reading an unevaluated operand: it finds the type and uses
 nothing. So in a lambda with a capture-default, a local variable is captured when the tokens that replace the
 call name it, not because an argument named it (decided by main, 2026-12-20):
@@ -4295,6 +4306,24 @@ A block-scope function declaration (`void h() { @d void g(int); }`) or block-sco
 one `^^g` gives after a declaration at namespace scope (`^^` itself cannot be applied there, P2996); what it
 injects goes at the block, as for a local variable (decided by main 2026-12-17).
 
+A function parameter may be decorated, a lambda's and a constructor's too. The decorator receives the reflection
+of the parameter, the one `parameters_of` gives for it (user, 2026-12-20: "第二个可以是传入一个parameter的反射"). It
+runs after the parameter's declarator and before its default argument is read, as a variable's decorator runs
+before the initializer (8.2); the parameters' decorators run in the order of the parameters, all before the
+decorators of the function. It may use what applies to a parameter: the queries, `annotate` (10.1), and
+`set_initializer` for the default argument (10.5). `replace` and `discard` are not available, as for a non-static
+data member: they would change the function's type. In a template it runs when the function's own decorators do
+(chapter 12) (these details decided by main, 2026-12-20). A token decorator (13.2) or a macro (13.3) on a
+parameter is not decided yet.
+
+```cpp
+consteval decorator_result dflt(info p) {      // p reflects the parameter x of h
+  set_initializer(p, ^^{ = 5 });
+  return keep();
+}
+int h(@dflt int x);                            // h() is h(5)
+```
+
 A friend declaration that declares a function or a class may be decorated. The decorator receives the entity
 the friend declaration declares: the namespace-scope function, or the class. On a function it runs when a
 member function's decorator would; `@d friend class X;` is `@d class X;` at that place.
@@ -4765,7 +4794,7 @@ consteval decorator_result fwd(info f) {
 
 ### 10.5 `set_initializer`
 
-Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's). Both follow standard C++: an in-class declaration of a non-inline static data member is not its definition, and an explicit specialization may not have default arguments ([temp.expl.spec]) (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
+Gives a variable its initializer, or a parameter its default argument. A written one is replaced. As with `set_body`, only a decorator of that declaration may do this (for a parameter, its own decorator or a decorator of its function), and only while its decorators run (8.2); a static data member declared in its class without `inline` gets its initializer through the decorator of its definition outside the class, and a parameter of a function-template specialization cannot be given one (its default arguments are its template's). Both follow standard C++: an in-class declaration of a non-inline static data member is not its definition, and an explicit specialization may not have default arguments ([temp.expl.spec]) (decided by main, 2026-12-13; reason added 2026-12-14, review item [4.13]).
 
 ```cpp
 consteval decorator_result si(info v) {
