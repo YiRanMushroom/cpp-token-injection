@@ -14,6 +14,7 @@ description: How the gcpp main session starts the day, supervises the workers, a
 - A worker that chains items keeps one turn running, so a message to it waits in its queue until that turn
   ends. For anything that must come first (a crash, a blocker, an answer it waits on), send the message, then
   stop its turn with `stop_session` right after its next land report (a clean point); the queued message runs.
+  Say in the message that the stop is not a hold: the worker carries on after reading it.
 
 ## Supervising
 - For every land report, check it against the spec and the user's rules before relaying: a claim about behavior
