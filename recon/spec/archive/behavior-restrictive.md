@@ -5047,7 +5047,9 @@ struct B : Old { };                  // OK: the name B is free again; Old still 
 A discarded entity stays usable through its reflection (as in `Old` above); `members_of` no longer lists it.
 It and a later entity that takes its name are two entities, so their linkage names differ (16e), in the same way
 in every translation unit: `int f(Old);` and `int f(B);` above are two functions of one program (decided by main,
-2026-12-20).
+2026-12-20). The discarded entity's name carries a tag made from the tokens of its declaration (`[abi:dis...]`,
+as an added member's `[abi:inj...]`, 15.2). The same holds for a declaration that `replace` took away and that a
+reflection taken before still reaches.
 
 Like `replace`: only as the result of the entity's own decorator, only at the first declaration, and not
 after the entity has been found by lookup.
