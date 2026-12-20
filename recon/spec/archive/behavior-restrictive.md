@@ -989,6 +989,24 @@ template is defined; an operator expression with a dependent operand runs once f
 
 A call may stand anywhere; the only requirement is that the inserted tokens make sense at that place.
 
+Two places need a word (decided by main, 2026-12-20):
+
+- After `class` or `typename` in a template parameter list a call gives the name of a type parameter, as
+  [temp.param] prefers the type parameter: `template <class nm!(T)>`.
+- A call where a mem-initializer begins, in a constructor defined in its class, runs when the member is first
+  read, before the class is complete, because its tokens decide where the initializer list ends and the body
+  begins. The tokens are read later, with the body, as the rest of the list is, so they may name a member
+  declared further down. Calls inside the body run when the body is read.
+
+```cpp
+consteval init!(...) = init_impl;        // gives  later(7)
+struct S {
+  constexpr S() : init!() {}             // init! runs here; `later(7)` is read with the body
+  int later;
+};
+static_assert(S{}.later == 7);
+```
+
 ```cpp
 consteval seq int_type_impl(seq, seq) { return ^^{ int }; }
 consteval int_type!(...) = int_type_impl;
