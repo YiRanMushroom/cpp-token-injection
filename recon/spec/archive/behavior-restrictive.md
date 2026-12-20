@@ -2806,14 +2806,17 @@ definition; its call runs at the first instantiation, and later instantiations u
 body is the exception that follows from C++26's escalation (P2564): in a function template or lambda that is
 `constexpr`, the check whether the call is a constant on its own is a tried evaluation, which runs no native
 call (above); so the call counts as not a constant, the function becomes `consteval`, and each call of the
-function runs its body, native call included. In a function that is not `constexpr`, or a `constexpr` function
-that is not a template or lambda, the call must be a constant where it is written and runs once:
+function runs its body, native call included. By 6a the same holds for every `constexpr` function, one that is
+not a template or lambda included. In a function that is not `constexpr`, the call must be a constant where it
+is written and runs once:
 
 ```cpp
 template <class T> int g() { return ct::next(); }             // not constexpr: one call, at the definition
 template <class T> constexpr int f() { return ct::next(); }   // escalates to consteval
 int x1 = g<int>(), x2 = g<int>(), x3 = g<long>();   // 1 1 1
 constexpr int y1 = f<int>(), y2 = f<int>();         // 2 3: each evaluation of f runs its body
+constexpr int k() { return ct::next(); }            // not a template: escalates too (6a)
+constexpr int z1 = k(), z2 = k();                   // 4 5
 ```
 
 A call in a part that is read
@@ -3393,7 +3396,7 @@ In short:
 |---|---|---|---|
 | none | target version, for the program | `m` | always (any unit) |
 | `-fmodule-version=native -fnative-machine` | native version, for the native machine | `m@native` | when the unit has a native version |
-| `-fnative-machine` | target version, for the native machine | `m@for-native` | when a needed compile for the native machine requires `m@for-native`, or in a cross build when its target is native code's link requirement (below) |
+| `-fnative-machine` | target version, for the native machine | `m@for-native` | when a needed compile for the native machine requires `m@for-native`, or when its target gets a native copy (below) |
 
 The names follow one scheme. After `@` comes the version when it is not the target version (`native`), then
 `for-<machine>` when the machine is not the version's own, joined by `-`. The target version's own machine is
@@ -3409,7 +3412,7 @@ Names in a scan follow the importer:
 
 A partition `m:p` is named the same way (`m:p@native`). Implementation units provide nothing, as usual; they are
 needed with their module's version. A non-module unit is needed in its first compile, and in its third only as
-part of a native copy in a cross build. Modules of the standard library (`std`, `std.compat`) keep their names.
+part of a native copy (below). Modules of the standard library (`std`, `std.compat`) keep their names.
 
 All three are full compiles: an object and, for interface units and partitions, a module file. The first
 compile's object goes into the program, as usual; the second and third compiles' into the native library of the
@@ -3431,9 +3434,10 @@ clang-scan-deps -format=gcpp-plan -compilation-database=<compile_commands.json>
   targets link, and what native code needs besides the units.
 
 Each unit is scanned in each version it declares, and scans are cached under `<dir>/scan-cache`. The step
-follows requirements from the roots: the second compile of every unit with a native version and, in a cross
-build, the third compiles of the native copies. A required name that no unit provides is external: an imported
-module (below), or an error naming the name and the compile that requires it.
+follows requirements from the roots: the second compile of every unit with a native version and the third
+compiles of the native copies (in a cross build and in one whose native machine is the program's alike). A
+required name that no unit provides is external: an imported module (below), or an error naming the name and
+the compile that requires it.
 
 **Outputs**, both in `<dir>` and both written only when their content changed:
 
@@ -3632,7 +3636,7 @@ and a final newline. The same inputs give the same bytes.
   - `target`: the target's name;
   - `kind`:
     - `"native"`: the target's native library;
-    - `"copy-static"` / `"copy-shared"`: its native copy in a cross build (below);
+    - `"copy-static"` / `"copy-shared"`: its native copy (below);
   - `inputs`: the files the command reads (objects, libraries and copies it links, files from `native-link`);
   - `outputs`: the file it writes;
   - `command`: the complete argument list.
