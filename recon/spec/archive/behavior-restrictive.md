@@ -5687,7 +5687,7 @@ and bases included. For a specialization that was instantiated before the call, 
 its instantiation is over. Every other specialization gets it as usual.
 
 ```cpp
-consteval decorator_result work(info spec) { return add_members(^^{ int extra = 7; \(spec)(int, int) { } }); }
+consteval decorator_result work(info spec) { return add_members(^^{ int extra = 7; \(id(identifier_of(template_of(spec))))(int, int) { } }); }
 consteval decorator_result per_specialization(info) { return on_instantiation(^^work); }
 
 template <class T>
