@@ -1857,7 +1857,7 @@ it expands as in C (decided by main 2026-12-16, from the feature probe: it gave 
 This chapter says when the blocks of chapter 2 and the macro calls of chapter 3 run when they are written in a
 template, and how the code around them is read. There are two sets of rules, and a compiler option chooses one:
 
-- **By default** a template is read once, where it is defined, as in standard C++. Two constructs run at each
+- **By default** a template is read once, where it is defined, as in standard C++. One construct runs at each
   instantiation instead: an operator expression with an operand that depends on a template parameter (3a.2).
   What it inserts then is read on its own, because the code after it has already been read. Every block and
   every other macro call runs once, where the template is defined (3a.3, 3a.5).
