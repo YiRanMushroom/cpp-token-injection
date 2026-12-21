@@ -1760,7 +1760,7 @@ declare_handle2!(Door)               // struct Door_handle { Door *p; const char
 A macro declared without `!` after its name is called by writing its name alone, as a C preprocessor macro is:
 
 ```cpp
-consteval GL_TRIANGLES(...) = triangles_impl;     // no !: the parameter list must be (...)
+consteval GL_TRIANGLES(...) = triangles_impl;     // no ! after the name
 consteval glClear(...) = clear_impl;
 
 int mode = GL_TRIANGLES;                           // a call; the implementation gets no arguments
@@ -1770,9 +1770,11 @@ int also = GL_TRIANGLES!();                        // OK: the ! form calls the s
 
 In short:
 
-- The declaration is `consteval name(...) = impl;`. Any other parameter list is an error.
-- The name may not be declared again in the same scope as anything else: another macro (with or without `!`),
-  a function, a variable, a type. That is an error.
+- The declaration is a macro declaration without `!`: `consteval name(parameters) = impl;`. The parameters are
+  those of 3.4, typed ones and `...`, and declarations of one name overload each other as 3.4 says. There is no
+  receiver form: a `this` parameter is an error.
+- The name may not be declared in the same scope as anything else: a macro with `!`, a function, a variable, a
+  type. That is an error.
   A function of the same name in another namespace does not count, even when argument-dependent
   lookup would find it: an identifier that ordinary lookup finds to be such a macro is a call of the macro, and no
   argument-dependent lookup is done for it.
@@ -1782,9 +1784,24 @@ In short:
   (`consteval X(...) = impl;` in another namespace declares a new macro X there, as `#define X` names X without
   expanding it), and right after `^^`.
   There `^^X` is the reflection of the macro's declaration, the one `members_of` gives (5.4a). Qualified names work (`gl::GL_TRIANGLES`).
-- What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
-  included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
-  implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
+- The arguments of the call: if the next token is `(`, what that bracketed group holds; otherwise the call has
+  no arguments. The declaration is chosen for them as 3.4 says, and no argument-dependent lookup is done:
+
+  ```cpp
+  consteval glClear(unsigned mask) = clear_impl;
+  consteval glClear(unsigned mask, int extra) = clear2_impl;
+  consteval GL_LINES() = lines_impl;
+
+  glClear(GL_COLOR_BUFFER_BIT);     // clear_impl
+  glClear(bits, 1);                 // clear2_impl
+  int a = GL_LINES;                 // lines_impl: no '(' follows, a call with no arguments
+  int b = GL_LINES();               // lines_impl
+  int c = GL_LINES(1);              // error: no GL_LINES accepts (int)
+  ```
+- What the implementation receives as arguments: the bracketed group, the brackets included, or nothing when no
+  `(` follows. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an implementation
+  declared with `(...)` can tell an object-like use from a call and accept both. The receiver it gets is always
+  `^^{}`.
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
   again (as in C, a macro is not replaced inside its own replacement); other macros are. The name in tokens that
   another construct produces later (an outer macro that puts it back in its result) is a call again.
