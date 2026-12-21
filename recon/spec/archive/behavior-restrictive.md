@@ -2017,11 +2017,10 @@ body is expanded where it is read. (Decided by main, 2026-12-14; operators only 
 ### 3a.3 A plain `consteval { }` block
 
 **By default** a plain block in a template runs where the compiler reaches it, at the definition, once, and not at
-each instantiation. With or without the brackets a block runs on the spot, and the rules of 3a.4 hold for both
-(user, 2026-12-20: "无论consteval块有没有括号都是当场运行的"). So the code after the block sees what it injected, and an
-injected member can be defined outside the class. The block cannot depend on a template parameter (user, 2026-12-20,
-on a block that reads the members of `^^T`: "不是说…不能依赖T吗？这种情况不允许啊"); the error is that of 3a.4. A template
-parameter written in a token literal is only a token, and is fine.
+each instantiation. With or without the brackets a block runs on the spot, and the rules of 3a.4 hold for both.
+So the code after the block sees what it injected, and an injected member can be defined outside the class. The
+block cannot depend on a template parameter; the error is that of 3a.4. A template parameter written in a token
+literal is only a token, and is fine.
 
 ```cpp
 template <class T> int f() {
@@ -2037,6 +2036,27 @@ struct Box {
     // error: '^^T' is not a constant expression;  note: 'T' is a template parameter
   }
 };
+```
+
+Work that needs the template arguments is put off by the user. The block takes the scope it runs in and attaches
+a function to the template that runs for each specialization: `on_instantiation` or `on_substitution` (chapter 12),
+attached with `queue_meta_function` (15.3).
+
+```cpp
+consteval decorator_result work(info spec) {                 // runs for each Sized<X>, X known
+  info t = template_arguments_of(spec)[0];
+  if (size_of(t) > 4) return add_members(^^{ static constexpr int big = 1; });
+  return add_members(^^{ static constexpr int big = 0; });
+}
+consteval decorator_result per_specialization(info) { return on_instantiation(^^work); }
+
+template <class T>
+struct Sized {
+  consteval { queue_meta_function(access_context::current().scope(), ^^per_specialization); }
+  T v;
+};
+static_assert(Sized<double>::big == 1);
+static_assert(Sized<char>::big == 0);
 ```
 
 Members a class template's decorators or a base's hooks add come at the instantiation (decided by main 2026-12-15, from a
@@ -2099,7 +2119,7 @@ written, as everywhere in C++, not of which path an evaluation takes (decided by
 expression and the reason, that it is a template parameter, and nothing more (user, 2026-12-12: "可以是硬错误，但是要
 明确是什么原因不行"; "能不能提出来哪个不是常量表达式？因为这个是模板参数"). A template parameter written in a token literal
 is only a token, and is fine. A block the tokens inject runs on the spot too, when those tokens are read, so it
-cannot depend on the parameter either (3a.3).
+cannot depend on the parameter either. Work that needs the parameter is put off as 3a.3 shows.
 
 **With the option** a bracketed block in a part read at the instantiation runs there, once for each
 specialization, with the template parameters known. In a part read at the definition (a parameter type, say) it
