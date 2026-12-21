@@ -243,15 +243,17 @@ patches `push_back` and `reserve` (`reserve` is defined outside the class, in
 `vector.tcc`). Neither copy compiles:
 
 ```
-error: '_Alloc_traits' is a private member of 'std::vector<int>'
-error: use of undeclared identifier '__throw_length_error'
-error: '_Alloc_result' is a private member of 'std::vector<int>'
-error: '_S_use_relocate' is a private member of 'std::vector<int>'
+error: use of undeclared identifier '_Alloc_traits'
+error: use of undeclared identifier '__throw_length_error'; did you mean 'std::__throw_length_error'?
+error: unknown type name '_Alloc_result'
+error: explicit qualification required to use member '_S_use_relocate' from dependent base class
 ```
 
 - **Private names.** The body names private members of `std::vector`.
-  The copy lives in a derived class, which cannot access them. (Real Mixin
-  does not have this problem: the patched code stays in the target class.)
+  The copy lives in a derived class, which cannot access them, so `weave`
+  brings in no using-declaration for them and the names are not found.
+  (Real Mixin does not have this problem: the patched code stays in the
+  target class.)
 - **Lookup context.** `reserve`'s definition is in `namespace std`, where the
   unqualified `__throw_length_error` is found; the copy at global scope does
   not find it. Tokens carry their spelling, not their meaning.
