@@ -5578,8 +5578,8 @@ struct O {
 On a template, `fn` may attach `on_substitution` and `on_instantiation` (chapter 12). The attached function runs
 for each specialization exactly as one attached by the template's own decorator does (12.2): `on_instantiation`
 runs when the specialization is instantiated, while it is open, and may add anything, data members, constructors
-and bases included. Only a specialization that was instantiated before the call is complete already, and for it
-the table of 15.1 applies.
+and bases included. For a specialization that was instantiated before the call, `on_instantiation` does not run:
+its instantiation is over. Every other specialization gets it as usual.
 
 ```cpp
 consteval decorator_result work(info spec) { return add_members(^^{ int extra = 7; \(spec)(int, int) { } }); }
@@ -5615,8 +5615,8 @@ consteval { queue_meta_function(^^T2, ^^st); }
 static_assert(T2<long>::s == 1 && T2<int>::s == 1);
 ```
 
-Specializations that were formed before the call are not left out: when the block ends, the attached function
-runs once for each of them, and from then on for new ones as usual.
+For `on_substitution`, specializations that were formed before the call are not left out: when the block ends,
+the attached function runs once for each of them, and from then on for new ones as usual.
 
 ```cpp
 third::Box<long> early;                                  // formed before anything was attached
