@@ -985,7 +985,7 @@ The bracket rule of section 2.5 applies. Module and import declarations cannot c
 may be named by a keyword when the keyword followed by `!` `(` never begins standard code: `try!`, `if!`, `for!`,
 `while!`, `switch!`, `catch!`, `class!`, `struct!`, `enum!`, `namespace!`, `template!`, `using!`, ... It may
 not be named by a keyword after which an operand can stand, since `kw !(x)` already means something there:
-`return`, `throw`, `co_return`, `co_yield`, `co_await`, `sizeof`, `alignof`, `new`, `delete`, `do`, `else`, `case`,
+`return`, `throw`, `co_return`, `co_yield`, `co_await`, `sizeof`, `alignof`, `delete`, `do`, `else`, `case`,
 `requires`, nor by `operator`, `this` or an alternative token (`and`, `not`, ...).
 Such a macro is declared and called like any other; its implementation has an ordinary name.
 
@@ -1110,7 +1110,7 @@ template <> consteval first!(std::vector<char>) = first_char;         // OK: T =
 template <class T> consteval first<T*>!(std::vector<T*>) = first_ptr<T>;   // error: a partial specialization
 ```
 
-A macro declaration is reflected only through `members_of` (5.4a), and cannot be named by `^^name!` or by a splice.
+A macro declaration is reflected through `members_of` (5.4a). A macro called without `!` can also be named by `^^X` (3.10); a macro called with `!` cannot be named by `^^name!` or by a splice, since its name is an overload set.
 
 ### 3.3a The place of the expansion, and types not deduced yet
 
@@ -1775,8 +1775,7 @@ In short:
   using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), as the name a macro declaration declares
   (`consteval X(...) = impl;` in another namespace declares a new macro X there, as `#define X` names X without
   expanding it), and right after `^^`.
-  There `^^X` is ill-formed, with the error "a macro is reflected only through
-  members_of". Qualified names work (`gl::GL_TRIANGLES`).
+  There `^^X` is the reflection of the macro's declaration, the one `members_of` gives (5.4a). Qualified names work (`gl::GL_TRIANGLES`).
 - What the implementation receives as arguments: if the next token is `(`, that bracketed group, the brackets
   included; otherwise nothing. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an
   implementation can tell an object-like use from a call. The receiver it gets is always `^^{}`.
@@ -3960,8 +3959,7 @@ for it, as for a module reflection, so code that walks `members_of` and asks the
 for the same reason `annotations_of` gives an empty list.
 A `using enum E;` is a using-declaration here too: `is_using_declaration` is true,
 `display_string_of` gives `using enum E`, it has no identifier, and `add_module_export` exports the enumerators
-it brings in. Every other operation throws: what a using-declaration names may be an overload set, and asking about that is
-later work.
+it brings in. The other operations are not defined yet.
 
 ```cpp
 export module m;
@@ -3982,7 +3980,7 @@ above): `members_of` of a namespace or a class also gives its macro declarations
 declaration (each overload of `show!` is one), and `is_macro(r)` tells them apart. Such a reflection supports
 `identifier_of` and `has_identifier` (`"show"`; an operator macro has none), `display_string_of` (the declaration
 as written: `"consteval show!(int) = show_int"`), `is_exported`, and `add_module_export`. The other `is_...`
-predicates answer `false` and `annotations_of` gives an empty list, as above; every other operation throws for now.
+predicates answer `false` and `annotations_of` gives an empty list, as above; the other operations are not defined yet.
 
 **Future work**: a full reflection of macros: the overload set of a macro name and how a choice
 among its declarations is reflected, and how a reflected macro is put back into code (spliced, called, or
@@ -5089,7 +5087,7 @@ written, put its reflection into the tokens with `\( )`.
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates. `fn` only injects declarations, by `queue_injection`; it returns nothing (`consteval void`), and an `fn` that returns a `decorator_result` is an error, because a result such as `add_members` or `replace` acts on a definition and the specialization has none yet when `fn` runs.
+kind of template: class, function, variable and alias templates. `fn` injects declarations by `queue_injection`. It returns nothing or a `decorator_result`; a result is applied when the specialization is instantiated, as the result of an `on_instantiation` function is (12.2).
 
 ```cpp
 consteval void mk_hash(info spec) {
@@ -6020,8 +6018,8 @@ an inline static data member, and is ordered with the other dynamic initializati
 complete-class context, like a member function body: it may use members declared after it (a block of
 statements reads like a function body).
 A block in a local class is an error for now, as a static data member of a local class is in standard C++.
-The same holds for an unnamed class,
-which in standard C++ cannot have a static data member either.
+A block in an unnamed class runs like any other; where the class has no name for linkage, it runs once in each
+translation unit that defines the class.
 A `return`, `break`, `continue`, `goto` or `co_await`/`co_yield`/`co_return` in a block that would leave the
 block or act on the enclosing function is ill-formed, as in a static variable's initializer; a block is not a
 function body of its own.
