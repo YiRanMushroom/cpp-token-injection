@@ -43,6 +43,8 @@ Minimal testing while developing: everything is built and tested once, in the in
 - Build `clang` and only the tools the change needs.
 - Run only the lit tests that cover the change: the tests you added or changed and a few neighbours. A land run
   longer than 2-3 minutes is wrong.
+- Run them with `ti-lit`, not plain `llvm-lit`: plain lit reports tests that need the standard library as
+  UNSUPPORTED and skips them. The count must say passed.
 - A change to a diagnostic's text or place: grep the test suites for the old text and run every hit.
 - A header the package ships (`<meta>`, `__meta`, gtl): also run `/opt/clang-ti/tools/ti-libcxx-check` (seconds).
 - `gcppConfig.cmake`, the toolchain file or the module plan: also run the toolchain matrix (about 14 minutes).
