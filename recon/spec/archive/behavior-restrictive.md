@@ -6081,8 +6081,9 @@ an inline static data member, and is ordered with the other dynamic initializati
 complete-class context, like a member function body: it may use members declared after it (a block of
 statements reads like a function body).
 A block in a local class is an error for now, as a static data member of a local class is in standard C++.
-A block in an unnamed class runs like any other; where the class has no name for linkage, it runs once in each
-translation unit that defines the class.
+A block in an unnamed class runs like any other, and as often as the class is one entity: once in the program
+when the class has linkage (an unnamed class named by a `typedef`, or an unnamed member class of a class with
+linkage), once in each translation unit that defines it when it has none (`static struct { static { } } g;`).
 A `return`, `break`, `continue`, `goto` or `co_await`/`co_yield`/`co_return` in a block that would leave the
 block or act on the enclosing function is ill-formed, as in a static variable's initializer; a block is not a
 function body of its own.
