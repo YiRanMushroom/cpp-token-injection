@@ -1823,7 +1823,11 @@ In short:
   In a template, a receiver whose type depends on a template parameter makes the call wait for the
   instantiation, as an operator expression with a dependent operand does (3a.5). Which positions are analyzed
   is not known before the macro is chosen, so the argument list waits as its tokens and is read at the
-  instantiation exactly as with a known receiver: an error in an argument is reported there.
+  instantiation exactly as with a known receiver: an error in an argument is reported there. That holds when a
+  macro of the name declared without `!` is visible where the template is defined. When none is, the call is an
+  ordinary member call and its arguments are read as expressions at the definition; a receiver macro declared
+  later and found through the receiver's type at the point of instantiation is still tried first, as a function
+  found by argument-dependent lookup there is, and receives those expressions.
 
   ```cpp
   consteval sz(this const S& self, ...) = sz_impl;
