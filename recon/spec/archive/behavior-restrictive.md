@@ -538,7 +538,9 @@ consteval { queue_injection(^^{ int oops }); }     // error: `int oops` is follo
 consteval { queue_injection(^^{ int fine }); };    // OK: the same as `int fine ;`
 ```
 
-This holds in a template too: the code after a plain block is read after it (3a.3).
+This holds where the code after the block is read after it. By default, a block that runs at an instantiation comes
+after its code was read, so its tokens must be complete there (3a.2): in a class template, `int fine }); };`
+is an error at the instantiation, a missing `;`. With `-fexperimental-macro-support` the block is read with the code after it, as here.
 
 Who may call it: only code that runs as part of a consteval block (the block itself, or functions it calls).
 (In a decorator the call has another meaning: sections 9.1 and 9.2.)
@@ -884,7 +886,7 @@ In short:
 - Places only go forward: what the compiler has read cannot be read again.
 - In the implementation of an operator macro (3.4a), `current_input()` is at the end and `queue_resume_at` may
   only be given that place: it is one expression and does not take what follows (in both versions: decided by main 2026-12-16, from the front-end review).
-- In a template, a plain block reads what follows it, as elsewhere (3a.3).
+- In a template, what a block can read depends on the mode (3a.3).
 - In a part that is read when the class is complete (a member function body, a default argument, a default
   member initializer; 0.1), only the tokens of the part and the token that ends it (`;`, `,` or the closing `}` of
   a body) can be read; after a last default argument the end is the closing `)`, where `token_at` gives the
@@ -1972,9 +1974,10 @@ a template parameter (3a.5). Everything else runs at the definition, once: `(con
 every macro call.
 What they insert there is ordinary template code, as if written there.
 
-What an operator expression inserts at an instantiation is read on its own, at its place in the specialization, since
-the code after it was read at the definition (3a.5). The code after a plain block waits for the block instead, to
-the end of the part the block is in (3a.3). Macro calls in what is inserted are chosen with the actual types; for the
+What a construct inserts at an instantiation is read on its own, at its place in the specialization, since the
+code after it was read at the definition. So it must be complete: whole member declarations, whole statements,
+or whole declarations of the scope it goes to. It cannot continue the code after the construct, and
+`current_input()` there is at the end (3a.3). Macro calls in it are chosen with the actual types; for the
 template parameters that are still open there (those of a member template), 3a.5 applies again.
 
 **With `-fexperimental-macro-support`** the template's own declaration is read where the template is defined:
@@ -2034,11 +2037,11 @@ struct Never {
 };                             // OK as long as Never is not instantiated
 ```
 
-The code after the block, to the end of the part the block is in, waits for the block: it is read for each
-specialization after the block ran, so it sees what the block injects, as in code that is not a template (user,
-2026-12-20, on `return s;` after a block that injects `int s`, which was an error at the definition: "这个完全是错误的！").
-The code before the block is read at the definition as usual. An injected member can be defined outside the class,
-and `current_input()` in the block sees what follows (2.9). This is the same in both modes.
+**By default** the code after the block was read at the definition, before the block ran, so it does not see what
+the block injects. A class template with a block counts as having members that are not known yet, as a class with
+a dependent base does: `this->k` is accepted and looked up at the instantiation. A member declared in the class
+as written can be defined outside it; an injected member cannot. `current_input()` in the block is at the end,
+and `queue_resume_at` may only be given that place: what follows was read already (2.9).
 
 Members a class template's decorators or a base's hooks add are treated the same way (decided by main 2026-12-15, from a
 usability study): a class template whose own decorators (written after the head, or `on_instantiation` from one written
@@ -2057,23 +2060,21 @@ template <class T> @addq struct T1 : Base {
 };
 ```
 
-```cpp
-template <class T> int f() {
-  consteval { queue_injection(^^{ T s = 1; }); }
-  return s;                      // OK: read for each f<X>, after the block
-}
-```
+**With the option** the block runs while the part is read for the specialization, as in code that is not a
+template. The code after it sees what it injected, an injected member can be defined outside the class, and
+`current_input()` sees what follows, as 2.9 says.
 
 ```cpp
 template <class T>
 struct S {
   consteval { queue_injection(^^{ T k = 1; void g(); }); }
-  int f()  { return k; }         // OK: declared after the block, so read for each S<X>
-  int f2() { return this->k; }   // OK
-  int h();                       // OK
+  int f()  { return k; }         // by default: error at the definition, k is not declared; with the option: OK
+  int f2() { return this->k; }   // OK in both
+  int h();                       // OK in both: declared at the definition
 };
-template <class T> int  S<T>::h() { return this->k; }   // OK
-template <class T> void S<T>::g() { }                   // OK, matched for each S<X>
+template <class T> int  S<T>::h() { return this->k; }   // OK in both
+template <class T> void S<T>::g() { }                   // by default: error, S has no member g
+                                                         // with the option: OK, matched for each S<X>
 
 template <class T>
 struct P {
@@ -2085,7 +2086,7 @@ struct P {
   }
   int x;
 };
-// P<int>::seen is 2: the block sees `int`
+// P<int>::seen is 1 by default (the block is at the end of what it can read), 2 with the option (it sees `int`)
 ```
 
 ### 3a.4 A `(consteval { })` block
@@ -2332,9 +2333,9 @@ template <class T> void f(T t) {
 | | By default | With `-fexperimental-macro-support` |
 |---|---|---|
 | Inside of a template | read once, at the definition | read for each specialization, when C++ instantiates it (3a.2) |
-| Code after a plain block | sees what it injects: read for each specialization (3a.3) | the same |
-| Injected member defined outside the class | OK, matched at the instantiation (3a.3) | the same |
-| `current_input()` in a plain block | sees what follows (2.9, 3a.3) | the same |
+| Code after a plain block | does not see what it injects; `this->k` needed (3a.3) | sees it, as in non-template code |
+| Injected member defined outside the class | error (3a.3) | OK, matched at the instantiation |
+| `current_input()` in a plain block | at the end (3a.3) | sees what follows (2.9) |
 | `(consteval { })` using `T` | error (3a.4) | OK in a part read late; runs once per specialization |
 | `(consteval { })` and macro calls that run in a part read late | run once, at the definition | run once for each specialization |
 | Macro template with dependent arguments (`fld<T>!()`, `name<T>!(t)`) | error (3a.5) | OK in a part read late |
