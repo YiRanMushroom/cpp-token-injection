@@ -1822,6 +1822,14 @@ In short:
   ```
   In a template, a receiver whose type depends on a template parameter makes the call wait for the
   instantiation, as an operator expression with a dependent operand does (3a.5).
+  A name all of whose declarations found are receiver forms is a call only after `.` or `->`; anywhere else it
+  is an ordinary identifier, since no call without a receiver exists for it:
+
+  ```cpp
+  consteval size(this const S& self) = size_impl;
+  struct T { int size() const; };      // OK: declares the member T::size
+  int size = 0;                        // error: `size` is a macro in this scope (the same-scope rule above)
+  ```
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
   again (as in C, a macro is not replaced inside its own replacement); other macros are. The name in tokens that
   another construct produces later (an outer macro that puts it back in its result) is a call again.
