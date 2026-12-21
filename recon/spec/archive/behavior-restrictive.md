@@ -5060,8 +5060,12 @@ reflection taken before still reaches.
 Like `replace`: only as the result of the entity's own decorator, only at the first declaration, and not
 after the entity has been found by lookup.
 
-A discarded member is not a member of its class: a non-static data member takes no part in the layout, a virtual
-function overrides nothing and adds no entry to the vtable.
+A member that is part of the class's layout is removed, not hidden: a discarded non-static data member or
+anonymous union takes no part in the layout, and a discarded virtual function overrides nothing and adds no
+entry to the vtable. The removal takes effect when the member list of the class ends, before the class is
+complete; the member's other processing (its decorators, hooks, `on_finalize`) still runs, and a reflection of it
+taken before names a member the class does not have (`offset_of` throws; it cannot be spliced into a member
+access).
 
 ```cpp
 struct C { @dis int data; int y; };  // C has one member, y; sizeof(C) == sizeof(int)
