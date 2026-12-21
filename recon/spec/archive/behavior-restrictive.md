@@ -1821,7 +1821,16 @@ In short:
   t.size();        // std::string::size: the macro does not accept a std::string
   ```
   In a template, a receiver whose type depends on a template parameter makes the call wait for the
-  instantiation, as an operator expression with a dependent operand does (3a.5).
+  instantiation, as an operator expression with a dependent operand does (3a.5). Which positions are analyzed
+  is not known before the macro is chosen, so the argument list waits as its tokens and is read at the
+  instantiation exactly as with a known receiver: an error in an argument is reported there.
+
+  ```cpp
+  consteval sz(this const S& self, ...) = sz_impl;
+  template <class U> int f(const U& u) { return u.sz(a b); }   // OK at the definition
+  int r = f(S{});                // sz gets `a b`, as s.sz(a b) does
+  int q = f(std::string{});      // error here: std::string::sz(a b) does not parse
+  ```
   A name all of whose declarations found are receiver forms is a call only after `.` or `->`; anywhere else it
   is an ordinary identifier, since no call without a receiver exists for it:
 
