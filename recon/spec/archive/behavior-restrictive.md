@@ -1771,15 +1771,14 @@ int also = GL_TRIANGLES!();                        // OK: the ! form calls the s
 In short:
 
 - The declaration is a macro declaration without `!`: `consteval name(parameters) = impl;`. The parameters are
-  those of 3.4, typed ones and `...`, and declarations of one name overload each other as 3.4 says. There is no
-  receiver form: a `this` parameter is an error.
+  those of 3.4, typed ones, `this` and `...`, and declarations of one name overload each other as 3.4 says.
 - The name may not be declared in the same scope as anything else: a macro with `!`, a function, a variable, a
   type. That is an error.
   A function of the same name in another namespace does not count, even when argument-dependent
   lookup would find it: an identifier that ordinary lookup finds to be such a macro is a call of the macro, and no
   argument-dependent lookup is done for it.
 - An identifier that ordinary name lookup finds to be such a macro is a call of it, wherever it stands, also
-  where a name is being declared, except right after `.` or `->` (there is no receiver form), in a
+  where a name is being declared, except right after `.` or `->` (the receiver form, below), in a
   using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), as the name a macro declaration declares
   (`consteval X(...) = impl;` in another namespace declares a new macro X there, as `#define X` names X without
   expanding it), and right after `^^`.
@@ -1800,8 +1799,29 @@ In short:
   ```
 - What the implementation receives as arguments: the bracketed group, the brackets included, or nothing when no
   `(` follows. So `X`, `X()` and `X(a)` give `^^{}`, `^^{ ( ) }` and `^^{ ( a ) }`, and an implementation
-  declared with `(...)` can tell an object-like use from a call and accept both. The receiver it gets is always
-  `^^{}`.
+  declared with `(...)` can tell an object-like use from a call and accept both. The receiver it gets is `^^{}`
+  outside the receiver form.
+- The receiver form. A declaration whose first parameter is marked `this` is called as `obj.name(...)` or
+  `obj->name(...)`, and only so. The receiver is an expression and is analyzed first. The candidates are the
+  macros of that name declared without `!` that ordinary lookup finds, and those found through the receiver's
+  type, as for `obj.name!(...)` (3.5). Macros are tried before members, as an operator macro is tried before an
+  operator function (3.6): if a candidate accepts the receiver and the arguments, the expression is a call of
+  it; otherwise it means what it means without macros. So which positions of the argument list are analyzed is
+  known from the candidates before any argument is read. The result is one expression, as an operator macro's
+  is (3.4a).
+
+  ```cpp
+  struct S { int n; int size() const; int cap() const; };
+  consteval size(this const S& self) = size_impl;
+
+  S s;
+  s.size();        // the macro: it accepts an S
+  s.cap();         // the member function: no macro cap
+  std::string t;
+  t.size();        // std::string::size: the macro does not accept a std::string
+  ```
+  In a template, a receiver whose type depends on a template parameter makes the call wait for the
+  instantiation, as an operator expression with a dependent operand does (3a.5).
 - The tokens it returns are read as for a call with `!` (3.1). In them, the macro's own name is not a call
   again (as in C, a macro is not replaced inside its own replacement); other macros are. The name in tokens that
   another construct produces later (an outer macro that puts it back in its result) is a call again.
@@ -2104,8 +2124,8 @@ template <class T> int S<T>::twice() { return 2 * count; }             // OK in 
 
 #### By default
 
-In a template only an operator expression can wait for the instantiation. Every other macro call is looked up
-and expanded where the template is defined.
+In a template only an operator expression and a receiver call written without `!` (3.10) can wait for the
+instantiation. Every other macro call is looked up and expanded where the template is defined.
 
 **Operator expressions.** An operator expression in a template with an operand whose type depends on a template
 parameter is a dependent expression, as in standard C++. Its macro is chosen at the instantiation as 3a.1 says:
