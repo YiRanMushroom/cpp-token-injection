@@ -442,8 +442,8 @@ static_assert(body_tokens_of(body) == ^^{ { run(); } });                       /
 static_assert(member_initializers_of(function_body_of(^^compute)).empty());    // OK: not a constructor
 ```
 
-Not available: tokens of requires-clauses and noexcept-specifiers; reflecting template parameters; members of
-uninstantiated templates.
+The members of a template are not enumerated before it is instantiated: which members a specialization has is
+known only then.
 
 ## 2. Injection
 
@@ -4318,8 +4318,9 @@ injects goes at the block, as for a local variable.
 
 A function parameter may be decorated, a lambda's and a constructor's too. The decorator receives the reflection
 of the parameter, the one `parameters_of` gives for it. It runs when the function's declarator is complete, because the parameter's reflection needs the function to exist; the parameters' decorators run in the order of the parameters, all before the decorators of the function, and the default arguments are read after them, as a variable's decorator runs before the initializer (8.2). It may use what applies to a parameter: the queries, `annotate` (10.1), and
-`set_initializer` for the default argument (10.5). `replace` and `discard` are not available, as for a non-static
-data member: they would change the function's type. In a template it runs when the function's own decorators do
+`set_initializer` for the default argument (10.5). `replace` and `discard` are not available: the decorator holds the reflection of a parameter of a function that
+exists, and they would make it a different function; a token decorator or a macro, which runs before the
+parameter is parsed, changes the parameter list. In a template it runs when the function's own decorators do
 (chapter 12). A token decorator (13.2) or a macro (13.3) on a parameter rewrites the tokens of that one parameter-declaration, from after the decorator up to the `,` or `)` that ends it (found by pairing brackets), default argument included, before it is parsed. The result may be no parameter, one, or several: `replace(tokens)` gives the tokens read in its place, commas included; `discard()` removes the parameter with the comma that goes with it; `keep()` leaves it; `then` is as in 13.2. A macro's result stands in front of the parameter-declaration, as in front of a declaration (13.3).
 
 ```cpp
@@ -4719,16 +4720,16 @@ An annotation equal to one already there (same type and value) is not added a se
 
 ### 10.2 `remove`
 
-Removes an annotation. Only a decorator of the annotated entity may do this.
+Removes an annotation. Any code may do this, as any code may `annotate` (10.1).
 
 ```cpp
 consteval decorator_result untag(info e) {
-  remove(annotations_of(e)[0]);              // OK: e is the decorated entity
+  remove(annotations_of(e)[0]);              // OK
   return keep();
 }
 
-struct Other { };
-consteval { remove(annotations_of(^^Other)[0]); }    // error: not a decorator of Other
+struct [[=1]] Other { };
+consteval { remove(annotations_of(^^Other)[0]); }    // OK: annotations_of(^^Other) is empty after this
 ```
 
 It removes annotations only. Members are not removed this way:
@@ -5022,11 +5023,17 @@ reflection taken before still reaches.
 Like `replace`: only as the result of the entity's own decorator, only at the first declaration, and not
 after the entity has been found by lookup.
 
-It is not available where taking the entity away would change the class or leave a hole:
+A discarded member is not a member of its class: a non-static data member takes no part in the layout, a virtual
+function overrides nothing and adds no entry to the vtable.
 
 ```cpp
-struct C { @dis int data; };         // error: a non-static data member (also: virtual functions,
-                                     //   anonymous unions)
+struct C { @dis int data; int y; };  // C has one member, y; sizeof(C) == sizeof(int)
+struct D : B { @dis void f() override; };   // D declares no f; B::f is the final overrider
+```
+
+It is not available for a namespace or a specialization:
+
+```cpp
 @dis namespace ns { }                // error: a namespace (also: specializations)
 ```
 
@@ -6085,9 +6092,15 @@ A block in an unnamed class runs like any other, and once for each distinct clas
 class is the same type in every translation unit (an unnamed class named by a `typedef`, an unnamed member class
 of a class with linkage, an unnamed local class of an inline function), once in each translation unit when each
 has its own (`static struct { static { } } g;`).
-A `return`, `break`, `continue`, `goto` or `co_await`/`co_yield`/`co_return` in a block that would leave the
-block or act on the enclosing function is ill-formed, as in a static variable's initializer; a block is not a
-function body of its own.
+`return;` ends the block, as in a function returning `void`; `return` with a value is an error. A block is not a
+coroutine: `co_await`, `co_yield` and `co_return` in it are errors. `break`, `continue` and `goto` follow the
+usual rules inside the block and cannot name anything outside it.
+
+```cpp
+struct R {
+  static { if (!enabled()) return; register_type<R>(); }     // OK
+};
+```
 
 **In a class template.** Each specialization of the class has its own block, and the block is instantiated when
 the specialization is instantiated, not on use (unlike a static data member, whose definition waits for its use).
