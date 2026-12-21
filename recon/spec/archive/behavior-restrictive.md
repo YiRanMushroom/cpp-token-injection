@@ -6149,7 +6149,8 @@ an inline static data member, and is ordered with the other dynamic initializati
 (not ordered across translation units). It is in the class's scope: it may use private members. Its body is a
 complete-class context, like a member function body: it may use members declared after it (a block of
 statements reads like a function body).
-A block in a local class is an error for now, as a static data member of a local class is in standard C++.
+A block in a local class runs like any other (a local class cannot use the function's automatic variables, so the
+block does not depend on a call of the function).
 A block in an unnamed class runs like any other, and once for each distinct class: once in the program when the
 class is the same type in every translation unit (an unnamed class named by a `typedef`, an unnamed member class
 of a class with linkage), once in each translation unit when each
