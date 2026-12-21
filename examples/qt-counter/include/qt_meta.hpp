@@ -13,11 +13,12 @@
 //   };
 //
 // Also: @qt::enumeration / @qt::flags on a nested enum (Q_ENUM / Q_FLAG; a
-// property of that type is an enum property), and @qt::object before the
-// template-head of a class template (each specialization gets a meta-object,
-// named like "Box<int>"; code in the template calls the accessors as
-// this->setValue(v), the class having members template code cannot see yet;
-// staticMetaObject is a reference there). The superclass is the first base.
+// property of that type is an enum property), and @qt::object on a class
+// template, before or after the template-head (each specialization gets a
+// meta-object when it is instantiated, named like "Box<int>"; code in the
+// template calls the accessors as this->setValue(v), the members being the
+// specialization's; staticMetaObject is a reference there). The superclass is
+// the first base.
 //
 // The member decorators mark their member (an annotation). @qt::signal also
 // gives the signal its body. @qt::object, at the closing brace of the class,
@@ -256,20 +257,19 @@ template <class C> using superclass = [:first_base(^^C):];
 
 // The members of the class that hold the generated code, as Q_OBJECT declares
 // them. For a class, they are only declared; the definitions follow the
-// complete class (generated). For a class template they are defined here, in
-// the template, and what depends on the specialization comes from consteval
-// blocks: a block in a member function's body runs when that body is
-// instantiated, when the specialization is complete; the block in the class
-// body runs at each instantiation of the class and adds what class_members
-// gives (it sees the members declared before it, so it comes last). With a
-// block, the template has members template code cannot see yet, so its own
-// code can call the property accessors (this->setValue).
+// complete class (generated).
 consteval token_sequence fixed_members(info cls) {
-    token_sequence shared = ^^{
+    return ^^{
         public:
+          static const QMetaObject staticMetaObject;
+          const QMetaObject *metaObject() const override;
+          void *qt_metacast(const char *) override;
+          int qt_metacall(QMetaObject::Call, int, void **) override;
           static inline QString tr(const char *s, const char *c = nullptr, int n = -1)
           { return staticMetaObject.tr(s, c, n); }
         private:
+          template <typename> static constexpr auto qt_create_metaobjectdata();
+          static void qt_static_metacall(QObject *, QMetaObject::Call, int, void **);
           struct qt_meta_tag {};
           template <typename Tag> static constexpr inline auto qt_staticMetaObjectContent =
               qt_create_metaobjectdata<Tag>();
@@ -278,63 +278,6 @@ consteval token_sequence fixed_members(info cls) {
           template <typename Tag> static constexpr inline auto qt_staticMetaObjectRelocatingContent =
               qt_staticMetaObjectContent<Tag>.relocatingData;
           struct QPrivateSignal { explicit QPrivateSignal() = default; };
-    };
-    if (!is_class_template(cls))
-        return ^^{
-            public:
-              static const QMetaObject staticMetaObject;
-              const QMetaObject *metaObject() const override;
-              void *qt_metacast(const char *) override;
-              int qt_metacall(QMetaObject::Call, int, void **) override;
-            private:
-              template <typename> static constexpr auto qt_create_metaobjectdata();
-              static void qt_static_metacall(QObject *, QMetaObject::Call, int, void **);
-            \(shared)
-        };
-    token_sequence self = ^^{ ^^\(id(identifier_of(cls))) };
-    // The member function bodies are parsed in order once the class is
-    // complete: qt_create_metaobjectdata comes first, since the others use its
-    // deduced type.
-    return ^^{
-        private:
-          template <typename> static constexpr auto qt_create_metaobjectdata() {
-            consteval { queue_injection(::qt::detail::metadata_body(\(self))); }
-          }
-        public:
-          const QMetaObject *metaObject() const override {
-            return QObject::d_ptr->metaObject ? QObject::d_ptr->dynamicMetaObject() : &staticMetaObject;
-          }
-          void *qt_metacast(const char *_clname) override {
-            consteval { queue_injection(::qt::detail::metacast_body(\(self))); }
-          }
-          int qt_metacall(QMetaObject::Call _c, int _id, void **_a) override {
-            consteval { queue_injection(::qt::detail::metacall_body(\(self))); }
-          }
-        private:
-          static void qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void **_a) {
-            consteval { queue_injection(::qt::detail::static_metacall_body(\(self))); }
-          }
-        \(shared)
-        private:
-          // A static data member's initializer is not a complete-class context: it
-          // is checked where it is written, before the member functions (and the
-          // deduced type of qt_create_metaobjectdata) are defined. The meta-object
-          // is therefore a member of a nested template, instantiated when it is
-          // used, with a complete class; staticMetaObject refers to it.
-          template <typename Tag> struct qt_meta_object_holder {
-            static inline const QMetaObject value = { {
-              QMetaObject::SuperData::link<::qt::detail::superclass<\(id(identifier_of(cls)))>::staticMetaObject>(),
-              qt_staticMetaObjectStaticContent<Tag>.stringdata,
-              qt_staticMetaObjectStaticContent<Tag>.data,
-              qt_static_metacall,
-              nullptr,
-              qt_staticMetaObjectRelocatingContent<Tag>.metaTypes,
-              nullptr
-            } };
-          };
-        public:
-          static constexpr const QMetaObject &staticMetaObject = qt_meta_object_holder<qt_meta_tag>::value;
-          consteval { queue_injection(::qt::detail::class_members(\(self))); }
     };
 }
 
@@ -367,6 +310,62 @@ consteval token_sequence class_members(info cls) {
         };
     }
     return ts;
+}
+
+// For a specialization of a class template, all of it: the members that
+// depend on the class (class_members), then what Q_OBJECT declares, defined in
+// the class. A specialization cannot be given definitions after it, as
+// generated() gives a class, so the code moc would generate comes from
+// consteval blocks in the bodies, which name the specialization by its
+// reflection. qt_create_metaobjectdata's body is read where it is, before the
+// initializer of staticMetaObject needs its deduced type, and its block sees
+// every member before it; the other bodies are read when they are used, once
+// the specialization is complete.
+consteval token_sequence specialization_members(info spec) {
+    token_sequence self = ^^{ \(reflect_constant(spec)) };
+    return class_members(spec) + ^^{
+        private:
+          template <typename> static constexpr auto qt_create_metaobjectdata() {
+            consteval { queue_injection(::qt::detail::metadata_body(\(self))); }
+          }
+          static void qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, void **_a) {
+            consteval { queue_injection(::qt::detail::static_metacall_body(\(self))); }
+          }
+          struct qt_meta_tag {};
+          template <typename Tag> static constexpr inline auto qt_staticMetaObjectContent =
+              qt_create_metaobjectdata<Tag>();
+          template <typename Tag> static constexpr inline auto qt_staticMetaObjectStaticContent =
+              qt_staticMetaObjectContent<Tag>.staticData;
+          template <typename Tag> static constexpr inline auto qt_staticMetaObjectRelocatingContent =
+              qt_staticMetaObjectContent<Tag>.relocatingData;
+          struct QPrivateSignal { explicit QPrivateSignal() = default; };
+          // The meta-object is a member of a nested template, so that its
+          // initializer is checked when it is used; staticMetaObject refers to it.
+          template <typename Tag> struct qt_meta_object_holder {
+            static inline const QMetaObject value = { {
+              QMetaObject::SuperData::link<\(first_base(spec))::staticMetaObject>(),
+              qt_staticMetaObjectStaticContent<Tag>.stringdata,
+              qt_staticMetaObjectStaticContent<Tag>.data,
+              qt_static_metacall,
+              nullptr,
+              qt_staticMetaObjectRelocatingContent<Tag>.metaTypes,
+              nullptr
+            } };
+          };
+        public:
+          static constexpr const QMetaObject &staticMetaObject = qt_meta_object_holder<qt_meta_tag>::value;
+          const QMetaObject *metaObject() const override {
+            return QObject::d_ptr->metaObject ? QObject::d_ptr->dynamicMetaObject() : &staticMetaObject;
+          }
+          void *qt_metacast(const char *_clname) override {
+            consteval { queue_injection(::qt::detail::metacast_body(\(self))); }
+          }
+          int qt_metacall(QMetaObject::Call _c, int _id, void **_a) override {
+            consteval { queue_injection(::qt::detail::metacall_body(\(self))); }
+          }
+          static inline QString tr(const char *s, const char *c = nullptr, int n = -1)
+          { return staticMetaObject.tr(s, c, n); }
+    };
 }
 
 // The bodies of what moc generates for the complete class cls (a class, or a
@@ -624,6 +623,11 @@ consteval decorator_result finish(info cls) {
     return define_outside(generated(cls));
 }
 
+// What @qt::object does for each specialization of a class template.
+consteval decorator_result object_specialization(info spec) {
+    return add_members(specialization_members(spec));
+}
+
 // The decorator a @qt::property macro call stands for.
 struct property_decorator {
     const char *name; // empty: derived from the data member's name
@@ -649,12 +653,14 @@ consteval token_sequence property_macro(token_sequence, token_sequence args) {
 } // namespace detail
 
 // @qt::object on a class derived from QObject: generates its meta-object. On a
-// class template (written before the template-head), each specialization gets
-// its own meta-object: the template defines the members, and consteval blocks
-// in it generate, for each specialization, what depends on it.
+// class template, each specialization gets its own meta-object when it is
+// instantiated: written before the template-head, through on_instantiation;
+// after it, the decorator runs on the specialization itself.
 consteval std::meta::decorator_result object(std::meta::info cls) {
     if (std::meta::is_class_template(cls))
-        return std::meta::add_members(detail::fixed_members(cls));
+        return std::meta::on_instantiation(^^detail::object_specialization);
+    if (std::meta::has_template_arguments(cls))
+        return detail::object_specialization(cls);
     std::meta::token_sequence members = detail::fixed_members(cls);
     members += detail::class_members(cls);
     return std::meta::add_members(members).with_next(
@@ -676,7 +682,9 @@ consteval std::meta::decorator_result flags(std::meta::info e) {
 }
 
 // @qt::signal on a member function declared without a body: a signal; the
-// decorator gives it its body.
+// decorator gives it its body. The body names the meta-object as
+// this->staticMetaObject: in a class template, the specialization's (spec
+// 3a.3), not QObject's, which an unqualified name would find there.
 consteval std::meta::decorator_result signal(std::meta::info f) {
     using namespace std::meta;
     annotate(f, reflect_constant(detail::signal_tag{}));
@@ -689,11 +697,11 @@ consteval std::meta::decorator_result signal(std::meta::info f) {
     if (params.empty())
         set_body(
             f,
-            ^^{ { QMetaObject::activate(this, &staticMetaObject, \(index), nullptr); } });
+            ^^{ { QMetaObject::activate(this, &this->staticMetaObject, \(index), nullptr); } });
     else
         set_body(
             f,
-            ^^{ { QMetaObject::activate<void>(this, &staticMetaObject, \(index), nullptr, \(args)); } });
+            ^^{ { QMetaObject::activate<void>(this, &this->staticMetaObject, \(index), nullptr, \(args)); } });
     return keep();
 }
 
