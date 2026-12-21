@@ -5222,7 +5222,7 @@ template <> int B<int>::g() { return 2; }     // g comes from the template
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
 produced by substitution, before it is instantiated and without instantiating it. It is available for every
-kind of template: class, function, variable and alias templates. `fn` injects declarations by `queue_injection`. It returns nothing or a `decorator_result`; a result is applied when the specialization is instantiated, as the result of an `on_instantiation` function is (12.2).
+kind of template: class, function, variable and alias templates. `fn` injects declarations by `queue_injection`. It returns nothing or a `decorator_result`; a result is applied when the specialization is instantiated, as the result of an `on_instantiation` function is (12.2). A specialization of an alias template that names no class specialization (`Same<int>` for `template <class T> using Same = T;`) is never instantiated: its result is applied when it is formed, to the alias specialization. `keep()` and `define_outside` take effect; a result that changes the entity gives the error it gives for any entity of the wrong kind (`add_members`: not a class).
 
 ```cpp
 consteval void mk_hash(info spec) {
