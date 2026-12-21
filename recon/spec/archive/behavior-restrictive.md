@@ -3881,7 +3881,8 @@ nobody imports from native code are never compiled for it.
   so every gcpp target, `gcpp::std_all` and the native versions get it. Setting the option per target is not
   supported.
 - `import std;` through CMake (`CXX_MODULE_STD`) works with the toolchain file on every CMake that supports it;
-  CMake 4.5 or later is recommended. Before 4.5, CMake compiles the `std` module once, with its own flags only,
+  CMake 4.5 or later is recommended, and is required for the MSVC ABI: only CMake 4.5 can import the MSVC
+  standard library's `std` module for Clang, and an older CMake reports that itself. Before 4.5, CMake compiles the `std` module once, with its own flags only,
   so a gcpp target could not import it (the language options are part of a module's compatibility, and
   libstdc++'s `std` includes `<meta>`). So with CMake older than 4.5 the toolchain file adds
   `-std=c++26 -freflection -ftoken-injection -fdecorators` to `CMAKE_CXX_FLAGS` at the end of `project()`, after
