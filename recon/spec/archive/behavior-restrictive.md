@@ -6809,9 +6809,9 @@ agents); it is not compiled, and it need not compile.
   file, and `}` closes on its own line. So the methods of a class the program does not use can be read there too;
 - templates: the restrictive version prints a template once, as read at its definition, and then each
   specialization of the translation unit that a block or decorator changed, as `template <> struct box<double>
-  { ... };`. The permissive version prints each such specialization. A class template whose members a block makes
-  for each specialization (the JNI study's `java::ref<Tag>` injects the members of the Java class `Tag`) is thus
-  shown as the bindings of each class the program uses: `template <> struct java::ref<demo::Circle> { double area()
+  { ... };`. The permissive version prints each such specialization. A class template whose members a decorator
+  or an attached function (15.3) makes for each specialization (the JNI study's `java::ref<Tag>` injects the
+  members of the Java class `Tag`) is thus shown as the bindings of each class the program uses: `template <> struct java::ref<demo::Circle> { double area()
   { ... } ... };`. A member a block or decorator injected is printed with its body (its injected tokens), used or
   not; a member instantiated from the template that the translation unit did not use is printed as a declaration.
   A specialization the translation unit never forms is not printed: showing it is the
