@@ -36,7 +36,8 @@ public:
 private:
   // @Shadow: the target's member of the same name. The bodies below use
   // `_M_impl` as it is; copied into log_vec<T>, which derives from
-  // std::vector<T>, the name finds the base's member. The type only keeps
+  // std::vector<T>, the name finds the base's member through the
+  // using-declaration the generator adds for it. The type only keeps
   // the bodies dependent here (std::vector<T>::_M_impl cannot be named from
   // outside a derived class).
   @mixin::shadow mixin::unknown<T> _M_impl;

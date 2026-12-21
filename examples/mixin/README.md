@@ -184,7 +184,7 @@ virtual), so:
    |---|---|
    | `mixin_class` (on the class) | nothing; `with` refuses a class without it |
    | `unique` | the field or function, copied; an error if the target already has a member of that name |
-   | `shadow` | nothing. The mixin declares a member with the target member's own name (`_M_impl`); its bodies use the name as it is and are copied verbatim, and in a class derived from the target the name finds the target's member. Its type, `mixin::unknown<T>`, only keeps the mixin's bodies dependent (`decltype(std::vector<T>::_M_impl)` is an access error in the mixin, which is not derived from vector). An error if the target's member is not accessible from a derived class (suggests `accessor`) |
+   | `shadow` | nothing. The mixin declares a member with the target member's own name (`_M_impl`); its bodies use the name as it is and are copied verbatim, and in the class derived from the target the name finds the target's member through a using-declaration (below). Its type, `mixin::unknown<T>`, only keeps the mixin's bodies dependent (`decltype(std::vector<T>::_M_impl)` is an access error in the mixin, which is not derived from vector). An error if the target's member is not accessible from a derived class (suggests `accessor`) |
    | `accessor{.target}` | the declared function, defined: `return (*this).[:_M_impl:].[:_M_end_of_storage:];`, each member found by name with unchecked access; a member function at the end of the path is called (`[: f :]()`, whatever its access) |
    | `inject{.predicate, .at}` | for each public member function of the target the predicate accepts: a function of the same head, built from reflection (return type, parameters with their names and default arguments, `const`, ref-qualifier, `noexcept`), that calls the handler first (`front`) or on the way out (`tail`) and forwards to the target (`static_cast<__mixin_target&>(*this).[: f :](...)`). A member function template's declaration cannot be reflected, so for those one template per name forwards whatever it gets (`template <class... A> decltype(auto) emplace_back(A&&...)`). The handler is copied once |
    | `redirect{.method, .call}` | the handler, copied; and a copy of the target function's body (`body_tokens_of(function_body_of(f))`) with the identifier `.call` replaced by the handler's name |
@@ -194,6 +194,12 @@ virtual), so:
    The mixin's own function bodies are copied verbatim, never edited. For
    every target name it regenerates, `weave` also emits
    `using __mixin_target::name;`, so overloads it does not touch stay visible.
+   `log_vec<T>` is a class template whose base depends on `T`, so an
+   unqualified name in its member bodies is not looked up in that base (the
+   standard rule for dependent bases): `weave` also emits
+   `using __mixin_target::name;` for every member of the target, private ones
+   excepted, that a copied body names (`_M_impl`, `size`), public for a public
+   member of `std::vector` itself and protected otherwise.
 
 What `weave` generates for the handlers, `push_back(const T&)`, `emplace_back` and `at`, formatted. `[: X :]`
 is a reflection token in the generated tokens; here it is written as the entity it stands for:
@@ -231,7 +237,7 @@ int& at(unsigned long __n) {                               // the parameter keep
 the same thing there.** That is why `shadow` does not edit tokens: a copied
 mixin body means what it meant in the mixin because the names it uses are
 found the same way in the generated class (members of the target, through
-the base class). `redirect` and `replace_token` do edit the target's bodies,
+the using-declarations for them). `redirect` and `replace_token` do edit the target's bodies,
 and have the problem in full. `-DMIXIN_SHOW_FAILURE` adds a mixin that
 patches `push_back` and `reserve` (`reserve` is defined outside the class, in
 `vector.tcc`). Neither copy compiles:

@@ -395,18 +395,59 @@ consteval bool injectable(info f) {
 // A handler template, rebuilt: its parameter is `target` (the convention of
 // mixin::inject), the rest comes from a specialization; its body is the
 // template's as written.
-consteval token_sequence handler_template(info h) {
+consteval token_sequence handler_template(info h, token_sequence &body) {
   info spec = substitute(h, {reflect_constant(^^void)});
   token_sequence quals = is_const(spec) ? ^^{ const } : ^^{};
+  body = body_of(spec);
   return ^^{ template <::std::meta::info target>
-    \(return_type_of(spec)) \(id(identifier_of(h)))() \(quals) \(body_of(spec)) };
+    \(return_type_of(spec)) \(id(identifier_of(h)))() \(quals) \(body) };
+}
+
+// The generated class is a class template whose base depends on its
+// parameter, so an unqualified name in a copied body does not find a member of
+// the target (the standard dependent-base rule). These using-declarations
+// bring in every member of the target that the bodies name and the class may
+// use: public for a public member of the target itself, protected otherwise.
+// Names in `skip` have a using-declaration already.
+consteval token_sequence target_usings(info target,
+                                       const std::vector<token_sequence> &bodies,
+                                       const std::vector<std::string> &skip) {
+  std::vector<std::string> done(skip);
+  // The target's own name (a specialization is named by its template).
+  std::string_view own_name =
+      identifier_of(has_template_arguments(target) ? template_of(target) : target);
+  token_sequence out;
+  for (const token_sequence &body : bodies)
+    for (token t : body) {
+      if (token_kind_of(t) != token_kind::identifier)
+        continue;
+      std::string n(spelling_of(t));
+      bool seen = n == own_name; // the constructors
+      for (const std::string &d : done)
+        seen = seen || d == n;
+      if (seen)
+        continue;
+      done.push_back(n);
+      info m = find_member(target, n);
+      if (m == info{} || is_private(m) || is_constructor(m))
+        continue;
+      bool own = parent_of(m) == target && is_public(m);
+      out += own ? ^^{ public: } : ^^{ protected: };
+      out += ^^{ using __mixin_target::\(tokenize(n)); };
+    }
+  return out;
 }
 
 // The members of the class derived from `target`, from the mixins.
 consteval token_sequence weave(info target, std::vector<info> mixins) {
   std::vector<plan> plans;
   std::vector<std::string> hidden_names; // names the generated members hide
+  std::vector<token_sequence> copied;    // the bodies copied as tokens
   token_sequence members;                // fields, copied functions, accessors
+  auto copy = [&](info f) {
+    copied.push_back(body_of(f));
+    return copied.back();
+  };
   auto hide = [&](info f) {
     std::string n = name_of(f);
     for (const std::string &h : hidden_names)
@@ -458,7 +499,7 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
       info h = extract<info>(substitute(^^inject_handler, {constant_of(a)}));
       handler_templates.push_back(h);
       members += access_of(h);
-      members += handler_template(h);
+      members += handler_template(h, copied.emplace_back());
       inject_calls(a, identifier_of(h), true);
     }
 
@@ -509,7 +550,7 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
           members += ^^{ \(access_of(m)) \(type_of(m)) \(id(n)) \(init); };
         } else if (is_function(m)) {
           members += access_of(m);
-          members += define_like(m, ^^{}, body_of(m));
+          members += define_like(m, ^^{}, copy(m));
         } else {
           fail("mixin::unique: '" + n +
                "' must be a non-static data member or a function");
@@ -567,7 +608,7 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
                std::string(display_string_of(type_of(m))));
         hide(m);
         members += ^^{ public: };
-        members += define_like(m, ^^{}, body_of(m));
+        members += define_like(m, ^^{}, copy(m));
         continue;
       }
 
@@ -575,7 +616,7 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
       // (every token `call` becomes the handler's name).
       if (role == "redirect") {
         members += access_of(m);
-        members += define_like(m, ^^{}, body_of(m));
+        members += define_like(m, ^^{}, copy(m));
         for (redirect r : markers<redirect>(m))
           for (info f : target_functions(r.method.view())) {
             plan &p = plan_for(plans, f);
@@ -597,7 +638,7 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
              "' must have no parameters; for the "
              "target function use template <std::meta::info target>");
       members += access_of(m);
-      members += define_like(m, ^^{}, body_of(m));
+      members += define_like(m, ^^{}, copy(m));
       for (info a : inject_markers(m))
         inject_calls(a, n, false);
     }
@@ -641,6 +682,8 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
     token_sequence self = is_const(p.fn)
                               ? ^^{ static_cast<const __mixin_target&>(*this) }
                               : ^^{ static_cast<__mixin_target&>(*this) };
+    if (!p.body.empty())
+      copied.push_back(p.body);
     token_sequence body =
         !p.body.empty()
             ? p.body
@@ -648,7 +691,8 @@ consteval token_sequence weave(info target, std::vector<info> mixins) {
     wrappers += define_like(p.fn, prelude, body);
   }
 
-  return ^^{ \(members) public: \(usings) \(wrappers) };
+  return ^^{ \(target_usings(target, copied, hidden_names)) \(members) public:
+             \(usings) \(wrappers) };
 }
 
 template <std::size_t N> struct with_t {
