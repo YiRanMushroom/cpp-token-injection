@@ -2,12 +2,18 @@
 
 These lines override a handoff note, a summary, INTEGRATION.md or an earlier message.
 
+## Scope
+
+- All work is on the default (strict) mode. Its spec is `recon/spec/archive/behavior-restrictive.md`.
+- The permissive mode (`-fexperimental-macro-support`) is frozen as it is: `recon/spec/behavior.md` is not edited,
+  no permissive-only work is started, and its tests keep passing. A strict-mode change that cannot avoid changing
+  what the option does says so in its land report.
+
 ## What the language does
 
-- The spec is the single source of each behavior: `recon/spec/archive/behavior-restrictive.md` for the default
-  (strict) mode, `recon/spec/behavior.md` for `-fexperimental-macro-support`. A rule is stated in one place; every
-  other record (status, handoff notes, tickets, tests, comments, messages) refers to it and never restates it
-  differently. Two places that disagree are a bug: fix both in one commit.
+- The spec is the single source of each behavior. A rule is stated in one place; every other record (status,
+  handoff notes, tickets, tests, comments, messages) refers to it and never restates it differently. Two places
+  that disagree are a bug: fix both in one commit.
 - Records hold conclusions only: the rule and an example that compiles or shows the error. No quotes, no dates of
   a ruling, no "the user said", no "decided by", no history of what a rule used to be.
 - A new rule replaces the old text everywhere it appears, in the same commit, including text that only made
@@ -50,8 +56,9 @@ Minimal testing while developing: everything is built and tested once, in the in
 - `gcppConfig.cmake`, the toolchain file or the module plan: also run the toolchain matrix (about 14 minutes).
 - Run another suite only when you change that subsystem's own code.
 - A fork expectation in an upstream test is never reverted by a cleanup.
-- A failing test on `ti/main` is fixed at once by its owner, before the item in hand.
-- A break the tag chain finds is the system working: fix it, add at most one targeted check of seconds, and do not
-  widen your land set.
+- A break is normal and nothing to rush: the tag chain finding it is the system working. Its owner takes it
+  before starting a new item. Read the output and the diff and find the cause before changing anything; do not
+  guess, and do not call it a regression before you know what changed. Then fix it, add at most one targeted check
+  of seconds, and do not widen your land set.
 
 Details: the `gcpp-worker-loop` skill (`.claude/skills/gcpp-worker-loop/SKILL.md`).

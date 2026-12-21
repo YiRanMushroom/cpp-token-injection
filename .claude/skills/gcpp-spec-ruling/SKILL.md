@@ -20,8 +20,8 @@ description: How the main session writes a user ruling or its own decision into 
   (a new restriction, a language change): ask, with one recommendation.
 - No restriction without a user ruling or a logical reason (logical error, large loss, inconsistency, great
   difficulty).
-- Two versions: `recon/spec/behavior.md` is the permissive one (`-fexperimental-macro-support`);
-  `recon/spec/archive/behavior-restrictive.md` is the restrictive one (default mode). Say which one a rule is for.
+- Rulings go into `recon/spec/archive/behavior-restrictive.md`, the spec of the default (strict) mode.
+  `recon/spec/behavior.md` (the permissive mode, `-fexperimental-macro-support`) is frozen: do not edit it.
 - Both files are CRLF. Edit with Python (`newline=''`, `'\r\n'`), matching indentation exactly; check each old
   string occurs once.
 - Commit only the spec file (`git -c core.autocrlf=false -c user.name="Yiran Wang"
