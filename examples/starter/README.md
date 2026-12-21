@@ -31,7 +31,7 @@ says in its comments how to write another preset.
 | `CMakeLists.txt` | **yours** | An ordinary CMakeLists.txt: your targets and sources. `find_package(gcpp REQUIRED)` gives the target `gcpp::gcpp`, which carries the language flags (`-std=c++26 -freflection -ftoken-injection -fdecorators`); link it to every target that uses the extensions. |
 | `src/` | **yours** | Your code. |
 | `.env` | once | The one path of your machine (`GCPP_ROOT`). Not committed (`.gitignore`). `.env.example` is the committed template. |
-| `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. Also makes `find_package(gcpp)` work, and links MinGW programs statically. |
+| `cmake/toolchain.cmake` | no | Picks the compiler. CMake reads it before `project()`, so `CMakeLists.txt` never names a compiler. It finds the package from `.env` and uses the package's own toolchain file, which also makes `find_package(gcpp)` and `import std` work; it links MinGW programs statically. |
 | `CMakePresets.json` | to add configurations | The configurations: `cmake --preset default` means `cmake -S . -B build -G Ninja --toolchain cmake/toolchain.cmake -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_BUILD_TYPE=Debug`. `release` builds into `build-release/`, `mingw` (the compiler's own target) into `build-mingw/`. Its comments say how to write another. |
 | `cmake/vscode-settings.json.in` | no | Template that `CMakeLists.txt` copies to `.vscode/settings.json` at configure time, with the path of the package's clangd filled in. |
 | `.vscode/launch.json`, `.vscode/extensions.json` | no | Debugging the selected target with F5, and the recommended extensions (see Editor). |

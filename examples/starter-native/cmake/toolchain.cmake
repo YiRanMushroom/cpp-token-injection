@@ -8,9 +8,9 @@
 #
 # What this one does:
 #   1. finds the Generative C++ (gcpp) package, GCPP_ROOT (from .env);
-#   2. tells CMake to use its clang++;
-#   3. makes the package's CMake support findable (find_package(gcpp));
-#   4. for the MinGW target only: links programs statically.
+#   2. uses the package's own toolchain file, which sets its compilers, makes
+#      find_package(gcpp) work and sets up import std;
+#   3. for the MinGW target only: links programs statically.
 # Which target the program is compiled for (MSVC or MinGW) is not decided
 # here: the preset says it (CMAKE_CXX_COMPILER_TARGET in CMakePresets.json).
 # ---------------------------------------------------------------------------
@@ -36,17 +36,10 @@ set(GCPP_ROOT "${GCPP_ROOT}" CACHE PATH "top directory of the gcpp package" FORC
 # the same values.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES GCPP_ROOT CMAKE_CXX_COMPILER_TARGET)
 
-# 2. The compiler.
-set(CMAKE_CXX_COMPILER "${GCPP_ROOT}/bin/clang++.exe")
-set(CMAKE_RC_COMPILER "${GCPP_ROOT}/bin/llvm-rc.exe")
-# Needed for C++ modules (import). Named here, not searched for, because a
-# CMake cache made without it would otherwise keep "NOTFOUND".
-set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${GCPP_ROOT}/bin/clang-scan-deps.exe" CACHE FILEPATH "" FORCE)
+# 2. Everything else comes from the package.
+include("${GCPP_ROOT}/lib/cmake/gcpp/gcpp-toolchain.cmake")
 
-# 3. find_package(gcpp) finds lib/cmake/gcpp in the package.
-list(PREPEND CMAKE_PREFIX_PATH "${GCPP_ROOT}")
-
-# 4. The MinGW target (the compiler's default when the preset names none):
+# 3. The MinGW target (the compiler's default when the preset names none):
 #    link the runtime (libc++, libunwind) statically, so a program runs
 #    without the package on PATH. The MSVC target uses Visual Studio's DLL
 #    runtime, which every Windows machine with the Visual C++ redistributable
