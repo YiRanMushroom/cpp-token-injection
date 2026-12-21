@@ -1782,7 +1782,7 @@ In short:
   using-declaration (`using gl::GL_TRIANGLES;`, `export using ::X;`), as the name a macro declaration declares
   (`consteval X(...) = impl;` in another namespace declares a new macro X there, as `#define X` names X without
   expanding it), and right after `^^`.
-  There `^^X` is the reflection of the macro's declaration, the one `members_of` gives (5.4a). Qualified names work (`gl::GL_TRIANGLES`).
+  There `^^X` is the reflection of the macro's declaration, the one `members_of` gives (5.4a); a name with several declarations is an overload set and `^^X` is ill-formed, as for an overloaded function. Qualified names work (`gl::GL_TRIANGLES`).
 - The arguments of the call: if the next token is `(`, what that bracketed group holds; otherwise the call has
   no arguments. The declaration is chosen for them as 3.4 says, and no argument-dependent lookup is done:
 
@@ -4385,7 +4385,7 @@ template <class T> struct S { void g(@with_tag T v); };
 S<int> s;                                            // with_tag runs now, for S<int>::g
 ```
 
-A definition of the function outside its class writes the decorated parameter with the same tokens as the declaration in the class, the decorator included; it is rewritten there in the same way. Anything else is ill-formed.
+A definition of the function outside its class writes the decorated parameter with the same tokens as the declaration in the class, the decorator included; it is rewritten there in the same way. A default argument that the rewriting writes is the declaration's own and is not a second one in the definition. Anything else is ill-formed.
 
 ```cpp
 struct C { void g(@with_tag int v); };               // void g(int v, tag_t = {});
@@ -6152,7 +6152,7 @@ statements reads like a function body).
 A block in a local class is an error for now, as a static data member of a local class is in standard C++.
 A block in an unnamed class runs like any other, and once for each distinct class: once in the program when the
 class is the same type in every translation unit (an unnamed class named by a `typedef`, an unnamed member class
-of a class with linkage, an unnamed local class of an inline function), once in each translation unit when each
+of a class with linkage), once in each translation unit when each
 has its own (`static struct { static { } } g;`).
 `return;` ends the block, as in a function returning `void`; `return` with a value is an error. A block is not a
 coroutine: `co_await`, `co_yield` and `co_return` in it are errors. `break`, `continue` and `goto` follow the
@@ -6983,9 +6983,6 @@ note: 'T' is a template parameter
 ```
 
 ```
-error: explicit qualification required to use member 'made': a consteval block of the class template adds it,
-so it is named as a member of a dependent base (write 'this->')
-
 error: use of undeclared identifier 'made'
 ```
 
