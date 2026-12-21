@@ -5592,12 +5592,10 @@ treats these parts as a complete-class context).
 
 ```cpp
 struct F;
-template <class T> constexpr int touch() {
-  consteval { queue_injection(^^F, ^^{ void more(); }); }
-  return 1;
-}
+consteval void add_more() { queue_injection(^^F, ^^{ void more(); }); }   // code outside F
 struct F {
-  static constexpr int k = touch<int>();   // the block runs while k is read; more() goes right after k, before x
+  static constexpr int k = 1;
+  consteval { add_more(); }                // runs while F is being defined; more() goes here, before x
   int x;
 };
 ```
