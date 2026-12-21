@@ -163,8 +163,9 @@ using namespace std::meta;
 
 constexpr auto legacy_macros = macro_definitions_of(current_preprocessor_context());
 consteval {
-  queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE", "declare_handle", true));
-  queue_injection(gtl::import_macro(legacy_macros, "WHERE", "where", true));
+  queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE", "declare_handle",
+                                    {.exported = true}));
+  queue_injection(gtl::import_macro(legacy_macros, "WHERE", "where", {.exported = true}));
 }
 ```
 

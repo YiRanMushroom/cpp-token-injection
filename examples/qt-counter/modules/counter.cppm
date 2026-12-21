@@ -45,7 +45,7 @@ public:
             overflowed();
     }
 
-    // qDebug() << ...: the message context has this file and line (49, checked
+    // qDebug() << ...: the message context has this file and line (50, checked
     // by main.cpp).
     @qt::slot void report() { qt::debug!("value" << value()); }
 

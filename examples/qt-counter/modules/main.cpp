@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
         C.report();
         qInstallMessageHandler(Old);
         bool DebugOk =
-            Message == "value 3" && File.endsWith("counter.cppm") && Line == 49;
+            Message == "value 3" && File.endsWith("counter.cppm") && Line == 50;
         QVariant V = QVariant::fromValue(Step{1, 2});
         bool MacroOk =
             DebugOk &&
