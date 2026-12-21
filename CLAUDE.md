@@ -1,6 +1,6 @@
 # Testing rules for workers on the gcpp Clang fork (clang-fe, native-2)
 
-User rule: minimal testing while developing; everything is built and tested once, in the integrator's tag chain.
+Minimal testing while developing: everything is built and tested once, in the integrator's tag chain.
 These lines override any test list in INTEGRATION.md, a handoff note, a summary or an earlier message.
 
 Before a land:

@@ -16,7 +16,7 @@ description: How to measure and report compile-time speed on the gcpp Clang fork
 - Off-cost (has the fork become slower for code without our features) is checked once per tag by the integrator
   (`ti-offcost`), not per land.
 - Never bisect lands or tags to find a slowdown or a failure unless every other method has been tried (quiet
-  re-time with alternating pairs, reading the suspect diffs, profiling, a reduced case); ask main first (user,
-  2026-12-17). A slowdown that holds on a quiet machine becomes a ticket to look at later.
+  re-time with alternating pairs, reading the suspect diffs, profiling, a reduced case); ask main first.
+  A slowdown that holds on a quiet machine becomes a ticket to look at later.
 - Compare against the same build configuration only. When two ranges overlap, there is no difference to report.
 - For scaling, measure at N and 4N (or more points) and say whether it is linear; quadratic behavior is a bug to fix.

@@ -22,9 +22,9 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
 - Long builds and test runs go in the background; keep working meanwhile. Never pipe ninja into `head`;
   never `pkill -f`; stop only your own processes (find them by your tree's path).
 
-## Testing (user rule: minimal testing, speed first)
+## Testing (minimal testing, speed first)
 - These rules win over any list of whole test directories in INTEGRATION.md, a handoff note, a summary or a
-  message (user, 2026-12-17: "我不是都写到skills里了吗怎么没有用"). A land run of more than 2-3 minutes is wrong.
+  message. A land run of more than 2-3 minutes is wrong.
 - A break the tag chain finds is the system working: fix it, add at most one targeted check of seconds, and do not
   widen your land set.
 - Run only the tests that cover your change: the new or changed tests and a few neighbours, at most 2-3 minutes.
@@ -41,7 +41,7 @@ what workers keep getting wrong. Run WSL commands from Git Bash with `w '...'`.
 - A test that loads a library from the tree fails on a stale one, which is not a defect: after a merge,
   `TokenInjection/native/host-embedded.cpp` says "does not include the native builder" until `ninja libclang`.
 
-## Writing code (user, 2026-12-17: the fork's new code "逻辑可能是对的，但是极其sloppy")
+## Writing code
 - Write for a reader who knows Clang and has never seen this project. Comments say what the code does and why.
   No ticket names, spec section numbers, rulings or history ("now", "used to", "fix for") in code or comments:
   they go in the commit message.
