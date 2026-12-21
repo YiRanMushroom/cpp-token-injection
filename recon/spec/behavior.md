@@ -5576,7 +5576,23 @@ struct O {
 ```
 
 On a template, `fn` may attach `on_substitution` and `on_instantiation` (chapter 12). The attached function runs
-for each specialization as usual, under the same limit: it may not change the layout of the specialization.
+for each specialization exactly as one attached by the template's own decorator does (12.2): `on_instantiation`
+runs when the specialization is instantiated, while it is open, and may add anything, data members, constructors
+and bases included. Only a specialization that was instantiated before the call is complete already, and for it
+the table of 15.1 applies.
+
+```cpp
+consteval decorator_result work(info spec) { return add_members(^^{ int extra = 7; \(spec)(int, int) { } }); }
+consteval decorator_result per_specialization(info) { return on_instantiation(^^work); }
+
+template <class T>
+struct Box {
+  consteval { queue_meta_function(access_context::current().scope(), ^^per_specialization); }
+  T v;
+  Box() = default;
+};
+Box<int> b(1, 2);                                        // OK: work(^^Box<int>) ran while Box<int> was open
+```
 
 ```cpp
 namespace third { template <class T> struct Box { T v; }; }
@@ -5598,9 +5614,6 @@ T2<int> t2;                                              // instantiated before
 consteval { queue_meta_function(^^T2, ^^st); }
 static_assert(T2<long>::s == 1 && T2<int>::s == 1);
 ```
-
-The limit belongs to `queue_meta_function`. A function that a template's own decorators attach with
-`on_instantiation`, at whatever moment, works on an open specialization as usual (12.2).
 
 Specializations that were formed before the call are not left out: when the block ends, the attached function
 runs once for each of them, and from then on for new ones as usual.
