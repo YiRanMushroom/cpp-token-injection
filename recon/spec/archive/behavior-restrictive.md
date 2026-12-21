@@ -5204,6 +5204,20 @@ definition, plus argument-dependent lookup, as 3a.1 says; an unqualified name do
 base. To use something that is visible only where the decorator is
 written, put its reflection into the tokens with `\( )`.
 
+A member that a specialization was given this way belongs to that specialization alone, as a member of an
+explicitly specialized class does, so it is defined outside the class without `template <>`. A member that comes
+from the template is specialized with `template <>`, as in standard C++.
+
+```cpp
+consteval decorator_result give(info) {
+  return add_members(^^{ public: int f(); static int s; });
+}
+template <class T> @give struct B { int g(); };
+int B<int>::f() { return 1; }                 // OK: f was given to B<int>
+int B<int>::s = 4;                            // OK
+template <> int B<int>::g() { return 2; }     // g comes from the template
+```
+
 ### 12.3 `on_substitution`: when a specialization is first formed
 
 `on_substitution(^^fn)`: `fn` runs when a specialization is formed for the first time, that is, named or
