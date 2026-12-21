@@ -1742,13 +1742,14 @@ consteval { queue_injection(r); }                                // error: it wo
 ```cpp
 namespace gtl {
   consteval std::meta::token_sequence import_macro(std::meta::info definitions, std::string_view macro,
-                                                   std::string_view name, bool exported = false);
+                                                   std::string_view name, import_options options = {});
 }
 ```
 
 A call `name!(args)` gives `preprocess(definitions, translation_unit_of(c), evaluation_place_of(c), m)`, where
 `c` is the context of the call and `m` is `tokenize(macro)` followed by `(args)` for a function-like macro, or by
-the argument tokens as they are for an object-like macro. With `exported` the declaration is exported. A
+the argument tokens as they are for an object-like macro. With `options.exported` the declaration is exported
+(`import_options` is `import_c_macros`' options, 17.4; `import_macro` reads only `exported`) (decided by main 2026-12-20). A
 `macro` that is not among `definitions` is an error (exception) in `import_macro`.
 
 ```cpp
@@ -1779,7 +1780,7 @@ export consteval seq declare_handle(seq, seq args) {
 }
 
 // the same macro under another name, written with the helper:
-consteval { queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE", "declare_handle2", true)); }
+consteval { queue_injection(gtl::import_macro(legacy_macros, "DECLARE_HANDLE", "declare_handle2", {.exported = true})); }
 
 // an importer:
 import legacy;
@@ -2473,6 +2474,9 @@ namespace std::meta {
     template <class T> constexpr T as() const;             // T arithmetic or std::string
     constexpr std::size_t size() const;                    // length of the list
     constexpr wire_data operator[](std::size_t) const;     // an element of the list
+    constexpr bool is_number() const;                      // what it holds: one arithmetic value,
+    constexpr bool is_string() const;                      //   one string,
+    constexpr bool is_list() const;                        //   or a list (decided by main 2026-12-20)
   };
 }
 ```
@@ -2864,6 +2868,10 @@ In short:
 - `std::meta::native::info` is a handle to a reflection, valid only during the native call in which it was
   obtained; using it later throws `native::exception`. It is comparable and hashable, and `wire<info>` exists,
   so a native function may take reflections: the program passes `^^T`, the native side gets the handle.
+- Only the compiler makes the handles (`native::info`, `native::token`, `native::token_sequence`,
+  `native::access_context`): their constructors from the compiler's raw values are not accessible to the
+  program. `info{}`, `token{}` and `token_sequence{}` are the null reflection, the null token and the empty
+  sequence (decided by main 2026-12-20).
 - Every read-only function of `std::meta` exists in `native` under the same name and with the same meaning,
   taking and returning `native::info`; `std::vector<info>` for ranges, `std::string` for text, a `native::`
   `access_context` (`current()`, `unchecked()`, `.scope()`) for access. `current()` is the place of the call.
@@ -6444,17 +6452,21 @@ namespace gtl {
     std::string macro;          // the preprocessor macro's name
     std::string name;           // the name declared for it
   };
-  struct import_options { bool exported = false; };
+  struct import_options {
+    bool exported = false;
+    std::meta::info scope = std::meta::access_context::current().scope();
+  };
   template <class Select = select_all, class Rename = keep_name>
   consteval std::vector<imported_macro> import_c_macros(std::meta::info definitions, Select select = {},
-                                                        Rename rename = {}, import_options options = {},
-      std::meta::info scope = std::meta::access_context::current().scope());
+                                                        Rename rename = {}, import_options options = {});
 }
 ```
 
-`scope` is where the declarations go; by default the scope the call is evaluated in (the consteval block's
-namespace). It is used to see which names are taken there and, with `exported`, for the exported and qualified
-names.
+`options.scope` is where the declarations go; by default the scope where the options are made, which for
+`import_c_macros(defs)` or `import_c_macros(defs, s, r, {.exported = true})` is the scope the call is evaluated
+in (the consteval block's namespace). It is used to see which names are taken there and, with `exported`, for
+the exported and qualified names. It is an option, not a parameter of its own, so that it is not passed by
+mistake (decided by main 2026-12-20).
 
 In short:
 
@@ -6683,7 +6695,8 @@ namespace std::meta::raw {
 
 - `gtl::string` has `std::string`'s interface for use in constant evaluation (construction from string views,
   characters and `std::string`, `size`, `empty`, `operator[]`, `+`, `+=`, `append`, `push_back`, `substr`,
-  `find`/`rfind`/`starts_with`/`ends_with`/`contains`, `replace`, `insert`, `erase`, `clear`, `reserve`,
+  `find`/`rfind`/`starts_with`/`ends_with`/`contains` (each also taking a `gtl::string`, compared without
+  making a view; decided by main 2026-12-20), `replace`, `insert`, `erase`, `clear`, `reserve`,
   comparison) and converts to `std::string_view` and `std::string`. It checks its own indices as `std::string`
   does (`at` throws; `operator[]` out of range is the caller's error). Like every string it is a value in token
   sequences (1.3): `\(s)` is an error, and `tokenize(s)`, `id(s)` and `str_lit(s)` take it.
@@ -6715,7 +6728,13 @@ namespace std::meta::raw {
   order, with `gtl::hash`, `gtl::hash_code`, `gtl::hash_combine`) are public headers on the same primitives,
   usable in consteval code. `gtl::hash_map`'s iterators are forward iterators; its `erase` is O(1) amortized and
   invalidates every iterator except the one it returns, since it may compact the entries (decided by main
-  2026-12-14); so are `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9). Each has a module of the
+  2026-12-14). Both have heterogeneous lookup as `std::map` and `std::unordered_map` have it: with a transparent
+  `Compare` (`std::less<>`) or `Hash` (one with `is_transparent`), `find`, `contains`, `count`, `equal_range`,
+  `at`, `erase` (and for `gtl::map` `lower_bound`, `upper_bound`) take any value that compares with a key.
+  `gtl::hash<K>` is transparent for a key hashed as its text (`std::string`, `std::string_view`,
+  `gtl::string`), so `gtl::hash_map<std::string, V>::find("x")` makes no `std::string`. `try_emplace`,
+  `insert_or_assign` and `operator[]` take the key as `const K&` and `K&&`, as `std::map`'s do (decided by main
+  2026-12-20). `<gtl/wire>` (4.2) and `<gtl/preprocessor>` (3.9) are public headers too. Each has a module of the
   same name (`gtl.map`, ...). (Decided by main 2026-12-14.)
 - Other containers (maps keyed by strings or reflections, builders) are library code on the same primitives;
   none needs the compiler.
