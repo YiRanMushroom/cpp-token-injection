@@ -6150,10 +6150,11 @@ an inline static data member, and is ordered with the other dynamic initializati
 complete-class context, like a member function body: it may use members declared after it (a block of
 statements reads like a function body).
 A block in a local class runs like any other (a local class cannot use the function's automatic variables, so the
-block does not depend on a call of the function).
+block does not depend on a call of the function): at program start, whether or not the function is called, once in
+the program for an inline function, and for each specialization of a function template.
 A block in an unnamed class runs like any other, and once for each distinct class: once in the program when the
 class is the same type in every translation unit (an unnamed class named by a `typedef`, an unnamed member class
-of a class with linkage), once in each translation unit when each
+of a class with linkage, an unnamed local class of an inline function), once in each translation unit when each
 has its own (`static struct { static { } } g;`).
 `return;` ends the block, as in a function returning `void`; `return` with a value is an error. A block is not a
 coroutine: `co_await`, `co_yield` and `co_return` in it are errors. `break`, `continue` and `goto` follow the
